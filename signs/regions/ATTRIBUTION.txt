@@ -1,0 +1,13 @@
+Coats of arms used by the common catalogue of region signs (tools/region_signs.py, CATALOG), from Wikimedia Commons.
+Both were released into the public domain by their author. Coats of arms are official insignia: their use may be
+restricted by law independently of copyright.
+
+escudo_avila.png: https://commons.wikimedia.org/wiki/File:Escudo_de_la_provincia_de_%C3%81vila.svg
+    author: HansenBCN; licence: public domain (PD-self)
+escudo_alava.png: https://commons.wikimedia.org/wiki/File:Escudo_de_%C3%81lava.svg
+    author: HansenBCN; licence: public domain (PD-self)
+
+The other catalogue entries with a coat of arms (ES-MD, ES-CL, ES-PV, ES-RI, ES-NC) expect their image
+(escudo_madrid.png, escudo_castillayleon.png, escudo_euskadi.png, escudo_larioja.png, escudo_navarra.png) in
+maps/<id>/signs/ of the map that uses it; without it that sign is left out and the build log says so.
+Any image placed in maps/<id>/signs/ with the same name takes priority over the one here.

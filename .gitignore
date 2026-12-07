@@ -1,0 +1,37 @@
+# entorno y cachés
+.venv/
+__pycache__/
+*.pyc
+
+# mapas: solo la plantilla y el mapa de prueba van a git; los demás son de cada usuario
+maps/*
+!maps/_template/
+!maps/banco_pruebas/
+
+# ajustes de cada PC (rutas de AC y Blender): se copia de settings.example.json
+settings.json
+
+# por mapa: descargas, compilaciones e imágenes de diagnóstico (se regeneran; pesan GB)
+maps/*/data/
+maps/*/build/
+maps/*/out/
+maps/*/_old/
+
+# compartido entre mapas: texturas CC0, modelos y sprites (descargados/renderizados)
+assets/
+starting_data/
+
+# fotos de referencia (de terceros) usadas para diseñar carteles
+maps/*/signs/ref_*
+
+# logs de las cadenas lanzadas en segundo plano
+maps/*/*.log
+maps/*/*.log.out
+maps/*/*.log.err
+maps/*/*.err
+
+# mapa activo: estado local de cada copia de trabajo (usar --map <id> o ASSETTOMAPPER_MAP)
+maps/active.txt
+
+# registro de builds (lo escribe tools/rebuild.ps1; estado local de cada PC)
+MAPAS_VERSIONES.txt
