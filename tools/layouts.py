@@ -1,8 +1,8 @@
-"""Layouts (salidas en los pueblos), línea de IA del bucle, tráfico de CSP y alumbrado de travesías.
+"""Layouts (starts in the towns), the loop's AI line, CSP traffic and street lighting in towns.
 
-El bucle (LOOP) y las salidas (LAYOUTS) están en maps/<id>/config.py, en UTM (independientes de la numeración de
-nudos de la red, que cambia al regenerarla). La línea de IA va por el carril derecho; las parrillas de salida de
-cada layout se colocan sobre ella, en el tramo más recto cerca del pueblo.
+The loop (LOOP) and the starts (LAYOUTS) are in maps/<id>/config.py, in UTM (independent of the numbering of the
+network's nodes, which changes when it is regenerated). The AI line runs in the right lane; each layout's starting
+grids are placed on it, on the straightest stretch near the town.
 """
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ import struct
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
-STEP = 4.0                 # m entre puntos de la línea de IA: AC se cuelga (AISpline::calculateNormals) con
-                           # más de ~32k puntos; 70 km a 2 m eran 35k. A 4 m: ~18k
+STEP = 4.0                 # m between points of the AI line: AC hangs (AISpline::calculateNormals) with
+                           # more than ~32k points; 70 km at 2 m were 35k. At 4 m: ~18k
 MAX_AI_POINTS = 30000
-LANE = 0.5                 # el coche va a hw * LANE a la derecha del eje (centro del carril derecho)
+LANE = 0.5                 # the car runs hw * LANE to the right of the centreline (centre of the right lane)
 import mapcfg as _M
 _WIN = _M.WIN
 
@@ -23,18 +23,18 @@ def _loc(utm):
     return np.array([utm[0] - _WIN["x0"], utm[1] - _WIN["y0"]])
 
 
-# bucle de IA (vía, cruce de entrada, cruce de salida) en UTM y salidas por pueblo: maps/<id>/config.py
+# AI loop (road, entry junction, exit junction) in UTM and starts per town: maps/<id>/config.py
 LOOP = _M.C.LOOP
 LAYOUTS = _M.C.LAYOUTS
-DEFAULT_LAYOUT = _M.C.DEFAULT_LAYOUT      # layout de la raíz de la pista
-TURN_PAD = float(getattr(_M.C, "TURN_PAD", 6.0))   # m que la explanada de giro de un final de mapa sobresale de la calzada
+DEFAULT_LAYOUT = _M.C.DEFAULT_LAYOUT      # layout at the root of the track
+TURN_PAD = float(getattr(_M.C, "TURN_PAD", 6.0))   # m by which the turning pad at a map end sticks out of the carriageway
 VMAX = {"primary": 90 / 3.6, "secondary": 80 / 3.6, "tertiary": 70 / 3.6}
 A_LAT, A_DEC, A_ACC = 4.0, 3.5, 1.8
 
 
 def _surface_z(st, idx, lat):
-    """Cota real de la calzada en la fila idx y posición lateral lat: plano de la principal (zover) en los
-    empalmes, sección con peralte en el resto."""
+    """Real height of the carriageway at row idx and lateral position lat: plane of the main road (zover) in the
+    joins, section with superelevation elsewhere."""
     z = st.lat_z(idx, lat)
     if st.zover is not None:
         base = np.array([-1, -0.5, 0, 0.5, 1]) * st.hwv[idx]
@@ -52,10 +52,10 @@ def _section(st, idx, o):
 
 
 def _uturn(sg, nx):
-    """Si el bucle vuelve por la misma vía desde un final de mapa (LOOP = [(vía, A, B), (vía, B, A)] en un mapa
-    lineal), media vuelta a izquierdas por la explanada de giro (mapend_meshes de build_track): curva hasta el borde
-    derecho de un círculo centrado en la explanada, semicírculo por delante y curva al carril de vuelta.
-    Devuelve los puntos intermedios (sin P0 ni P2) o None si no es una media vuelta."""
+    """If the loop comes back along the same road from a map end (LOOP = [(road, A, B), (road, B, A)] in a linear
+    map), U-turn to the left on the turning pad (build_track's mapend_meshes): curve to the right edge of a circle
+    centred on the pad, semicircle ahead and curve into the return lane.
+    Returns the intermediate points (without P0 or P2) or None if it is not a U-turn."""
     st = sg["st"]
     if nx["st"] is not st:
         return None
@@ -64,11 +64,11 @@ def _uturn(sg, nx):
     if end_k is None or st.ends[end_k] != "mapend":
         return None
     end_i = 0 if end_k == 0 else n - 1
-    t = st.t[end_i] * (1 if end_i == n - 1 else -1)           # hacia fuera
+    t = st.t[end_i] * (1 if end_i == n - 1 else -1)           # outwards
     left = np.array([-t[1], t[0]]); right = -left
     R = st.hwv[end_i] + TURN_PAD
-    c = st.xy[end_i] - t * (R * 0.4)                          # centro de la explanada
-    r = max(R - 2.4, st.hwv[end_i] * LANE + 1.0)                      # el coche (≈ 1,9 m de ancho) no pisa el borde
+    c = st.xy[end_i] - t * (R * 0.4)                          # centre of the pad
+    r = max(R - 2.4, st.hwv[end_i] * LANE + 1.0)                      # the car (≈ 1.9 m wide) does not touch the edge
     E, F = c + right * r, c + left * r
 
     def bez(P0, T0, P3, T3):
@@ -79,36 +79,36 @@ def _uturn(sg, nx):
 
     P0, P2 = sg["xy"][-1], nx["xy"][0]
     a0 = np.arctan2(right[1], right[0])
-    ang = a0 + np.linspace(0, np.pi, max(8, int(np.pi * r / 1.0)))  # a izquierdas: derecha -> delante -> izquierda
+    ang = a0 + np.linspace(0, np.pi, max(8, int(np.pi * r / 1.0)))  # to the left: right -> ahead -> left
     arc = c + r * np.column_stack([np.cos(ang), np.sin(ang)])
     return np.vstack([bez(P0, sg["t"][-1], E, t)[1:-1], arc, bez(F, -t, P2, nx["t"][0])[1:-1]])
 
 
 def loop_path(strokes, nodes):
-    """Puntos del bucle cada STEP m en el carril derecho: dict con xy, z, t, hw, cls, s.
-    En cada cruce el paso de una vía a otra es una curva de Bézier por el interior del cruce (no una cuerda que
-    se salga del asfalto) y la cota de cada punto es la de la superficie real de la calzada que pisa."""
+    """Loop points every STEP m in the right lane: dict with xy, z, t, hw, cls, s.
+    At each junction the change from one road to another is a Bézier curve through the inside of the junction (not a
+    chord leaving the asphalt) and the height of each point is that of the real surface of the carriageway it is on."""
     by_ref = {st.ref: st for st in strokes}
     segs = []
     for ref, p_in, p_out in LOOP:
         st = by_ref[ref]
         a = int(st.tree.query(_loc(p_in))[1]); b = int(st.tree.query(_loc(p_out))[1])
         idx = np.arange(a, b + 1) if b >= a else np.arange(a, b - 1, -1)
-        trim = 6                                            # 12 m: el empalme es una curva por el cruce
+        trim = 6                                            # 12 m: the join is a curve through the junction
         idx = idx[trim:len(idx) - trim]
         d = 1 if b >= a else -1
         t = st.t[idx] * d
         right = np.column_stack([t[:, 1], -t[:, 0]])
         xy = st.xy[idx] + right * (st.hwv[idx] * LANE)[:, None]
         segs.append(dict(xy=xy, t=t, hw=st.hwv[idx], cls=[st.cls] * len(idx), st=st, b=b))
-    # empalmes: Bézier cuadrática entre el final de un tramo y el principio del siguiente
+    # joins: quadratic Bézier between the end of one stretch and the start of the next
     parts = []
     for i, sg in enumerate(segs):
         nx = segs[(i + 1) % len(segs)]
         parts.append((sg["xy"], sg["hw"], sg["cls"]))
         P0, P2 = sg["xy"][-1], nx["xy"][0]
         U = _uturn(sg, nx)
-        if U is not None:                                   # vuelta en la explanada del final del tramo
+        if U is not None:                                   # U-turn on the pad at the end of the stretch
             parts.append((U, np.full(len(U), sg["hw"][-1]), [sg["cls"][-1]] * len(U)))
             continue
         Lj = np.linalg.norm(P2 - P0)
@@ -118,7 +118,7 @@ def loop_path(strokes, nodes):
         parts.append((B, np.full(len(B), sg["hw"][-1]), [sg["cls"][-1]] * len(B)))
     xy = np.vstack([q[0] for q in parts])
     hw = np.concatenate([q[1] for q in parts]); cls = sum((q[2] for q in parts), [])
-    # remuestreo uniforme (cerrado) y suavizado ligero (~6 m)
+    # uniform (closed) resampling and light smoothing (~6 m)
     xy_c = np.vstack([xy, xy[:1]])
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(xy_c, axis=0), axis=1))]
     su = np.arange(0, s[-1], STEP)
@@ -127,14 +127,14 @@ def loop_path(strokes, nodes):
     sig = max(1.0, 6.0 / STEP)
     X = gaussian_filter1d(X, sig, mode="wrap"); Y = gaussian_filter1d(Y, sig, mode="wrap")
     P = np.column_stack([X, Y])
-    # cota: la de la calzada del bucle que pisa el punto (la de eje más cercano en proporción a su anchura; en
-    # bifurcaciones en Y las dos calzadas pueden solaparse con distinta cota)
+    # height: that of the loop carriageway the point is on (that of the nearest centreline relative to its width; at
+    # Y forks the two carriageways may overlap at different heights)
     loop_st = [by_ref[r] for r, _, _ in LOOP]
     Z = np.full(len(P), np.nan); best = np.full(len(P), np.inf)
     for st in loop_st:
         dd, jj = st.tree.query(P)
         lat = ((P - st.xy[jj]) * st.left[jj]).sum(1)
-        on = (dd < st.hwv[jj] + 6) & (np.abs(lat) <= st.hwv[jj] + 0.3) & st.keep[jj]   # sin el tramo recortado en el cruce
+        on = (dd < st.hwv[jj] + 6) & (np.abs(lat) <= st.hwv[jj] + 0.3) & st.keep[jj]   # without the stretch trimmed at the junction
         for k_ in np.flatnonzero(on):
             score = abs(lat[k_]) / st.hwv[jj[k_]]
             if score < best[k_]:
@@ -151,15 +151,15 @@ def loop_path(strokes, nodes):
     return dict(xy=P, z=Z, t=t, k=k, hw=hw[src], cls=[cls[i] for i in src], s=su, off_road=int(miss.sum()))
 
 
-# ------------------------------------------------------------------------------ línea IA sobre el asfalto real
-# AC (AISpline::calculateNormals, al cargar) lanza un rayo en cada punto de la línea y en sus dos bordes
-# (sideLeft/sideRight) y lee la superficie que toca: si un rayo no toca nada, lee un puntero nulo y el juego se
-# cierra. Por eso cada punto y cada borde tiene que caer sobre una malla física 1ROAD.
+# ------------------------------------------------------------------------------ AI line on the real asphalt
+# AC (AISpline::calculateNormals, on loading) casts a ray at each point of the line and at its two edges
+# (sideLeft/sideRight) and reads the surface it hits: if a ray hits nothing, it reads a null pointer and the game
+# closes. So each point and each edge has to fall on a 1ROAD physical mesh.
 SIDE_STEP = 0.25
 SIDE_MARGIN = 0.3
-# Lo que hace AC de verdad (desensamblado de acs.exe): por cada punto i, un rayo vertical desde 2 m por encima
-# (comprueba si toca) y dos rayos más a ±0.6 m en perpendicular a (p_i − p_i−1), cuyo resultado lee SIN
-# comprobar: si cualquiera de los dos cae sobre algo que no es calzada (terreno, arcén) o sobre nada, se cierra.
+# What AC really does (disassembly of acs.exe): for each point i, a vertical ray from 2 m above
+# (checking whether it hits) and two more rays at ±0.6 m perpendicular to (p_i − p_i−1), whose result it reads WITHOUT
+# checking: if either falls on something that is not carriageway (terrain, verge) or on nothing, it closes.
 RAY_OFF = 0.6
 RAY_MARGIN = 0.3
 
@@ -175,8 +175,8 @@ def _rays_ok(cover, P, Z, i):
 
 
 def road_triangles(nodes, near, radius=25.0):
-    """Triángulos (m, 3, 3) en coordenadas locales (x, y, cota) de las mallas 1ROAD a menos de `radius` m de los
-    puntos `near` (centroides)."""
+    """Triangles (m, 3, 3) in local coordinates (x, y, height) of the 1ROAD meshes within `radius` m of the
+    points `near` (centroids)."""
     from scipy.spatial import cKDTree
     kd = cKDTree(near); out = []
     ox, oy = _WIN["w"] / 2, _WIN["h"] / 2
@@ -193,7 +193,7 @@ def road_triangles(nodes, near, radius=25.0):
 
 
 class RoadCover:
-    """Consulta de la calzada física en planta: cota de la malla 1ROAD bajo un punto (nan si no hay)."""
+    """Query of the physical carriageway in plan: height of the 1ROAD mesh under a point (nan if there is none)."""
 
     def __init__(self, tri):
         from scipy.spatial import cKDTree
@@ -221,7 +221,7 @@ class RoadCover:
         return float(z[np.argmin(np.abs(z - zref))])
 
     def nearest_inside(self, p, zref):
-        """Centroide del triángulo de calzada más cercano (con cota parecida a zref)."""
+        """Centroid of the nearest carriageway triangle (with a height similar to zref)."""
         d, idx = self.kd.query(p, k=32)
         for j in idx:
             if abs(self.tri[j, :, 2].mean() - zref) < 2.0:
@@ -230,9 +230,9 @@ class RoadCover:
 
 
 def fit_to_road(lp, cover):
-    """Encaja la línea sobre la calzada física: mueve al asfalto más cercano los puntos que caen fuera (esquinas
-    interiores de los cruces), toma la cota exacta de la malla y recorta cada borde (sideLeft/sideRight) hasta
-    donde todavía hay asfalto debajo. Devuelve (puntos movidos, bordes recortados, fallos)."""
+    """Fits the line onto the physical carriageway: moves the points that fall outside (inner corners of the
+    junctions) to the nearest asphalt, takes the exact height of the mesh and trims each edge (sideLeft/sideRight) to
+    where there is still asphalt below. Returns (points moved, edges trimmed, failures)."""
     P = lp["xy"].copy(); Z = lp["z"].copy(); n = len(P)
     moved = 0; touched = set()
     for i in range(n):
@@ -241,7 +241,7 @@ def fit_to_road(lp, cover):
             P[i] = cover.nearest_inside(P[i], Z[i]); moved += 1; touched.add(i)
             h = cover.height(P[i], Z[i])
         Z[i] = h
-    # rayos laterales de AC: a ±RAY_OFF en perpendicular a (p_i − p_i−1); tienen que tocar asfalto
+    # AC's side rays: at ±RAY_OFF perpendicular to (p_i − p_i−1); they must hit asphalt
     for _ in range(4):
         fixed = 0
         for i in range(n):
@@ -261,9 +261,9 @@ def fit_to_road(lp, cover):
                 P[i], Z[i] = P0, Z0
         if not fixed:
             break
-    # los que aún fallan (esquina interior de un giro cerrado hacia una vía estrecha: el desplazamiento lateral
-    # cambia la dirección del paso y los rayos siguen fuera): búsqueda en un disco de 3 m, aceptando el punto solo
-    # si los rayos de este y del siguiente caen en asfalto
+    # the ones still failing (inner corner of a tight turn into a narrow road: the lateral shift changes the
+    # direction of the step and the rays stay outside): search in a 3 m disc, accepting the point only
+    # if the rays of this one and the next fall on asphalt
     disc = sorted(((dx, dy) for dx in np.arange(-3.0, 3.01, 0.2) for dy in np.arange(-3.0, 3.01, 0.2)
                    if dx * dx + dy * dy <= 9.0), key=lambda o: o[0] ** 2 + o[1] ** 2)
     for i in range(n):
@@ -280,8 +280,8 @@ def fit_to_road(lp, cover):
                 moved += 1; touched.add(i)
                 break
             P[i], Z[i] = P0, Z0
-    # alisado de los quiebros que dejan los desplazamientos (solo cerca de los puntos movidos, para no cerrar
-    # las curvas normales), aceptando cada cambio solo si los rayos siguen cayendo en asfalto
+    # smoothing of the kinks left by the shifts (only near the moved points, so as not to tighten
+    # normal curves), accepting each change only if the rays still fall on asphalt
     zone = sorted({(i + k) % n for i in touched for k in range(-4, 5)})
     def kink(i):
         a = P[i] - P[i - 1]; b = P[(i + 1) % n] - P[i]
@@ -313,7 +313,7 @@ def fit_to_road(lp, cover):
     for sides, sgn in ((side_l, 1.0), (side_r, -1.0)):
         for i in range(n):
             d = float(sides[i])
-            # el borde tiene que quedar SIDE_MARGIN dentro del asfalto (AC calcula su dirección lateral a su manera)
+            # the edge has to stay SIDE_MARGIN inside the asphalt (AC computes its lateral direction in its own way)
             while d > 0 and any(np.isnan(cover.height(P[i] + sgn * e * left[i], Z[i])) for e in (d, d + SIDE_MARGIN)):
                 d -= SIDE_STEP
             if d < sides[i]:
@@ -329,7 +329,7 @@ def speeds(lp):
     R = 1 / np.maximum(np.abs(lp["k"]), 1e-4)
     v = np.minimum(np.array([VMAX[c] for c in lp["cls"]]), np.sqrt(A_LAT * R))
     n = len(v)
-    for _ in range(2):                                      # frenada hacia atrás y aceleración hacia delante (cerrado)
+    for _ in range(2):                                      # braking backwards and acceleration forwards (closed)
         for i in range(2 * n, -1, -1):
             j, jn = i % n, (i + 1) % n
             v[j] = min(v[j], np.sqrt(v[jn] ** 2 + 2 * A_DEC * STEP))
@@ -340,10 +340,10 @@ def speeds(lp):
 
 
 def write_ai(path, lp, L):
-    """fast_lane.ai versión 7: cabecera, puntos (pos, longitud acumulada, id) y 18 floats de datos por punto."""
+    """fast_lane.ai version 7: header, points (pos, cumulative length, id) and 18 data floats per point."""
     n = len(lp["xy"])
     if n > MAX_AI_POINTS:
-        raise SystemExit(f"línea de IA con {n} puntos: AC no carga más de ~32k (sube STEP)")
+        raise SystemExit(f"AI line with {n} points: AC does not load more than ~32k (raise STEP)")
     X, Zk = L(lp["xy"][:, 0], lp["xy"][:, 1])
     pos = np.column_stack([X, lp["z"], Zk]).astype(np.float32)
     seg = np.linalg.norm(np.roll(pos, -1, 0) - pos, axis=1)
@@ -354,7 +354,7 @@ def write_ai(path, lp, L):
     fwd = np.roll(pos, -1, 0) - pos; fwd /= np.linalg.norm(fwd, axis=1, keepdims=True)
     grade = np.gradient(lp["z"]) / STEP
     if "side_l" not in lp:
-        raise SystemExit("línea de IA sin encajar en la calzada (fit_to_road): AC se cerraría al cargarla")
+        raise SystemExit("AI line not fitted to the carriageway (fit_to_road): AC would close on loading it")
     side_l, side_r = lp["side_l"], lp["side_r"]
     with open(path, "wb") as f:
         f.write(struct.pack("<iiii", 7, n, 0, 0))
@@ -368,7 +368,7 @@ def write_ai(path, lp, L):
 
 
 def grid_index(lp, layout, nodes, n_cars=12, gap=13.0):
-    """Índice del coche de cabeza: tramo de ~(n_cars*gap) m más recto en los 600 m tras el ancla."""
+    """Index of the lead car: the straightest stretch of ~(n_cars*gap) m in the 600 m after the anchor."""
     d = LAYOUTS[layout]
     anchor = _loc(d["utm"])
     i0 = int(np.argmin(np.linalg.norm(lp["xy"] - anchor, axis=1))) + int(d["after"] / STEP)
@@ -405,9 +405,9 @@ def spawn_dummies(lp, front, L, kn5, n_cars=12, gap=13.0):
     return out
 
 
-# ------------------------------------------------------------------------------ alumbrado
+# ------------------------------------------------------------------------------ lighting
 def streetlights(strokes, residential, every=32.0):
-    """Farolas a lo largo de las travesías (tramos dentro de landuse=residential): (pie xy, z, dirección al eje)."""
+    """Street lights along the through-town stretches (stretches inside landuse=residential): (foot xy, z, direction to the centreline)."""
     from matplotlib.path import Path as MPath
     out = []
     for poly in residential:
@@ -429,10 +429,10 @@ def streetlights(strokes, residential, every=32.0):
 
 
 def lamp_meshes(lamps, L):
-    """Báculo de 7 m con brazo de 1,4 m y luminaria. Devuelve (metal [(pos, uv, tris)], cabezas [(pos, uv, tris)])."""
+    """7 m lamp post with a 1.4 m arm and luminaire. Returns (metal [(pos, uv, tris)], heads [(pos, uv, tris)])."""
     metal, heads = [], []
     def box(c0, c1, w, h):
-        """Prisma de sección w x h entre c0 y c1 (X, Y, Z del KN5)."""
+        """Prism of section w x h between c0 and c1 (KN5 X, Y, Z)."""
         d = c1 - c0; d /= np.linalg.norm(d)
         up = np.array([0, 1.0, 0]) if abs(d[1]) < 0.9 else np.array([1.0, 0, 0])
         a = np.cross(d, up); a /= np.linalg.norm(a); b = np.cross(a, d)
@@ -450,7 +450,7 @@ def lamp_meshes(lamps, L):
         nn = np.cross(B - A, C - A); mid = (A + B + C) / 3 - cen
         flip = (nn * mid).sum(1) < 0
         tris[flip] = tris[flip][:, [0, 2, 1]]
-        # caras con vértices propios (normales planas)
+        # faces with their own vertices (flat normals)
         Pv = P[tris].reshape(-1, 3)
         return Pv, np.zeros((len(Pv), 2)) + 0.5, np.arange(len(Pv)).reshape(-1, 3)
     for foot, z, to_road, t in lamps:
@@ -470,7 +470,7 @@ INCLUDE = common/conditions.ini
 
 [LIGHT_SERIES_0]
 ACTIVE = 1
-DESCRIPTION = farolas de las travesías (una luz por luminaria)
+DESCRIPTION = street lights in towns (one light per luminaire)
 MATERIALS = svz_lamp_glass
 OFFSET = 0, -0.15, 0
 DIRECTION = 0, -1, 0
@@ -488,7 +488,7 @@ CONDITION = NIGHT_SMOOTH
 
 [MATERIAL_ADJUSTMENT_0]
 ACTIVE = 1
-DESCRIPTION = brillo de las luminarias
+DESCRIPTION = glow of the luminaires
 MATERIALS = svz_lamp_glass
 KEY_0 = ksEmissive
 VALUE_0 = 255, 180, 100, 0.6
@@ -497,7 +497,7 @@ CONDITION = NIGHT_SMOOTH
 
 [MATERIAL_ADJUSTMENT_1]
 ACTIVE = 1
-DESCRIPTION = captafaros: brillo tenue de noche (reflectantes)
+DESCRIPTION = cat's eyes: faint glow at night (reflective)
 MATERIALS = svz_studs
 KEY_0 = ksEmissive
 VALUE_0 = 255, 250, 235, 0.08
@@ -506,14 +506,14 @@ CONDITION = NIGHT_SMOOTH
 """
 
 
-# ------------------------------------------------------------------------------ tráfico (CSP Traffic Planner)
-ROLE = {"primary": 4, "secondary": 3, "tertiary": 2}       # Highway 90 / Main 80 / Secondary 60 (reglas por defecto)
+# ------------------------------------------------------------------------------ traffic (CSP Traffic Planner)
+ROLE = {"primary": 4, "secondary": 3, "tertiary": 2}       # Highway 90 / Main 80 / Secondary 60 (default rules)
 
 
 def traffic_json(strokes, nodes, L):
-    """Datos del Traffic Planner de CSP (formato del editor: data/traffic.json del layout).
-    Dos carriles por vía (uno por sentido, a la derecha), intersecciones poligonales en cada cruce y en cada final
-    de mapa (para dar la vuelta). CSP re-muestrea los carriles cada 3 m y los apoya en el asfalto por raycast."""
+    """CSP Traffic Planner data (editor format: the layout's data/traffic.json).
+    Two lanes per road (one per direction, on the right), polygonal intersections at each junction and at each map
+    end (to turn round). CSP resamples the lanes every 3 m and rests them on the asphalt by raycast."""
     def p3(xy, z):
         X, Z = L(xy[0], xy[1])
         return [round(float(X), 2), round(float(z) + 0.3, 2), round(float(Z), 2)]
@@ -532,7 +532,7 @@ def traffic_json(strokes, nodes, L):
             lanes.append({"name": f"{st.ref} {name}", "id": lid, "loop": False, "role": ROLE[st.cls],
                           "priorityOffset": 0, "points": [p3(p, z) for p, z in zip(pts, st.z[ii])],
                           "params": {"allowUTurns": True, "allowLaneChanges": False}})
-    # intersecciones: nudos que son extremo de algún trazo, y finales de mapa
+    # intersections: nodes that are the end of some stroke, and map ends
     centres = []
     for st in strokes:
         for kk, nd in enumerate(st.ends):
@@ -543,7 +543,7 @@ def traffic_json(strokes, nodes, L):
                 c = st.xy[end_i]; key = ("m", st.id, kk)
             if any(k_ == key for k_, _, _, _ in centres):
                 continue
-            # radio: que cubra el final de los carriles que llegan y el ancho de la vía que pasa
+            # radius: covering the end of the arriving lanes and the width of the road passing through
             centres.append((key, c, float(st.z[end_i]), float(st.hwv[end_i])))
     iid = 0
     for key, c, z, hw in centres:
@@ -560,26 +560,26 @@ def traffic_json(strokes, nodes, L):
 
 
 def spawn_on_road(strokes, layout, L, kn5, n_cars=12, gap=13.0):
-    """Parrilla en la travesía del pueblo: coche de cabeza en el punto de la vía más cercano al centro del
-    pueblo, el resto detrás siguiendo la carretera, en el carril derecho del sentido hacia 'toward'.
-    Devuelve (dummies, (x, y) del coche de cabeza, dirección (x, y))."""
+    """Grid in the town's through-road: lead car at the point of the road nearest to the centre of the
+    town, the rest behind following the road, in the right lane of the direction towards 'toward'.
+    Returns (dummies, (x, y) of the lead car, direction (x, y))."""
     d = LAYOUTS[layout]
-    # la vía de ese nombre más cercana al punto de salida; si no hay ninguna con ese nombre (en las rutas los trazos se
-    # funden y toman el nombre de una de sus carreteras), la más cercana
+    # the road with that name nearest to the start point; if there is none with that name (in routes the strokes are
+    # merged and take the name of one of their roads), the nearest one
     cand = [s_ for s_ in strokes if s_.ref == d["road"]] or strokes
     st = min(cand, key=lambda s_: s_.tree.query(_loc(d["utm"]))[0])
     i0 = int(st.tree.query(_loc(d["utm"]))[1])
     it = int(st.tree.query(_loc(d["toward"]))[1])
     dr = 1 if it > i0 else -1
     n = len(st.xy)
-    rows = int(gap / 2.0)                                   # muestras de la vía cada 2 m
-    # que quepa la parrilla detrás sin salirse del trazo
+    rows = int(gap / 2.0)                                   # road samples every 2 m
+    # the grid must fit behind without leaving the stroke
     i0 = int(np.clip(i0, rows * n_cars + 2 if dr == 1 else 2, n - 3 if dr == 1 else n - rows * n_cars - 3))
     out = []
 
     def pose(i, lift=0.3):
         i = int(np.clip(i, 0, n - 1))
-        o = -dr * st.hwv[i] * LANE                          # carril derecho del sentido de marcha
+        o = -dr * st.hwv[i] * LANE                          # right lane of the direction of travel
         q = st.xy[i] + o * st.left[i]
         X, Z = L(*q)
         t = st.t[i] * dr
@@ -600,8 +600,8 @@ def spawn_on_road(strokes, layout, L, kn5, n_cars=12, gap=13.0):
     if d.get("finish") is None:
         gate("AC_TIME_0", st, i0 + dr * 4, dr)
     else:
-        # tramo cronometrado de A a B: salida un poco por delante del primer coche, llegada en 'finish' (puede ser
-        # otra vía); las puertas AC_TIME_0.. serían parciales intermedios (no se ponen)
+        # timed stretch from A to B: start a little ahead of the first car, finish at 'finish' (may be
+        # another road); the AC_TIME_0.. gates would be intermediate splits (not placed)
         gate("AC_AB_START", st, i0 + dr * 4, dr)
         fst, i_f, dr_f = _finish_on(strokes, d)
         gate("AC_AB_FINISH", fst, i_f, dr_f)
@@ -609,8 +609,8 @@ def spawn_on_road(strokes, layout, L, kn5, n_cars=12, gap=13.0):
 
 
 def _finish_on(strokes, d):
-    """(trazo, índice, sentido) de la llegada de una salida A→B: la vía más cercana a 'finish'; sentido de marcha
-    hacia 'finish_toward' si se da, si no el que se aleja de la salida."""
+    """(stroke, index, direction) of the finish of an A→B start: the road nearest to 'finish'; direction of travel
+    towards 'finish_toward' if given, otherwise the one moving away from the start."""
     q = _loc(d["finish"])
     fst = min(strokes, key=lambda s_: s_.tree.query(q)[0])
     i_f = int(fst.tree.query(q)[1])
@@ -624,14 +624,14 @@ def _finish_on(strokes, d):
 
 
 def stage_length(lp, layout):
-    """Longitud (m) del tramo cronometrado de una salida A→B (LAYOUTS[...]['finish']) medida sobre la línea de IA
-    (en el carril de ida), o None si la salida no es A→B."""
+    """Length (m) of the timed stretch of an A→B start (LAYOUTS[...]['finish']) measured on the AI line
+    (in the outbound lane), or None if the start is not A→B."""
     d = LAYOUTS[layout]
     if d.get("finish") is None:
         return None
     P, T_ = lp["xy"], lp["t"]
     a_, b_ = _loc(d["utm"]), _loc(d["finish"])
-    out = T_ @ ((b_ - a_) / np.linalg.norm(b_ - a_))           # puntos que avanzan hacia la llegada
+    out = T_ @ ((b_ - a_) / np.linalg.norm(b_ - a_))           # points that advance towards the finish
     def near(q, mask):
         dd = np.linalg.norm(P - q, axis=1) + np.where(mask, 0.0, 1e9)
         return int(np.argmin(dd))
@@ -642,9 +642,9 @@ def stage_length(lp, layout):
 
 
 def stage_length_roads(strokes, layout):
-    """Longitud (m) del tramo A→B de una salida medida por la red (camino más corto entre la salida y 'finish'
-    por los ejes de las vías, pasando por los puntos 'via' si los hay), para mapas sin línea de IA. None si la
-    salida no es A→B."""
+    """Length (m) of the A→B stretch of a start measured along the network (shortest path between the start and 'finish'
+    along the road centrelines, through the 'via' points if any), for maps without an AI line. None if the
+    start is not A→B."""
     import heapq
     d = LAYOUTS[layout]
     if d.get("finish") is None:
@@ -657,7 +657,7 @@ def stage_length_roads(strokes, layout):
         b = base[st.id]; seg = np.diff(st.s)
         for i, w in enumerate(seg):
             adj[b + i].append((b + i + 1, w)); adj[b + i + 1].append((b + i, w))
-        for i_end in (0, len(st.xy) - 1):                 # extremos: unión con la vía que pasa a menos de 30 m
+        for i_end in (0, len(st.xy) - 1):                 # ends: joined to the road passing within 30 m
             for o in strokes:
                 if o is st:
                     continue
@@ -681,7 +681,7 @@ def stage_length_roads(strokes, layout):
                 if dd + w < dist.get(u, 1e18):
                     dist[u] = dd + w; heapq.heappush(h, (dd + w, u))
         return None
-    # 'via' (UTM) en la salida: puntos de paso del tramo (recorridos que no van por el camino más corto, bucles)
+    # 'via' (UTM) in the start: waypoints of the stretch (routes that do not take the shortest path, loops)
     pts = [node(_loc(q)) for q in [d["utm"], *d.get("via", []), d["finish"]]]
     legs = [leg(a, z) for a, z in zip(pts, pts[1:])]
     return None if None in legs else float(sum(legs))

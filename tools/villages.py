@@ -1,10 +1,10 @@
-"""F4 · Pueblos: casas de piedra y revoco con tejado de teja árabe sobre las huellas de edificios de OSM,
-e iglesias con torre.
+"""Villages: stone and rendered houses with Spanish clay-tile roofs over the OSM building footprints,
+and churches with towers.
 
-Datos: data/raw/osm/buildings.json (Overpass, building=* y place_of_worship en la ventana B2).
-Tejados: a dos aguas en plantas rectangulares (o a cuatro), y en el resto envolvente de faldones por
-partes convexas (descomposición de Hertel-Mehlhorn). Muros con colisión.
-Lo usa tools/build_track.py (village_meshes, textures).
+Data: data/osm/buildings.json (Overpass, building=* and place_of_worship in the window), or the Catastro.
+Roofs: gabled on rectangular footprints (or hipped), and elsewhere an envelope of roof planes by
+convex parts (Hertel-Mehlhorn decomposition). Walls with collision.
+Used by tools/build_track.py (village_meshes, textures).
 """
 from __future__ import annotations
 
@@ -27,14 +27,14 @@ NET = _M.network()
 WIN = NET["window"]
 
 LEVEL_H = 3.0
-FACADE = 6.0               # m que cubre la textura de fachada (2 plantas, ventanas cada 3 m)
-ROOF_TEX = 2.0             # m por repetición de la teja
+FACADE = 6.0               # m covered by the facade texture (2 storeys, windows every 3 m)
+ROOF_TEX = 2.0             # m per tile repeat
 TILE = 250.0
-# estilo de los edificios (config BUILDING_STYLE, ver building_styles.py); None = el de siempre
+# building style (config BUILDING_STYLE, see building_styles.py); None = the usual one
 STYLE = building_styles.style(getattr(_M.C, "BUILDING_STYLE", None))
 
 
-# ------------------------------------------------------------------------------ datos
+# ------------------------------------------------------------------------------ data
 def load_buildings():
     tr = _M.to_utm()
     def loc(geom):
@@ -63,8 +63,8 @@ def load_buildings():
 
 
 def footprint_mask(margin=1.5, res=1.0):
-    """Función (x, y) locales -> True dentro de una huella de edificio (+ margin m): para quitar los árboles que
-    caen dentro de las casas (la copa de la ortofoto no sabe de tejados)."""
+    """Function (x, y) local -> True inside a building footprint (+ margin m): to remove the trees that
+    fall inside houses (the orthophoto canopy knows nothing about roofs)."""
     from PIL import ImageDraw
     blds, _ = load_buildings()
     W, H = int(WIN["w"] / res), int(WIN["h"] / res)
@@ -86,39 +86,39 @@ def footprint_mask(margin=1.5, res=1.0):
 
 
 _CAT_USE = {"1_residential": "house", "2_agriculture": "agricultural", "3_industrial": "industrial",
-            "ancillary": "shed"}                     # catastro foral de Álava: anejos (garajes, txokos, cuadras)
+            "ancillary": "shed"}                     # Álava regional catastro: annexes (garages, txokos, stables)
 
 
 def load_catastro(osm, loc):
-    """Partes de edificio del Catastro (tools/fetch_catastro.py) a menos de BUILDINGS_MAX_DIST m de las vías, con
-    sus plantas reales; de OSM, las iglesias (para marcar la parte que las contiene) y los edificios que el
-    Catastro no tiene. Mismo formato que load_buildings: ([(anillo local, etiquetas)], puntos de culto)."""
+    """Building parts from the Catastro (tools/fetch_buildings.py) within BUILDINGS_MAX_DIST m of the roads, with
+    their real storeys; from OSM, the churches (to mark the part containing them) and the buildings the
+    Catastro does not have. Same format as load_buildings: ([(local ring, tags)], places of worship)."""
     from matplotlib.path import Path as MPath
     from scipy.spatial import cKDTree
     maxd = float(getattr(_M.C, "BUILDINGS_MAX_DIST", 200.0))
     road = cKDTree(np.vstack([np.array(s["pts"]) for s in NET["strokes"]]))
     off = np.array([WIN["x0"], WIN["y0"]])
-    # zonas con catastro completo (CATASTRO_AREAS): todo el catastro, a cualquier distancia, y nada de OSM salvo para
-    # marcar iglesias
+    # areas with a complete catastro (CATASTRO_AREAS): all of the catastro, at any distance, and nothing from OSM except
+    # to mark churches
     areas = [(a[0] - off[0], a[1] - off[1], a[2] - off[0], a[3] - off[1]) for a in getattr(_M.C, "CATASTRO_AREAS", None) or []]
     def in_area(q):
         return any(a[0] <= q[0] <= a[2] and a[1] <= q[1] <= a[3] for a in areas)
     out = []
     for p in json.loads((_M.DATA / "catastro" / "buildings.json").read_text(encoding="utf-8")):
-        if p["floors"] == 0:                         # bajo rasante, porches, pérgolas
+        if p["floors"] == 0:                         # below ground, porches, pergolas
             continue
         tg = {"building": _CAT_USE.get(p["use"], "yes"), "catastro": p["building"]}
         if p["floors"]:
             tg["building:levels"] = str(p["floors"])
         for r in p["rings"]:
             r = np.array(r) - off
-            if len(r) >= 4 and (road.query(r)[0].min() <= maxd or in_area(r.mean(0))):   # a 2-3 manzanas de la carretera
+            if len(r) >= 4 and (road.query(r)[0].min() <= maxd or in_area(r.mean(0))):   # 2-3 blocks from the road
                 out.append((r[:-1] if np.allclose(r[0], r[-1]) else r, tg))
     paths = [MPath(r) for r, _ in out]
     cents = np.array([r.mean(0) for r, _ in out]).reshape(-1, 2)
     ctree = cKDTree(cents) if len(cents) else None
     def covered(q):
-        """Índice de la parte del Catastro que contiene el punto q (local), o None."""
+        """Index of the Catastro part containing the point q (local), or None."""
         if ctree is None:
             return None
         for j in ctree.query_ball_point(q, 60.0):
@@ -141,20 +141,20 @@ def load_catastro(osm, loc):
             j = covered(r.mean(0))
             church = tg.get("building") in ("church", "chapel", "cathedral") or tg.get("amenity") == "place_of_worship"
             if j is not None:
-                if church:                            # la iglesia de OSM marca la parte del Catastro que la contiene
+                if church:                            # the OSM church marks the Catastro part containing it
                     out[j] = (out[j][0], dict(out[j][1], building="church"))
                 continue
-            # huella de OSM desplazada unos metros respecto a la del Catastro: es la misma casa, no se duplica
+            # OSM footprint shifted a few metres from the Catastro one: it is the same house, not duplicated
             if in_area(r.mean(0)) or (ctree is not None and ctree.query_ball_point(r.mean(0), 10.0)):
                 continue
             if tg.get("building") in ("ruins", "construction", "no"):
                 continue
             out.append((r[:-1] if np.allclose(r[0], r[-1]) else r, tg)); extra += 1
-    print(f"edificios: {len(out) - extra} partes del Catastro a <= {maxd:.0f} m de las vías + {extra} de OSM")
+    print(f"buildings: {len(out) - extra} Catastro parts within {maxd:.0f} m of the roads + {extra} from OSM")
     return out, np.array(worship).reshape(-1, 2)
 
 
-# ------------------------------------------------------------------------------ geometría 2D
+# ------------------------------------------------------------------------------ 2D geometry
 def area2(p):
     return 0.5 * np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1])
 
@@ -217,22 +217,22 @@ def ear_clip(p):
 
 
 def poly_tris(q):
-    """Triángulos (índices) que cubren el polígono 2D q una sola vez, en el sentido de q: abanico si es convexo
-    (admite vértices alineados), recorte de orejas si no."""
+    """Triangles (indices) covering the 2D polygon q exactly once, in q's winding: a fan if it is convex
+    (allows collinear vertices), ear clipping if not."""
     q = np.asarray(q, float)
     s = 1.0 if area2(q) >= 0 else -1.0
-    qq = q * np.array([1.0, s])                       # CCW para las pruebas
+    qq = q * np.array([1.0, s])                       # CCW for the tests
     if is_convex(qq):
         return [[0, k, k + 1] for k in range(1, len(q) - 1)]
     tris = ear_clip(qq)
     covered = sum(abs(_cross(qq[a], qq[b], qq[c])) for a, b, c in tris) / 2
     if len(tris) != len(q) - 2 or abs(covered - abs(area2(qq))) > 1e-3 * max(abs(area2(qq)), 1):
-        return [[0, k, k + 1] for k in range(1, len(q) - 1)]          # no debería pasar: lo de siempre
+        return [[0, k, k + 1] for k in range(1, len(q) - 1)]          # should not happen: the usual
     return [list(t) for t in tris]
 
 
 def convex_parts(p):
-    """Hertel-Mehlhorn: triángulos fusionados mientras el resultado siga convexo. Devuelve listas de índices."""
+    """Hertel-Mehlhorn: triangles merged while the result stays convex. Returns lists of indices."""
     if is_convex(p):
         return [list(range(len(p)))]
     parts = [list(t) for t in ear_clip(p)]
@@ -245,7 +245,7 @@ def convex_parts(p):
                 sh = set(A) & set(B)
                 if len(sh) != 2:
                     continue
-                # unir por la arista compartida (u, v): A recorre u->v, B recorre v->u
+                # join along the shared edge (u, v): A runs u->v, B runs v->u
                 for i in range(len(A)):
                     u, v = A[i], A[(i + 1) % len(A)]
                     if {u, v} == sh:
@@ -253,7 +253,7 @@ def convex_parts(p):
                 else:
                     continue
                 j = B.index(v)
-                Bseq = [B[(j + k) % len(B)] for k in range(len(B))]      # empieza en v ... termina en u
+                Bseq = [B[(j + k) % len(B)] for k in range(len(B))]      # starts at v ... ends at u
                 if Bseq[-1] != u:
                     continue
                 M = A[:i + 1] + Bseq[1:-1] + A[i + 1:]
@@ -265,8 +265,8 @@ def convex_parts(p):
 
 
 def cut_parts(p, depth=0):
-    """Partición en piezas convexas cortando desde cada vértice reflejo por la prolongación de una de sus
-    aristas (en plantas en L, U, T... salen rectángulos, como las crujías reales). Devuelve polígonos."""
+    """Partition into convex pieces cutting from each reflex vertex along the extension of one of its
+    edges (L, U, T footprints... give rectangles, like the real building bays). Returns polygons."""
     n = len(p)
     if is_convex(p) or depth > 12 or n < 4:
         return [p]
@@ -274,7 +274,7 @@ def cut_parts(p, depth=0):
     for i in range(n):
         a, b, c = p[i - 1], p[i], p[(i + 1) % n]
         if _cross(a, b, c) >= -1e-6:
-            continue                                     # no es reflejo
+            continue                                     # not reflex
         for d in ((b - a), (b - c)):
             d = d / (np.linalg.norm(d) + 1e-12)
             for j in range(n):
@@ -286,14 +286,14 @@ def cut_parts(p, depth=0):
                 if abs(den) < 1e-9:
                     continue
                 w = q0 - b
-                t = (w[0] * e[1] - w[1] * e[0]) / den       # a lo largo del rayo
-                s = (w[0] * d[1] - w[1] * d[0]) / den       # a lo largo de la arista
+                t = (w[0] * e[1] - w[1] * e[0]) / den       # along the ray
+                s = (w[0] * d[1] - w[1] * d[0]) / den       # along the edge
                 if t > 1e-6 and -1e-9 <= s <= 1 + 1e-9 and (best is None or t < best[0]):
                     best = (t, i, j, b + t * d)
     if best is None:
         return [p]
     _, i, j, h = best
-    # polígono 1: i .. j, h ; polígono 2: h, j+1 .. i
+    # polygon 1: i .. j, h ; polygon 2: h, j+1 .. i
     idx1 = [(i + k) % n for k in range((j - i) % n + 1)]
     idx2 = [((j + 1) + k) % n for k in range((i - (j + 1)) % n + 1)]
     p1 = np.vstack([p[idx1], h]); p2 = np.vstack([h, p[idx2]])
@@ -306,7 +306,7 @@ def cut_parts(p, depth=0):
 
 
 def clip_halfplane(poly, a, b, c):
-    """Parte de `poly` con a*x + b*y + c <= 0 (Sutherland-Hodgman)."""
+    """Part of `poly` with a*x + b*y + c <= 0 (Sutherland-Hodgman)."""
     out = []
     n = len(poly)
     for i in range(n):
@@ -319,27 +319,27 @@ def clip_halfplane(poly, a, b, c):
     return np.array(out) if len(out) >= 3 else None
 
 
-# ------------------------------------------------------------------------------ edificio
+# ------------------------------------------------------------------------------ building
 class Roof:
-    """Envolvente inferior de faldones: h(p) = h0 + k * (n . p - c) para cada arista con faldón, y techo plano."""
+    """Lower envelope of roof planes: h(p) = h0 + k * (n . p - c) for each edge with a roof plane, and a flat top."""
     def __init__(self, poly, roof_edges, eave, pitch, cap):
-        self.planes = []          # (nx, ny, c, k, h0, arista)
+        self.planes = []          # (nx, ny, c, k, h0, edge)
         k = np.tan(np.radians(pitch))
         for (a, b) in roof_edges:
-            t = (b - a) / np.linalg.norm(b - a); n = np.array([-t[1], t[0]])     # hacia dentro (polígono CCW)
+            t = (b - a) / np.linalg.norm(b - a); n = np.array([-t[1], t[0]])     # inwards (CCW polygon)
             self.planes.append((n[0], n[1], n @ a, k, eave, (a, t)))
         self.cap = eave + cap
         self.poly = poly
 
     def h(self, p):
         p = np.atleast_2d(p)
-        if not self.planes:                            # azotea
+        if not self.planes:                            # flat roof
             return np.full(len(p), self.cap)
         hs = [h0 + k * (p @ np.array([nx, ny]) - c) for nx, ny, c, k, h0, _ in self.planes]
         return np.minimum(np.min(hs, axis=0), self.cap)
 
     def faces(self):
-        """(polígono 2D, índice de plano o -1 para el techo plano)."""
+        """(2D polygon, plane index or -1 for the flat top)."""
         out = []
         allp = [(nx * k, ny * k, h0 - k * c) for nx, ny, c, k, h0, _ in self.planes] + [(0.0, 0.0, self.cap)]
         for i, (ai, bi, ci) in enumerate(allp):
@@ -347,9 +347,9 @@ class Roof:
             for j, (aj, bj, cj) in enumerate(allp):
                 if i == j or poly is None:
                     continue
-                # h_i - h_j <= 0  (empates: el de menor índice gana)
+                # h_i - h_j <= 0  (ties: the lower index wins)
                 poly = clip_halfplane(poly, ai - aj, bi - bj, ci - cj + (1e-6 if j < i else -1e-6))
-            if poly is not None:                       # sin puntos repetidos (astillas de área nula)
+            if poly is not None:                       # no repeated points (zero-area slivers)
                 keep = np.linalg.norm(poly - np.roll(poly, 1, 0), axis=1) > 0.02
                 poly = poly[keep] if keep.sum() >= 3 else None
             if poly is not None and abs(area2(poly)) > 0.05:
@@ -357,7 +357,7 @@ class Roof:
         return out
 
     def profile(self, a, b):
-        """Puntos (t, h) del perfil del tejado sobre la arista a->b (cóncavo: mínimo de rectas)."""
+        """Points (t, h) of the roof profile over edge a->b (concave: minimum of lines)."""
         lines = []
         for nx, ny, c, k, h0, _ in self.planes:
             ha = h0 + k * (np.array([nx, ny]) @ a - c); hb = h0 + k * (np.array([nx, ny]) @ b - c)
@@ -379,7 +379,7 @@ def kind(tg, area):
     b = tg.get("building", "yes")
     if b in ("church", "chapel", "cathedral") or tg.get("amenity") == "place_of_worship":
         return "church"
-    try:                                               # 3+ plantas (catastro): casa de pisos aunque sea grande
+    try:                                               # 3+ storeys (catastro): block of flats even if large
         if float(str(tg.get("building:levels", "0")).split(";")[0]) >= 3 and area >= 30:
             return "house"
     except ValueError:
@@ -392,7 +392,7 @@ def kind(tg, area):
 
 
 def building_parts(poly, tg, zfun, rng):
-    """Mallas (material, pos, uv, tris) de un edificio en coordenadas locales (x este, y norte, z)."""
+    """Meshes (material, pos, uv, tris) of a building in local coordinates (x east, y north, z)."""
     area = area2(poly)
     kd = kind(tg, area)
     try:
@@ -425,7 +425,7 @@ def building_parts(poly, tg, zfun, rng):
         abs(np.dot(poly[(i + 1) % 4] - poly[i], poly[(i + 2) % 4] - poly[(i + 1) % 4])) <
         0.12 * np.linalg.norm(poly[(i + 1) % 4] - poly[i]) * np.linalg.norm(poly[(i + 2) % 4] - poly[(i + 1) % 4]) for i in range(4))
     pieces = [poly] if rect else cut_parts(poly)
-    # aristas exteriores: las que caen sobre el contorno original
+    # outer edges: the ones lying on the original outline
     def on_boundary(a, b):
         m_ = (a + b) / 2
         for i in range(n):
@@ -450,7 +450,7 @@ def building_parts(poly, tg, zfun, rng):
         if not roof_e:
             roof_e = exterior or edges
         roof = Roof(pp, roof_e, eave, pitch, cap=min(4.0, 0.25 * np.sqrt(abs(area2(pp))) + 1.5))
-        # faldones
+        # roof planes
         for fp, pi in roof.faces():
             hz = roof.h(fp)
             if pi >= 0:
@@ -462,7 +462,7 @@ def building_parts(poly, tg, zfun, rng):
             P = np.column_stack([fp, hz])
             tris = np.array(poly_tris(fp))
             out["roof"].append((P, np.column_stack([u, v]), tris))
-        # muros: exteriores (hasta el perfil del tejado) e interiores entre partes (doble cara)
+        # walls: outer (up to the roof profile) and inner between parts (double-sided)
         for (a, b), is_ext in zip(edges, ext_flag):
             prof = roof.profile(a, b)
             L = np.linalg.norm(b - a)
@@ -472,9 +472,9 @@ def building_parts(poly, tg, zfun, rng):
             s0 = rng.uniform(0, FACADE)
             uv = np.column_stack([(s0 + np.array([0, L] + [t * L for t, _ in prof][::-1])) / FACADE,
                                   (P[:, 2] - floor) / FACADE])
-            # (antes, con 4 vértices [[0,1,2],[0,1,3]]: dos triángulos solapados y un hueco arriba, bajo el alero)
+            # (formerly, with 4 vertices [[0,1,2],[0,1,3]]: two overlapping triangles and a gap at the top, under the eaves)
             tris = np.array(poly_tris(np.column_stack([(P[:, :2] - a) @ ((b - a) / L), P[:, 2]])))
-            # cara exterior: normal hacia fuera (a la derecha de a->b en un polígono CCW)
+            # outer face: normal outwards (to the right of a->b in a CCW polygon)
             out["walls"].append((P, uv, _orient(P, tris, np.array([(b - a)[1], -(b - a)[0]]))))
             if not is_ext:
                 out["walls"].append((P.copy(), uv.copy(), _orient(P, tris, -np.array([(b - a)[1], -(b - a)[0]]))))
@@ -485,7 +485,7 @@ def building_parts(poly, tg, zfun, rng):
 
 
 def _clip_z(P, zc, keep_below):
-    """Parte de un polígono 3D plano (vertical) por debajo (o encima) de la cota zc."""
+    """Part of a flat (vertical) 3D polygon below (or above) height zc."""
     out = []
     n = len(P)
     for i in range(n):
@@ -501,7 +501,7 @@ def _clip_z(P, zc, keep_below):
 
 
 def _wall_piece(P, a, b, s0, floor, out2d, tag):
-    """(material, P, uv, tris) de un trozo convexo de muro sobre la arista a->b (u a lo largo, v = altura)."""
+    """(material, P, uv, tris) of a convex piece of wall over edge a->b (u along, v = height)."""
     L = np.linalg.norm(b - a)
     t = (P[:, :2] - a) @ (b - a) / max(L, 1e-9)
     uv = np.column_stack([(s0 + t) / FACADE, (P[:, 2] - floor) / FACADE])
@@ -510,8 +510,8 @@ def _wall_piece(P, a, b, s0, floor, out2d, tag):
 
 
 def building_parts_styled(poly, tg, zfun, rng, isolated):
-    """Como building_parts pero con el estilo del mapa (STYLE): tipo de edificio por etiquetas, acabado y color por
-    casa, zócalo, cubiertas a dos y cuatro aguas, a un agua (garajes) y azoteas con peto."""
+    """Like building_parts but with the map's style (STYLE): building type by tags, finish and colour per
+    house, plinth, gabled and hipped roofs, single-pitch (garages) and flat roofs with parapet."""
     S = STYLE
     area = area2(poly)
     kd = building_styles.kind_of(tg, area, isolated)
@@ -572,7 +572,7 @@ def building_parts_styled(poly, tg, zfun, rng, isolated):
         Ls = [np.linalg.norm(b - a) for a, b in edges]
         if shape == "flat":
             roof_e, cap = [], 0.0
-        elif shape == "skillion":                      # a un agua: sube desde la arista exterior más larga
+        elif shape == "skillion":                      # single pitch: rises from the longest outer edge
             ext_i = [i for i, f in enumerate(ext_flag) if f] or list(range(m))
             roof_e, cap = [edges[max(ext_i, key=lambda i: Ls[i])]], 50.0
         elif rect and shape == "gable":
@@ -600,7 +600,7 @@ def building_parts_styled(poly, tg, zfun, rng, isolated):
             s0 = rng.uniform(0, FACADE)
             nrm = np.array([(b - a)[1], -(b - a)[0]])
             sides = [nrm] if is_ext else [nrm, -nrm]
-            if parapet and is_ext:                      # cara interior del peto (se ve desde arriba)
+            if parapet and is_ext:                      # inner face of the parapet (seen from above)
                 Q = np.array([np.r_[a, eave], np.r_[b, eave], np.r_[b, eave + parapet], np.r_[a, eave + parapet]])
                 out.append(_wall_piece(Q, a, b, s0, floor, -nrm, wmat))
             for sd in sides:
@@ -619,7 +619,7 @@ def building_parts_styled(poly, tg, zfun, rng, isolated):
 
 
 def _orient(P, tris, out2d):
-    """Gira los triángulos para que su normal mire hacia `out2d` (x, y)."""
+    """Turns the triangles so their normal faces `out2d` (x, y)."""
     tris = np.array(tris)
     a, b, c = P[tris[:, 0]], P[tris[:, 1]], P[tris[:, 2]]
     nrm = np.cross(b - a, c - a)
@@ -629,12 +629,12 @@ def _orient(P, tris, out2d):
 
 
 def tower(poly, floor, base, eave, rng):
-    """Torre campanario de sillería en el extremo oeste del eje largo de la iglesia, con chapitel de teja."""
+    """Ashlar bell tower at the west end of the church's long axis, with a tiled spire."""
     c = poly.mean(0)
     w, v = np.linalg.eigh((poly - c).T @ (poly - c))
     ax = v[:, 1]
     if ax[0] > 0:
-        ax = -ax                                         # hacia el oeste
+        ax = -ax                                         # westwards
     ext = ((poly - c) @ ax).max()
     side = 5.5
     tc = c + ax * (ext - side / 2 - 0.3)
@@ -656,29 +656,29 @@ def tower(poly, floor, base, eave, rng):
         P = np.array([np.r_[a, top], np.r_[b, top], apex])
         uv = np.array([[0, 0], [side / ROOF_TEX, 0], [side / 2 / ROOF_TEX, 5.0 / ROOF_TEX]])
         res.append(("roof", P, uv, _orient(P, [[0, 1, 2]], np.array([(b - a)[1], -(b - a)[0]]))))
-    # cornisa/campanas: franja oscura (huecos del campanario) como muro de piedra más oscuro
+    # cornice/bells: dark band (belfry openings) as a darker stone wall
     return res
 
 
 def village_meshes(zfun, road_xy, road_hw):
-    """Lista de (material, pos KN5 sin convertir (x este, y norte, z), uv, tris) agrupada por tesela."""
+    """List of (material, unconverted KN5 pos (x east, y north, z), uv, tris) grouped by tile."""
     from scipy.spatial import cKDTree
     blds, worship = load_buildings()
     rng = np.random.default_rng(7)
     tree = cKDTree(road_xy)
     parts, dropped, nb = [], 0, 0
-    if STYLE is not None:                              # casas sueltas (chalés): ninguna otra a menos de 3 m
+    if STYLE is not None:                              # detached houses: no other within 3 m
         vid = np.concatenate([np.full(len(p_), i) for i, (p_, _) in enumerate(blds)]) if blds else np.zeros(0, int)
         vtree = cKDTree(np.vstack([p_ for p_, _ in blds])) if blds else None
     for bi, (poly, tg) in enumerate(blds):
         if poly[:, 0].max() < -50 or poly[:, 0].min() > WIN["w"] + 50 or poly[:, 1].max() < -50 or poly[:, 1].min() > WIN["h"] + 50:
             continue
         if corridor.ON and tree.query(poly)[0].min() > max(corridor.DETAIL, float(getattr(_M.C, "BUILDINGS_MAX_DIST", 0))):
-            continue                                   # modo pasillo: nada en el fondo lejano (BUILDINGS_MAX_DIST lo amplía)
+            continue                                   # corridor mode: nothing in the far background (BUILDINGS_MAX_DIST extends it)
         p = simplify(poly)
         if len(p) < 3 or abs(area2(p)) < 6:
             continue
-        # fuera de la calzada: un edificio que pisa la carretera (desfase de OSM) se descarta
+        # off the carriageway: a building standing on the road (OSM offset) is discarded
         dense = np.vstack([p[i] + np.linspace(0, 1, 8)[:, None] * (p[(i + 1) % len(p)] - p[i]) for i in range(len(p))])
         d, ii = tree.query(np.vstack([dense, p.mean(0)]))
         if (d < road_hw[ii] + 1.2).any():
@@ -700,7 +700,7 @@ def village_meshes(zfun, road_xy, road_hw):
     return parts, nb, dropped
 
 
-# ------------------------------------------------------------------------------ texturas
+# ------------------------------------------------------------------------------ textures
 def _grain(name, size):
     f = next((CC0 / name).glob("*_Color.jpg"))
     a = np.asarray(Image.open(f).convert("L").resize((size, size), Image.LANCZOS)).astype(np.float32) / 255
@@ -708,7 +708,7 @@ def _grain(name, size):
 
 
 def tex_stone(windows=True, seed=1, size=1024):
-    """Sillería de arenisca dorada (6 x 6 m), hiladas de 0,35-0,45 m; con ventanas de contraventanas de madera."""
+    """Golden sandstone ashlar (6 x 6 m), courses of 0.35-0.45 m; with windows with wooden shutters."""
     rng = np.random.default_rng(seed)
     px = size / FACADE
     img = np.zeros((size, size, 3), np.float32)
@@ -723,7 +723,7 @@ def tex_stone(windows=True, seed=1, size=1024):
             col = base * (0.82 + 0.3 * rng.random()) * np.array([1, 0.98 + 0.05 * rng.random(), 0.95 + 0.1 * rng.random()])
             x0, x1 = max(x, 0), min(x + ww, size); y0, y1 = y, min(y + hh, size)
             img[y0:y1, x0:x1] = col
-            # junta
+            # joint
             img[y0:y1, x0:min(x0 + 3, x1)] *= 0.62
             x += ww
         img[y:min(y + 3, size)] *= 0.62
@@ -732,7 +732,7 @@ def tex_stone(windows=True, seed=1, size=1024):
     img = gaussian_filter(img, (0.7, 0.7, 0))
     if windows:
         _windows(img, px, rng, shutter=(0.30, 0.20, 0.12))
-    return np.flipud(np.clip(img, 0, 1))      # v = 0 abajo
+    return np.flipud(np.clip(img, 0, 1))      # v = 0 at the bottom
 
 
 def tex_plaster(windows=True, seed=2, size=1024):
@@ -744,37 +744,37 @@ def tex_plaster(windows=True, seed=2, size=1024):
     stain = gaussian_filter(rng.random((size, size)), 40)
     stain = (stain - stain.min()) / (stain.max() - stain.min())
     img *= (0.88 + 0.16 * stain)[..., None]
-    # zócalo de piedra en la base (primer 0,8 m de cada planta de 3 m no; solo el de abajo: v cerca de 0 está arriba aquí)
+    # stone plinth at the base (not the first 0.8 m of each 3 m storey; only the bottom one: v near 0 is at the top here)
     if windows:
         _windows(img, px, rng, shutter=(0.20, 0.28, 0.20))
     return np.flipud(np.clip(img, 0, 1))
 
 
 def _windows(img, px, rng, shutter):
-    """Ventanas (2 por planta, cada 3 m) con marco, cristal oscuro y contraventanas; la planta baja con puerta."""
+    """Windows (2 per storey, every 3 m) with frame, dark glass and shutters; the ground floor with a door."""
     size = img.shape[0]
     for storey in range(2):
         for k in range(2):
             cx = (k * 3.0 + 1.5) * px
             if storey == 0 and k == 0:
-                w, h, y0 = 1.1 * px, 2.2 * px, 0.0          # puerta
+                w, h, y0 = 1.1 * px, 2.2 * px, 0.0          # door
             else:
                 w, h, y0 = 0.9 * px, 1.25 * px, (storey * 3.0 + 1.0) * px
-            # filas de la imagen: 0 arriba -> convertir altura desde abajo
+            # image rows: 0 at the top -> convert height from the bottom
             r1 = int(size - y0); r0 = int(size - y0 - h)
             c0, c1 = int(cx - w / 2), int(cx + w / 2)
-            img[r0 - 6:r1, c0 - 6:c1 + 6] = (0.80, 0.74, 0.62)                        # recercado de piedra
+            img[r0 - 6:r1, c0 - 6:c1 + 6] = (0.80, 0.74, 0.62)                        # stone surround
             img[r0:r1, c0:c1] = (0.06, 0.07, 0.08) if not (storey == 0 and k == 0) else np.array(shutter) * 0.8
             if not (storey == 0 and k == 0):
                 img[r0:r1, c0 - int(0.45 * px):c0 - 6] = shutter
                 img[r0:r1, c1 + 6:c1 + int(0.45 * px)] = shutter
                 img[r0:r1, c0 - int(0.45 * px):c0 - 6] *= (0.85 + 0.15 * (np.arange(r1 - r0) % 9 < 6))[:, None, None]
                 img[r0:r1, c1 + 6:c1 + int(0.45 * px)] *= (0.85 + 0.15 * (np.arange(r1 - r0) % 9 < 6))[:, None, None]
-            img[r1 - 8:r1 + 4, c0 - 12:c1 + 12] = (0.72, 0.66, 0.55)                    # alféizar
+            img[r1 - 8:r1 + 4, c0 - 12:c1 + 12] = (0.72, 0.66, 0.55)                    # sill
 
 
 def tex_roof(seed=3, size=512):
-    """Teja árabe (2 x 2 m): canales y cobijas alternas de ~0,2 m, hiladas de 0,4 m, tonos de barro envejecido."""
+    """Spanish clay tile (2 x 2 m): alternating channels and covers of ~0.2 m, courses of 0.4 m, aged clay tones."""
     rng = np.random.default_rng(seed)
     px = size / ROOF_TEX
     x = np.arange(size) / px; y = np.arange(size) / px
@@ -782,13 +782,13 @@ def tex_roof(seed=3, size=512):
     col_w = 0.2
     ci = np.floor(X / col_w).astype(int)
     fx = (X / col_w) % 1
-    cover = ci % 2 == 0                                    # cobija (convexa) / canal (cóncava)
+    cover = ci % 2 == 0                                    # cover (convex) / channel (concave)
     prof = np.where(cover, np.sin(np.pi * fx), 0.55 + 0.45 * np.cos(np.pi * (2 * fx - 1)) * 0 + 0.3 * (1 - np.sin(np.pi * fx)))
     row_l = 0.4
     off = np.where(cover, 0.0, 0.2)
     ry = ((Y + off) / row_l) % 1
     rid = np.floor((Y + off) / row_l).astype(int)
-    lap = np.clip(1 - ry / 0.12, 0, 1) * 0.35               # sombra del solape de la hilada
+    lap = np.clip(1 - ry / 0.12, 0, 1) * 0.35               # shadow of the course overlap
     tile_id = (ci * 131 + rid * 17) % 997
     rnd = np.random.default_rng(seed).random(1000)[tile_id]
     base = np.stack([0.66 - 0.12 * rnd, 0.40 - 0.08 * rnd, 0.27 - 0.06 * rnd], -1)
@@ -800,7 +800,7 @@ def tex_roof(seed=3, size=512):
 
 
 def textures(used=None):
-    """dict nombre -> imagen uint8 RGB (con BUILDING_STYLE, solo las de los materiales de `used`)."""
+    """dict name -> uint8 RGB image (with BUILDING_STYLE, only those of the materials in `used`)."""
     if STYLE is not None:
         return building_styles.textures(STYLE, used)
     to8 = lambda a: (np.clip(a, 0, 1) * 255).astype(np.uint8)
@@ -816,4 +816,4 @@ if __name__ == "__main__":
     Image.fromarray(strip).save(out / "textures_preview.png")
     if OSM_B.exists() and OSM_B.read_bytes()[:1] == b"{":
         b, w = load_buildings()
-        print(f"edificios OSM: {len(b)}; lugares de culto: {len(w)}")
+        print(f"OSM buildings: {len(b)}; places of worship: {len(w)}")

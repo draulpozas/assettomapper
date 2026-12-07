@@ -1,18 +1,18 @@
-"""Dibujo de las señales (atlas con PIL): pictogramas comunes a todos los países y piezas que cambian con el estilo
-del país (paneles de curva, carteles de entrada y fin de población, hitos kilométricos).
+"""Drawing of the signs (atlas with PIL): pictograms common to all countries and pieces that change with the
+country's style (curve panels, town entry and exit signs, kilometre posts).
 
-Proporciones sacadas de los dibujos oficiales (Wikimedia Commons, catálogo de señales de España; figuras del
-Codice della strada; señalización suiza). Cada señal se dibuja al doble de resolución y se reduce (bordes suaves).
-Cada celda del atlas guarda su tamaño real en metros y su reverso (la silueta de la placa en gris de chapa).
+Proportions taken from the official drawings (Wikimedia Commons, Spanish sign catalogue; figures of the
+Codice della strada; Swiss signage). Each sign is drawn at twice the resolution and reduced (smooth edges).
+Each atlas cell keeps its real size in metres and its back (the plate's silhouette in sheet-metal grey).
 
-Estilos (SIGN_STYLE en la config del mapa; por defecto "auto" = el del país de cada punto, sacado de los límites de
-OSM, data/osm/boundaries.json):
-  es  España: panel direccional TB-1 azul con chevrones blancos; S-500 blanco con orla negra; fin de poblado (S-510)
-      con raya roja de arriba a la izquierda a abajo a la derecha; hitos km blancos con cabeza roja.
-  it  Italia: delineatore modulare di curva (módulo cuadrado negro con chevrón blanco); inizio centro abitato blanco
-      con marco negro redondeado; fine centro abitato con barra roja de abajo a la izquierda a arriba a la derecha.
-  ch  Suiza: cartel de población azul con filete y letras blancos (vía principal); paneles de curva blancos con
-      chevrones negros; sin hitos km.
+Styles (SIGN_STYLE in the map's config; default "auto" = that of the country of each point, taken from the OSM
+boundaries, data/osm/boundaries.json):
+  es  Spain: blue TB-1 directional panel with white chevrons; white S-500 with black border; end of town (S-510)
+      with a red stripe from top left to bottom right; white km posts with a red head.
+  it  Italy: delineatore modulare di curva (black square module with a white chevron); white inizio centro abitato
+      with a rounded black frame; fine centro abitato with a red bar from bottom left to top right.
+  ch  Switzerland: blue town sign with white border and letters (main road); white curve panels with
+      black chevrons; no km posts.
 """
 from __future__ import annotations
 
@@ -22,10 +22,10 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 FONT = str(Path(__file__).resolve().parents[1] / "fonts" / "LiberationSans-Bold.ttf")   # SIL OFL 1.1
-AW = 4096                               # ancho del atlas (el alto crece por potencias de 2)...
-ATLAS_MAXH = 8192                       # ...hasta esto (SIGN_ATLAS_MAXH en la config); si no cabe, se reducen las
-ATLAS_HARD = 16384                      # piezas grandes. Tope de DirectX 11: más alto, AC no carga la textura
-SS = 2                                  # superresolución de dibujo
+AW = 4096                               # atlas width (the height grows by powers of 2)...
+ATLAS_MAXH = 8192                       # ...up to this (SIGN_ATLAS_MAXH in the config); if it does not fit, the large
+ATLAS_HARD = 16384                      # pieces are reduced. DirectX 11 limit: any higher and AC does not load the texture
+SS = 2                                  # drawing supersampling
 RED = (200, 20, 30, 255); WHITE = (245, 245, 240, 255); BLACK = (22, 22, 22, 255)
 BLUE = (20, 60, 150, 255); BACK = (150, 152, 150, 255)
 CH_BLUE = (26, 103, 187, 255); IT_RED = (212, 0, 0, 255)
@@ -40,8 +40,8 @@ STYLES = {
 }
 COUNTRY_STYLE = {"ES": "es", "IT": "it", "CH": "ch", "SM": "it", "VA": "it"}
 
-# P-14a (curvas peligrosas, la primera hacia la derecha): contorno de la figura negra del dibujo oficial (dominio
-# público), en fracciones del ancho y del alto del triángulo exterior
+# P-14a (dangerous curves, the first to the right): outline of the black figure of the official drawing (public
+# domain), in fractions of the width and height of the outer triangle
 P14_SHAPE = [(0.5745, 0.3780), (0.5788, 0.3769), (0.5818, 0.3797), (0.6136, 0.4158), (0.6166, 0.4227), (0.6166,
              0.6357), (0.6101, 0.6564), (0.6000, 0.6716), (0.5879, 0.6816), (0.5758, 0.6884), (0.5545, 0.6924),
              (0.5364, 0.6884), (0.4818, 0.6678), (0.4727, 0.6621), (0.4152, 0.6418), (0.4135, 0.8454), (0.4121,
@@ -49,8 +49,8 @@ P14_SHAPE = [(0.5745, 0.3780), (0.5788, 0.3769), (0.5818, 0.3797), (0.6136, 0.41
              (0.3384, 0.5739), (0.3562, 0.5498), (0.3758, 0.5384), (0.4091, 0.5378), (0.5333, 0.5850), (0.5354,
              0.4227), (0.5745, 0.3780)]
 
-# P-13a (curva peligrosa hacia la derecha) y P-1 (intersección con prioridad): contorno de la figura negra de los
-# dibujos oficiales de Wikimedia Commons (Spain_traffic_signal_p13a.svg / _p1.svg, revisión BOE 2025, dominio público)
+# P-13a (dangerous curve to the right) and P-1 (junction with priority): outline of the black figure of the
+# official drawings on Wikimedia Commons (Spain_traffic_signal_p13a.svg / _p1.svg, BOE 2025 revision, public domain)
 P13_SHAPE = [(0.3496, 0.8546), (0.3497, 0.7427), (0.3538, 0.6990), (0.3603, 0.6683), (0.3702, 0.6377), (0.3848,
              0.6047), (0.3993, 0.5795), (0.4207, 0.5504), (0.4402, 0.5294), (0.4668, 0.5066), (0.4895, 0.4916),
              (0.5159, 0.4781), (0.5462, 0.4675), (0.5761, 0.4612), (0.6082, 0.4589), (0.6504, 0.5066), (0.6082,
@@ -61,11 +61,11 @@ P1_SHAPE = [(0.5002, 0.3359), (0.4221, 0.4245), (0.4221, 0.5577), (0.3200, 0.557
             0.6321), (0.4221, 0.8540), (0.5002, 0.7655), (0.5784, 0.8540), (0.5784, 0.6321), (0.6806, 0.6321),
             (0.6806, 0.5577), (0.5784, 0.5577), (0.5784, 0.4245)]
 
-# tamaño real (m): triángulo de 1,35 m (P-, R-1 en carretera con arcén), discos y STOP de 0,9 m
+# real size (m): 1.35 m triangle (P-, R-1 on a road with a hard shoulder), 0.9 m discs and STOP
 TRI_W, DISC_W, KM_W = 1.35, 0.9, 0.40
-TOWN_CAP, TOWN_PITCH, TOWN_VPAD, TOWN_HPAD = 0.16, 0.30, 0.18, 0.24    # m: letra, interlínea y márgenes
-PX_TRI = 512                            # px de ancho de un triángulo en el atlas
-PPM_TOWN = 300                          # px por metro de los carteles de población
+TOWN_CAP, TOWN_PITCH, TOWN_VPAD, TOWN_HPAD = 0.16, 0.30, 0.18, 0.24    # m: letter, line spacing and margins
+PX_TRI = 512                            # px of width of a triangle in the atlas
+PPM_TOWN = 300                          # px per metre of the town signs
 
 
 def _font(sz):
@@ -74,28 +74,28 @@ def _font(sz):
 
 # ------------------------------------------------------------------------------ atlas
 class Atlas:
-    """Celdas con su uv, su tamaño real (m) y su reverso. img se cierra con close().
+    """Cells with their uv, their real size (m) and their back. img is closed with close().
 
-    add() solo guarda las piezas; close() las empaqueta (de la más alta a la más baja, en filas de AW px) en un alto
-    potencia de 2 de como mucho maxh px (DirectX 11 no carga texturas de más de 16384 px por lado: AC dejaba las
-    placas sin textura). Si no caben, las piezas grandes (lado mayor > BIG px: preavisos, flechas, carteles de
-    población y de puerto) se reducen todas por igual, de 0,85 en 0,85, hasta que caben; las pequeñas (señales
-    normales, hitos, reversos) quedan como están. El tamaño en m de cada celda no cambia."""
+    add() only stores the pieces; close() packs them (from the tallest to the shortest, in rows of AW px) into a
+    power-of-2 height of at most maxh px (DirectX 11 does not load textures over 16384 px per side: AC left the
+    plates without texture). If they do not fit, the large pieces (longest side > BIG px: advance signs, arrows, town
+    and pass signs) are all reduced equally, in steps of 0.85, until they fit; the small ones (normal
+    signs, posts, backs) stay as they are. The size in m of each cell does not change."""
 
-    BIG = 256                              # px: piezas que se pueden reducir
+    BIG = 256                              # px: pieces that may be reduced
     MIN_SCALE = 0.2
 
     def __init__(self, maxh=None):
-        self.items = []                    # (clave de celda, img)
+        self.items = []                    # (cell key, img)
         self.cells, self.size, self.back = {}, {}, {}
         self.maxh = min(int(maxh or ATLAS_MAXH), ATLAS_HARD)
         self.H = None
         self.scale = 1.0
-        self.used_h = 0                    # alto ocupado por las piezas (sin la celda del poste)
+        self.used_h = 0                    # height taken by the pieces (without the post cell)
 
     def add(self, key, img, size_m, back):
-        """img (RGBA, ya a su resolución final), size_m = (ancho, alto) en m, back = clave de la silueta del reverso
-        (la primera celda con esa clave la crea, en gris, a partir de su alfa)."""
+        """img (RGBA, already at its final resolution), size_m = (width, height) in m, back = key of the back silhouette
+        (the first cell with that key creates it, in grey, from its alpha)."""
         if key not in self.size:
             self.items.append((key, img))
         self.size[key] = size_m
@@ -104,7 +104,7 @@ class Atlas:
             a = img.getchannel("A")
             s = min(1.0, 160 / max(img.size))
             a = a.resize((max(8, int(img.width * s)), max(8, int(img.height * s))), Image.LANCZOS)
-            a = a.transpose(Image.FLIP_LEFT_RIGHT)            # visto por detrás
+            a = a.transpose(Image.FLIP_LEFT_RIGHT)            # seen from behind
             bimg = Image.new("RGBA", a.size, BACK); bimg.putalpha(a)
             self.items.append((bk, bimg))
         self.back[key] = bk
@@ -114,11 +114,11 @@ class Atlas:
         w, h = img.size
         if s >= 1 or max(w, h) <= cls.BIG:
             return w, h
-        f = max(s, cls.BIG / max(w, h))                     # no por debajo de BIG px de lado mayor
+        f = max(s, cls.BIG / max(w, h))                     # not below BIG px of longest side
         return max(1, int(round(w * f))), max(1, int(round(h * f)))
 
     def _pack(self, s):
-        """{clave: (x0, y0, x1, y1)} y alto usado, en filas de la pieza más alta a la más baja."""
+        """{key: (x0, y0, x1, y1)} and height used, in rows from the tallest piece to the shortest."""
         order = sorted(self.items, key=lambda it: -self._dims(it[1], s)[1])
         cells, x = {}, 0
         y = rowh = 0
@@ -131,7 +131,7 @@ class Atlas:
         return cells, y + rowh + 4
 
     def close(self):
-        post = Image.new("RGBA", (64, 64), BACK)              # gris de chapa para los postes (celda maciza)
+        post = Image.new("RGBA", (64, 64), BACK)              # sheet-metal grey for the posts (solid cell)
         self.items.append(("post", post))
         s = 1.0
         while True:
@@ -140,7 +140,7 @@ class Atlas:
                 break
             s = max(self.MIN_SCALE, s * 0.85)
         if h > self.maxh:
-            print(f"AVISO atlas de señales: {h} px de alto aun reduciendo a {s:.2f}; lo de más abajo queda fuera")
+            print(f"WARNING sign atlas: {h} px high even reducing to {s:.2f}; what is lowest is left out")
         self.scale, self.used_h = s, h
         H = 256
         while H < min(h, self.maxh):
@@ -161,9 +161,9 @@ class Atlas:
         return np.array([x0 / AW, y0 / self.H, x1 / AW, y1 / self.H], float)
 
 
-# ------------------------------------------------------------------------------ geometría
+# ------------------------------------------------------------------------------ geometry
 def _rounded(pts, r, n=12):
-    """Polígono convexo con las esquinas redondeadas (radio r, en las unidades de pts)."""
+    """Convex polygon with rounded corners (radius r, in the units of pts)."""
     pts = np.asarray(pts, float)
     out = []
     for k in range(len(pts)):
@@ -183,11 +183,11 @@ def _rounded(pts, r, n=12):
 
 
 def _inset(pts, b):
-    """Polígono convexo tangencial (triángulo, octógono regular) metido b hacia dentro por todos sus lados."""
+    """Tangential convex polygon (triangle, regular octagon) inset by b on all its sides."""
     pts = np.asarray(pts, float)
     L = np.linalg.norm(np.roll(pts, -1, 0) - pts, axis=1)
     opp = np.array([L[(k + 1) % len(pts)] for k in range(len(pts))])
-    if len(pts) == 3:                                         # incentro de un triángulo
+    if len(pts) == 3:                                         # incentre of a triangle
         c = (pts * opp[:, None]).sum(0) / opp.sum()
     else:
         c = pts.mean(0)
@@ -207,7 +207,7 @@ def _done(im):
 
 
 def _band(d, pts, w, col):
-    """Trazo grueso relleno a lo largo de una polilínea (los trazos anchos de PIL dejan rayas en las curvas)."""
+    """Thick filled stroke along a polyline (PIL's wide strokes leave streaks in the curves)."""
     P = np.asarray(pts, float)
     t = np.gradient(P, axis=0); t /= np.linalg.norm(t, axis=1)[:, None] + 1e-9
     n = np.column_stack([-t[:, 1], t[:, 0]]) * w / 2
@@ -216,7 +216,7 @@ def _band(d, pts, w, col):
 
 
 def _shape(d, shape, W, H, mirror=False, col=BLACK):
-    """Figura de un dibujo oficial (contorno en fracciones del triángulo exterior) sobre un triángulo de _triangle."""
+    """Figure of an official drawing (outline in fractions of the outer triangle) over a triangle from _triangle."""
     P = np.array(shape, float)
     if mirror:
         P[:, 0] = 1 - P[:, 0]
@@ -224,24 +224,24 @@ def _shape(d, shape, W, H, mirror=False, col=BLACK):
 
 
 def _head(d, tip, tg, w, col, head=2.3, length=1.4):
-    """Punta de flecha en tip (dirección tg) para un trazo de grueso w."""
+    """Arrowhead at tip (direction tg) for a stroke of width w."""
     nr = np.array([tg[1], -tg[0]]); hw = w * head / 2
     d.polygon([tuple(tip + tg * w * length), tuple(tip + nr * hw), tuple(tip - nr * hw)], fill=col)
 
 
 def _arrow_arc(d, c, R, a0, a1, w, col, head=2.3):
-    """Arco grueso de a0 a a1 (rad, sentido matemático con y hacia arriba) con punta de flecha al final."""
+    """Thick arc from a0 to a1 (rad, mathematical sense with y up) with an arrowhead at the end."""
     a = np.linspace(a0, a1, 48)
     end, tg = _band(d, [(c[0] + R * np.cos(t), c[1] - R * np.sin(t)) for t in a], w, col)
     _head(d, end, tg, w, col, head)
 
 
-# ------------------------------------------------------------------------------ señales comunes
+# ------------------------------------------------------------------------------ common signs
 def _triangle(inverted=False):
-    """Triángulo P- (o R-1 invertido) con orla roja y esquinas redondeadas: (canvas, draw, geometría)."""
+    """P- triangle (or inverted R-1) with a red border and rounded corners: (canvas, draw, geometry)."""
     W = PX_TRI * SS
     r = 0.06 * W; b = 0.085 * W
-    S = W + 2 * 0.732 * r                     # lado del triángulo de esquinas vivas cuyo redondeado mide W
+    S = W + 2 * 0.732 * r                     # side of the sharp-cornered triangle whose rounded version measures W
     h = 0.866 * S
     H = h - r
     im, d = _canvas(W / SS, H / SS)
@@ -257,32 +257,32 @@ def _triangle(inverted=False):
 
 def draw_common(A):
     W_m = TRI_W
-    # P-13a / P-13b curva peligrosa hacia la derecha / izquierda (dibujo oficial y su espejo)
+    # P-13a / P-13b dangerous curve to the right / left (official drawing and its mirror)
     for key, s in (("curve_r", 1), ("curve_l", -1)):
         im, d, W, H = _triangle()
         _shape(d, P13_SHAPE, W, H, mirror=s < 0)
         A.add(key, _done(im), (W_m, W_m * H / W), "tri")
-    # P-14a / P-14b curvas peligrosas, la primera hacia la derecha / izquierda: el contorno del dibujo oficial
-    # (P14_SHAPE), y su espejo para la de la izquierda
+    # P-14a / P-14b dangerous curves, the first to the right / left: the outline of the official drawing
+    # (P14_SHAPE), and its mirror for the left one
     for key, s in (("curves_r", 1), ("curves_l", -1)):
         im, d, W, H = _triangle()
         _shape(d, P14_SHAPE, W, H, mirror=s < 0)
         A.add(key, _done(im), (W_m, W_m * H / W), "tri")
-    # P-1 intersección con prioridad (dibujo oficial)
+    # P-1 junction with priority (official drawing)
     im, d, W, H = _triangle()
     _shape(d, P1_SHAPE, W, H)
     A.add("cross", _done(im), (W_m, W_m * H / W), "tri")
-    # P-4 intersección con circulación giratoria: tres flechas en círculo (antihorario)
+    # P-4 roundabout junction: three arrows in a circle (anticlockwise)
     im, d, W, H = _triangle()
     c = (W / 2, 0.665 * H); R = 0.15 * W
     for k in range(3):
         a0 = np.radians(100 + 120 * k)
         _arrow_arc(d, c, R, a0, a0 + np.radians(72), 0.065 * W, BLACK)
     A.add("roundabout", _done(im), (W_m, W_m * H / W), "tri")
-    # R-1 ceda el paso
+    # R-1 give way
     im, d, W, H = _triangle(inverted=True)
     A.add("yield", _done(im), (W_m, W_m * H / W), "yield")
-    # R-2 STOP: octógono rojo, filete blanco y letras de 1/3 del alto (estrechadas como las oficiales)
+    # R-2 STOP: red octagon, white border and letters 1/3 of the height (narrowed like the official ones)
     D = PX_TRI * SS
     im, d = _canvas(D / SS, D / SS)
     c = np.array([D / 2, D / 2]); ang = np.radians(22.5 + 45 * np.arange(8))
@@ -294,7 +294,7 @@ def draw_common(A):
     t = t.crop(t.getbbox()).resize((int(0.80 * D), int(0.335 * D)), Image.LANCZOS)
     im.paste(Image.new("RGBA", t.size, WHITE), (int(c[0] - t.width / 2), int(c[1] - t.height / 2)), t)
     A.add("stop", _done(im), (DISC_W, DISC_W), "oct")
-    # R-402 intersección de sentido giratorio obligatorio: disco azul con filete y tres flechas blancas
+    # R-402 mandatory roundabout: blue disc with border and three white arrows
     im, d = _canvas(D / SS, D / SS)
     d.ellipse([0, 0, D - 1, D - 1], fill=WHITE)
     d.ellipse([0.035 * D, 0.035 * D, 0.965 * D, 0.965 * D], fill=BLUE)
@@ -304,12 +304,12 @@ def draw_common(A):
     A.add("round_ahead", _done(im), (DISC_W, DISC_W), "disc")
 
 
-# ------------------------------------------------------------------------------ piezas por estilo
+# ------------------------------------------------------------------------------ pieces by style
 def draw_chevrons(A, style):
     cs = STYLES[style]["chev"]
     w_m, h_m = cs["size"]
     for key, sgn in (("chev_l", -1), ("chev_r", 1)):
-        if cs["kind"] == "module":                 # Italia: módulo cuadrado con un chevrón de lado a lado
+        if cs["kind"] == "module":                 # Italy: square module with a chevron from side to side
             S = 320 * SS
             im, d = _canvas(S / SS, S / SS)
             d.rectangle([0, 0, S, S], fill=cs["bg"])
@@ -317,7 +317,7 @@ def draw_chevrons(A, style):
             if sgn < 0:
                 P[:, 0] = S - P[:, 0]
             d.polygon([tuple(p) for p in P], fill=cs["fg"])
-        else:                                      # panel 2:1 con tres chevrones
+        else:                                      # 2:1 panel with three chevrons
             Wp, Hp = 480 * SS, 240 * SS
             im, d = _canvas(Wp / SS, Hp / SS)
             d.rectangle([0, 0, Wp, Hp], fill=cs["bg"])
@@ -325,7 +325,7 @@ def draw_chevrons(A, style):
                 d.rectangle([0, 0, Wp - 1, Hp - 1], outline=cs["outline"], width=int(0.02 * Hp))
             for k in range(3):
                 cx = Wp * (0.19 + 0.31 * k)
-                a, t_ = 0.11 * Wp, 0.085 * Wp     # flecha del chevrón y grueso
+                a, t_ = 0.11 * Wp, 0.085 * Wp     # chevron arrow and thickness
                 pts = [(cx - sgn * a / 2, Hp * 0.12), (cx + sgn * a / 2, Hp * 0.5), (cx - sgn * a / 2, Hp * 0.88),
                        (cx - sgn * a / 2 + sgn * t_, Hp * 0.88), (cx + sgn * a / 2 + sgn * t_, Hp * 0.5),
                        (cx - sgn * a / 2 + sgn * t_, Hp * 0.12)]
@@ -334,12 +334,12 @@ def draw_chevrons(A, style):
 
 
 def draw_town(A, style, name, end=False):
-    """S-500 / S-510 (o el equivalente del estilo): nombre en una o dos líneas ("A / B"), orla y, al final de la
-    población, la barra roja en diagonal."""
+    """S-500 / S-510 (or the style's equivalent): name in one or two lines ("A / B"), border and, at the end of the
+    town, the diagonal red bar."""
     ts = STYLES[style]["town"]
     lines = name.split(" / ") if " / " in name else [name]
     k = PPM_TOWN * SS
-    f = _font(TOWN_CAP * k / 0.716)                 # altura de mayúscula de Arial Bold = 0,716 em
+    f = _font(TOWN_CAP * k / 0.716)                 # cap height of Arial Bold = 0.716 em
     probe = ImageDraw.Draw(Image.new("L", (8, 8)))
     tw = max(probe.textlength(l, font=f) for l in lines)
     H = (2 * TOWN_VPAD + TOWN_CAP + (len(lines) - 1) * TOWN_PITCH) * k
@@ -360,13 +360,13 @@ def draw_town(A, style, name, end=False):
     A.add(key, _done(im), (W / k, H / k), f"town_{style}")
 
 
-PASS_STYLE = {"es": dict(bg=(138, 60, 12, 255), fg=WHITE, icon=False, wrap=20, ele=1.0),   # S-500 en marrón
+PASS_STYLE = {"es": dict(bg=(138, 60, 12, 255), fg=WHITE, icon=False, wrap=20, ele=1.0),   # S-500 in brown
               "it": dict(bg=(120, 66, 32, 255), fg=WHITE, icon=True, wrap=0, ele=0.85),
               "ch": dict(bg=CH_BLUE, fg=WHITE, icon=True, wrap=0, ele=0.85)}
 
 
 def _wrap2(name, n):
-    """Nombre de más de n letras en dos líneas, cortado en el espacio más cercano a la mitad."""
+    """Name of more than n letters in two lines, cut at the space nearest to the middle."""
     if not n or len(name) <= n or " " not in name:
         return [name]
     cuts = [i for i, c in enumerate(name) if c == " "]
@@ -375,17 +375,17 @@ def _wrap2(name, n):
 
 
 def pass_ele(style, e):
-    """Altitud como se escribe en cada país: 1.773 m / 616 m s.l.m. / 2469 m."""
+    """Altitude as written in each country: 1.773 m / 616 m s.l.m. / 2469 m."""
     if style == "es":
         return f"{e:,}".replace(",", ".") + " m"
     return f"{e} m s.l.m." if style == "it" else f"{e} m"
 
 
 def draw_pass(A, style, name, ele):
-    """Cartel de puerto de montaña: nombre en una o dos líneas («A / B», o partido si es largo), y debajo la altitud
-    (con un pictograma de montaña donde el estilo lo lleva), letra y orla blancas sobre el fondo del país
-    (PASS_STYLE). España: el S-500 (mismas medidas, orla y letra que draw_town) en marrón con letra blanca, como
-    los de puentes, ríos y ferrocarriles («Puente de la Constitución de 1812 / 3.095 m»)."""
+    """Mountain pass sign: name in one or two lines ("A / B", or split if long), and below it the altitude
+    (with a mountain pictogram where the style has one), white letters and border on the country's background
+    (PASS_STYLE). Spain: the S-500 (same sizes, border and letters as draw_town) in brown with white letters, like
+    those of bridges, rivers and railways ("Puente de la Constitución de 1812 / 3.095 m")."""
     ps = PASS_STYLE[style]
     lines = name.split(" / ") if " / " in name else _wrap2(name, ps["wrap"])
     k = PPM_TOWN * SS
@@ -393,7 +393,7 @@ def draw_pass(A, style, name, ele):
     fe = _font(TOWN_CAP * ps["ele"] * k / 0.716)
     probe = ImageDraw.Draw(Image.new("L", (8, 8)))
     et = pass_ele(style, ele)
-    icon = 0.30 * k if ps["icon"] else -0.08 * k      # ancho del pictograma (sin él, -hueco)
+    icon = 0.30 * k if ps["icon"] else -0.08 * k      # pictogram width (without it, -gap)
     tw = max(max(probe.textlength(l, font=f) for l in lines), probe.textlength(et, font=fe) + icon + 0.08 * k)
     H = (2 * TOWN_VPAD + TOWN_CAP + len(lines) * TOWN_PITCH) * k
     W = max(tw + 2 * TOWN_HPAD * k, H * 1.4)
@@ -407,7 +407,7 @@ def draw_pass(A, style, name, ele):
     y = (TOWN_VPAD + TOWN_CAP / 2 + len(lines) * TOWN_PITCH) * k
     ew = probe.textlength(et, font=fe)
     x0 = W / 2 - (icon + 0.08 * k + ew) / 2
-    hh = TOWN_CAP * 1.1 * k                           # dos picos, el de la izquierda más alto
+    hh = TOWN_CAP * 1.1 * k                           # two peaks, the left one higher
     yb = y + hh / 2
     if ps["icon"]:
         d.polygon([(x0, yb), (x0 + icon * 0.42, yb - hh), (x0 + icon * 0.62, yb - hh * 0.55),
@@ -417,7 +417,7 @@ def draw_pass(A, style, name, ele):
 
 
 def draw_km(A, style, ref, km):
-    """Hito kilométrico: placa blanca con cabeza roja, carretera y número."""
+    """Kilometre post: white plate with a red head, road and number."""
     Wp, Hp = 160 * SS, 290 * SS
     im, d = _canvas(Wp / SS, Hp / SS)
     rr = 0.33 * Wp
@@ -433,12 +433,12 @@ def draw_km(A, style, ref, km):
     A.add(f"km:{style}:{ref}:{km}", _done(im), (KM_W, KM_W * Hp / Wp), "km")
 
 
-ADV_W = TRI_W                           # m: velocidad aconsejada (S-7), del ancho del triángulo: se apila bajo él
-LEN_W, LEN_H = 0.90, 0.30               # m: panel complementario de longitud (S-860)
+ADV_W = TRI_W                           # m: advisory speed (S-7), the width of the triangle: stacked under it
+LEN_W, LEN_H = 0.90, 0.30               # m: complementary length panel (S-860)
 
 
 def draw_advise(A, v):
-    """S-7 velocidad máxima aconsejada: cuadrado azul con filete y número blancos."""
+    """S-7 maximum advisory speed: blue square with white border and number."""
     S = 300 * SS
     im, d = _canvas(S / SS, S / SS)
     d.rounded_rectangle([0, 0, S - 1, S - 1], radius=0.06 * S, fill=WHITE)
@@ -449,7 +449,7 @@ def draw_advise(A, v):
 
 
 def draw_length(A, text):
-    """Panel complementario de longitud (S-860): blanco con orla negra y «1,5 km»."""
+    """Complementary length panel (S-860): white with a black border and "1,5 km"."""
     Wp, Hp = int(LEN_W * 400) * SS, int(LEN_H * 400) * SS
     im, d = _canvas(Wp / SS, Hp / SS)
     d.rounded_rectangle([0, 0, Wp - 1, Hp - 1], radius=0.08 * Hp, fill=WHITE)
@@ -459,28 +459,28 @@ def draw_length(A, text):
     A.add(f"len:{text}", _done(im), (LEN_W, LEN_H), "len")
 
 
-# ------------------------------------------------------------------------------ carteles de dirección
-# Fondo y letra por estilo: España, blanco con letra negra (carretera convencional); Italia, azul (extraurbana);
-# Suiza, azul (vía principal). Las piezas se dibujan a partir de SPECS[clave] (los rellena direction_signs.py).
+# ------------------------------------------------------------------------------ direction signs
+# Background and letters by style: Spain, white with black letters (conventional road); Italy, blue (extraurban);
+# Switzerland, blue (main road). The pieces are drawn from SPECS[key] (filled in by direction_signs.py).
 DIR_STYLE = {"es": dict(bg=WHITE, fg=BLACK), "it": dict(bg=(0, 84, 150, 255), fg=WHITE),
              "ch": dict(bg=CH_BLUE, fg=WHITE)}
 SPECS = {}
-PPM_DIR = 300                            # px por metro de los carteles de dirección
-PRE_CAP = 0.17                           # m: altura de mayúscula del preaviso (se lee desde lejos; antes 0,09)
-ARR_CAP = 0.17                           # m: lo mismo en las flechas (antes 0,10)
-PRE_LW, PRE_LB, PRE_STEM, PRE_RR = 0.14, 0.70, 0.60, 0.28   # m: grueso de las flechas, rama, tallo y radio de la glorieta
+PPM_DIR = 300                            # px per metre of the direction signs
+PRE_CAP = 0.17                           # m: cap height of the advance sign (read from afar; formerly 0.09)
+ARR_CAP = 0.17                           # m: the same on the arrows (formerly 0.10)
+PRE_LW, PRE_LB, PRE_STEM, PRE_RR = 0.14, 0.70, 0.60, 0.28   # m: arrow width, branch, stem and roundabout radius
 ORANGE = (240, 130, 20, 255); GREEN = (0, 120, 70, 255); YELLOW = (250, 200, 0, 255)
 
 
 def is_code(ref):
-    """¿Es la referencia un código de carretera (M-501, SP25, N-403, AV-P-703) y no un nombre?"""
+    """Is the reference a road code (M-501, SP25, N-403, AV-P-703) and not a name?"""
     import re
     return bool(ref) and bool(re.match(r"^[A-Z]{1,4}(-[A-Z]{1,3})?[- ]?\d", ref))
 
 
 def _ref_colors(style, ref, cls):
-    """(fondo, letra) de la cajita del código de vía: en España por red (estatal roja, autonómica naranja / verde /
-    amarilla según el nivel, autovía azul); en Italia y Suiza, azul con letra blanca."""
+    """(background, letters) of the road code box: in Spain by network (state red, regional orange / green /
+    yellow by level, motorway blue); in Italy and Switzerland, blue with white letters."""
     if style != "es":
         return (0, 84, 150, 255) if style == "it" else CH_BLUE, WHITE
     if ref.startswith(("A-", "AP-")):
@@ -491,7 +491,7 @@ def _ref_colors(style, ref, cls):
 
 
 def _ref_box(d, x, yc, ref, colors, cap, k, style):
-    """Cajita con el código de vía con el borde izquierdo en x y centrada en yc (px); devuelve su ancho."""
+    """Box with the road code, left edge at x and centred on yc (px); returns its width."""
     f = _font(cap * k / 0.716)
     tw = probe_len(ref, f)
     w, h = tw + 0.6 * cap * k, 1.7 * cap * k
@@ -503,10 +503,10 @@ def _ref_box(d, x, yc, ref, colors, cap, k, style):
 
 
 def draw_arrow(A, key, sp):
-    """Flecha de dirección: placa en punta hacia el lado del giro con los destinos y sus km (y el código de la vía)."""
+    """Direction arrow: plate pointing to the side of the turn with the destinations and their km (and the road code)."""
     ds = DIR_STYLE[sp["style"]]
     cap = ARR_CAP
-    pitch, pad, sep = 2.0 * cap, 0.7 * cap, 0.6 * cap      # interlínea, margen, hueco
+    pitch, pad, sep = 2.0 * cap, 0.7 * cap, 0.6 * cap      # line spacing, margin, gap
     k = PPM_DIR * SS
     f = _font(cap * k / 0.716)
     lines = sp["lines"]
@@ -528,7 +528,7 @@ def draw_arrow(A, key, sp):
     c = inner.mean(0)
     d.polygon([tuple(c + (p_ - c) * np.array([1 - 0.05 * Hp / (Wp / 2), 1 - 0.10])) for p_ in inner],
               fill=ds["bg"] if sp["style"] == "es" else ds["bg"])
-    if sp["style"] != "es":                       # filete blanco
+    if sp["style"] != "es":                       # white border
         d.line([tuple(p_) for p_ in (c + (inner - c) * np.array([1 - 0.05 * Hp / (Wp / 2), 1 - 0.10]))] +
                [tuple(c + (inner[0] - c) * np.array([1 - 0.05 * Hp / (Wp / 2), 1 - 0.10]))],
                fill=WHITE, width=max(1, int(0.012 * k)))
@@ -544,16 +544,16 @@ def draw_arrow(A, key, sp):
 
 
 def draw_preavis(A, key, sp):
-    """Preaviso de cruce: esquema del cruce (o de la glorieta) visto desde la vía por la que se llega, con flechas
-    hacia cada rama en su ángulo real y, junto a cada una, su código y sus destinos."""
+    """Junction advance sign: diagram of the junction (or roundabout) seen from the road one arrives by, with arrows
+    to each branch at its real angle and, next to each one, its code and its destinations."""
     ds = DIR_STYLE[sp["style"]]
     cap, pitch, lw = PRE_CAP, PRE_CAP * 1.75, PRE_LW
     Lb, stem, Rr = PRE_LB, PRE_STEM, PRE_RR
-    gap = 0.6 * cap                               # flecha - etiqueta
+    gap = 0.6 * cap                               # arrow - label
     k = PPM_DIR * SS
     f = _font(cap * k / 0.716)
     r0 = Rr if sp.get("ring") else 0.0
-    items = []                                    # (extremo, caja de la etiqueta x0, y0, x1, y1, rama)
+    items = []                                    # (end, label box x0, y0, x1, y1, branch)
     boxes = [(-lw, -stem - r0, lw, 0.0)]
     for b in sp["branches"]:
         th = np.radians(b["th"])
@@ -576,7 +576,7 @@ def draw_preavis(A, key, sp):
     x1, y1 = B[:, 2].max() + pad, B[:, 3].max() + pad
     W, H = x1 - x0, y1 - y0
     im, d = _canvas(W * PPM_DIR, H * PPM_DIR)
-    P = lambda q: ((q[0] - x0) * k, (y1 - q[1]) * k)            # m (y arriba) -> px
+    P = lambda q: ((q[0] - x0) * k, (y1 - q[1]) * k)            # m (y up) -> px
     if sp["style"] == "es":
         d.rounded_rectangle([0, 0, W * k - 1, H * k - 1], radius=0.04 * k, fill=ds["fg"])
         m = 0.025 * k
@@ -615,8 +615,8 @@ def probe_len(text, font):
 
 
 def draw_atlas(keys, maxh=None):
-    """Atlas con las señales comunes y las piezas de estilo que piden las claves (town:es:Nombre,
-    townend:it:Nombre, km:es:REF:N, chev_l:ch...)."""
+    """Atlas with the common signs and the style pieces asked for by the keys (town:es:Name,
+    townend:it:Name, km:es:REF:N, chev_l:ch...)."""
     A = Atlas(maxh)
     draw_common(A)
     chev = sorted({k.split(":")[1] for k in keys if k.startswith("chev_")})
@@ -645,7 +645,7 @@ def draw_atlas(keys, maxh=None):
     return A.close()
 
 
-if __name__ == "__main__":                      # muestrario de todos los estilos en out/senales_atlas.png
+if __name__ == "__main__":                      # sample of all the styles in out/signs_atlas.png
     import sys
     sys.argv += [] if "--map" in sys.argv else ["--map", "banco_pruebas"]
     import mapcfg as M
@@ -658,7 +658,7 @@ if __name__ == "__main__":                      # muestrario de todos los estilo
     keys |= {"adv:30", "adv:40", "adv:60", "len:1,5", "len:3"}
     keys |= {"pass:es:Puerto del Collado Alto|1773", "pass:es:Puerto de Peñarrubia / Harrigorriko mendatea|1100",
              "pass:it:Valico di Monte Verde|616", "pass:ch:Col du Mont Clair|2469"}
-    for st in STYLES:                              # muestras de carteles de dirección
+    for st in STYLES:                              # direction sign samples
         SPECS[f"arr:{st}:R"] = ("arrow", dict(style=st, side="R", ref="M-123" if st == "es" else "SP25", cls="primary",
                                              lines=[("Fuentesauce", 12), ("Ciudad del Valle", 45)]))
         SPECS[f"arr:{st}:L"] = ("arrow", dict(style=st, side="L", ref="Belvedere", lines=[("Poggiorosso", 3)]))

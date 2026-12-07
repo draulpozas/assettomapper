@@ -1,7 +1,7 @@
-"""F4 · Señalización vertical: peligro por curva, intersección, STOP / ceda el paso, entrada a población e
-hitos kilométricos. Atlas dibujado con PIL; colocación a partir de los trazos resueltos de build_track.
+"""Vertical signage: curve danger, junction, STOP / give way, town entry and
+kilometre posts. Atlas drawn with PIL; placement from build_track's solved strokes.
 
-En España se circula por la derecha: el sentido +s lleva las señales a su derecha (-left) mirando hacia -t.
+Traffic drives on the right: direction +s has its signs on its right (-left) facing -t.
 """
 from __future__ import annotations
 
@@ -18,36 +18,36 @@ import sign_art as art
 
 ROOT = Path(__file__).resolve().parents[1]
 OSM = _M.OSM
-ADVANCE = {"primary": 150.0, "secondary": 100.0, "tertiary": 80.0}   # m: preaviso mínimo por clase de vía
+ADVANCE = {"primary": 150.0, "secondary": 100.0, "tertiary": 80.0}   # m: minimum advance distance by road class
 
-# curvas peligrosas: perfil de velocidades legales (ver curves())
-VMAX = {"es": 90.0, "it": 90.0, "ch": 80.0}       # km/h: máxima legal en carretera convencional por estilo de país
-VMAX_TOWN = 50.0                                  # km/h: en una travesía (polígonos residenciales de un pueblo)
-CURVE_RMAX = 250.0          # m: tramo con radio menor que esto = curva (si gira al menos CURVE_DEFL)
-CURVE_DEFL = 20.0           # grados de giro mínimo de una curva
-CURVE_SMOOTH = 4.5          # muestras (2 m) de suavizado extra de la curvatura (≈ 10 m con el de build_track)
-MU = 0.20                   # rozamiento + peralte: v_curva = √(g·R·μ) ≈ 5·√R km/h (30 m → 28; 100 m → 50)
-ACC, DEC, T_REACT = 0.8, 2.5, 2.0    # m/s² al salir de una curva, m/s² frenando, s de reacción
-DV_SIGN = 20.0              # km/h: llegada − curva a partir de la que va señal de curva
-DV_HIDDEN = 10.0            # km/h: lo mismo si la curva no se ve desde donde hay que empezar a frenar
-HIDDEN_EXTRA = 50.0         # m: preaviso de más para una curva escondida (cambio de rasante, ladera)
-DV_SERIES = 15.0            # km/h: una curva cuenta en una sucesión si es así de lenta respecto a la llegada al tramo
-SERIES_GAP = 500.0          # m entre curvas de una sucesión
-SERIES_MIN = 3              # curvas mínimas de una sucesión
-DV_SERIES_SINGLE = 10.0     # km/h: dentro de una sucesión, P-13 solo si la curva es así de más lenta que la mediana
-SERIES_REPEAT = 5000.0      # m: se repite la señal de sucesión (con lo que queda) en las muy largas
-ADVISE_MAX = 60.0           # km/h: velocidad aconsejada (S-7) bajo la señal de curva si la curva es más lenta
-CURVE_ADV_MIN = 60.0        # m: preaviso mínimo de una señal de curva (40 en travesía); si no, la distancia de frenado
+# dangerous curves: legal speed profile (see curves())
+VMAX = {"es": 90.0, "it": 90.0, "ch": 80.0}       # km/h: legal maximum on a conventional road by country style
+VMAX_TOWN = 50.0                                  # km/h: in a through-town stretch (a town's residential polygons)
+CURVE_RMAX = 250.0          # m: stretch with a radius below this = curve (if it turns at least CURVE_DEFL)
+CURVE_DEFL = 20.0           # minimum turn of a curve in degrees
+CURVE_SMOOTH = 4.5          # samples (2 m) of extra curvature smoothing (≈ 10 m with build_track's)
+MU = 0.20                   # friction + superelevation: v_curve = √(g·R·μ) ≈ 5·√R km/h (30 m → 28; 100 m → 50)
+ACC, DEC, T_REACT = 0.8, 2.5, 2.0    # m/s² leaving a curve, m/s² braking, s of reaction
+DV_SIGN = 20.0              # km/h: arrival − curve from which a curve sign goes
+DV_HIDDEN = 10.0            # km/h: the same if the curve cannot be seen from where braking must start
+HIDDEN_EXTRA = 50.0         # m: extra advance distance for a hidden curve (crest, hillside)
+DV_SERIES = 15.0            # km/h: a curve counts in a series if it is this much slower than the arrival at the stretch
+SERIES_GAP = 500.0          # m between curves of a series
+SERIES_MIN = 3              # minimum curves of a series
+DV_SERIES_SINGLE = 10.0     # km/h: inside a series, P-13 only if the curve is this much slower than the median
+SERIES_REPEAT = 5000.0      # m: the series sign is repeated (with what remains) on very long ones
+ADVISE_MAX = 60.0           # km/h: advisory speed (S-7) under the curve sign if the curve is slower
+CURVE_ADV_MIN = 60.0        # m: minimum advance distance of a curve sign (40 in towns); otherwise the braking distance
 
 
-# ------------------------------------------------------------------------------ estilo por país
+# ------------------------------------------------------------------------------ style per country
 _ZONES = None
 
 
 def style_at(xy):
-    """Estilo de señales (sign_art.STYLES) de cada punto (locales). SIGN_STYLE de la config lo fija para todo el mapa;
-    "auto" (por defecto) usa el país del límite de nivel 4 de OSM que contiene el punto (ISO3166-2 "ES-MD" -> es),
-    y donde no hay límite, el del primer punto con país (o "es")."""
+    """Sign style (sign_art.STYLES) of each point (local). The config's SIGN_STYLE fixes it for the whole map;
+    "auto" (default) uses the country of the OSM level 4 boundary containing the point (ISO3166-2 "ES-MD" -> es),
+    and where there is no boundary, that of the first point with a country (or "es")."""
     global _ZONES
     xy = np.atleast_2d(np.asarray(xy, float))
     forced = getattr(_M.C, "SIGN_STYLE", "auto")
@@ -74,13 +74,13 @@ def style_at(xy):
 
 
 def draw_atlas(keys):
-    """Atlas de las señales (sign_art.py) con las piezas de estilo que piden las claves."""
+    """Sign atlas (sign_art.py) with the style pieces asked for by the keys."""
     return art.draw_atlas(set(keys), getattr(_M.C, "SIGN_ATLAS_MAXH", None))
 
 
-# ------------------------------------------------------------------------------ colocación
+# ------------------------------------------------------------------------------ placement
 def towns():
-    """(nombre, x, y) de los pueblos y aldeas y polígonos landuse=residential (para el inicio del casco)."""
+    """(name, x, y) of the towns and hamlets and landuse=residential polygons (for the start of the town)."""
     tr = _M.to_utm()
     net = _M.network()
     win = net["window"]
@@ -96,8 +96,8 @@ def towns():
     return places, res
 
 
-TOWN_GAP = 500.0     # m: hueco entre polígonos residenciales del mismo pueblo que no corta la travesía
-TOWN_MIN = 100.0     # m: travesía más corta que esto, sin carteles (un polígono que la vía solo roza)
+TOWN_GAP = 500.0     # m: gap between residential polygons of the same town that does not break the through-town stretch
+TOWN_MIN = 100.0     # m: through-town stretch shorter than this, no signs (a polygon the road only brushes)
 
 
 def _runs(lab):
@@ -106,14 +106,14 @@ def _runs(lab):
 
 
 def _town_labels(lab, s, gap=None, min_len=None):
-    """Nombre del pueblo por muestra de una vía, limpio (en sitio): los huecos de menos de gap m entre zonas
-    urbanas se rellenan; en un tramo urbano seguido con varios nombres, si alguno vuelve a salir (polígonos de dos
-    pueblos vecinos intercalados) todo el tramo lleva el nombre que más ocupa; si no (A y luego B), los trozos de
-    menos de min_len m pasan al vecino."""
+    """Name of the town per sample of a road, cleaned (in place): gaps of less than gap m between urban areas
+    are filled; in a continuous urban stretch with several names, if one appears again (polygons of two
+    neighbouring towns interleaved) the whole stretch takes the name that covers most; if not (A then B), the pieces
+    shorter than min_len m go to the neighbour."""
     gap = TOWN_GAP if gap is None else gap
     min_len = TOWN_MIN if min_len is None else min_len
     rs = _runs(lab)
-    for k in range(1, len(rs) - 1):                       # huecos cortos: el nombre de antes (luego se reparte)
+    for k in range(1, len(rs) - 1):                       # short gaps: the name before (shared out later)
         a, b = rs[k]
         if lab[a] == "" and lab[rs[k - 1][0]] and lab[rs[k + 1][0]] and s[b + 1] - s[a - 1] < gap:
             lab[a:b + 1] = lab[rs[k - 1][0]] if lab[rs[k - 1][0]] == lab[rs[k + 1][0]] else "*"
@@ -122,12 +122,12 @@ def _town_labels(lab, s, gap=None, min_len=None):
         if not urb[a]:
             continue
         seg = lab[a:b + 1]
-        for j in range(1, len(seg)):                      # huecos entre nombres distintos: al de antes
+        for j in range(1, len(seg)):                      # gaps between different names: to the one before
             if seg[j] == "*":
                 seg[j] = seg[j - 1]
         blocks = [[seg[x], x, y] for x, y in _runs(seg)]
         names = [n for n, _, _ in blocks]
-        if len(set(names)) < len(names):                  # un nombre vuelve: el que más ocupa
+        if len(set(names)) < len(names):                  # a name comes back: the one that covers most
             tot = {}
             for n, x, y in blocks:
                 tot[n] = tot.get(n, 0) + s[a + y] - s[a + x]
@@ -146,8 +146,8 @@ def _town_labels(lab, s, gap=None, min_len=None):
 
 
 def _town_rows(strokes):
-    """{id(trazo): nombre del pueblo por muestra ("" fuera)}: polígonos residenciales con el place más cercano
-    (< 900 m), limpios con _town_labels."""
+    """{id(stroke): town name per sample ("" outside)}: residential polygons with the nearest place
+    (< 900 m), cleaned with _town_labels."""
     from matplotlib.path import Path as MPath
     places, res = towns()
     named = []
@@ -172,12 +172,12 @@ def _town_rows(strokes):
     return out
 
 
-# ------------------------------------------------------------------------------ curvas peligrosas
+# ------------------------------------------------------------------------------ dangerous curves
 def curves(st):
-    """Curvas de una vía: lista de dict(a, b, R, turn, ring) (muestras de inicio y fin en +s, radio mínimo en m, +1
-    izquierda / -1 derecha en +s, ring = paso por rotonda). Una curva es un tramo seguido con R < CURVE_RMAX que gira
-    al menos CURVE_DEFL grados (curvatura suavizada ~10 m: un vértice anguloso de OSM no es una curva); las de un
-    mismo sentido a menos de 20 m son una sola."""
+    """Curves of a road: list of dict(a, b, R, turn, ring) (start and end samples in +s, minimum radius in m, +1
+    left / -1 right in +s, ring = through a roundabout). A curve is a continuous stretch with R < CURVE_RMAX that turns
+    at least CURVE_DEFL degrees (curvature smoothed ~10 m: an angular OSM vertex is not a curve); those turning the
+    same way within 20 m are a single one."""
     k = gaussian_filter1d(st.k, CURVE_SMOOTH)
     m = (np.abs(k) > 1.0 / CURVE_RMAX) & st.keep
     lab = np.where(m, np.sign(k), 0)
@@ -200,19 +200,19 @@ def curves(st):
 
 
 def v_curve(R):
-    """km/h a los que se toma una curva de radio R con rozamiento + peralte MU."""
+    """km/h at which a curve of radius R is taken with friction + superelevation MU."""
     return 3.6 * np.sqrt(9.81 * R * MU)
 
 
 def brake_dist(va, vc):
-    """m para pasar de va a vc km/h: reacción T_REACT más frenada a DEC."""
+    """m to go from va to vc km/h: reaction T_REACT plus braking at DEC."""
     va, vc = va / 3.6, vc / 3.6
     return va * T_REACT + max(0.0, va * va - vc * vc) / (2 * DEC)
 
 
 def _hidden(st, tz, je, dr, d):
-    """¿No se ve el principio de la curva (je) desde d m antes, a 1,1 m de altura sobre el carril (cambio de rasante,
-    ladera)? El objeto, a 0,5 m sobre el carril."""
+    """Is the start of the curve (je) not visible from d m before, at 1.1 m above the lane (crest,
+    hillside)? The object, at 0.5 m above the lane."""
     if tz is None:
         return False
     i0 = int(np.clip(np.searchsorted(st.s, st.s[je] - dr * d), 0, len(st.xy) - 1))
@@ -233,18 +233,18 @@ def _len_text(m):
 
 
 def curve_signs(st, strokes, find_main, town, tz, stats):
-    """Señales de curva de una vía, por sentido. Perfil de velocidades legales: velocidad de llegada a una curva =
-    la que se alcanza acelerando a ACC desde la curva anterior (o desde el extremo de la vía: 30 km/h si llega a un
-    cruce como secundaria), con tope en la máxima legal (VMAX del país, VMAX_TOWN en travesía); velocidad de la curva
-    = v_curve(R). Sucesión (curves_r / curves_l, P-14): desde una curva SERIES_MIN o más seguidas a menos de
-    SERIES_GAP m entre sí, todas al menos DV_SERIES más lentas que la llegada al tramo (no a cada una) y alguna DV_SIGN;
-    la señal va antes de la primera, del lado de la primera, con panel de la longitud del tramo (len:1,5) y se repite
-    cada SERIES_REPEAT m. Curva suelta (P-13) donde llegada − curva >= DV_SIGN (DV_HIDDEN si no se ve desde donde hay
-    que frenar; una curva escondida lleva la señal HIDDEN_EXTRA m antes); dentro de una sucesión, con la llegada desde la curva anterior
-    y solo si además es DV_SERIES_SINGLE más lenta que la mediana de las del grupo (una sucesión de horquillas no
-    lleva una P-13 en cada una). Con
-    velocidad aconsejada (adv:N, S-7) si la curva es de ADVISE_MAX o menos. Preaviso: brake_dist, con CURVE_ADV_MIN
-    de mínimo (40 m en travesía; antes ADVANCE de la clase, 150 m en una primary, y quedaban lejos) y 250 de máximo."""
+    """Curve signs of a road, per direction. Legal speed profile: arrival speed at a curve =
+    the one reached accelerating at ACC from the previous curve (or from the end of the road: 30 km/h if it arrives at a
+    junction as the secondary road), capped at the legal maximum (the country's VMAX, VMAX_TOWN in towns); curve speed
+    = v_curve(R). Series (curves_r / curves_l, P-14): from SERIES_MIN or more consecutive curves less than
+    SERIES_GAP m apart, all at least DV_SERIES slower than the arrival at the stretch (not at each one) and some DV_SIGN;
+    the sign goes before the first, on the side of the first, with a panel giving the length of the stretch (len:1,5),
+    and is repeated every SERIES_REPEAT m. Single curve (P-13) where arrival − curve >= DV_SIGN (DV_HIDDEN if it cannot
+    be seen from where braking must start; a hidden curve gets its sign HIDDEN_EXTRA m earlier); inside a series, with
+    the arrival from the previous curve and only if it is also DV_SERIES_SINGLE slower than the median of the group (a
+    series of hairpins does not get a P-13 on each one). With advisory speed (adv:N, S-7) if the curve is ADVISE_MAX or
+    less. Advance distance: brake_dist, with CURVE_ADV_MIN as minimum (40 m in towns; formerly the class's ADVANCE,
+    150 m on a primary, and they ended up far away) and 250 as maximum."""
     cs = curves(st)
     if not cs:
         return []
@@ -260,7 +260,7 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
         seq = cs if dr == 1 else cs[::-1]
         ent = [c["a"] if dr == 1 else c["b"] for c in seq]
         ext = [c["b"] if dr == 1 else c["a"] for c in seq]
-        # arranque: extremo de la vía por el que se llega
+        # start: end of the road one arrives by
         e0 = 0 if dr == 1 else n - 1
         end = st.ends[0 if dr == 1 else 1]
         v0 = 30.0 if isinstance(end, int) and find_main(st, strokes, st.xy[e0]) is not None else vmax(e0)
@@ -289,7 +289,7 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
             if seq[k]["ring"]:
                 return
             if v_typ is not None and vc[k] > v_typ - DV_SERIES_SINGLE:
-                return                                    # en una sucesión, solo las más lentas que el resto
+                return                                    # in a series, only those slower than the rest
             dv = v_from - vc[k]
             hid = DV_HIDDEN <= dv and _hidden(st, tz, ent[k], dr, brake_dist(v_from, vc[k]))
             if dv < DV_SIGN and not hid:
@@ -322,7 +322,7 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
                         stats["series"] += 1
                         rep, first = st.s[ent[m]], False
                     else:
-                        single(m, va[m], v_typ)   # dentro: llegada desde la anterior y más lenta que el grupo
+                        single(m, va[m], v_typ)   # inside: arrival from the previous one and slower than the group
                 k = j
             else:
                 single(k, va[k])
@@ -331,23 +331,23 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
 
 
 def place(strokes, find_main, tz=None):
-    """Lista de señales: dict(kind, key, stroke, i, dir[, sub]) con i índice de muestra, dir = +1 / -1 (sentido) y sub
-    = claves de los paneles complementarios bajo la placa (adv:40, len:1,5). Las claves de las piezas que dependen
-    del país llevan el estilo (town:es:Nombre, townend:it:Nombre, km:es:REF:N). tz = terreno (visibilidad de las
-    curvas); place.stats cuenta las señales de curva."""
+    """List of signs: dict(kind, key, stroke, i, dir[, sub]) with i the sample index, dir = +1 / -1 (direction) and sub
+    = keys of the complementary panels under the plate (adv:40, len:1,5). The keys of the pieces that depend on
+    the country carry the style (town:es:Name, townend:it:Name, km:es:REF:N). tz = terrain (visibility of the
+    curves); place.stats counts the curve signs."""
     from matplotlib.path import Path as MPath
     out = []
     town_of = _town_rows(strokes)
-    place.town_of = town_of                                 # para direction_signs
-    # curvas: sucesiones (P-14) y curvas sueltas (P-13) por perfil de velocidades legales (curves())
+    place.town_of = town_of                                 # for direction_signs
+    # curves: series (P-14) and single curves (P-13) by legal speed profile (curves())
     stats = dict(curve=0, series=0, advise=0, hidden=0)
     for st in strokes:
         out += curve_signs(st, strokes, find_main, town_of[id(st)], tz, stats)
     place.stats = stats
-    # rotondas grandes por las que pasa la vía (roundabouts.py): P-4 antes, ceda y R-402 a la entrada
+    # large roundabouts the road goes through (roundabouts.py): P-4 before, give way and R-402 at the entry
     for st in strokes:
         out += roundabouts.signs([st], ADVANCE[st.cls])
-    # cruces: aviso en la principal y STOP / ceda en la secundaria
+    # junctions: warning on the main road and STOP / give way on the secondary one
     for st in strokes:
         for kk, n in enumerate(st.ends):
             if not isinstance(n, int):
@@ -357,7 +357,7 @@ def place(strokes, find_main, tz=None):
             if mm is None:
                 continue
             main = mm[0] if isinstance(mm, tuple) else mm
-            # en la secundaria, al llegar al cruce (sentido hacia el extremo)
+            # on the secondary road, on arriving at the junction (direction towards the end)
             dr = 1 if kk == 1 else -1
             keep_idx = np.flatnonzero(st.keep)
             if not len(keep_idx):
@@ -373,11 +373,11 @@ def place(strokes, find_main, tz=None):
                 i2 = j - dr2 * adv
                 if 0 <= i2 < len(main.xy) and main.keep[i2]:
                     out.append(dict(kind="tri", key="cross", st=main, i=int(i2), dir=dr2))
-    # entrada y fin de población: donde la carretera entra en un casco (landuse=residential) con nombre cercano; el
-    # de fin de población (raya roja) en el mismo sitio para el que sale, a su derecha. Un pueblo suele ser muchos
-    # polígonos residenciales (urbanizaciones, barrios) con huecos entre ellos, a veces intercalados con los de un
-    # pueblo vecino: por vía, _town_labels une los de cada travesía (huecos de menos de TOWN_GAP m) y solo lleva
-    # carteles si dura más de TOWN_MIN m (antes, un par de carteles en cada borde de cada polígono)
+    # town entry and exit: where the road enters a built-up area (landuse=residential) with a nearby name; the
+    # end-of-town sign (red stripe) at the same place for those leaving, on their right. A town is usually many
+    # residential polygons (housing estates, districts) with gaps between them, sometimes interleaved with those of a
+    # neighbouring town: per road, _town_labels joins those of each through-town stretch (gaps under TOWN_GAP m) and
+    # only gets signs if it lasts more than TOWN_MIN m (formerly, a pair of signs at each edge of each polygon)
     for st in strokes:
         town = town_of[id(st)]
         cut = np.flatnonzero(town[1:] != town[:-1]) + 1
@@ -386,15 +386,15 @@ def place(strokes, find_main, tz=None):
             name = town[a_]
             if not name or st.s[b_] - st.s[a_] < TOWN_MIN:
                 continue
-            for e, entering_dir in ((a_ - 1, 1), (b_, -1)):          # muestra antes del límite en +s
+            for e, entering_dir in ((a_ - 1, 1), (b_, -1)):          # sample before the boundary in +s
                 if e < 0 or e >= len(st.xy) - 1:
-                    continue                                         # la vía empieza / acaba dentro del pueblo
-                i = e - 10 if entering_dir == 1 else e + 11          # 20 m antes del límite
+                    continue                                         # the road starts / ends inside the town
+                i = e - 10 if entering_dir == 1 else e + 11          # 20 m before the boundary
                 if 0 <= i < len(st.xy) and st.keep[i]:
                     sty = style_at(st.xy[i])[0]
                     out.append(dict(kind="town", key=f"town:{sty}:{name}", st=st, i=int(i), dir=entering_dir))
                     out.append(dict(kind="town", key=f"townend:{sty}:{name}", st=st, i=int(i), dir=-entering_dir))
-    # hitos kilométricos cada 1 km, en la margen derecha del sentido creciente (no en los estilos sin hitos)
+    # kilometre posts every 1 km, on the right side of the increasing direction (not in the styles without posts)
     rng = np.random.default_rng(5)
     for st in strokes:
         base = int(rng.integers(2, 40))
@@ -406,16 +406,16 @@ def place(strokes, find_main, tz=None):
     return out
 
 
-# ------------------------------------------------------------------------------ sitio libre
-SIGN_CLEAR = 0.9     # m libres entre un poste y el borde de cualquier calzada o relleno de cruce
-PLATE_CLEAR = 0.4    # m libres entre el extremo de una placa y el borde
-SIGN_SHIFT = 10      # filas (2 m) que se puede mover una señal a lo largo de la vía para no pisar asfalto
+# ------------------------------------------------------------------------------ free space
+SIGN_CLEAR = 0.9     # m free between a post and the edge of any carriageway or junction fill
+PLATE_CLEAR = 0.4    # m free between the end of a plate and the edge
+SIGN_SHIFT = 10      # rows (2 m) a sign may be moved along the road so as not to stand on asphalt
 
 
 class Clearance:
-    """Asfalto de todas las vías (filas conservadas, con su semiancho) y de los rellenos de los cruces, para no plantar
-    postes sobre la calzada. Una señal va a semiancho + 1,5 m del eje por la derecha: por dentro de una curva más
-    cerrada que eso caía al otro lado del eje, en mitad de la calzada (y en una horquilla, en la otra rama)."""
+    """Asphalt of all the roads (kept rows, with their half-width) and of the junction fills, so as not to plant
+    posts on the carriageway. A sign goes at half-width + 1.5 m from the centreline on the right: on the inside of a
+    curve tighter than that it fell on the other side of the centreline, in the middle of the carriageway (and at a hairpin, on the other branch)."""
 
     def __init__(self, strokes, fillets=()):
         from scipy.spatial import cKDTree
@@ -425,19 +425,19 @@ class Clearance:
         self.kd = cKDTree(self.p)
         self.rmax = float(self.hw.max()) + SIGN_CLEAR
         self.fil = [(MPath(f["poly"]), np.asarray(f["poly"]).mean(0)) for f in fillets]
-        self.taken = []                                   # (punto, radio) de placas ya puestas
+        self.taken = []                                   # (point, radius) of plates already placed
 
     def take(self, p, r):
-        """Sitio ocupado por una placa (centro p, radio r): ninguna otra se pone encima."""
+        """Space taken by a plate (centre p, radius r): no other one is placed on top."""
         self.taken.append((np.asarray(p, float), float(r)))
 
     def free(self, q, margin=SIGN_CLEAR, r=0.0):
-        """¿Están los puntos q libres de asfalto (a margin m del borde) y a más de r + radio de las placas puestas?"""
+        """Are the points q free of asphalt (margin m from the edge) and more than r + radius away from the placed plates?"""
         q = np.atleast_2d(np.asarray(q, float))
         ok = np.ones(len(q), bool)
         for c, rr in self.taken:
             ok &= np.linalg.norm(q - c, axis=1) > r + rr
-        if margin < 0:                                    # solo las placas puestas (señales en estructuras)
+        if margin < 0:                                    # only the placed plates (signs on structures)
             return ok
         for k, nb in enumerate(self.kd.query_ball_point(q, self.rmax)):
             if nb:
@@ -451,7 +451,7 @@ class Clearance:
 
 
 def _covered(st):
-    """Filas sin sitio para un poste: túnel, galería, puente o viaducto (structures.py, st.no_verge), y 2 filas más."""
+    """Rows without room for a post: tunnel, gallery, bridge or viaduct (structures.py, st.no_verge), and 2 more rows."""
     cov = np.asarray(getattr(st, "no_verge", np.zeros(len(st.xy), bool)), bool)
     if cov.any():
         cov = np.convolve(cov.astype(int), np.ones(5, int), "same") > 0
@@ -459,7 +459,7 @@ def _covered(st):
 
 
 def _struct_rows(st):
-    """Estructura (structures.Struct) de cada fila de la vía o None: túnel, galería, viaducto cubierto, puente."""
+    """Structure (structures.Struct) of each row of the road or None: tunnel, gallery, covered viaduct, bridge."""
     k = np.full(len(st.xy), None, object)
     for s_ in getattr(st, "structs", []) or []:
         if s_.kind in ("tunnel", "gallery", "cbridge", "bridge", "viaduct"):
@@ -468,16 +468,16 @@ def _struct_rows(st):
 
 
 def _spot_struct(st, i, dr, side, w, kind, clear):
-    """Sitio de una señal dentro de una estructura: (fila, punto, montaje). Túnel y pared de galería: colgada del
-    hastial, sobre la acera ("wall"); lado abierto de una galería (valle) o de un viaducto cubierto: colgada del
-    pilar más cercano (los pilares van cada G_PILLAR_EVERY m); puente y viaducto: poste corto sobre la imposta
+    """Spot for a sign inside a structure: (row, point, mount). Tunnel and gallery wall: hung from the
+    side wall, over the walkway ("wall"); open side of a gallery (valley) or of a covered viaduct: hung from the
+    nearest pillar (the pillars go every G_PILLAR_EVERY m); bridge and viaduct: short post on the parapet base
     ("deck")."""
     import structures as S_
     ks = _struct_rows(st)
     s0 = ks[i]
     rows = [j for k in range(SIGN_SHIFT + 1) for j in ((i - dr * k, i + dr * k) if k else (i,))]
     open_side = s0.kind == "cbridge" or (s0.kind == "gallery" and np.sign(side) != getattr(s0, "hill", np.sign(side)))
-    if open_side:                                        # filas de los pilares, de la más cercana a la más lejana
+    if open_side:                                        # pillar rows, from the nearest to the farthest
         pil = [int(np.clip(np.searchsorted(st.s, sk), s0.i0, s0.i1))
                for sk in np.arange(st.s[s0.i0] + 1.0, st.s[s0.i1] - 0.5, S_.G_PILLAR_EVERY)]
         rows = sorted(pil, key=lambda j: abs(j - i))[:3]
@@ -497,10 +497,10 @@ def _spot_struct(st, i, dr, side, w, kind, clear):
 
 
 def _spot_tight(st, i, dr, side, w, clear):
-    """Último recurso cuando no cabe ni la pequeña con su placa libre de asfalto (muro pegado a la calzada, vía
-    estrecha): (fila, punto, montaje). Muro de contención: colgada de su cara ("wall", con ménsula); muro de
-    sostenimiento: poste sobre su coronación; sin muro: poste a 0,5 m del borde. La placa va alta (LIFT_TIGHT) y puede
-    volar sobre el borde de la calzada; el poste no pisa asfalto ni otra señal."""
+    """Last resort when not even the small one fits with its plate clear of asphalt (wall right by the carriageway,
+    narrow road): (row, point, mount). Retaining wall: hung from its face ("wall", with a bracket); supporting
+    wall: post on its crest; no wall: post 0.5 m from the edge. The plate goes high (LIFT_TIGHT) and may
+    hang over the carriageway edge; the post does not stand on asphalt or another sign."""
     wl = getattr(st, "wall", None)
     cov = _covered(st)
     for k in range(SIGN_SHIFT + 1):
@@ -516,7 +516,7 @@ def _spot_tight(st, i, dr, side, w, clear):
             else:
                 off, mount = st.hwv[j] + 0.5, ("tight", None)
             p = st.xy[j] + side * off * st.left[j]
-            post_ok = mount[0] == "wall" or clear is None or clear.free(p, margin=0.3)[0]   # colgada: sin poste
+            post_ok = mount[0] == "wall" or clear is None or clear.free(p, margin=0.3)[0]   # hung: no post
             if post_ok and (clear is None or clear.free(p, margin=-10.0, r=w / 2 + 1.5)[0]):
                 if clear is not None:
                     clear.take(p, w / 2)
@@ -525,10 +525,10 @@ def _spot_tight(st, i, dr, side, w, clear):
 
 
 def _spot(st, i, dr, side, extra, clear, w=0.0):
-    """(fila, punto) para un poste a la derecha del conductor (side) cerca de la fila i, con su placa de ancho w
-    (perpendicular a la vía): la propia fila si el poste y los extremos de la placa están libres de asfalto; si no, la
-    más cercana antes (hacia el conductor que llega) o después, hasta SIGN_SHIFT filas; None si no hay sitio."""
-    extra = max(extra, w / 2 + PLATE_CLEAR + 0.3)        # placa ancha (paneles de población): sin volar sobre la calzada
+    """(row, point) for a post on the driver's right (side) near row i, with its plate of width w
+    (perpendicular to the road): the row itself if the post and the ends of the plate are clear of asphalt; otherwise
+    the nearest one before (towards the arriving driver) or after, up to SIGN_SHIFT rows; None if there is no room."""
+    extra = max(extra, w / 2 + PLATE_CLEAR + 0.3)        # wide plate (town panels): not hanging over the carriageway
     def at(j):
         off = _clear_of_wall(st, j, side, st.hwv[j] + extra, w)
         return st.xy[j] + side * off * st.left[j]
@@ -539,32 +539,32 @@ def _spot(st, i, dr, side, extra, clear, w=0.0):
     for k in range(SIGN_SHIFT + 1):
         for j in ((i - dr * k, i + dr * k) if k else (i,)):
             if not (0 <= j < len(st.xy)) or not st.keep[j]:
-                why.add("cruce"); continue
+                why.add("junction"); continue
             if cov[j]:
-                why.add("túnel/puente"); continue
+                why.add("tunnel/bridge"); continue
             p = at(j)
             face = -st.t[j] * dr; right = np.array([-face[1], face[0]])
             if not (clear.free(p)[0] and clear.free([p - right * w / 2, p + right * w / 2], PLATE_CLEAR).all()):
-                why.add("asfalto o muro"); continue
+                why.add("asphalt or wall"); continue
             if not clear.free(p, r=w / 2 + 1.5)[0]:
-                why.add("otra señal"); continue
+                why.add("another sign"); continue
             clear.take(p, w / 2)
             return j, p
     _spot.why = why
     return None
 
 
-# ------------------------------------------------------------------------------ mallas
-LIFT = {"tri": 1.5, "round": 1.5, "town": 1.6, "km": 0.0, "pre": 1.5, "pass": 1.6}     # m del borde de la calzada al borde inferior de la placa
-POST = 0.035                                                   # m: semiancho del poste
-SMALL = 0.9 / 1.35                                             # señal pequeña donde no cabe la grande (vía sin arcén)
-SUB_GAP = 0.05                                                 # m entre la placa y sus paneles complementarios
-LIFT_TIGHT = 2.0                                               # m: placa colgada de un muro o que vuela sobre el borde
-PLATE = 0.02                                                   # m: separación entre anverso y reverso
+# ------------------------------------------------------------------------------ meshes
+LIFT = {"tri": 1.5, "round": 1.5, "town": 1.6, "km": 0.0, "pre": 1.5, "pass": 1.6}     # m from the carriageway edge to the bottom edge of the plate
+POST = 0.035                                                   # m: half-width of the post
+SMALL = 0.9 / 1.35                                             # small sign where the large one does not fit (road without hard shoulder)
+SUB_GAP = 0.05                                                 # m between the plate and its complementary panels
+LIFT_TIGHT = 2.0                                               # m: plate hung from a wall or hanging over the edge
+PLATE = 0.02                                                   # m: gap between front and back
 
 
 def _post(X, Z, y0, y1, a, uv):
-    """Poste de sección cuadrada de semiancho a entre las cotas y0 e y1, caras hacia fuera."""
+    """Square-section post of half-width a between heights y0 and y1, faces outwards."""
     q = np.array([[X + a * a_, dy, Z + a * b_] for dy in (y0, y1) for a_, b_ in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
     t = []
     for qa in ((0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
@@ -578,7 +578,7 @@ def _post(X, Z, y0, y1, a, uv):
 
 
 def _beam(p0, p1, a, uv):
-    """Barra de sección cuadrada de semiancho a entre dos puntos (coordenadas del KN5), caras hacia fuera."""
+    """Square-section bar of half-width a between two points (KN5 coordinates), faces outwards."""
     d = p1 - p0; d /= np.linalg.norm(d) + 1e-9
     u = np.array([0.0, 1.0, 0.0]) if abs(d[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
     s_ = np.cross(d, u); s_ /= np.linalg.norm(s_); u = np.cross(s_, d)
@@ -595,11 +595,11 @@ def _beam(p0, p1, a, uv):
 
 
 def _plate(A, key, c, face, w, h, yb, L):
-    """Anverso (celda del atlas) y reverso (silueta gris) de una placa de w x h m centrada en c, de cara a face."""
-    right = np.array([-face[1], face[0]])                  # derecha del conductor, que mira hacia -face
+    """Front (atlas cell) and back (grey silhouette) of a w x h m plate centred on c, facing face."""
+    right = np.array([-face[1], face[0]])                  # right of the driver, who looks towards -face
     X0, Z0 = L(*(c - right * w / 2)); X1, Z1 = L(*(c + right * w / 2))
     quad = np.array([[X0, yb, Z0], [X1, yb, Z1], [X1, yb + h, Z1], [X0, yb + h, Z0]])
-    fx, fz = face[0], -face[1]                             # dirección de la cara en X/Z del KN5
+    fx, fz = face[0], -face[1]                             # direction of the face in KN5 X/Z
     tri = np.array([[0, 1, 2], [0, 2, 3]])
     nrm = np.cross(quad[1] - quad[0], quad[2] - quad[0])
     if nrm[0] * fx + nrm[2] * fz < 0:
@@ -611,20 +611,20 @@ def _plate(A, key, c, face, w, h, yb, L):
 
 
 def meshes(signs, A, L, clear=None):
-    """(pos KN5, uv, tris) de placas (anverso del atlas y reverso con la silueta en gris) y postes, detrás de la
-    placa. Con clear (Clearance), ninguna sobre el asfalto: se mueven a lo largo de la vía o se quitan
+    """(KN5 pos, uv, tris) of plates (front from the atlas and back with the grey silhouette) and posts, behind the
+    plate. With clear (Clearance), none on the asphalt: they are moved along the road or removed
     (sg["moved"] / sg["dropped"])."""
     plates, posts = [], []
     puv = A.uv("post")
     for sg in signs:
         st, i, dr = sg["st"], sg["i"], sg["dir"]
-        side = -dr                                         # derecha del conductor
+        side = -dr                                         # driver's right
         w, h = A.size[sg["key"]]
         lift = LIFT[sg["kind"]]
         s_here = _struct_rows(st)[i] if sg["kind"] in ("tri", "round", "km") else None
         kind_here = s_here.kind if s_here is not None else ""
         mount = None
-        if kind_here:                                      # dentro de un túnel, galería o puente: pequeña y montada en él
+        if kind_here:                                      # inside a tunnel, gallery or bridge: small and mounted on it
             if sg["kind"] != "km":
                 w, h = w * SMALL, h * SMALL
                 sg["small"] = True
@@ -633,41 +633,41 @@ def meshes(signs, A, L, clear=None):
                 sp, mount = sp[:2], sp[2]
         else:
             sp = _spot(st, i, dr, side, 1.5 if sg["kind"] != "km" else 1.2, clear, w)
-            if sp is None and sg["kind"] in ("tri", "round"):     # sin sitio (vía estrecha, muro): la de 90 / 60 cm
+            if sp is None and sg["kind"] in ("tri", "round"):     # no room (narrow road, wall): the 90 / 60 cm one
                 w, h = w * SMALL, h * SMALL
                 sp = _spot(st, i, dr, side, 1.5, clear, w)
-                if sp is None:                                 # ni así: colgada del muro o volando sobre el borde
+                if sp is None:                                 # not even then: hung from the wall or over the edge
                     sp = _spot_tight(st, i, dr, side, w, clear)
                     if sp is not None:
                         sp, mount = sp[:2], sp[2]
                 sg["small"] = sp is not None
         if sp is None:
             sg["dropped"] = True
-            sg["why"] = ("otra señal en el túnel / puente" if kind_here
+            sg["why"] = ("another sign in the tunnel / bridge" if kind_here
                          else "/".join(sorted(getattr(_spot, "why", set()))) or "?")
             continue
         sg["moved"] = sp[0] != i
         i, p = sp
         z = float(st.edge_z(i, side))
-        face = -st.t[i] * dr                               # hacia el conductor que llega
+        face = -st.t[i] * dr                               # towards the arriving driver
         sg.update(p=p, face=face, z=z, mount=mount and mount[0])
         scale = w / A.size[sg["key"]][0]
-        subs = [(k_, *(np.array(A.size[k_]) * scale)) for k_ in sg.get("sub", [])]   # paneles bajo la placa
+        subs = [(k_, *(np.array(A.size[k_]) * scale)) for k_ in sg.get("sub", [])]   # panels under the plate
         sub_h = sum(sh + SUB_GAP for _, _, sh in subs)
 
-        def under(ytop):                                   # paneles complementarios, de arriba abajo
+        def under(ytop):                                   # complementary panels, from top to bottom
             res = []
             for k_, sw, sh in subs:
                 ytop -= SUB_GAP + sh
                 res += _plate(A, k_, p, face, sw, sh, ytop, L)
             return res
 
-        if mount and mount[0] == "wall":                   # colgada del hastial (sobre la acera) o de un muro
+        if mount and mount[0] == "wall":                   # hung from the side wall (over the walkway) or from a wall
             import structures as S_
             kerb = S_.T_KERB if kind_here else 0.0
             yb = z + kerb + (0.0 if sg["kind"] == "km" else LIFT_TIGHT)
             plates += _plate(A, sg["key"], p, face, w, h, yb, L) + under(yb)
-            if sg["kind"] != "km":                         # ménsula: de la pared al centro de la placa, por detrás
+            if sg["kind"] != "km":                         # bracket: from the wall to the centre of the plate, behind
                 q0 = st.xy[i] + side * (mount[1] + 0.05) * st.left[i] - face * (POST + 0.012)
                 q1 = p - face * (POST + 0.012)
                 ym = yb + h * 0.5
@@ -675,52 +675,52 @@ def meshes(signs, A, L, clear=None):
                 posts.append(_beam(np.array([X0, ym, Z0]), np.array([X1, ym, Z1]), 0.03, puv))
             continue
         base = z - 0.4
-        if mount and mount[0] == "tight":                  # placa alta: puede volar sobre el borde de la calzada
+        if mount and mount[0] == "tight":                  # high plate: may hang over the carriageway edge
             lift = LIFT_TIGHT
-        if mount and mount[0] == "deck":                   # poste corto sobre la imposta del puente
+        if mount and mount[0] == "deck":                   # short post on the bridge's parapet base
             import structures as S_
             base = z + S_.KERB
             if sg["kind"] == "km":
                 lift = S_.KERB
-        if subs:                                           # el panel de abajo, a lift − 0,3 m
+        if subs:                                           # the lower panel, at lift − 0.3 m
             lift += sub_h - 0.3
         plates += _plate(A, sg["key"], p, face, w, h, z + lift, L) + under(z + lift)
-        if sg["kind"] != "km":                             # el hito es la propia placa sobre el suelo
+        if sg["kind"] != "km":                             # the km post is the plate itself on the ground
             right = np.array([-face[1], face[0]])
-            a_ = POST * (1.6 if w > 1.6 else 1.0)          # paneles anchos (preaviso, puerto): dos postes gruesos
+            a_ = POST * (1.6 if w > 1.6 else 1.0)          # wide panels (advance sign, pass): two thick posts
             for sgn in ((-1, 1) if w > 1.6 else (0,)):
-                # detrás del reverso: el poste no gira con la placa, a 45° su esquina sale a a·√2 del centro
+                # behind the back: the post does not turn with the plate, at 45° its corner sticks out a·√2 from the centre
                 X, Z = L(*(p + right * sgn * w * 0.3 - face * (a_ * 1.42 + 0.012)))
                 posts.append(_post(X, Z, base, z + lift + h * 0.8, a_, puv))
     return plates, posts
 
 
 def _clear_of_wall(st, i, side, off, w=0.0):
-    """Separación del borde para un poste con placa de ancho w: la placa entera delante de la cara de un muro de
-    contención (slopes.py), en la cuneta."""
+    """Distance from the edge for a post with a plate of width w: the whole plate in front of the face of a retaining
+    wall (slopes.py), in the ditch."""
     wl = getattr(st, "wall", None)
     if wl is None:
         return off
     o = wl[int(np.sign(side))][i]
-    if np.isfinite(o):                                  # contención: en la cuneta; sostenimiento: sobre la plataforma
+    if np.isfinite(o):                                  # retaining: in the ditch; supporting: on the platform
         return min(off, st.hwv[i] + o - (0.35 if getattr(st, "wall_up")[int(np.sign(side))][i] else 0.45) - w / 2)
     return off
 
 
-# ------------------------------------------------------------------------------ paneles direccionales
-CHEV_R = 90.0        # radio por debajo del cual hay panel en el exterior de la curva
-CHEV_SPACING, CHEV_MIN, CHEV_MAX, CHEV_N = 0.25, 5.0, 20.0, 6     # separación = 0,25·R (5-20 m), hasta 6 por sentido
-CHEV_GAP = 15        # muestras (30 m) de tramo no cerrado que no parten una curva (si sigue girando al mismo lado)
+# ------------------------------------------------------------------------------ chevron panels
+CHEV_R = 90.0        # radius below which there is a panel on the outside of the curve
+CHEV_SPACING, CHEV_MIN, CHEV_MAX, CHEV_N = 0.25, 5.0, 20.0, 6     # spacing = 0.25·R (5-20 m), up to 6 per direction
+CHEV_GAP = 15        # samples (30 m) of non-tight stretch that do not split a curve (if it keeps turning the same way)
 
 
 def chevron_panels(strokes, clear=None):
-    """Paneles en el exterior de las curvas cerradas (R < CHEV_R), orientados hacia el conductor que llega, con los
-    chevrones apuntando hacia donde gira la vía, a lo largo de todo el tramo cerrado y tanto más juntos cuanto más
-    cerrada es la curva: cada CHEV_SPACING·R m (entre CHEV_MIN y CHEV_MAX), hasta CHEV_N por sentido; si no caben,
-    más separados (una horquilla de 30 m lleva 6 a ~9 m; una curva de 80 m, 2-3 a 20 m). Cada curva es un tramo
-    cerrado que gira siempre al mismo lado: en una S, cada curva lleva los suyos en su exterior (antes, dos curvas
-    seguidas eran un grupo con el lado y la flecha de la más cerrada, y la otra los llevaba por dentro o al revés).
-    Con clear, ninguno sobre el asfalto (otra rama de una horquilla, otra vía, un relleno): se quitan."""
+    """Panels on the outside of tight curves (R < CHEV_R), facing the arriving driver, with the
+    chevrons pointing where the road turns, along the whole tight stretch and the closer together the tighter
+    the curve: every CHEV_SPACING·R m (between CHEV_MIN and CHEV_MAX), up to CHEV_N per direction; if they do not fit,
+    further apart (a 30 m hairpin gets 6 at ~9 m; an 80 m curve, 2-3 at 20 m). Each curve is a tight stretch
+    that always turns the same way: in an S, each curve has its own on its outside (formerly, two consecutive curves
+    were one group with the side and arrow of the tightest, and the other had them on the inside or backwards).
+    With clear, none on the asphalt (another branch of a hairpin, another road, a fill): they are removed."""
     out = []
     for st in strokes:
         R = 1 / np.maximum(np.abs(st.k), 1e-4)
@@ -730,7 +730,7 @@ def chevron_panels(strokes, clear=None):
         cov = _covered(st)
         ks = gaussian_filter1d(st.k, CURVE_SMOOTH)
         lab = np.where(sharp, np.sign(st.k), 0)
-        groups = []                                            # tramos cerrados de un mismo sentido de giro
+        groups = []                                            # tight stretches turning the same way
         for a, b in _runs(lab):
             if lab[a] == 0:
                 continue
@@ -744,8 +744,8 @@ def chevron_panels(strokes, clear=None):
             if len(g) < 3:
                 continue
             apex = g[np.argmax(np.abs(st.k[g]))]
-            outer = -np.sign(st.k[apex])                       # lado exterior (+1 izquierda)
-            r_s = 1.0 / max(float(np.abs(ks[g]).max()), 1e-4)  # radio con la curvatura suavizada (no la de un vértice)
+            outer = -np.sign(st.k[apex])                       # outer side (+1 left)
+            r_s = 1.0 / max(float(np.abs(ks[g]).max()), 1e-4)  # radius from the smoothed curvature (not that of a vertex)
             s0, s1 = st.s[g[0]], st.s[g[-1]]
             sp = float(np.clip(max(CHEV_SPACING * r_s, (s1 - s0) / (CHEV_N - 1)), CHEV_MIN, CHEV_MAX))
             n_p = int(np.clip((s1 - s0) // sp + 1, 1, CHEV_N))
@@ -756,14 +756,14 @@ def chevron_panels(strokes, clear=None):
                     i = int(np.clip(np.searchsorted(st.s, sk), 0, len(st.xy) - 1))
                     if not st.keep[i] or cov[i]:
                         continue
-                    # los dos sentidos, uno junto al otro a lo largo de la vía (no espalda con espalda: los postes de
-                    # uno asomaban por delante del otro)
+                    # both directions, one next to the other along the road (not back to back: the posts of
+                    # one stuck out in front of the other)
                     p = st.xy[i] + outer * _clear_of_wall(st, i, outer, st.hwv[i] + 1.6, 1.2) * st.left[i] - dr * 0.8 * st.t[i]
                     if clear is not None and not clear.free(p)[0]:
                         continue
                     if clear is not None:
                         clear.take(p, 0.7)
-                    j = int(np.clip(i - dr * 25, 0, len(st.xy) - 1))                       # conductor a 50 m
+                    j = int(np.clip(i - dr * 25, 0, len(st.xy) - 1))                       # driver at 50 m
                     drv = st.xy[j] - dr * 0.0
                     face = drv - p; face /= np.linalg.norm(face) + 1e-9
                     sty = style_at(p)[0]
@@ -773,8 +773,8 @@ def chevron_panels(strokes, clear=None):
 
 
 def panel_meshes(panels, A, L, lift=1.0):
-    """Placa (anverso del atlas, reverso con la silueta en gris) sobre dos postes, detrás de la placa; tamaño de la
-    celda (sign_art.STYLES[...]["chev"]["size"])."""
+    """Plate (front from the atlas, back with the grey silhouette) on two posts, behind the plate; size of the
+    cell (sign_art.STYLES[...]["chev"]["size"])."""
     plates, posts = [], []
     puv = A.uv("post")
     for pn in panels:
@@ -789,7 +789,7 @@ def panel_meshes(panels, A, L, lift=1.0):
 
 
 def dump(signs, panels, path):
-    """Lista de señales colocadas (clave, UTM, cara) en un json, para revisarlas (tools/sign_views.py)."""
+    """List of placed signs (key, UTM, face) in a json, to review them (tools/sign_views.py)."""
     W = _M.WIN
     rows = [dict(key=x["key"], x=float(x["p"][0] + W["x0"]), y=float(x["p"][1] + W["y0"]), z=float(x["z"]),
                  fx=float(x["face"][0]), fy=float(x["face"][1]), w=float(x.get("w", 0)), mount=x.get("mount"), sub=x.get("sub") or None) for x in list(signs) + list(panels) if "p" in x]
