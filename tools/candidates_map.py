@@ -1,12 +1,12 @@
-"""Mapa de carreteras candidatas a añadir: red actual + propuestas (las pedidas) + resto de vías asfaltadas
-con código dentro de la ventana, con su longitud, + vías asfaltadas SIN código (secundarias y terciarias, y las
-sin clasificar marcadas como asfaltadas en OSM), que suelen ser los enlaces entre las que tienen código. Las sin
-código se agrupan por nombre o, sin nombre, por tramos conectados; se rotulan las de más de 1 km.
-CANDIDATES["unnumbered"] = False en la config las quita. Las vías sin ref cuyo nombre es "Strada provinciale N"
-(Italia) cuentan como SPN.
+"""Map of candidate roads to add: current network + proposals (the requested ones) + the rest of the paved roads
+with a code inside the window, with their length, + paved roads WITHOUT a code (secondary and tertiary, and the
+unclassified ones tagged as paved in OSM), which are often the links between the numbered ones. The unnumbered ones
+are grouped by name or, without a name, by connected stretches; those over 1 km are labelled.
+CANDIDATES["unnumbered"] = False in the config removes them. Roads without ref whose name is "Strada provinciale N"
+(Italy) count as SPN.
 
-Uso:  .venv\\Scripts\\python.exe tools\\candidates_map.py [--map <id>]
-Salida: maps/<id>/out/carreteras_candidatas.png
+Usage:  .venv\Scripts\python.exe tools\candidates_map.py [--map <id>]
+Output: maps/<id>/out/candidate_roads.png
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ import mapcfg as M
 WIN = M.WIN; W, H = WIN["w"], WIN["h"]
 TR = M.to_utm()
 HALO = [pe.withStroke(linewidth=3, foreground="white")]
-# propuestas (lo pedido: ref -> (etiqueta, color)) y refs que no interesan: maps/<id>/config.py (CANDIDATES)
+# proposals (what was asked for: ref -> (label, colour)) and refs of no interest: maps/<id>/config.py (CANDIDATES)
 _CAND = getattr(M.C, "CANDIDATES", None) or {}
 PROPOSED = _CAND.get("proposed", {})
 SKIP = set(_CAND.get("skip", ()))
@@ -38,12 +38,12 @@ UNPAVED = {"unpaved", "dirt", "gravel", "ground", "compacted", "fine_gravel", "g
 
 
 def ref_of(t):
-    """ref de OSM (o SPN para «Strada provinciale N» sin ref): mapcfg.osm_ref."""
+    """OSM ref (or SPN for «Strada provinciale N» without ref): mapcfg.osm_ref."""
     return M.osm_ref(t)
 
 
 def chains(segs):
-    """Agrupa polilíneas que comparten extremos (a 1 m) -> listas de polilíneas."""
+    """Groups polylines that share ends (within 1 m) -> lists of polylines."""
     parent = list(range(len(segs)))
     def find(i):
         while parent[i] != i:
@@ -64,7 +64,7 @@ def chains(segs):
 
 
 def chain_ends(ch):
-    """Extremos libres (grado 1) de un grupo de polilíneas conectadas."""
+    """Free ends (degree 1) of a group of connected polylines."""
     cnt = defaultdict(int); pos = {}
     for g in ch:
         for q in (g[0], g[-1]):
@@ -73,7 +73,7 @@ def chain_ends(ch):
 
 
 def urban_test(osm):
-    """-> función(polilíneas) = fracción de su longitud dentro de zonas landuse=residential de OSM."""
+    """-> function(polylines) = fraction of their length inside OSM landuse=residential areas."""
     from matplotlib.path import Path as MPath
     polys = []
     for e in osm["elements"]:
@@ -83,8 +83,8 @@ def urban_test(osm):
             p = np.column_stack([np.array(x) - WIN["x0"], np.array(y) - WIN["y0"]])
             polys.append((MPath(p), p.min(0), p.max(0)))
 
-    # además, densidad de edificios (OSM a menudo no tiene la zona residencial de los cascos urbanos): punto urbano si
-    # hay 8 o más edificios a menos de 60 m
+    # also, building density (OSM often lacks the residential area of town centres): a point is urban if there are
+    # 8 or more buildings closer than 60 m
     tree = None
     if M.OSM_BUILDINGS.exists():
         from scipy.spatial import cKDTree
@@ -117,19 +117,19 @@ def urban_test(osm):
 
 
 def main():
-    # mapa nuevo: aún sin network.json -> no hay nada "ya en el mapa"
+    # new map: still no network.json -> nothing is "already on the map"
     net = M.network() if M.NETWORK.exists() else {"strokes": []}
-    # ya en el mapa: un trazo de la red puede juntar varias refs (toma el nombre de una), así que cuentan las refs de
-    # INCLUDE y, para las vías sin código, la geometría (a menos de 20 m de la red)
+    # already on the map: one stroke of the network can join several refs (it takes the name of one), so the refs of
+    # INCLUDE count and, for the unnumbered roads, the geometry (closer than 20 m to the network)
     inc = {s["ref"] for s in net["strokes"]} | SKIP | (set(getattr(M.C, "INCLUDE", {})) if net["strokes"] else set())
     from scipy.spatial import cKDTree
     _np = [np.asarray(s["pts"]) for s in net["strokes"]]
     net_tree = cKDTree(np.vstack(_np)) if _np else None
     osm = json.loads(M.OSM.read_text(encoding="utf-8"))
-    # vías sin código pedidas por id (WAY_INCLUDE): se dibujan como propuestas con su nombre
+    # unnumbered roads requested by id (WAY_INCLUDE): drawn as proposals with their name
     way_inc = {i: name for name, ids in getattr(M.C, "WAY_INCLUDE", {}).items() for i in ids}
     groups = defaultdict(list); places = []
-    plain = defaultdict(list)                          # vías asfaltadas sin código: nombre -> polilíneas
+    plain = defaultdict(list)                          # paved unnumbered roads: name -> polylines
     for e in osm["elements"]:
         t = e.get("tags", {})
         if e["type"] == "node" and t.get("place") in ("village", "town", "hamlet"):
@@ -172,7 +172,7 @@ def main():
     for s in net["strokes"]:
         p = np.array(s["pts"])
         ax.plot(p[:, 0], p[:, 1], color="#444", lw=3.2, solid_capstyle="round", zorder=3)
-    # candidatas
+    # candidates
     lines = []
     for ref, segs in sorted(groups.items()):
         L = sum(np.linalg.norm(np.diff(g[(g[:, 0] > 0) & (g[:, 0] < W) & (g[:, 1] > 0) & (g[:, 1] < H)], axis=0), axis=1).sum() for g in segs)
@@ -188,15 +188,15 @@ def main():
             ax.text(m[0], m[1], f"{ref}\n{L / 1000:.1f} km", fontsize=10 if prop else 8.5, weight="bold" if prop else "normal",
                     ha="center", va="center", zorder=8, bbox=dict(boxstyle="round,pad=0.25", fc="white", ec=col, lw=1.6 if prop else 1))
         lines.append((ref, L, prop))
-    # sin código: por nombre y tramos conectados. Las calles de pueblo (la mitad o más dentro de landuse=residential de
-    # OSM) no se dibujan: no son enlaces entre carreteras
+    # unnumbered: by name and connected stretches. Village streets (half or more inside OSM landuse=residential) are
+    # not drawn: they are not links between roads
     inside = lambda g: np.linalg.norm(np.diff(g[(g[:, 0] > 0) & (g[:, 0] < W) & (g[:, 1] > 0) & (g[:, 1] < H)], axis=0), axis=1).sum()
     urban = urban_test(osm)
     plain_lines = []; n_urban = 0
     for name, segs in plain.items():
         for ch in chains(segs):
             if net_tree is not None and np.mean(net_tree.query(np.vstack(ch))[0] < 20) > 0.7:
-                continue                               # ya en la red (LINKS)
+                continue                               # already in the network (LINKS)
             if urban(ch) >= 0.5:
                 n_urban += 1
                 continue
@@ -207,11 +207,11 @@ def main():
             if L >= 1000:
                 big = max(ch, key=lambda g: inside(g)); m = big[len(big) // 2]
                 if 0 < m[0] < W and 0 < m[1] < H:
-                    ax.text(m[0], m[1], (name or "sin nombre") + f"\n{L / 1000:.1f} km", fontsize=7, color="#0d5a24",
+                    ax.text(m[0], m[1], (name or "no name") + f"\n{L / 1000:.1f} km", fontsize=7, color="#0d5a24",
                             ha="center", va="center", zorder=7.5,
                             bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="#1a8a3a", lw=0.8, alpha=0.85))
                 ends = chain_ends(ch)
-                plain_lines.append((name or "sin nombre", L, " ".join(f"({q[0] + WIN['x0']:.0f}, {q[1] + WIN['y0']:.0f})" for q in ends)))
+                plain_lines.append((name or "no name", L, " ".join(f"({q[0] + WIN['x0']:.0f}, {q[1] + WIN['y0']:.0f})" for q in ends)))
     for name, kind, x, y in places:
         if -200 < x < W + 200 and -200 < y < H + 200:
             ax.plot(x, y, "o", color="#222", ms=4 if kind == "hamlet" else 6, zorder=6)
@@ -220,24 +220,24 @@ def main():
     ax.add_patch(plt.Rectangle((0, 0), W, H, fill=False, ec="#b00020", lw=2.5, zorder=9))
     ax.set_xlim(-600, W + 1800); ax.set_ylim(-600, H + 600); ax.set_aspect("equal"); ax.set_xticks([]); ax.set_yticks([])
     from matplotlib.lines import Line2D
-    leg = [Line2D([], [], color="#444", lw=4, label="Ya en el mapa")]
-    leg += [Line2D([], [], color=c, lw=4, label=f"Propuesta: {lab} ({ref})") for ref, (lab, c) in PROPOSED.items()]
-    leg += [Line2D([], [], color="#e08a00", lw=2.4, ls=(0, (4, 2)), label="Otras vías con código, no incluidas")]
+    leg = [Line2D([], [], color="#444", lw=4, label="Already on the map")]
+    leg += [Line2D([], [], color=c, lw=4, label=f"Proposed: {lab} ({ref})") for ref, (lab, c) in PROPOSED.items()]
+    leg += [Line2D([], [], color="#e08a00", lw=2.4, ls=(0, (4, 2)), label="Other numbered roads, not included")]
     if UNNUMBERED:
-        leg += [Line2D([], [], color="#1a8a3a", lw=1.8, label="Vías asfaltadas sin código (enlaces)")]
+        leg += [Line2D([], [], color="#1a8a3a", lw=1.8, label="Paved roads without a code (links)")]
     leg += [
-           Line2D([], [], color="#b00020", lw=2.5, label="Límite del mapa")]
+           Line2D([], [], color="#b00020", lw=2.5, label="Map boundary")]
     ax.legend(handles=leg, loc="lower right", fontsize=11, framealpha=0.92)
-    fig.suptitle(f"{M.C.TRACK_NAME} — carreteras candidatas a añadir", fontsize=20, weight="bold", y=0.985)
+    fig.suptitle(f"{M.C.TRACK_NAME} — candidate roads to add", fontsize=20, weight="bold", y=0.985)
     out = M.OUT / "candidate_roads.png"
     fig.savefig(out, dpi=120)
     for ref, L, prop in sorted(lines, key=lambda r: (not r[2], -r[1])):
-        print(f"{'PROPUESTA' if prop else '         '} {ref:8} {L / 1000:4.1f} km")
+        print(f"{'PROPOSED ' if prop else '         '} {ref:8} {L / 1000:4.1f} km")
     if plain_lines:
-        print(f"sin código (1 km o más; {n_urban} tramos de calle de pueblo omitidos), con sus extremos UTM:")
+        print(f"unnumbered (1 km or more; {n_urban} village street stretches left out), with their UTM ends:")
         for name, L, ends in sorted(plain_lines, key=lambda r: -r[1]):
             print(f"          {name[:40]:40} {L / 1000:4.1f} km  {ends}")
-    print("mapa:", out)
+    print("map:", out)
 
 
 if __name__ == "__main__":

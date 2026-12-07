@@ -1,16 +1,16 @@
-"""F4 · Elementos de carretera: guardarraíles (bionda) en desniveles y hitos de arista.
+"""Roadside elements: guardrails (W-beam) at drops and edge marker posts.
 
-Funciones que reciben los trazos ya resueltos de build_track (xy, z, left, t, s, k, hw, keep) y devuelven mallas.
+Functions that take the strokes already resolved by build_track (xy, z, left, t, s, k, hw, keep) and return meshes.
 """
 from __future__ import annotations
 
 import numpy as np
 
 STEP = 2.0
-GR_OFFSET = 0.6        # m desde el borde de la calzada hasta la bionda
-# (m desde el borde, desnivel que pide guardarraíl) sobre la malla real: ~talud 1:3 sostenido
+GR_OFFSET = 0.6        # m from the edge of the carriageway to the guardrail
+# (m from the edge, drop that calls for a guardrail) on the real mesh: sustained ~1:3 slope
 GR_PROBES = ((6.0, 1.8), (12.0, 3.0), (20.0, 4.5), (30.0, 6.5), (40.0, 8.5))
-GR_NATURAL = 2.0       # o desnivel natural (MDT) a 6 m del borde: ladera fuerte
+GR_NATURAL = 2.0       # or natural drop (DEM) at 6 m from the edge: steep hillside
 POST_EVERY = 4.0
 
 
@@ -25,18 +25,18 @@ def _runs(mask, min_len):
     return out
 
 
-GR_CLEAR = 2.0         # m libres entre la bionda y el borde de otra calzada (o relleno de cruce)
+GR_CLEAR = 2.0         # m clear between the guardrail and the edge of another carriageway (or junction fill)
 
 
 class RoadSpace:
-    """Ocupación en planta de todas las calzadas (ejes cada 2 m con su semiancho) y de los rellenos de los
-    cruces, para no tender guardarraíles por encima del asfalto de otra vía (cruces, bifurcaciones en Y,
-    horquillas de la misma vía)."""
+    """Plan footprint of all carriageways (centrelines every 2 m with their half-width) and of the junction fills,
+    so that guardrails are not laid over the asphalt of another road (junctions, Y forks, hairpins of the same
+    road)."""
 
     def __init__(self, strokes, fillets=()):
         from scipy.spatial import cKDTree
         from matplotlib.path import Path
-        # solo filas conservadas: lo recortado dentro de la calzada principal ya es asfalto de esa vía
+        # only kept rows: what was trimmed inside the main carriageway is already asphalt of that road
         keep = [st.keep for st in strokes]
         self.p = np.vstack([st.xy[k] for st, k in zip(strokes, keep)])
         self.hw = np.concatenate([st.hwv[k] for st, k in zip(strokes, keep)])
@@ -48,8 +48,8 @@ class RoadSpace:
         self.rmax = float(self.hw.max()) + GR_CLEAR
 
     def blocked(self, st, q, rows):
-        """True donde el punto q (n, 2) queda a menos de GR_CLEAR del asfalto de otra vía o de otro tramo
-        (a más de 40 m a lo largo) de la misma."""
+        """True where point q (n, 2) is closer than GR_CLEAR to the asphalt of another road or of another stretch
+        (more than 40 m away along it) of the same one."""
         me = self.ids[id(st)]
         out = np.zeros(len(q), bool)
         for i, nb in enumerate(self.kd.query_ball_point(q, self.rmax)):
@@ -67,13 +67,13 @@ class RoadSpace:
 
 
 def guardrail_sides(st, sample, natural=None, space=None):
-    """Máscaras por lado (+1 izquierda, -1 derecha) donde el terreno (malla real) cae fuerte junto a la
-    calzada: talud de terraplén de más de ~25-30 % del que no se podría volver a subir. Con `space`, se corta
-    donde la bionda pisaría (o rozaría) otra calzada."""
+    """Masks per side (+1 left, -1 right) where the terrain (real mesh) drops sharply next to the carriageway:
+    embankment slope of more than ~25-30 % that you could not climb back up. With `space`, cut where the guardrail
+    would stand on (or graze) another carriageway."""
     out = {}
     allr = np.arange(len(st.xy))
     for side in (1, -1):
-        edge_z = st.edge_z(allr, side)                 # con peralte: cada borde a su cota
+        edge_z = st.edge_z(allr, side)                 # with superelevation: each edge at its own height
         m = np.zeros(len(st.xy), bool)
         for off, lim in GR_PROBES:
             p = st.xy + (side * (st.hwv + off))[:, None] * st.left
@@ -83,7 +83,7 @@ def guardrail_sides(st, sample, natural=None, space=None):
             p = st.xy + (side * (st.hwv + 6.0))[:, None] * st.left
             m |= (edge_z - natural(p[:, 0], p[:, 1])) > GR_NATURAL
         m &= st.keep & ~getattr(st, "no_rail", np.zeros(len(st.xy), bool))
-        # cerrar huecos cortos y alargar 10 m por cada extremo
+        # close short gaps and extend 10 m at each end
         m = np.convolve(m.astype(int), np.ones(9, int), "same") > 0
         m = np.convolve(m.astype(int), np.ones(11, int), "same") > 0
         m &= st.keep & ~getattr(st, "no_rail", np.zeros(len(st.xy), bool))
@@ -96,7 +96,7 @@ def guardrail_sides(st, sample, natural=None, space=None):
 
 
 def guardrail_meshes(st, sides, L):
-    """Bionda (cinta de 0,31 m entre 0,45 y 0,76 m), postes cada 4 m y muro de colisión invisible."""
+    """Guardrail (0.31 m strip between 0.45 and 0.76 m), posts every 4 m and an invisible collision wall."""
     beams, posts, walls = [], [], []
     for side, mask in sides.items():
         pieces = []
@@ -110,7 +110,7 @@ def guardrail_meshes(st, sides, L):
             zb = st.edge_z(r, side) - 0.05
             X, Z = L(p[:, 0], p[:, 1])
             s = st.s[r] - st.s[r[0]]
-            # cinta: 2 filas (abajo/arriba), doble cara con vértices propios
+            # strip: 2 rows (bottom/top), double-sided with their own vertices
             for face in (0, 1):
                 v = np.zeros((len(r), 2, 3)); uv = np.zeros((len(r), 2, 2))
                 for j, hgt in enumerate((0.45, 0.76)):
@@ -123,7 +123,7 @@ def guardrail_meshes(st, sides, L):
                 if face == 1:
                     tri = tri[:, [0, 2, 1]]
                 beams.append((v.reshape(-1, 3), uv.reshape(-1, 2), tri))
-            # postes: prisma 0,1 x 0,15 m, 0,8 m de alto, cada 4 m
+            # posts: 0.1 x 0.15 m prism, 0.8 m high, every 4 m
             for q in np.arange(0, s[-1], POST_EVERY):
                 i = int(np.argmin(np.abs(s - q)))
                 c = np.array([X[i], zb[i], Z[i]])
@@ -139,14 +139,14 @@ def guardrail_meshes(st, sides, L):
                 for qa in quads:
                     tri += [[qa[0], qa[2], qa[1]], [qa[0], qa[3], qa[2]]]
                 posts.append((pts, np.column_stack([np.arange(8) % 2, np.arange(8) // 4]).astype(float), np.array(tri)))
-            # colisión: bloque macizo de 0,4 m de grueso (cara a la calzada, trasera, techo y testeros).
-            # Una pared de grosor cero con dos caras coincidentes deja pasar el coche según cómo entre.
+            # collision: solid block 0.4 m thick (road face, back, top and ends).
+            # A zero-thickness wall with two coincident faces lets the car through depending on how it hits it.
             walls.append(_wall_block(st, r, side, zb, L))
     return beams, posts, walls
 
 
 def _orient(P, tris, want):
-    """Gira cada triángulo para que su normal (cross(b-a, c-a)) apunte hacia `want` (por triángulo o común)."""
+    """Turns each triangle so that its normal (cross(b-a, c-a)) points towards `want` (per triangle or shared)."""
     tris = np.array(tris)
     a, b, c = P[tris[:, 0]], P[tris[:, 1]], P[tris[:, 2]]
     n = np.cross(b - a, c - a)
@@ -156,16 +156,16 @@ def _orient(P, tris, want):
 
 
 def _wall_block(st, r, side, zb, L, front=GR_OFFSET - 0.05, depth=0.4, lo=-0.4, hi=1.0):
-    """Prisma de colisión a lo largo de la bionda: (pos, uv, tris) con vértices propios por cara."""
+    """Collision prism along the guardrail: (pos, uv, tris) with its own vertices per face."""
     n = len(r)
-    lk = np.column_stack([st.left[r, 0], np.zeros(n), -st.left[r, 1]])          # 'left' en X/Y/Z del KN5
+    lk = np.column_stack([st.left[r, 0], np.zeros(n), -st.left[r, 1]])          # 'left' in KN5 X/Y/Z
     def line(off, h):
         q = st.xy[r] + (side * (st.hwv[r] + off))[:, None] * st.left[r]
         X, Z = L(q[:, 0], q[:, 1])
         return np.column_stack([X, zb + h, Z])
     fb, ft = line(front, lo), line(front, hi)
     bb, bt = line(front + depth, lo), line(front + depth, hi)
-    out_dir = lk * side                                                      # hacia fuera de la calzada
+    out_dir = lk * side                                                      # out of the carriageway
     P, T = [], []
     def strip(A, B, want):
         base = sum(len(x) for x in P)
@@ -175,10 +175,10 @@ def _wall_block(st, r, side, zb, L, front=GR_OFFSET - 0.05, depth=0.4, lo=-0.4, 
         P.append(Q)
         w = np.vstack([want[:-1], want[:-1]])
         T.append(_orient(np.vstack(P), t, w))
-    strip(fb, ft, -out_dir)                         # cara a la calzada
-    strip(bb, bt, out_dir)                          # trasera
-    strip(ft, bt, np.tile([0.0, 1.0, 0.0], (n, 1)))  # techo
-    for i, sgn in ((0, -1), (n - 1, 1)):            # testeros
+    strip(fb, ft, -out_dir)                         # road face
+    strip(bb, bt, out_dir)                          # back
+    strip(ft, bt, np.tile([0.0, 1.0, 0.0], (n, 1)))  # top
+    for i, sgn in ((0, -1), (n - 1, 1)):            # ends
         base = sum(len(x) for x in P)
         Q = np.array([fb[i], ft[i], bt[i], bb[i]])
         P.append(Q)
@@ -189,8 +189,8 @@ def _wall_block(st, r, side, zb, L, front=GR_OFFSET - 0.05, depth=0.4, lo=-0.4, 
 
 
 def delineators(st, L, every=50.0, space=None):
-    """Hitos de arista: poste blanco de 1,05 m con banda negra, a 0,8 m del borde, ambos lados.
-    Más juntos en curva (cada 25 m si R < 200 m, 12 m si R < 60 m)."""
+    """Edge marker posts: 1.05 m white post with a black band, 0.8 m from the edge, both sides.
+    Closer together in bends (every 25 m if R < 200 m, 12 m if R < 60 m)."""
     radius = 1 / np.maximum(np.abs(st.k), 1e-4)
     out = []
     s_next = {1: 0.0, -1: 0.0}
@@ -204,7 +204,7 @@ def delineators(st, L, every=50.0, space=None):
             s_next[side] = st.s[i] + gap
             p = st.xy[i] + side * (st.hwv[i] + 0.8) * st.left[i]
             if space is not None and space.blocked(st, p[None, :], [i])[0]:
-                continue                       # en la boca de un cruce o sobre otra calzada
+                continue                       # at the mouth of a junction or over another carriageway
             X, Z = L(p[0], p[1])
             zb = float(st.edge_z(i, side)) - 0.1
             tdir = np.array([st.t[i, 0], 0, -st.t[i, 1]])
@@ -219,8 +219,8 @@ def delineators(st, L, every=50.0, space=None):
 
 
 def merge(parts, max_verts=60000, tile=500.0):
-    """Agrupa piezas (pos, uv, tris) por zonas de `tile` m (centroide en X/Z del KN5) y en mallas de
-    < max_verts vértices. Nunca mezcla piezas lejanas: AC descarta mallas por su esfera envolvente."""
+    """Groups pieces (pos, uv, tris) by zones of `tile` m (centroid in KN5 X/Z) and into meshes of < max_verts
+    vertices. Never mixes distant pieces: AC discards meshes by their bounding sphere."""
     buckets = {}
     for p, u, t in parts:
         c = p.mean(0)
@@ -240,20 +240,20 @@ def merge(parts, max_verts=60000, tile=500.0):
 def tex_guardrail():
     h, w = 128, 512
     y = np.linspace(0, 1, h)[:, None]
-    # perfil en W: dos ondas -> sombreado vertical
+    # W profile: two waves -> vertical shading
     shade = 0.62 + 0.25 * np.cos(y * 2 * np.pi * 2) * np.ones((1, w))
     rng = np.random.default_rng(3)
     noise = rng.normal(0, 0.02, (h, w))
     g = np.clip(shade + noise, 0, 1)
     img = np.dstack([g * 0.95, g * 0.97, g])
-    img[:, ::128] *= 0.6          # juntas cada metro de textura
+    img[:, ::128] *= 0.6          # joints every metre of texture
     return (np.clip(img, 0, 1) * 255).astype(np.uint8)
 
 
 def tex_delineator():
     h, w = 256, 32
     img = np.ones((h, w, 3)) * 0.92
-    img[30:75] = 0.08                                     # banda negra
-    img[38:66, 8:24] = (0.95, 0.6, 0.1)                   # reflectante ámbar
-    img[230:] *= 0.7                                      # base sucia
+    img[30:75] = 0.08                                     # black band
+    img[38:66, 8:24] = (0.95, 0.6, 0.1)                   # amber reflector
+    img[230:] *= 0.7                                      # dirty base
     return (img * 255).astype(np.uint8)

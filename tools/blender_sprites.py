@@ -1,13 +1,13 @@
-"""Renderiza sprites de árbol (2 vistas laterales y una cenital, fondo transparente) desde modelos glTF CC0 (o .blend).
-Cada objeto raíz del archivo se trata como una variante distinta (Poly Haven agrupa varias por archivo).
+"""Renders tree sprites (2 side views and one top view, transparent background) from CC0 glTF models (or .blend).
+Each root object of the file is treated as a different variant (Poly Haven groups several per file).
 
-Uso (Blender en modo headless, rutas ABSOLUTAS):
-  blender -b --factory-startup -P tools/blender_sprites.py -- <modelo.gltf|.blend> <prefijo_salida> [resolución] [--top-only]
-Salida: <prefijo>_<variante>_0.png, <prefijo>_<variante>_90.png, <prefijo>_<variante>_top.png (cenital, norte arriba,
-encuadre = anchura del json) y <prefijo>.json (altura/anchura en m). --top-only: solo las cenitales (modelos ya
-renderizados de lado: no cambia sus vistas laterales).
---leaf-mask: en vez de los sprites, sus máscaras de hojas con la misma cámara (<prefijo>_<variante>_<vista>_leaf.png:
-blanco = hoja, negro = tronco y ramas): trees.py tiñe solo la copa (tintes de otoño sin tronco naranja).
+Usage (Blender headless, ABSOLUTE paths):
+  blender -b --factory-startup -P tools/blender_sprites.py -- <model.gltf|.blend> <output_prefix> [resolution] [--top-only]
+Output: <prefix>_<variant>_0.png, <prefix>_<variant>_90.png, <prefix>_<variant>_top.png (top view, north up,
+framing = width from the json) and <prefix>.json (height/width in m). --top-only: only the top views (models already
+rendered from the side: their side views do not change).
+--leaf-mask: instead of the sprites, their leaf masks with the same camera (<prefix>_<variant>_<view>_leaf.png:
+white = leaf, black = trunk and branches): trees.py tints only the crown (autumn tints without an orange trunk).
 """
 import json
 import math
@@ -25,7 +25,7 @@ res = int(argv[2]) if len(argv) > 2 else 1024
 
 if src.lower().endswith(".blend"):
     bpy.ops.wm.open_mainfile(filepath=src)
-    for o in list(bpy.context.scene.objects):          # solo las mallas del árbol (fuera cámaras y luces del archivo)
+    for o in list(bpy.context.scene.objects):          # only the tree meshes (no cameras or lights from the file)
         if o.type in ("CAMERA", "LIGHT"):
             bpy.data.objects.remove(o)
 else:
@@ -65,7 +65,7 @@ scene.render.engine = "CYCLES"
 
 
 def use_gpu():
-    """Cycles en la GPU si la hay (OptiX / CUDA / HIP): con la CPU un modelo de millones de polígonos tarda ~25 min."""
+    """Cycles on the GPU if there is one (OptiX / CUDA / HIP): on the CPU a model of millions of polygons takes ~25 min."""
     try:
         pr = bpy.context.preferences.addons["cycles"].preferences
         for kind in ("OPTIX", "CUDA", "HIP", "ONEAPI"):
@@ -82,12 +82,12 @@ def use_gpu():
                 print("GPU", kind, [d.name for d in devs])
                 return
     except Exception as e:
-        print("sin GPU:", e)
+        print("no GPU:", e)
 
 
 def is_leaf(m):
-    """Hoja: material con nombre de hoja o con el alfa de una textura conectado (tarjetas de hojas); corteza: lo demás
-    (el importador de glTF pone HASHED también a troncos y ramas: el modo de mezcla no sirve)."""
+    """Leaf: material with a leaf name or with the alpha of a texture connected (leaf cards); bark: the rest (the
+    glTF importer also sets HASHED on trunks and branches: the blend mode is no use)."""
     if any(k in m.name.lower() for k in ("leaf", "leaves", "foliage", "needle", "hoja")):
         return True
     if m.use_nodes:
@@ -98,7 +98,7 @@ def is_leaf(m):
 
 
 def to_mask(m):
-    """Emisión blanca (hoja, con su alfa) o negra (corteza)."""
+    """White emission (leaf, with its alpha) or black (bark)."""
     leaf = is_leaf(m)
     nt = m.node_tree if m.use_nodes else None
     alpha = None
@@ -123,13 +123,13 @@ def to_mask(m):
 
 if leaf_mask:
     kinds = {m.name: to_mask(m) for m in bpy.data.materials}
-    print("MATERIALES", kinds)
+    print("MATERIALS", kinds)
 
 use_gpu()
 scene.cycles.samples = 48 if not leaf_mask else 4
 scene.cycles.use_denoising = not leaf_mask
 scene.cycles.max_bounces = 4
-scene.cycles.transparent_max_bounces = 64       # tarjetas de hojas superpuestas (árboles procedurales)
+scene.cycles.transparent_max_bounces = 64       # overlapping leaf cards (procedural trees)
 scene.render.film_transparent = True
 scene.render.image_settings.file_format = "PNG"
 scene.render.image_settings.color_mode = "RGBA"
@@ -149,7 +149,7 @@ scene.collection.objects.link(cam)
 scene.camera = cam
 
 def png_size(path):
-    """(ancho, alto) de un PNG ya renderizado, o None: las máscaras salen al tamaño exacto de su sprite."""
+    """(width, height) of an already rendered PNG, or None: the masks come out at the exact size of their sprite."""
     import os
     import struct
     if not os.path.exists(path):
@@ -176,7 +176,7 @@ for vi, (name, objs, mn, mx) in enumerate(variants):
     scene.render.resolution_y = res
     scene.render.resolution_x = max(64, int(round(res * min(width / height, 2.0) / 8)) * 8)
     side_res = [scene.render.resolution_x, scene.render.resolution_y]
-    # encuadre: alto completo; ancho según la relación de aspecto de la imagen
+    # framing: full height; width from the aspect ratio of the image
     cam.data.ortho_scale = max(height, width) * 1.02
     for ang in (() if top_only else (0, 90)):
         a = math.radians(ang)
@@ -186,8 +186,8 @@ for vi, (name, objs, mn, mx) in enumerate(variants):
         set_res(side_res, f"{prefix}_{vi}_{ang}.png")
         scene.render.filepath = f"{prefix}_{vi}_{ang}{'_leaf' if leaf_mask else ''}.png"
         bpy.ops.render.render(write_still=True)
-    # cenital: cámara mirando hacia abajo, x de la imagen = +x del modelo (lo que la vista 0 ve de frente a lo ancho),
-    # arriba de la imagen = +y; encuadre cuadrado de la anchura del modelo
+    # top view: camera looking down, image x = +x of the model (what view 0 sees across, facing it),
+    # image up = +y; square framing of the model width
     cam.data.ortho_scale = width * 1.02
     set_res((max(64, res // 2),) * 2, f"{prefix}_{vi}_top.png")
     cam.location = (cx, cy, mx.z + 200)

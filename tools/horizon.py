@@ -1,17 +1,17 @@
-"""Horizonte: anillo de relieve de baja resolución alrededor del terreno del mapa (montañas de fondo).
+"""Horizon: low-resolution relief ring around the map terrain (background mountains).
 
-El terreno normal acaba 1 km fuera de la ventana; desde un puerto se vería el borde y el vacío detrás. Con HORIZON en
-la config se añade un anillo de HORIZON["km"] km más allá, solo visual (sin física ni árboles):
-    relieve   MDT25 del IGN (WCS Elevacion<EPSG>_25), mallas a HORIZON["res"] m, faldones hacia abajo
-    color     ortofoto (la misma fuente que fetch_pnoa) a HORIZON["px"] px/km en piezas de 4 km, con la misma
-              gradación de color que el resto del terreno (terrain_tex.py)
+The normal terrain ends 1 km outside the window; from a pass you would see the edge and the void behind it. With
+HORIZON in the config a ring of HORIZON["km"] km further out is added, visual only (no physics or trees):
+    relief    IGN MDT25 (WCS Elevacion<EPSG>_25), meshes at HORIZON["res"] m, skirts going down
+    colour    orthophoto (the same source as fetch_ortho) at HORIZON["px"] px/km in 4 km pieces, with the same
+              colour grading as the rest of the terrain (terrain_tex.py)
 
 Config (maps/<id>/config.py):
-    HORIZON = dict(km=15, res=50.0, px=128)     # None (o ausente) = sin anillo
+    HORIZON = dict(km=15, res=50.0, px=128)     # None (or absent) = no ring
 
-Uso:  .venv\\Scripts\\python.exe tools\\horizon.py [--map <id>]     descarga MDT25 y ortofoto del anillo
-Salida: maps/<id>/data/dem/horizon.npy (fila 0 = sur) + horizon_meta.json, maps/<id>/data/pnoa/horizon/hz_<bx>_<by>.jpg
-Después: terrain_tex.py (texturas hz_*_d.dds) y build_track.py (mallas HORIZON_*).
+Usage:  .venv\Scripts\python.exe tools\horizon.py [--map <id>]     downloads MDT25 and the orthophoto of the ring
+Output: maps/<id>/data/dem/horizon.npy (row 0 = south) + horizon_meta.json, maps/<id>/data/pnoa/horizon/hz_<bx>_<by>.jpg
+Then: terrain_tex.py (textures hz_*_d.dds) and build_track.py (meshes HORIZON_*).
 """
 from __future__ import annotations
 
@@ -29,16 +29,16 @@ ON = CFG is not None
 KM = int((CFG or {}).get("km", 15))
 RES = float((CFG or {}).get("res", 50.0))
 PX = int((CFG or {}).get("px", 128))
-CHUNK = 4                                   # km por pieza de ortofoto / material
+CHUNK = 4                                   # km per orthophoto piece / material
 DEM_NPY = M.DEM / "horizon.npy"
 DEM_META = M.DEM / "horizon_meta.json"
 PNOA = M.PNOA / "horizon"
 WIN = M.WIN
 NBX, NBY = int(-(-WIN["w"] // 1000)), int(-(-WIN["h"] // 1000))
-# bloques de 1 km (índices locales) que ya cubre el terreno normal: la ventana + 1 km
-INNER = (-1, -1, NBX, NBY)                  # bx0, by0, bx1, by1 (inclusivos)
-B0X, B0Y = -1 - KM, -1 - KM                 # esquina SO del anillo (bloques)
-B1X, B1Y = NBX + KM, NBY + KM               # esquina NE (inclusiva)
+# 1 km blocks (local indices) already covered by the normal terrain: the window + 1 km
+INNER = (-1, -1, NBX, NBY)                  # bx0, by0, bx1, by1 (inclusive)
+B0X, B0Y = -1 - KM, -1 - KM                 # SW corner of the ring (blocks)
+B1X, B1Y = NBX + KM, NBY + KM               # NE corner (inclusive)
 
 
 def inner(bx, by):
@@ -46,7 +46,7 @@ def inner(bx, by):
 
 
 def chunks():
-    """Piezas de CHUNK×CHUNK km del anillo: [(bx0, by0, [(bx, by) bloques de 1 km fuera del terreno normal])]."""
+    """Pieces of CHUNK×CHUNK km of the ring: [(bx0, by0, [(bx, by) 1 km blocks outside the normal terrain])]."""
     out = []
     for by0 in range(B0Y, B1Y + 1, CHUNK):
         for bx0 in range(B0X, B1X + 1, CHUNK):
@@ -57,12 +57,12 @@ def chunks():
     return out
 
 
-# ------------------------------------------------------------------------------ relieve
+# ------------------------------------------------------------------------------ relief
 _S = None
 
 
 def sampler():
-    """Cota del MDT del anillo en coordenadas locales (m desde la esquina SO de la ventana), bilineal y suavizada."""
+    """DEM height of the ring at local coordinates (m from the SW corner of the window), bilinear and smoothed."""
     global _S
     if _S is None:
         from scipy.ndimage import gaussian_filter, map_coordinates
@@ -86,28 +86,28 @@ def get(url, tiff=True, tries=6, fatal=True):
                 import tifffile
                 return tifffile.imread(io.BytesIO(data)).astype(np.float32)
             if data[:2] != bytes([0xFF, 0xD8]):
-                raise ValueError("respuesta no es JPEG")
+                raise ValueError("response is not JPEG")
             return data
         except Exception as e:
-            print(f"  reintento: {e}", flush=True); time.sleep(5 * (attempt + 1))
+            print(f"  retry: {e}", flush=True); time.sleep(5 * (attempt + 1))
     if not fatal:
         return None
-    raise SystemExit("no se pudo descargar " + url[:120])
+    raise SystemExit("could not download " + url[:120])
 
 
 def fetch_dem():
     if DEM_NPY.exists():
-        print(f"{DEM_NPY.name}: ya está"); return
+        print(f"{DEM_NPY.name}: already there"); return
     src = getattr(M.C, "DEM_SOURCE", "ign")
     if src != "ign":
-        raise SystemExit(f"HORIZON: solo hay MDT de anillo para DEM_SOURCE='ign' (este mapa: {src})")
+        raise SystemExit(f"HORIZON: there is only a ring DEM for DEM_SOURCE='ign' (this map: {src})")
     r, T = 25.0, 10000.0
     url = ("https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage"
            "&COVERAGEID=Elevacion" + M.CRS.split(":")[1] + "_25&SUBSET=x({x0},{x1})&SUBSET=y({y0},{y1})&FORMAT=image/tiff")
     x0, y0 = WIN["x0"] + B0X * 1000, WIN["y0"] + B0Y * 1000
     x1, y1 = WIN["x0"] + (B1X + 1) * 1000, WIN["y0"] + (B1Y + 1) * 1000
     nx, ny = int((x1 - x0) / r), int((y1 - y0) / r)
-    out = np.full((ny, nx), np.nan, np.float32)            # fila 0 = norte
+    out = np.full((ny, nx), np.nan, np.float32)            # row 0 = north
     for ty in np.arange(y0, y1, T):
         for tx in np.arange(x0, x1, T):
             tx1, ty1 = min(tx + T, x1), min(ty + T, y1)
@@ -117,16 +117,16 @@ def fetch_dem():
             out[r0:r0 + a.shape[0], c0:c0 + a.shape[1]] = a
             print(f"  MDT25 {tx:.0f},{ty:.0f}: {a.shape}", flush=True)
     bad = ~(out > -100)
-    if bad.any():                                          # sin dato (fuera de España, mar): el vecino
+    if bad.any():                                          # no data (outside Spain, sea): the neighbour
         from scipy.ndimage import distance_transform_edt
-        print(f"  {bad.sum()} píxeles sin dato: se rellenan con el vecino")
+        print(f"  {bad.sum()} pixels without data: filled with the neighbour")
         out = out[tuple(distance_transform_edt(bad, return_distances=False, return_indices=True))]
-    out = out[::-1].copy()                                 # fila 0 = sur
+    out = out[::-1].copy()                                 # row 0 = south
     DEM_NPY.parent.mkdir(parents=True, exist_ok=True)
     np.save(DEM_NPY, out)
     DEM_META.write_text(json.dumps(dict(crs=M.CRS, x0=x0 + r / 2, y0=y0 + r / 2, res=r, shape=list(out.shape),
                                         source="IGN MDT25 (WCS)"), indent=1), encoding="utf-8")
-    print(f"MDT del anillo: {out.shape}, {out.min():.0f}-{out.max():.0f} m")
+    print(f"ring DEM: {out.shape}, {out.min():.0f}-{out.max():.0f} m")
 
 
 def fetch_ortho():
@@ -139,11 +139,11 @@ def fetch_ortho():
         bx0, by0, _ = c
         f = PNOA / f"hz_{bx0}_{by0}.jpg"
         if f.exists() and f.stat().st_size > 2000:
-            return "ya"
+            return "present"
         x0, y0 = WIN["x0"] + bx0 * 1000, WIN["y0"] + by0 * 1000
         data = get(ortho.URL.format(x0=x0, y0=y0, x1=x0 + CHUNK * 1000, y1=y0 + CHUNK * 1000, n=n), tiff=False,
                    fatal=False)
-        if data is None:                  # el WMS del IGN da 502 con las piezas grandes: en 2×2 trozos y se juntan
+        if data is None:                  # the IGN WMS gives 502 with big pieces: in 2×2 parts that are joined
             from PIL import Image
             h = CHUNK * 500; m = n // 2
             img = Image.new("RGB", (n, n))
@@ -151,27 +151,27 @@ def fetch_ortho():
                 for i in range(2):
                     sx, sy = x0 + i * h, y0 + j * h
                     part = get(ortho.URL.format(x0=sx, y0=sy, x1=sx + h, y1=sy + h, n=m), tiff=False, tries=10)
-                    img.paste(Image.open(io.BytesIO(part)).convert("RGB"), (i * m, (1 - j) * m))   # fila 0 = norte
+                    img.paste(Image.open(io.BytesIO(part)).convert("RGB"), (i * m, (1 - j) * m))   # row 0 = north
             img.save(f.with_suffix(".part"), "JPEG", quality=90); f.with_suffix(".part").replace(f)
-            return "nuevo (2×2)"
+            return "new (2×2)"
         tmp = f.with_suffix(".part"); tmp.write_bytes(data); tmp.replace(f)
-        return "nuevo"
+        return "new"
     res = {}
     cs = chunks()
     with ThreadPoolExecutor(4) as ex:
         for i, r in enumerate(ex.map(one, cs)):
             res[r] = res.get(r, 0) + 1
             if i % 20 == 0:
-                print(f"  ortofoto del anillo {i + 1}/{len(cs)} {res}", flush=True)
-    print(f"ortofoto del anillo: {len(cs)} piezas de {CHUNK} km a {PX} px/km {res}")
+                print(f"  ring orthophoto {i + 1}/{len(cs)} {res}", flush=True)
+    print(f"ring orthophoto: {len(cs)} pieces of {CHUNK} km at {PX} px/km {res}")
 
 
-# ------------------------------------------------------------------------------ mallas (build_track)
+# ------------------------------------------------------------------------------ meshes (build_track)
 def meshes(L):
-    """Mallas del anillo: [(nombre, pos KN5, uv de la pieza, tris, (bx0, by0) de la pieza)]. L = local -> KN5 (X, Z).
-    Una malla por bloque de 1 km fuera del terreno normal (AC descarta las mallas de más de ~800 m de radio; si el
-    desnivel del bloque lo supera, en 4 de 500 m), con la UV de su pieza de 4 km (un material por pieza) y un faldón
-    vertical en los lados que dan al terreno normal (tapa la grieta entre el MDT05 y el MDT25)."""
+    """Meshes of the ring: [(name, KN5 pos, uv of the piece, tris, (bx0, by0) of the piece)]. L = local -> KN5 (X, Z).
+    One mesh per 1 km block outside the normal terrain (AC discards meshes of more than ~800 m radius; if the height
+    range of the block exceeds that, 4 of 500 m), with the UV of its 4 km piece (one material per piece) and a
+    vertical skirt on the sides that face the normal terrain (it covers the crack between MDT05 and MDT25)."""
     import math
     from meshutil import orient_up, strip_tris
     sample = sampler()
@@ -180,7 +180,7 @@ def meshes(L):
         n = int(round(s / RES)) + 1
         g = np.linspace(0, s, n)
         X, Y = np.meshgrid(xa + g, ya + g)
-        H = sample(X, Y) - 1.0              # un poco por debajo: en la junta manda el terreno normal
+        H = sample(X, Y) - 1.0              # a bit below: at the seam the normal terrain rules
         Xk, Zk = L(X.ravel(), Y.ravel())
         pos = np.column_stack([Xk, H.ravel(), Zk])
         uv = np.column_stack([(X.ravel() - bx0 * 1000) / (CHUNK * 1000),
@@ -198,7 +198,7 @@ def meshes(L):
             m = len(e); t = []
             for i in range(m - 1):
                 a, b, c, d = cnt + i, cnt + i + 1, cnt + m + i, cnt + m + i + 1
-                t += [[a, b, c], [b, d, c], [a, c, b], [b, c, d]]      # dos caras
+                t += [[a, b, c], [b, d, c], [a, c, b], [b, c, d]]      # two faces
             P.append(np.vstack([top, bot])); U.append(np.vstack([uv[e], uv[e]])); T.append(np.array(t))
             cnt += 2 * m
         pos = np.vstack(P)
@@ -224,10 +224,10 @@ def meshes(L):
 
 def main():
     if not ON:
-        raise SystemExit("este mapa no tiene HORIZON en la config")
+        raise SystemExit("this map has no HORIZON in the config")
     cs = chunks()
     area = sum(len(b) for _, _, b in cs)
-    print(f"anillo de {KM} km: {len(cs)} piezas de {CHUNK} km, {area} km², relieve a {RES:.0f} m, foto a {PX} px/km")
+    print(f"ring of {KM} km: {len(cs)} pieces of {CHUNK} km, {area} km², relief at {RES:.0f} m, photo at {PX} px/km")
     fetch_dem()
     fetch_ortho()
 

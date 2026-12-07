@@ -1,23 +1,23 @@
-"""Lector/escritor del formato KN5 de Assetto Corsa (modelos de pista/coche).
+"""Reader/writer of Assetto Corsa's KN5 format (track/car models).
 
-Estructura (little-endian):
-  "sc6969" · int32 version · [int32 extra si version > 5]
-  texturas:   int32 n · { int32 activa, str nombre, uint32 tamaño, bytes }
-  materiales: int32 n · { str nombre, str shader, u8 blend, u8 alphaTested, int32 depthMode (v>4),
+Structure (little-endian):
+  "sc6969" · int32 version · [int32 extra if version > 5]
+  textures:   int32 n · { int32 active, str name, uint32 size, bytes }
+  materials:  int32 n · { str name, str shader, u8 blend, u8 alphaTested, int32 depthMode (v>4),
                           int32 nProps · { str, f32 A, f32[2] B, f32[3] C, f32[4] D },
-                          int32 nTex · { str sampler, int32 slot, str textura } }
-  nodo raíz (recursivo):
-    int32 clase (1 = dummy, 2 = malla, 3 = malla con skin) · str nombre · int32 nHijos · u8 activo
-    dummy: f32[16] matriz (fila-mayor, traslación en la última fila)
-    malla: u8 sombras, u8 visible, u8 transparente,
-           uint32 nVert · { f32[3] pos, f32[3] normal, f32[2] uv, f32[3] tangente }
+                          int32 nTex · { str sampler, int32 slot, str texture } }
+  root node (recursive):
+    int32 class (1 = dummy, 2 = mesh, 3 = skinned mesh) · str name · int32 nChildren · u8 active
+    dummy: f32[16] matrix (row-major, translation in the last row)
+    mesh:  u8 shadows, u8 visible, u8 transparent,
+           uint32 nVert · { f32[3] pos, f32[3] normal, f32[2] uv, f32[3] tangent }
            uint32 nIdx · uint16[]
-           uint32 material · uint32 capa · f32 lodIn · f32 lodOut · f32[3] centro · f32 radio · u8 renderizable
-    hijos...
-Cadenas: int32 longitud + bytes UTF-8.
-Coordenadas en AC: X = este, Y = arriba, Z = SUR (Z = -norte). Comprobado en el juego: con Z = norte
-el mundo sale en espejo (la geografía invertida aunque todo sea coherente por dentro).
-Cara frontal: normal = cross(b - a, c - a) apunta hacia fuera (validado con la pista de referencia).
+           uint32 material · uint32 layer · f32 lodIn · f32 lodOut · f32[3] centre · f32 radius · u8 renderable
+    children...
+Strings: int32 length + UTF-8 bytes.
+Coordinates in AC: X = east, Y = up, Z = SOUTH (Z = -north). Checked in the game: with Z = north the world comes out
+mirrored (the geography flipped even though everything is consistent inside).
+Front face: normal = cross(b - a, c - a) points outwards (validated with the reference track).
 """
 from __future__ import annotations
 
@@ -44,9 +44,9 @@ class Material:
     blend: int = 0
     alpha_tested: bool = False
     depth_mode: int = 0
-    # nombre -> (A, (B2), (C3), (D4))
+    # name -> (A, (B2), (C3), (D4))
     props: dict = field(default_factory=dict)
-    textures: list = field(default_factory=list)  # [(sampler, slot, nombre_textura)]
+    textures: list = field(default_factory=list)  # [(sampler, slot, texture_name)]
 
     def prop(self, name, a=0.0, b=(0, 0), c=(0, 0, 0), d=(0, 0, 0, 0)):
         self.props[name] = (a, tuple(b), tuple(c), tuple(d))
@@ -60,7 +60,7 @@ class Node:
     active: bool = True
     matrix: np.ndarray | None = None          # dummy
     children: list = field(default_factory=list)
-    # malla
+    # mesh
     vertices: np.ndarray | None = None        # VERTEX_DTYPE
     indices: np.ndarray | None = None         # uint16
     material: int = 0
@@ -86,7 +86,7 @@ class Kn5:
     root: Node = field(default_factory=lambda: Node("root", matrix=np.eye(4, dtype=np.float32)))
 
 
-# ------------------------------------------------------------------------------------------ lectura
+# ------------------------------------------------------------------------------------------ reading
 class _R:
     def __init__(self, b):
         self.f = io.BytesIO(b)
@@ -103,7 +103,7 @@ class _R:
 
 def read(path) -> Kn5:
     r = _R(open(path, "rb").read())
-    assert r.raw(6) == b"sc6969", "no es un KN5"
+    assert r.raw(6) == b"sc6969", "not a KN5"
     k = Kn5(version=r.i32())
     if k.version > 5:
         r.i32()
@@ -115,7 +115,7 @@ def read(path) -> Kn5:
         if k.version > 4:
             m.depth_mode = r.i32()
         for _ in range(r.i32()):
-            pname = r.s()  # (la clave se evalúa después del valor en una asignación: leer antes)
+            pname = r.s()  # (the key is evaluated after the value in an assignment: read it first)
             m.props[pname] = (r.f32(), r.f32(2), r.f32(3), r.f32(4))
         for _ in range(r.i32()):
             m.textures.append((r.s(), r.i32(), r.s()))
@@ -132,21 +132,21 @@ def _read_node(r) -> Node:
     elif cls in (2, 3):
         n.cast_shadows, n.visible, n.transparent = bool(r.u8()), bool(r.u8()), bool(r.u8())
         if cls == 3:
-            raise NotImplementedError("mallas con skin no soportadas")
+            raise NotImplementedError("skinned meshes not supported")
         nv = r.u32()
         n.vertices = np.frombuffer(r.raw(nv * VERTEX_DTYPE.itemsize), VERTEX_DTYPE).copy()
         ni = r.u32()
         n.indices = np.frombuffer(r.raw(ni * 2), "<u2").copy()
         n.material = r.u32(); n.layer = r.u32()
         n.lod_in, n.lod_out = r.f32(), r.f32()
-        r.f32(4)  # esfera envolvente
+        r.f32(4)  # bounding sphere
         n.renderable = bool(r.u8())
     for _ in range(nch):
         n.children.append(_read_node(r))
     return n
 
 
-# ------------------------------------------------------------------------------------------ escritura
+# ------------------------------------------------------------------------------------------ writing
 def _s(b: io.BytesIO, s: str):
     e = s.encode("utf-8")
     b.write(struct.pack("<i", len(e))); b.write(e)
@@ -185,7 +185,7 @@ def _write_node(b, n: Node):
         b.write(np.asarray(m, "<f4").tobytes())
     else:
         v, ix = n.vertices, n.indices
-        assert len(v) <= 65535, f"{n.name}: {len(v)} vértices (máx 65535)"
+        assert len(v) <= 65535, f"{n.name}: {len(v)} vertices (max 65535)"
         assert ix.max() < len(v)
         b.write(struct.pack("<BBB", int(n.cast_shadows), int(n.visible), int(n.transparent)))
         b.write(struct.pack("<I", len(v))); b.write(np.ascontiguousarray(v, VERTEX_DTYPE).tobytes())
@@ -199,11 +199,11 @@ def _write_node(b, n: Node):
         _write_node(b, ch)
 
 
-# ------------------------------------------------------------------------------------------ utilidades
+# ------------------------------------------------------------------------------------------ utilities
 def make_mesh(name, pos, uv, tris, material, normals=None, **kw) -> Node:
-    """Crea una malla con normales y tangentes calculadas. tris: (n,3) con cara frontal según cross(b-a, c-a)."""
+    """Creates a mesh with computed normals and tangents. tris: (n,3) with front face by cross(b-a, c-a)."""
     pos = np.asarray(pos, np.float32); uv = np.asarray(uv, np.float32); tris = np.asarray(tris, np.int64)
-    # fuera triángulos degenerados (índices repetidos o área nula)
+    # drop degenerate triangles (repeated indices or zero area)
     tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])]
     a, bb, c = pos[tris[:, 0]], pos[tris[:, 1]], pos[tris[:, 2]]
     area = np.linalg.norm(np.cross(bb - a, c - a), axis=1)
@@ -213,11 +213,11 @@ def make_mesh(name, pos, uv, tris, material, normals=None, **kw) -> Node:
     nrm = np.zeros_like(pos)
     for k in range(3):
         np.add.at(nrm, tris[:, k], fn)
-    if normals is not None:            # normales impuestas (p. ej. "esféricas" en árboles)
+    if normals is not None:            # imposed normals (e.g. "spherical" ones on trees)
         nrm = np.asarray(normals, np.float32).copy()
     ln = np.linalg.norm(nrm, axis=1, keepdims=True)
-    nrm = np.where(ln > 1e-6, nrm / np.maximum(ln, 1e-12), np.array([0, 1, 0], np.float32))  # nunca normales nulas
-    # tangente (dirección de +u)
+    nrm = np.where(ln > 1e-6, nrm / np.maximum(ln, 1e-12), np.array([0, 1, 0], np.float32))  # never null normals
+    # tangent (direction of +u)
     duv1, duv2 = uv[tris[:, 1]] - uv[tris[:, 0]], uv[tris[:, 2]] - uv[tris[:, 0]]
     e1, e2 = bb - a, c - a
     den = duv1[:, 0] * duv2[:, 1] - duv2[:, 0] * duv1[:, 1]
@@ -228,7 +228,7 @@ def make_mesh(name, pos, uv, tris, material, normals=None, **kw) -> Node:
         np.add.at(tan, tris[:, k], ft)
     tan -= nrm * (tan * nrm).sum(1, keepdims=True)
     lt = np.linalg.norm(tan, axis=1, keepdims=True)
-    # tangente de reserva: cualquier vector perpendicular a la normal
+    # fallback tangent: any vector perpendicular to the normal
     alt = np.cross(nrm, np.where(np.abs(nrm[:, 1:2]) < 0.9, [[0, 1, 0]], [[1, 0, 0]]))
     alt /= np.linalg.norm(alt, axis=1, keepdims=True)
     tan = np.where(lt > 1e-6, tan / np.maximum(lt, 1e-12), alt)
@@ -240,7 +240,7 @@ def make_mesh(name, pos, uv, tris, material, normals=None, **kw) -> Node:
 
 
 def dummy(name, position, forward, up=(0, 1, 0)) -> Node:
-    """Dummy orientado: filas = eje X (derecha), Y (arriba), Z (adelante), traslación."""
+    """Oriented dummy: rows = X axis (right), Y (up), Z (forward), translation."""
     f = np.asarray(forward, float); f /= np.linalg.norm(f)
     u = np.asarray(up, float)
     r = np.cross(u, f); r /= np.linalg.norm(r)
@@ -251,10 +251,10 @@ def dummy(name, position, forward, up=(0, 1, 0)) -> Node:
 
 
 def summary(k: Kn5) -> str:
-    out = [f"KN5 v{k.version}: {len(k.textures)} texturas, {len(k.materials)} materiales"]
+    out = [f"KN5 v{k.version}: {len(k.textures)} textures, {len(k.materials)} materials"]
     for m in k.materials[:12]:
         out.append(f"  mat {m.name!r} shader={m.shader} blend={m.blend} props={ {p: v[0] for p, v in m.props.items()} } tex={m.textures}")
     nodes = list(k.root.walk())
     meshes = [n for n in nodes if n.cls == 2]
-    out.append(f"  nodos={len(nodes)} mallas={len(meshes)} vértices={sum(len(n.vertices) for n in meshes)}")
+    out.append(f"  nodes={len(nodes)} meshes={len(meshes)} vertices={sum(len(n.vertices) for n in meshes)}")
     return "\n".join(out)

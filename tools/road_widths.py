@@ -1,17 +1,18 @@
-"""Ancho real del asfalto medido en la ortofoto PNOA (0,49 m/px): tramos de ancho constante por vía.
+"""Real asphalt width measured on the orthophoto (PNOA 0.49 m/px): stretches of constant width per road.
 
-Cada 10 m del eje (network.json, sin los 40 m junto a los cruces) se toma un perfil transversal. Los perfiles se
-agrupan por ~500 m, se alinean entre sí (el eje de OSM va desplazado unos metros) y se mide la mediana del grupo, en la
-que sombras, coches y entradas a fincas se promedian: el asfalto es la banda menos saturada cerca del eje y sus bordes,
-el salto más fuerte de brillo + saturación a cada lado (borde con la cuneta o línea blanca de borde).
-Después los grupos contiguos con anchos parecidos se funden en tramos (la carretera suele tener un ancho estable; un
-cambio claro y mantenido, como al entrar en un pueblo o urbanización, abre un tramo nuevo).
+Every 10 m of the centreline (network.json, without the 40 m next to junctions) a cross profile is taken. Profiles
+are grouped by ~500 m, aligned with each other (the OSM centreline is off by a few metres) and the median of the
+group is measured, in which shadows, cars and field entrances average out: the asphalt is the least saturated band
+near the centreline and its edges are the strongest jump in brightness + saturation on each side (edge with the
+ditch or white edge line).
+Then neighbouring groups with similar widths are merged into stretches (the road usually has a stable width; a clear
+and sustained change, such as entering a village or housing estate, opens a new stretch).
 
-Uso:  .venv\\Scripts\\python.exe tools\\road_widths.py [--map <id>]
-Salida: maps/<id>/widths.json  {vía: [[x, y, ancho_m], ...]} UTM, un punto por grupo de ~500 m con el ancho de su
-        tramo (en git, editable; build_track.py lo usa si existe: cada punto del eje toma el ancho del punto de
-        widths.json más cercano a lo largo de la vía, con transición de 40 m en los cambios) y
-        maps/<id>/out/anchos.png (sección media de cada grupo con los bordes medidos, para comprobarlo a ojo).
+Usage:  .venv\\Scripts\\python.exe tools\\road_widths.py [--map <id>]
+Output: maps/<id>/widths.json  {road: [[x, y, width_m], ...]} UTM, one point per group of ~500 m with the width of
+        its stretch (in git, editable; build_track.py uses it if it exists: each centreline point takes the width of
+        the nearest point of widths.json along the road, with a 40 m transition at the changes) and
+        maps/<id>/out/widths.png (average section of each group with the measured edges, to check it by eye).
 """
 from __future__ import annotations
 
@@ -26,14 +27,14 @@ import mapcfg as M
 NET = M.network()
 WIN = NET["window"]
 SECTIONS = NET["sections"]
-HALF = 12.0             # m a cada lado del eje en la medida
-PAD = 4.0               # m más de perfil para poder alinear
-DO = 0.25               # m entre muestras del perfil
-STEP = 10.0             # m entre perfiles
-GROUP = 500.0           # m por grupo medido
-GAP_J = 40.0            # m sin perfiles junto a un cruce
-MERGE = 2.5             # m: grupos contiguos más parecidos que esto son el mismo tramo
-MIN_SEG = 6             # grupos (~3 km): ningún tramo de ancho propio más corto (correcciones a mano: WIDTH_OVERRIDES)
+HALF = 12.0             # m on each side of the centreline in the measurement
+PAD = 4.0               # m more of profile to be able to align
+DO = 0.25               # m between samples of the profile
+STEP = 10.0             # m between profiles
+GROUP = 500.0           # m per measured group
+GAP_J = 40.0            # m without profiles next to a junction
+MERGE = 2.5             # m: neighbouring groups closer than this are the same stretch
+MIN_SEG = 6             # groups (~3 km): no stretch with its own width shorter than this (manual fixes: WIDTH_OVERRIDES)
 W_MIN, W_MAX = 3.6, 13.0
 OUT = M.DIR / "widths.json"
 
@@ -48,7 +49,7 @@ def _blk(bx, by):
 
 
 def ortho(x, y):
-    """RGB (0..1) de la ortofoto en puntos locales (bilineal); NaN fuera de los bloques descargados."""
+    """RGB (0..1) of the orthophoto at local points (bilinear); NaN outside the downloaded blocks."""
     x = np.asarray(x, float); y = np.asarray(y, float)
     out = np.full(x.shape + (3,), np.nan)
     bx = np.floor(x / 1000).astype(int); by = np.floor(y / 1000).astype(int)
@@ -69,8 +70,9 @@ def hsv(rgb):
 
 
 def edges(S, V, offs):
-    """Bordes del asfalto en una sección media: centro = tramo de 3 m menos saturado a menos de 4 m del eje; a cada
-    lado, el salto más fuerte de brillo + saturación entre 1,8 y 7 m del centro. (izq, der, fuerza) o None."""
+    """Asphalt edges in an average section: centre = the least saturated 3 m stretch closer than 4 m to the
+    centreline; on each side, the strongest jump in brightness + saturation between 1.8 and 7 m from the centre.
+    (left, right, strength) or None."""
     k3 = int(3.0 / DO)
     sm = uniform_filter1d(S, k3)
     cand = np.flatnonzero(np.abs(offs) <= 4.0)
@@ -81,19 +83,19 @@ def edges(S, V, offs):
     if len(left) < 4 or len(right) < 4:
         return None
     lo = left[np.argmax(G[left])]; hi = right[np.argmax(G[right])]
-    # líneas continuas (las de borde; la central discontinua no sobrevive a la mediana): picos estrechos de brillo
-    # poco saturados. Si hay dos dentro de la banda, el asfalto va de una a otra (+0,15 m por fuera de cada una,
-    # como las pinta la textura de la calzada)
+    # solid lines (the edge ones; the dashed centre line does not survive the median): narrow brightness peaks with
+    # little saturation. If there are two inside the band, the asphalt goes from one to the other (+0.15 m outside
+    # each one, as the carriageway texture paints them)
     base = uniform_filter1d(V, int(1.5 / DO))
     pk = np.flatnonzero((V - base > 0.05) & (S < 0.16)
                         & (V >= np.roll(V, 1)) & (V >= np.roll(V, -1)))
     pk = pk[(pk > lo - int(1.0 / DO)) & (pk < hi + int(1.0 / DO))]
     if len(pk) >= 2 and 4.5 <= offs[pk[-1]] - offs[pk[0]] <= 12.0:
-        # arcén asfaltado por fuera de las líneas: mismo gris que entre ellas, hasta 2,5 m
+        # paved shoulder outside the lines: same grey as between them, up to 2.5 m
         inner = np.arange(pk[0] + 2, pk[-1] - 1)
         ref_s, ref_v = np.median(S[inner]), np.median(V[inner])
         def grow(i, step):
-            last, miss, j = i + step * int(0.15 / DO), 0, i + step * 2          # pasada la propia línea
+            last, miss, j = i + step * int(0.15 / DO), 0, i + step * 2          # past the line itself
             while 0 < j < len(offs) - 1 and abs(j - i) * DO <= 2.5:
                 if abs(V[j] - ref_v) < 0.05 and S[j] < ref_s + 0.03:
                     last, miss = j, 0
@@ -108,7 +110,7 @@ def edges(S, V, offs):
 
 
 def stroke_groups(st):
-    """Medidas por grupo de una vía: (s, p, lista de dict(s, w, off, strength, strip))."""
+    """Measurements per group of a road: (s, p, list of dict(s, w, off, strength, strip))."""
     p = np.array(st["pts"], float)
     seg = np.linalg.norm(np.diff(p, axis=0), axis=1); s = np.r_[0, np.cumsum(seg)]
     t = np.gradient(p, axis=0); t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-12
@@ -120,7 +122,7 @@ def stroke_groups(st):
     for sv in np.arange(5.0, s[-1] - 5.0, STEP):
         i = min(int(np.searchsorted(s, sv)), len(p) - 1)
         if len(nodes) and np.min(np.hypot(*(nodes - p[i]).T)) < GAP_J:
-            continue                                       # cruces (de paso o en los extremos)
+            continue                                       # junctions (passing or at the ends)
         rgb = ortho(p[i][0] + offs * left[i][0], p[i][1] + offs * left[i][1])
         if np.isnan(rgb).any():
             continue
@@ -136,7 +138,7 @@ def stroke_groups(st):
             continue
         shift = np.zeros(len(g), int)
         rng_ = range(-int(PAD / DO), int(PAD / DO) + 1)
-        for _ in range(2):                                 # alinear cada perfil con la mediana del grupo
+        for _ in range(2):                                 # align each profile with the median of the group
             tmpl = np.median([np.roll(S_all[j], -sh) for j, sh in zip(g, shift)], 0)[core]
             for q, j in enumerate(g):
                 errs = [np.abs(np.roll(S_all[j], -sh)[core] - tmpl).mean() for sh in rng_]
@@ -154,8 +156,8 @@ def stroke_groups(st):
 
 
 def segments(groups, default):
-    """Funde grupos contiguos de ancho parecido en tramos de ancho constante (mediana de sus medidas). Devuelve la
-    lista de anchos por grupo (los grupos sin medida toman el del tramo vecino)."""
+    """Merges neighbouring groups of similar width into stretches of constant width (median of their measurements).
+    Returns the list of widths per group (groups without a measurement take that of the neighbouring stretch)."""
     vals = [g["w"] for g in groups]
     idx = [i for i, v in enumerate(vals) if v is not None]
     if len(idx) < 2:
@@ -169,10 +171,10 @@ def segments(groups, default):
         if d[k] >= MERGE:
             break
         segs[k] = segs[k] + segs.pop(k + 1)
-    if all(len(sg) == 1 for sg in segs):                # todo disperso, sin tramos claros: un ancho, la mediana
+    if all(len(sg) == 1 for sg in segs):                # all scattered, no clear stretches: one width, the median
         return [float(np.median([vals[i] for i in idx]))] * len(groups)
-    # tramos cortos (menos de MIN_SEG grupos: un cruce, una travesía corta, medidas ruidosas): el más corto se une a
-    # su vecino más parecido, hasta que todos tienen la longitud mínima (un ancho cada varios km)
+    # short stretches (fewer than MIN_SEG groups: a junction, a short village crossing, noisy measurements): the
+    # shortest joins its most similar neighbour, until all have the minimum length (one width every several km)
     val = [med(sg) for sg in segs]
     while len(segs) > 1:
         short = [k for k in range(len(segs)) if len(segs[k]) < MIN_SEG]
@@ -184,7 +186,7 @@ def segments(groups, default):
         segs[tgt] = sorted(segs[tgt] + segs[k])
         val[tgt] = med(segs[tgt]) if len(segs[k]) >= len(segs[tgt]) else val[tgt]
         del segs[k]; del val[k]
-    # tramos vecinos que han quedado parecidos al quitar los sueltos: uno solo
+    # neighbouring stretches that became similar once the loose ones were removed: a single one
     k = 0
     while k < len(segs) - 1:
         if abs(val[k] - val[k + 1]) < MERGE:
@@ -194,7 +196,7 @@ def segments(groups, default):
             del segs[k + 1]; del val[k + 1]
         else:
             k += 1
-    val = [med(sg) for sg in segs]                   # ancho de cada tramo: mediana de todas sus medidas
+    val = [med(sg) for sg in segs]                   # width of each stretch: median of all its measurements
     w_of = {}
     for sg, v in zip(segs, val):
         for i in sg:
@@ -215,7 +217,7 @@ def main():
         default = 2 * SECTIONS[st["cls"]]["hw"]
         s, p, groups = stroke_groups(st)
         if not groups:
-            print(f"{st['ref']:16} {s[-1] / 1000:5.2f} km  sin perfiles: ancho por defecto {default:.1f} m")
+            print(f"{st['ref']:16} {s[-1] / 1000:5.2f} km  no profiles: default width {default:.1f} m")
             continue
         ws = segments(groups, default)
         pts = out.setdefault(st["ref"], [])
@@ -229,12 +231,12 @@ def main():
             if not tr or abs(tr[-1][0] - w) > 1e-6:
                 tr.append([w, 0])
             tr[-1][1] += 1
-        print(f"{st['ref']:16} {s[-1] / 1000:5.2f} km  medidas cada ~{GROUP:.0f} m: {meas}")
-        print(f"{'':16} tramos: " + ", ".join(f"{w:.1f} m ×{n}" for w, n in tr) + f"  (por defecto {default:.1f} m)")
-    OUT.write_text(json.dumps(dict(_doc="Ancho del asfalto (m) medido en la ortofoto PNOA por tools/road_widths.py: "
-                                        "vía -> [[x, y, ancho], ...] UTM, un punto por ~500 m con el ancho de su tramo. "
-                                        "Se puede editar a mano.", widths=out), ensure_ascii=False), encoding="utf-8")
-    print(f"escrito {OUT}")
+        print(f"{st['ref']:16} {s[-1] / 1000:5.2f} km  measurements every ~{GROUP:.0f} m: {meas}")
+        print(f"{'':16} stretches: " + ", ".join(f"{w:.1f} m ×{n}" for w, n in tr) + f"  (default {default:.1f} m)")
+    OUT.write_text(json.dumps(dict(_doc="Asphalt width (m) measured on the orthophoto by tools/road_widths.py: "
+                                        "road -> [[x, y, width], ...] UTM, one point per ~500 m with the width of its "
+                                        "stretch. Can be edited by hand.", widths=out), ensure_ascii=False), encoding="utf-8")
+    print(f"written {OUT}")
     nc = 6; nr = int(np.ceil(len(diag) / nc))
     fig, axs = plt.subplots(nr, nc, figsize=(18, 2.6 * nr), squeeze=False)
     for ax in axs.ravel():
@@ -246,11 +248,11 @@ def main():
         if g["r"] is not None:
             for e in g["r"][:2]:
                 ax.axhline(e, color="red" if g["w"] else "orange", lw=1.2)
-        ax.set_title(f"{ref} km {g['s'] / 1000:.1f}: " + (f"{g['w']:.1f} m" if g["w"] else "sin medida")
+        ax.set_title(f"{ref} km {g['s'] / 1000:.1f}: " + (f"{g['w']:.1f} m" if g["w"] else "no measurement")
                      + f" → {w:.1f}", fontsize=8)
     fig.tight_layout()
     fig.savefig(M.OUT / "widths.png", dpi=75)
-    print(f"diagnóstico: {M.OUT / 'widths.png'} (sección media de cada grupo con los bordes medidos)")
+    print(f"diagnostic: {M.OUT / 'widths.png'} (average section of each group with the measured edges)")
 
 
 if __name__ == "__main__":

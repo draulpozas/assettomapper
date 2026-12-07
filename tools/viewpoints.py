@@ -1,13 +1,13 @@
-"""Miradores y apartaderos: explanadas junto a la carretera donde en la realidad se puede parar.
+"""Viewpoints and lay-bys: flat areas next to the road where in reality you can stop.
 
-Salen de OSM (data/osm/viewpoints.json: tourism=viewpoint, amenity=parking, highway=rest_area; se descarga si falta):
-los aparcamientos de 30 a 2500 m² pegados a una vía en superficie. Cada uno es una explanada rodable (la forma de OSM
-unida al borde de la calzada) a la cota del borde, con el terreno nivelado debajo y un talud corto alrededor, y un
-murete de piedra de 0,6 m en los bordes que no dan a la carretera donde el terreno cae. En esos tramos no hay bionda
-ni muro de borde por ese lado, ni árboles dentro.
+They come from OSM (data/osm/viewpoints.json: tourism=viewpoint, amenity=parking, highway=rest_area; downloaded if
+missing): the car parks of 30 to 2500 m² right next to a road at ground level. Each one is a drivable flat area (the
+OSM shape joined to the edge of the carriageway) at the height of the edge, with the terrain levelled below it and a
+short slope around it, and a 0.6 m stone low wall on the edges that do not face the road where the terrain drops.
+Along those stretches there is no guardrail or edge wall on that side, and no trees inside.
 
-Config (opcional): VIEWPOINTS = dict(max_dist=25, min_area=30, max_area=2500, add=[[(x, y), ...]], remove=[(x, y)])
-o VIEWPOINTS = None. add: polígonos UTM de apartaderos que OSM no tiene.
+Config (optional): VIEWPOINTS = dict(max_dist=25, min_area=30, max_area=2500, add=[[(x, y), ...]], remove=[(x, y)])
+or VIEWPOINTS = None. add: UTM polygons of lay-bys that OSM does not have.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ MIN_AREA = float(_V.get("min_area", 30.0))
 MAX_AREA = float(_V.get("max_area", 2500.0))
 FILE = M.DATA / "osm" / "viewpoints.json"
 X0, Y0 = float(M.WIN["x0"]), float(M.WIN["y0"])
-SLOPE = 8.0          # m de transición del terreno alrededor de la explanada
+SLOPE = 8.0          # m of terrain transition around the flat area
 WALL_H = 0.6
 
 
@@ -57,9 +57,9 @@ class Pads:
                     polys.append((g, e.get("tags", {})))
         for ring in _V.get("add", []):
             g = np.asarray(ring, float) - [X0, Y0]
-            polys.append((np.vstack([g, g[:1]]), {"name": "mirador"}))
+            polys.append((np.vstack([g, g[:1]]), {"name": "viewpoint"}))
         rm = [np.asarray(p, float) - [X0, Y0] for p in _V.get("remove", [])]
-        # solo filas en superficie y fuera de estructuras
+        # only rows at ground level and outside structures
         for g, tags in polys:
             c = g.mean(0)
             if any(np.linalg.norm(c - q) < 30 for q in rm):
@@ -77,13 +77,13 @@ class Pads:
                 continue
             _, st, i = best
             side = 1 if np.dot(c - st.xy[i], st.left[i]) >= 0 else -1
-            # filas de la vía frente a la explanada (proyección del polígono) con 3 m de margen
+            # rows of the road in front of the flat area (projection of the polygon) with a 3 m margin
             _, js = st.tree.query(g)
             r0, r1 = max(0, js.min() - 2), min(len(st.xy) - 1, js.max() + 2)
             rows = np.arange(r0, r1 + 1)
             if (st.free[rows] != 0).any() or st.no_verge[rows].any() or not st.keep[rows].all():
                 continue
-            edge = st.xy[rows] + (side * (st.hwv[rows] + 0.05))[:, None] * st.left[rows]   # justo fuera del asfalto
+            edge = st.xy[rows] + (side * (st.hwv[rows] + 0.05))[:, None] * st.left[rows]   # just outside the asphalt
             pts = np.vstack([g[:-1], edge])
             try:
                 hull = pts[ConvexHull(pts).vertices]
@@ -95,8 +95,8 @@ class Pads:
         self._flags()
 
     def _merge(self):
-        """Explanadas que se tocan en el mismo lado de la misma vía: una sola (casco de las dos), sin solapes que
-        parpadeen."""
+        """Flat areas that touch on the same side of the same road: a single one (hull of both), without overlaps that
+        flicker."""
         changed = True
         while changed:
             changed = False
@@ -130,19 +130,19 @@ class Pads:
                     st.wall_tight[side][r] = False
 
     def z_at(self, p, P):
-        """Cota de la explanada en los puntos P (n, 2): la del borde de la calzada de la fila más cercana."""
+        """Height of the flat area at points P (n, 2): that of the carriageway edge of the nearest row."""
         st, side = p["st"], p["side"]
-        if "tree" not in p:                               # solo las filas frente a la explanada (en una horquilla
-            p["tree"] = cKDTree(st.xy[p["rows"]])         # la más cercana puede ser la del otro brazo)
+        if "tree" not in p:                               # only the rows in front of the flat area (in a hairpin
+            p["tree"] = cKDTree(st.xy[p["rows"]])         # the nearest one can be that of the other arm)
         _, k = p["tree"].query(P)
         rows = p["rows"]
         i = rows[k]
-        sp = st.s[i] + ((P - st.xy[i]) * st.t[i]).sum(1)  # abscisa continua (sin escalones de fila en fila)
-        # 10 cm bajo el borde: nunca asoma sobre el asfalto (el borde lleva su hundimiento e irregularidades)
+        sp = st.s[i] + ((P - st.xy[i]) * st.t[i]).sum(1)  # continuous abscissa (no steps from row to row)
+        # 10 cm below the edge: it never shows above the asphalt (the edge has its sinking and irregularities)
         return np.interp(sp, st.s[rows], st.edge_z(rows, side)) - 0.10
 
     def terrain(self, tiles):
-        """Nivela el terreno bajo cada explanada (en las teselas, in situ) con un talud corto alrededor."""
+        """Levels the terrain under each flat area (in the tiles, in place) with a short slope around it."""
         n = 0
         for p in self.pads:
             lo, hi = p["hull"].min(0) - SLOPE - 5, p["hull"].max(0) + SLOPE + 5
@@ -155,7 +155,7 @@ class Pads:
                     continue
                 Q = P[near]
                 inside = p["path"].contains_points(Q, radius=res + 0.5) | p["path"].contains_points(Q, radius=-(res + 0.5))
-                # distancia al contorno (por los vértices densificados del casco)
+                # distance to the outline (through the densified vertices of the hull)
                 hull = np.vstack([p["hull"], p["hull"][:1]])
                 seg = []
                 for a, b in zip(hull[:-1], hull[1:]):
@@ -173,7 +173,7 @@ class Pads:
         return n
 
     def meshes(self):
-        """(explanadas rodables [(pos local, uv, tris, superficie)], muretes [partes de structures])."""
+        """(drivable flat areas [(local pos, uv, tris, surface)], low walls [structure parts])."""
         import structures as SX
         pads, walls = [], []
         for p in self.pads:
@@ -182,7 +182,7 @@ class Pads:
             X, Y = np.meshgrid(xs, ys)
             P = np.column_stack([X.ravel(), Y.ravel()])
             inn = p["path"].contains_points(P, radius=0.8) | p["path"].contains_points(P, radius=-0.8)
-            for o in self.strokes:                         # nada sobre ninguna calzada
+            for o in self.strokes:                         # nothing on any carriageway
                 d_, j_ = o.tree.query(P)
                 inn &= d_ > o.hwv[j_] + 0.05
             ny, nx = X.shape
@@ -201,7 +201,7 @@ class Pads:
             t = inv.reshape(-1, 3)
             t = SX._orient(pos, t, np.tile([0, 0, 1.0], (len(t), 1)))
             pads.append((pos, Q / 4.0, t, p["surface"]))
-            # muretes: bordes del casco lejos de la calzada donde el terreno de fuera cae
+            # low walls: edges of the hull away from the carriageway where the terrain outside drops
             st, side = p["st"], p["side"]
             hull = np.vstack([p["hull"], p["hull"][:1]])
             for a, b in zip(hull[:-1], hull[1:]):
@@ -212,9 +212,9 @@ class Pads:
                 e = np.linspace(a, b, k)
                 d, i = st.tree.query(e)
                 if (d - st.hwv[i]).min() < 2.5:
-                    continue                               # lado de la carretera: abierto
+                    continue                               # road side: open
                 tg = (b - a) / L
-                nrm = np.array([tg[1], -tg[0]])            # hacia fuera del casco (casco en sentido antihorario)
+                nrm = np.array([tg[1], -tg[0]])            # out of the hull (hull counter-clockwise)
                 if p["path"].contains_point(tuple((a + b) / 2 + nrm * 0.5)):
                     nrm = -nrm
                 zin = self.z_at(p, e)
@@ -231,7 +231,7 @@ class Pads:
                         a_ = row * kk + m; b_ = a_ + 1; c_ = a_ + kk; d_ = c_ + 1
                         tr += [[a_, c_, b_], [b_, c_, d_]]
                 tr = np.array(tr)
-                # normal: fuera (cara exterior), arriba (coronación), dentro (cara interior)
+                # normal: out (outer face), up (top), in (inner face)
                 nn = np.vstack([np.tile(np.r_[nrm, 0.0], (2 * (kk - 1), 1)), np.tile([0, 0, 1.0], (2 * (kk - 1), 1)),
                                 np.tile(np.r_[-nrm, 0.0], (2 * (kk - 1), 1))])
                 walls.append(("stone", "wall", P_, np.column_stack([np.tile(np.linspace(0, L, kk), 4) / 2.0,
@@ -239,7 +239,7 @@ class Pads:
         return pads, walls
 
     def drop(self, x, y):
-        """True donde no debe haber árboles (dentro de una explanada, con 2 m de margen)."""
+        """True where there must be no trees (inside a flat area, with a 2 m margin)."""
         P = np.column_stack([np.ravel(x), np.ravel(y)])
         out = np.zeros(len(P), bool)
         for p in self.pads:
@@ -247,5 +247,5 @@ class Pads:
         return out.reshape(np.shape(x))
 
     def summary(self):
-        return f"miradores: {len(self.pads)} explanadas" + (
+        return f"viewpoints: {len(self.pads)} flat areas" + (
             " (" + ", ".join(p["name"] for p in self.pads if p["name"])[:120] + ")" if any(p["name"] for p in self.pads) else "")

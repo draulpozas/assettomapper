@@ -1,15 +1,15 @@
-"""Mapa de pruebas inventado: genera data/ (MDT, ortofoto por bloques, OSM de vías y edificios) de un mapa pequeño y
-llano para probar deprisa la vegetación, los edificios y demás capas visuales sin descargar nada.
+"""Invented test map: generates data/ (DEM, orthophoto in blocks, OSM of roads and buildings) for a small, flat map
+to test vegetation, buildings and the other visual layers quickly without downloading anything.
 
-Uso:  .venv\\Scripts\\python.exe tools\\synth_map.py --map banco_pruebas
-Luego la cadena normal: network.py, terrain_tex.py, trees.py, build_track.py --install (ver CLAUDE.md).
+Usage:  .venv\\Scripts\\python.exe tools\\synth_map.py --map banco_pruebas
+Then the normal chain: network.py, terrain_tex.py, trees.py, build_track.py --install (see CLAUDE.md).
 
-La escena (coordenadas locales, m desde la esquina SO; ventana de 2 x 2 km):
-- carretera T-1 en U (300..1700 m, abierta al norte), travesía T-2 (y = 1000) por el pueblo y T-3 hacia el
-  norte por encima de una loma de 35 m (vista desde arriba de los árboles);
-- pueblo «Villaprueba» a lo largo de la T-2 con edificios de todos los tipos que lee villages.py (casas, pisos,
-  adosados, chalés, garajes, iglesia, naves, comercio, cobertizos);
-- rodales de cada especie de TREE_SPECIES en los puntos de STANDS de la config (manchas de copa oscura en la foto).
+The scene (local coordinates, m from the SW corner; 2 x 2 km window):
+- road T-1 in a U (300..1700 m, open to the north), village crossing T-2 (y = 1000) through the village and T-3
+  north over a 35 m hill (view from above the trees);
+- village «Villaprueba» along the T-2 with buildings of every type villages.py reads (houses, flats, terraced
+  houses, detached houses, garages, church, industrial buildings, shops, sheds);
+- stands of each species of TREE_SPECIES at the points of STANDS in the config (dark crown patches in the photo).
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ BASE_Z = 600.0
 HILL = dict(at=(1000.0, 1350.0), h=35.0, sigma=200.0)
 
 
-# ------------------------------------------------------------------------------ geometría de la escena
+# ------------------------------------------------------------------------------ geometry of the scene
 def arc(c, r, a0, a1, n):
     a = np.radians(np.linspace(a0, a1, n))
     return np.column_stack([c[0] + r * np.cos(a), c[1] + r * np.sin(a)])
@@ -41,7 +41,7 @@ def line(p, q, step=10.0):
 
 
 def u_pts():
-    """T-1: U abierta al norte (300,1750) -> sur -> (1700,1750), con vértices exactos en los cruces con la T-2."""
+    """T-1: U open to the north (300,1750) -> south -> (1700,1750), with exact vertices at the junctions with the T-2."""
     a, b, r = 300.0, 1700.0, 200.0
     segs = [line((a, 1750), (a, 1000)), line((a, 1000), (a, a + r)), arc((a + r, a + r), r, 180, 270, 12),
             line((a + r, a), (b - r, a)), arc((b - r, a + r), r, -90, 0, 12), line((b, a + r), (b, 1000)),
@@ -49,7 +49,7 @@ def u_pts():
     return np.vstack([s_[:-1] for s_ in segs[:-1]] + [segs[-1]])
 
 
-ROADS = {   # ref -> (clase, nombre, puntos locales)
+ROADS = {   # ref -> (class, name, local points)
     "T-1": ("secondary", "Carretera de circunvalación", u_pts()),
     "T-2": ("tertiary", "Calle Mayor", np.vstack([line((300, 1000), (1000, 1000))[:-1], line((1000, 1000), (1700, 1000))])),
     "T-3": ("tertiary", "Camino de la Loma", line((1000, 1000), (1000, 1650))),
@@ -64,9 +64,9 @@ def rect(cx, cy, w, d, ang=0.0):
 
 
 def ell(cx, cy, w, d, cut_w, cut_d, flip):
-    """Planta en L: rectángulo w x d con una esquina (cut_w x cut_d) quitada, hacia la calle (flip = -1 al sur)."""
+    """L-shaped plan: rectangle w x d with one corner (cut_w x cut_d) removed, towards the street (flip = -1 to the south)."""
     x0, x1, y0, y1 = cx - w / 2, cx + w / 2, cy - d / 2, cy + d / 2
-    if flip > 0:     # calle al sur: la muesca en la esquina NE
+    if flip > 0:     # street to the south: the notch in the NE corner
         q = [(x0, y0), (x1, y0), (x1, y1 - cut_d), (x1 - cut_w, y1 - cut_d), (x1 - cut_w, y1), (x0, y1)]
     else:
         q = [(x0, y0), (x1 - cut_w, y0), (x1 - cut_w, y0 + cut_d), (x1, y0 + cut_d), (x1, y1), (x0, y1)]
@@ -74,18 +74,18 @@ def ell(cx, cy, w, d, cut_w, cut_d, flip):
 
 
 def buildings():
-    """[(anillo local, etiquetas OSM)] y puntos de culto."""
+    """[(local ring, OSM tags)] and places of worship."""
     out = []
     rng = np.random.default_rng(5)
-    # casco: dos hileras a cada lado de la T-2 entre x = 760 y 1240 (casas entre medianeras, pisos, adosados)
+    # old town: two rows on each side of the T-2 between x = 760 and 1240 (terraced houses, flats, row houses)
     for side in (1, -1):
         for row, (dy0, dd) in enumerate(((9.0, 11.0), (30.0, 10.0))):
             x = 760.0
             while x < 1240:
-                if abs(x - 1000) < 14:                     # la T-3 y la plaza
+                if abs(x - 1000) < 14:                     # the T-3 and the square
                     x = 1014.0 if x < 1000 else x + 4; continue
                 w = rng.uniform(8, 14)
-                if side > 0 and row == 0 and 1030 <= x <= 1090:   # solar de la iglesia
+                if side > 0 and row == 0 and 1030 <= x <= 1090:   # church plot
                     x = 1094.0; continue
                 d = dd + rng.uniform(-2, 3)
                 cy = 1000 + side * (dy0 + d / 2)
@@ -109,10 +109,10 @@ def buildings():
                         tg["building:levels"] = str(rng.choice([1, 2, 2, 3]))
                 out.append((rect(x + w / 2, cy, w, d), tg))
                 x += w + (rng.uniform(0, 1.0) if row == 0 else rng.uniform(1, 4))
-    # iglesia en la plaza, al norte de la travesía (con su punto de culto)
+    # church on the square, north of the village crossing (with its place of worship)
     out.append((rect(1062, 1024, 30, 15), {"building": "church", "name": "Iglesia de San Prueba"}))
     worship = [(1062.0, 1024.0)]
-    # chalés con jardín en las afueras (oeste y este del casco)
+    # detached houses with a garden on the outskirts (west and east of the old town)
     for x in list(np.arange(660, 750, 24)) + list(np.arange(1270, 1360, 24)):
         for side in (1, -1):
             if rng.random() < 0.15:
@@ -122,9 +122,9 @@ def buildings():
             if rng.random() < 0.5:
                 tg["roof:shape"] = "hipped"
             out.append((rect(x, 1000 + side * rng.uniform(22, 30), w, d, rng.uniform(-0.15, 0.15)), tg))
-            if rng.random() < 0.5:                           # garaje o caseta del jardín
+            if rng.random() < 0.5:                           # garage or garden shed
                 out.append((rect(x + w / 2 + 3, 1000 + side * 42, 4.5, 6), {"building": "garage"}))
-    # polígono al sur de la T-2, al este: naves, almacenes, comercio, cobertizo agrícola y marquesina
+    # industrial estate south of the T-2, to the east: industrial buildings, warehouses, shops, farm shed and canopy
     ind = [((1450, 940), (40, 22), {"building": "industrial"}), ((1510, 940), (28, 22), {"building": "warehouse"}),
            ((1570, 945), (34, 18), {"building": "commercial", "roof:shape": "flat"}),
            ((1470, 880), (50, 26), {"building": "warehouse"}), ((1550, 885), (36, 30), {"building": "industrial"}),
@@ -134,28 +134,28 @@ def buildings():
            ((1545, 820), (12, 8), {"building": "farm_auxiliary"})]
     for (cx, cy), (w, d), tg in ind:
         out.append((rect(cx, cy, w, d), tg))
-    # granja suelta junto a la T-1 (sur): casa de labor, pajar y cobertizos
+    # isolated farm next to the T-1 (south): farmhouse, barn and sheds
     for (cx, cy), (w, d), tg in [((800, 335), (14, 10), {"building": "farm"}), ((825, 340), (20, 9), {"building": "barn"}),
                                  ((790, 352), (8, 5), {"building": "shed"})]:
         out.append((rect(cx, cy + 20, w, d), tg))
     return out, worship
 
 
-# ------------------------------------------------------------------------------ MDT
+# ------------------------------------------------------------------------------ DEM
 def make_dem():
     res = 5.0
     nx, ny = int((WIN["w"] + 2000) / res), int((WIN["h"] + 2000) / res)
     xs = -1000 + (np.arange(nx) + 0.5) * res
     ys = -1000 + (np.arange(ny) + 0.5) * res
-    X, Y = np.meshgrid(xs, ys)                                   # fila 0 = sur
+    X, Y = np.meshgrid(xs, ys)                                   # row 0 = south
     hx, hy = HILL["at"]
     z = BASE_Z + HILL["h"] * np.exp(-((X - hx) ** 2 + (Y - hy) ** 2) / (2 * HILL["sigma"] ** 2))
-    z += 2.0 * gaussian_filter(RNG.standard_normal(X.shape), 30)    # ondulación suave de pocos m
-    z += 0.015 * (X - 1000) + 0.006 * (Y - 1000)                    # pendiente general muy ligera
+    z += 2.0 * gaussian_filter(RNG.standard_normal(X.shape), 30)    # gentle undulation of a few m
+    z += 0.015 * (X - 1000) + 0.006 * (Y - 1000)                    # very slight general slope
     M.DEM.mkdir(parents=True, exist_ok=True)
     np.save(M.DEM_NPY, z.astype(np.float32))
     M.DEM_META.write_text(json.dumps(dict(crs=M.CRS, x0=X0 - 1000 + res / 2, y0=Y0 - 1000 + res / 2, res=res,
-                                          shape=[ny, nx], window=WIN, sea=False, source="inventado (synth_map.py)"),
+                                          shape=[ny, nx], window=WIN, sea=False, source="invented (synth_map.py)"),
                                      indent=1), encoding="utf-8")
 
 
@@ -169,7 +169,7 @@ def make_osm(blds, worship):
     for ref, (cls, name, p) in ROADS.items():
         els.append(dict(type="way", id=nid, tags=dict(highway=cls, ref=ref, name=name, surface="asphalt"), geometry=geom(p)))
         nid += 1
-    # bosques de OSM con su tipo de hoja (tree_weights(forest=...)) en los rodales
+    # OSM forests with their leaf type (tree_weights(forest=...)) in the stands
     for sp, (ux, uy), r in getattr(M.C, "STANDS", []):
         leaf = "needleleaved" if sp in ("pino", "abeto", "alerce", "enebro") else "broadleaved"
         ring = arc((ux - X0, uy - Y0), r, 0, 360, 24)
@@ -188,15 +188,15 @@ def make_osm(blds, worship):
         bels.append(dict(type="node", id=nid, lat=lat, lon=lon, tags=dict(amenity="place_of_worship", religion="christian")))
         nid += 1
     M.OSM_BUILDINGS.write_text(json.dumps({"elements": bels}), encoding="utf-8")
-    for f in ("dams.json", "viewpoints.json"):                   # sin presas, ríos ni aparcamientos
+    for f in ("dams.json", "viewpoints.json"):                   # no dams, rivers or car parks
         (M.DATA / "osm" / f).write_text('{"elements": []}', encoding="utf-8")
 
 
-# ------------------------------------------------------------------------------ ortofoto
+# ------------------------------------------------------------------------------ orthophoto
 def make_ortho(blds):
     M.PNOA.mkdir(parents=True, exist_ok=True)
     stands = [((ux - X0, uy - Y0), r) for _, (ux, uy), r in getattr(M.C, "STANDS", [])]
-    # mosaico de parcelas (cultivo, rastrojo, prado, barbecho) en una rejilla de 10 m para todo el mapa + 1 km
+    # patchwork of fields (crop, stubble, meadow, fallow) on a 10 m grid for the whole map + 1 km
     g = 10.0
     n = int((WIN["w"] + 2000) / g)
     seeds = RNG.uniform(-1000, WIN["w"] + 1000, (260, 2))
@@ -207,8 +207,8 @@ def make_ortho(blds):
     GX, GY = np.meshgrid(gx, gx)
     from scipy.spatial import cKDTree
     _, owner = cKDTree(seeds).query(np.column_stack([GX.ravel(), GY.ravel()]))
-    field = pcol[owner].reshape(n, n, 3)                         # fila 0 = sur
-    # copa: manchas de bosque en los rodales (densidad alta en el centro con claros) y árboles sueltos
+    field = pcol[owner].reshape(n, n, 3)                         # row 0 = south
+    # crowns: forest patches in the stands (high density in the centre with clearings) and loose trees
     cov = np.zeros((n, n))
     for (cx, cy), r in stands:
         d = np.hypot(GX - cx, GY - cy) / r
@@ -220,7 +220,7 @@ def make_ortho(blds):
         for bx in range(-1, int(WIN["w"] // 1000) + 1):
             inside = 0 <= bx < WIN["w"] // 1000 and 0 <= by < WIN["h"] // 1000
             px = 2048 if inside else 512
-            # trozo de la rejilla de 10 m de este bloque (fila 0 = sur) -> imagen (fila 0 = norte)
+            # piece of the 10 m grid of this block (row 0 = south) -> image (row 0 = north)
             i0, j0 = int((by * 1000 + 1000) / g), int((bx * 1000 + 1000) / g)
             sub = field[i0:i0 + 100, j0:j0 + 100][::-1]
             sc = cov[i0:i0 + 100, j0:j0 + 100][::-1]
@@ -228,7 +228,7 @@ def make_ortho(blds):
             c = zoom(sc, px / 100, order=1)
             tex = gaussian_filter(RNG.standard_normal((px, px)), px / 1024) * 0.04
             img = img * (1 + tex[..., None])
-            # copas: verde oscuro con grano de copa (~3 m)
+            # crowns: dark green with crown grain (~3 m)
             grain = gaussian_filter(RNG.random((px, px)), px / 1000 * 1.2)
             grain = (grain - grain.min()) / (grain.max() - grain.min())
             canopy = (c * 1.2 - 0.25 + 0.5 * (grain - 0.5)) > 0.35
@@ -238,9 +238,9 @@ def make_ortho(blds):
             s = px / 1000.0
             def P(q):
                 return [((x - bx * 1000) * s, (by * 1000 + 1000 - y) * s) for x, y in q]
-            for cls, _, p in ROADS.values():                     # asfalto
+            for cls, _, p in ROADS.values():                     # asphalt
                 dr.line(P(p), fill=(78, 78, 76), width=max(1, int(2 * HWS[cls] * s)))
-            for poly, _ in blds:                                 # solares (la foto no se ve bajo las casas)
+            for poly, _ in blds:                                 # plots (the photo is not seen under the houses)
                 dr.polygon(P(poly), fill=(120, 112, 96))
             im.save(M.PNOA / f"blk_{bx}_{by}.jpg", quality=90)
 
@@ -250,7 +250,7 @@ def main():
     make_dem()
     make_osm(blds, worship)
     make_ortho(blds)
-    print(f"mapa inventado {M.MAP_ID}: {len(blds)} edificios, {len(getattr(M.C, 'STANDS', []))} rodales -> {M.DATA}")
+    print(f"invented map {M.MAP_ID}: {len(blds)} buildings, {len(getattr(M.C, 'STANDS', []))} stands -> {M.DATA}")
 
 
 if __name__ == "__main__":

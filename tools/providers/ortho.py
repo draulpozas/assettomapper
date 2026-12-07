@@ -1,13 +1,13 @@
 """Orthophoto sources (WMS). The mapper asks for 1 km blocks in the map CRS as JPEG.
 
 ORTHO in config.py (default: IGN PNOA):
-PNOA del IGN, o ORTHO = dict(url=, layer=, version=) de la config (cualquier WMS que sirva el CRS del mapa
-en JPEG; p. ej. el de la Regione Toscana). Con WMS 1.3.0 y CRS proyectado el BBOX va x, y.
-Varias fuentes por zonas: ORTHO = [dict(url=, layer=, where=...), dict(url=, layer=, match=True)] -> la primera
-dentro de su zona, la otra en el resto, fundidas en ~30 m. where = nombre de un límite de boundaries.json (p. ej.
-"Valais/Wallis": la frontera real) o "swiss" (cobertura de swissALTI3D, data/dem/swiss_mask.npy). match=True: el
-color de esa fuente se ajusta (media y contraste por canal) al de la otra, medido en bloques de la frontera.
-Ejecutar fetch_mdt05 (y fetch_osm) antes.
+IGN PNOA, or ORTHO = dict(url=, layer=, version=) in the config (any WMS that serves the map CRS as JPEG; e.g. that
+of Regione Toscana). With WMS 1.3.0 and a projected CRS the BBOX goes x, y.
+Several sources by zone: ORTHO = [dict(url=, layer=, where=...), dict(url=, layer=, match=True)] -> the first one
+inside its zone, the other one elsewhere, blended over ~30 m. where = name of a boundary in boundaries.json (e.g.
+"Valais/Wallis": the real border) or "swiss" (swissALTI3D coverage, data/dem/swiss_mask.npy). match=True: the colour
+of that source is matched (mean and contrast per channel) to the other one, measured on blocks along the border.
+Run fetch_dem (and fetch_osm) first.
 Interface: block(x0, y0, n) -> JPEG bytes of the 1 km block with SW corner (x0, y0) (map CRS), n x n px; the zones
 and the colour match are applied inside. URL / URLS are the GetMap templates ({x0} {y0} {x1} {y1} {n}).
 To add a source that is not a WMS, give block() another branch (or a new entry type in ORTHO).
@@ -37,7 +37,7 @@ _MASK = None
 
 
 def zone_mask(x0, y0, n):
-    """Peso (n, n) de la fuente where="swiss" en el bloque (fila 0 = norte), o None si no hay zonas."""
+    """Weight (n, n) of the source where="swiss" in the block (row 0 = north), or None if there are no zones."""
     global _MASK
     if len(_OL) < 2:
         return None
@@ -49,12 +49,12 @@ def zone_mask(x0, y0, n):
         where = next(o["where"] for o in _OL if o.get("where"))
         if where == "swiss":
             m = np.load(_M.DEM / "swiss_mask.npy").astype(np.float32)
-        else:                                                   # límite de OSM rasterizado en la rejilla del MDT
+        else:                                                   # OSM boundary rasterised on the DEM grid
             from PIL import Image, ImageDraw
             import border_map
             reg = [r for r in border_map.load_regions().values() if r[0] == where]
             if not reg:
-                raise SystemExit(f"ORTHO where={where!r}: no está en boundaries.json")
+                raise SystemExit(f"ORTHO where={where!r}: not in boundaries.json")
             ny, nx = meta["shape"]
             img = Image.new("L", (nx, ny), 0)
             dr = ImageDraw.Draw(img)
@@ -62,8 +62,8 @@ def zone_mask(x0, y0, n):
                 c = (ring[:, 0] + _W["x0"] - meta["x0"]) / meta["res"]
                 r = (ny - 1) - (ring[:, 1] + _W["y0"] - meta["y0"]) / meta["res"]
                 dr.polygon(list(zip(c.tolist(), r.tolist())), fill=255)
-            m = (np.asarray(img)[::-1] > 127).astype(np.float32)   # fila 0 = sur
-        _MASK = (gaussian_filter(m, 3.0), meta)                 # ~15 m de fundido a cada lado
+            m = (np.asarray(img)[::-1] > 127).astype(np.float32)   # row 0 = south
+        _MASK = (gaussian_filter(m, 3.0), meta)                 # ~15 m of blending on each side
     import numpy as np
     from scipy.ndimage import map_coordinates
     m, meta = _MASK
@@ -77,8 +77,8 @@ _MATCH = {}
 
 
 def colour_match():
-    """Ganancia y desplazamiento por canal para las fuentes con match=True, medidos en bloques que cruzan la
-    frontera (en el lado de esa fuente, donde las dos tienen imagen)."""
+    """Gain and offset per channel for the sources with match=True, measured on blocks that cross the border (on
+    that source's side, where both have an image)."""
     import io
     import numpy as np
     from PIL import Image
@@ -101,26 +101,26 @@ def colour_match():
                 if ok.sum() > 2000:
                     A.append(ims[0][ok]); B.append(ims[1][ok])
         if not A:
-            print(f"  color: sin bloques de frontera para ajustar la fuente {k}")
+            print(f"  colour: no border blocks to match source {k}")
             continue
         a, b = np.vstack(A), np.vstack(B)
         gain = b.std(0) / np.maximum(a.std(0), 1e-3)
         off = b.mean(0) - a.mean(0) * gain
         _MATCH[k] = (gain, off)
-        print(f"  color de la fuente {k} ajustado con {len(A)} bloques: ganancia {np.round(gain, 2)}, "
-              f"desplazamiento {np.round(off, 1)}")
+        print(f"  colour of source {k} matched with {len(A)} blocks: gain {np.round(gain, 2)}, "
+              f"offset {np.round(off, 1)}")
 
 
 def _get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "AssettoMapper-terrain-tool/0.1"})
     data = urllib.request.urlopen(req, timeout=120).read()
     if data[:2] != bytes([0xFF, 0xD8]):
-        raise ValueError("respuesta no es JPEG")
+        raise ValueError("response is not JPEG")
     return data
 
 
 def block(x0, y0, n):
-    """JPEG del bloque de 1 km con esquina SO (x0, y0) a n x n px: una fuente, o varias fundidas por zonas."""
+    """JPEG of the 1 km block with SW corner (x0, y0) at n x n px: one source, or several blended by zone."""
     zm = zone_mask(x0, y0, n)
     if zm is None:
         return _get(URL.format(x0=x0, y0=y0, x1=x0 + 1000, y1=y0 + 1000, n=n))

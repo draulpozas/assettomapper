@@ -2,11 +2,11 @@
 BUILDINGS_SOURCE = "osm" / "catastro" in config.py picks which ones villages.py uses.
 
 CATASTRO_SOURCE in config.py:
-  "dgc"       Dirección General del Catastro (España, WFS INSPIRE BU, CRS del mapa, huso 29/30/31 ETRS89); default.
-  "araba"     catastro foral de Álava (geo.araba.eus, CC BY 4.0; edificio entero con plantas y altura en m).
-  "navarra"   Registro de la Riqueza Territorial de Navarra (inspire.navarra.es, CC BY 4.0; plantas, altura, uso, año).
-  dict(name=, url=, layer="BU:Building")   cualquier otro WFS 2.0 INSPIRE de edificios (bu-core2d) que sirva el CRS
-              del mapa, sin tocar el código.
+  "dgc"       Spanish Dirección General del Catastro (INSPIRE BU WFS, map CRS, zone 29/30/31 ETRS89); default.
+  "araba"     foral cadastre of Álava (geo.araba.eus, CC BY 4.0; whole building with floors and height in m).
+  "navarra"   Registro de la Riqueza Territorial de Navarra (inspire.navarra.es, CC BY 4.0; floors, height, use, year).
+  dict(name=, url=, layer="BU:Building")   any other INSPIRE WFS 2.0 buildings service (bu-core2d) that serves the map
+              CRS, without touching code.
 Interface: resolve(source) -> service (None = "dgc"); fetch_cell(service, x0, y0, epsg) -> building parts of the
 1 km cell with SW corner (x0, y0): [{id, building, floors, use, rings, [height, year]}]; pause(service) -> s to wait
 between cells; label(service) -> name for the log.
@@ -25,20 +25,20 @@ URL = ("http://ovc.catastro.meh.es/INSPIRE/wfsBU.aspx?service=WFS&version=2.0.0&
 UA = {"User-Agent": "AssettoMapper-buildings-tool/0.1"}
 ARABA_URL = ("https://geo.araba.eus/WFS_INSPIRE_BU?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature"
              "&TYPENAMES={layer}&BBOX={x0},{y0},{x1},{y1},urn:ogc:def:crs:EPSG::{epsg}&COUNT=20000")
-PAGE = 5000                                       # máximo de edificios por petición en los WFS INSPIRE genéricos
+PAGE = 5000                                       # maximum buildings per request in the generic INSPIRE WFS
 
 
 def inspire_url(base):
-    """Plantilla GetFeature (WFS 2.0) de un servicio INSPIRE de edificios con la caja y la respuesta en el CRS del mapa."""
+    """GetFeature template (WFS 2.0) of an INSPIRE buildings service with the box and the response in the map CRS."""
     return (base + ("&" if "?" in base else "?") + "SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES={layer}"
             "&BBOX={x0},{y0},{x1},{y1},urn:ogc:def:crs:EPSG::{epsg}&SRSNAME=urn:ogc:def:crs:EPSG::{epsg}"
             f"&COUNT={PAGE}")
 
 
-# servicios de edificios conocidos además del Catastro estatal ("dgc"): nombre -> url, capa, lector, pausa entre cuadrículas
+# known building services besides the national cadastre ("dgc"): name -> url, layer, parser, pause between cells
 KNOWN = {
-    "araba": dict(label="catastro foral de Álava", url=ARABA_URL, layer="INSPIRE_BU:BU.Building", pause=0.3),
-    "navarra": dict(label="catastro foral de Navarra", url=inspire_url("https://inspire.navarra.es/services/BU/wfs"),
+    "araba": dict(label="foral cadastre of Álava", url=ARABA_URL, layer="INSPIRE_BU:BU.Building", pause=0.3),
+    "navarra": dict(label="foral cadastre of Navarre", url=inspire_url("https://inspire.navarra.es/services/BU/wfs"),
                     layer="BU:Building", pause=0.3),
 }
 
@@ -49,26 +49,26 @@ def get(url, tries=6):
             raw = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=180).read()
             enc = re.search(rb'encoding="([^"]+)"', raw[:200])
             return raw.decode(enc.group(1).decode() if enc else "utf-8", errors="replace")
-        except Exception as e:                      # servidor saturado: reintento con espera creciente
-            print(f"  reintento {attempt + 1}: {e}", flush=True)
-            # 403: el Catastro estatal corta por exceso de peticiones; hay que esperar minutos, no segundos
+        except Exception as e:                      # server overloaded: retry with growing wait
+            print(f"  retry {attempt + 1}: {e}", flush=True)
+            # 403: the national cadastre cuts off for too many requests; the wait has to be minutes, not seconds
             time.sleep(120 * (attempt + 1) if getattr(e, "code", None) == 403 else 5 * 2 ** attempt)
     return None
 
 
 def fetch_box(layer, x0, y0, size, epsg, parse, url=URL):
-    """Pide la capa en la caja; si el servidor falla (error 500 con cascos urbanos densos), la parte en cuatro
-    hasta 125 m de lado."""
+    """Requests the layer in the box; if the server fails (error 500 in dense town centres), splits it in four down
+    to 125 m a side."""
     xml = get(url.format(layer=layer, x0=x0, y0=y0, x1=x0 + size, y1=y0 + size, epsg=epsg), tries=2 if size > 125 else 6)
     if xml is not None:
         r = parse(xml)
-        if not (url is not URL and len(r) >= PAGE and size > 125):   # caja llena: puede faltar algo, se parte
+        if not (url is not URL and len(r) >= PAGE and size > 125):   # full box: something may be missing, split it
             return r
         xml = None
     if size <= 125:
-        raise SystemExit(f"el Catastro no responde ({layer} {x0} {y0} {size} m)")
+        raise SystemExit(f"the cadastre does not respond ({layer} {x0} {y0} {size} m)")
     h = size / 2
-    print(f"  partiendo {x0:.0f},{y0:.0f} ({size:.0f} m) en cuatro", flush=True)
+    print(f"  splitting {x0:.0f},{y0:.0f} ({size:.0f} m) in four", flush=True)
     out = [] if parse in (parse_parts, parse_araba, parse_inspire) else {}
     for dx in (0, h):
         for dy in (0, h):
@@ -78,7 +78,7 @@ def fetch_box(layer, x0, y0, size, epsg, parse, url=URL):
 
 
 def parse_parts(xml):
-    """BuildingPart: id del edificio, plantas sobre rasante y anillos exteriores."""
+    """BuildingPart: building id, floors above ground and outer rings."""
     out = []
     for m in re.finditer(r'<bu-ext2d:BuildingPart gml:id="ES\.SDGC\.BU\.([^"]+)"(.*?)</bu-ext2d:BuildingPart>', xml, re.S):
         pid, body = m.group(1), m.group(2)
@@ -89,15 +89,15 @@ def parse_parts(xml):
     return out
 
 
-# CurrentUseValue de INSPIRE -> códigos del Catastro estatal (villages.py); las subclases de vivienda son residencial
+# INSPIRE CurrentUseValue -> codes of the national cadastre (villages.py); the dwelling subclasses are residential
 _ARABA_USE = {"residential": "1_residential", "agriculture": "2_agriculture", "industrial": "3_industrial",
               **{u: "1_residential" for u in ("individualResidence", "collectiveResidence", "twoDwellings",
                                                "moreThanTwoDwellings", "residenceForCommunities")}}
 
 
 def parse_araba(xml):
-    """Catastro foral de Álava: BU.Building con plantas, altura (m), uso y año; mismo formato que parse_parts
-    (cada edificio es su propia parte)."""
+    """Foral cadastre of Álava: BU.Building with floors, height (m), use and year; same format as parse_parts
+    (each building is its own part)."""
     out = []
     for m in re.finditer(r'<INSPIRE_BU:BU\.Building gml:id="BU\.Building\.ES\.AFA\.BU\.([^"]+)"(.*?)</INSPIRE_BU:BU\.Building>',
                          xml, re.S):
@@ -114,8 +114,8 @@ def parse_araba(xml):
 
 
 def parse_inspire(xml):
-    """Edificios de un WFS INSPIRE bu-core2d genérico (Navarra y cualquier otro): BU.Building con plantas, altura,
-    uso (CurrentUseValue) y año; mismo formato que parse_parts (cada edificio es su propia parte)."""
+    """Buildings of a generic bu-core2d INSPIRE WFS (Navarre and any other): BU.Building with floors, height, use
+    (CurrentUseValue) and year; same format as parse_parts (each building is its own part)."""
     out = []
     for m in re.finditer(r'<(\w+):Building gml:id="([^"]+)"(.*?)</\1:Building>', xml, re.S):
         bid, body = m.group(2), m.group(3)
@@ -133,21 +133,21 @@ def parse_inspire(xml):
 
 
 def parse_uses(xml):
-    """Building: uso actual (1_residential, 2_agriculture, 3_industrial, 4_x_...)."""
+    """Building: current use (1_residential, 2_agriculture, 3_industrial, 4_x_...)."""
     return {m.group(1): m.group(2) for m in re.finditer(
         r'<bu-ext2d:Building gml:id="ES\.SDGC\.BU\.([^"]+)".*?<bu-ext2d:currentUse>([^<]+)<', xml, re.S)}
 
 
 def resolve(source):
-    """Servicio de una fuente de CATASTRO_SOURCE (nombre o dict); None = Catastro estatal (dgc)."""
-    if isinstance(source, dict):                    # servicio INSPIRE dado en la config
+    """Service of a CATASTRO_SOURCE source (name or dict); None = national cadastre (dgc)."""
+    if isinstance(source, dict):                    # INSPIRE service given in the config
         return dict(label=source.get("name", source["url"]), url=inspire_url(source["url"]),
                     layer=source.get("layer", "BU:Building"), pause=source.get("pause", 0.5))
     if source == "dgc":
         return None
     if source in KNOWN:
         return KNOWN[source]
-    raise SystemExit(f"CATASTRO_SOURCE: fuente desconocida '{source}' (dgc, {', '.join(KNOWN)} o dict(url=, layer=))")
+    raise SystemExit(f"CATASTRO_SOURCE: unknown source '{source}' (dgc, {', '.join(KNOWN)} or dict(url=, layer=))")
 
 
 def label(svc):
@@ -155,12 +155,12 @@ def label(svc):
 
 
 def pause(svc):
-    return svc["pause"] if svc else 4.0              # el estatal corta (403) si se le pide deprisa
+    return svc["pause"] if svc else 4.0              # the national one cuts off (403) if asked too fast
 
 
 def fetch_cell(svc, x0, y0, epsg):
-    """Partes de edificio de la cuadrícula de 1 km con esquina SO (x0, y0)."""
-    # cajas de 500 m: con 1 km el servidor da error 500 en los cascos urbanos y tarda en fallar
+    """Building parts of the 1 km cell with SW corner (x0, y0)."""
+    # 500 m boxes: with 1 km the server gives error 500 in town centres and takes long to fail
     parts, uses = [], {}
     for dx in (0, 500):
         for dy in (0, 500):
