@@ -1,8 +1,8 @@
-"""Red vial de la ventana B2 a partir de OSM: tramos, cruces, continuidad y finales de mapa.
+"""Road network of the map window from OSM: stretches, junctions, continuity and map ends.
 
-Uso:  .venv\\Scripts\\python.exe tools\\network.py
-Salida: maps/<id>/network.json (editable) y maps/<id>/out/network.png
-Coordenadas locales: metros desde la esquina SO de la ventana B2 (x = este, y = norte).
+Usage:  .venv\\Scripts\\python.exe tools\\network.py
+Output: maps/<id>/network.json (editable) and maps/<id>/out/network.png
+Local coordinates: metres from the SW corner of the window (x = east, y = north).
 """
 from __future__ import annotations
 
@@ -23,43 +23,43 @@ OSM = M.OSM
 OUT_JSON = M.NETWORK
 OUT_PNG = M.OUT / "network.png"
 
-# ventana jugable (esquina SO en el CRS del mapa y tamaño): maps/<id>/config.py
+# playable window (SW corner in the map's CRS and size): maps/<id>/config.py
 WIN_X0, WIN_Y0, WIN_W, WIN_H = M.WIN["x0"], M.WIN["y0"], M.WIN["w"], M.WIN["h"]
-CLIP = 60.0                # las carreteras terminan a 60 m del borde de la ventana
+CLIP = 60.0                # roads end 60 m from the window edge
 STEP = 2.0
-JUNCTION_MERGE = 22.0      # nudos a menos de esta distancia se fusionan en un cruce
+JUNCTION_MERGE = 22.0      # nodes closer than this are merged into one junction
 
-INCLUDE = M.C.INCLUDE                          # ref de OSM -> nombre del trazo
-WAY_INCLUDE = getattr(M.C, "WAY_INCLUDE", {})  # vías sin código por id de OSM (nombre -> ids de way)
-X_CUT = getattr(M.C, "X_CUT", {})              # ref -> x local máxima (cortar antes del borde)
-# ref -> dict(x0=, x1=, y0=, y1=) en m locales: caja a la que se recorta la vía (claves opcionales)
-WAY_EXCLUDE = set(getattr(M.C, "WAY_EXCLUDE", ()))  # ids de way que no entran (p. ej. un sentido de un tramo desdoblado)
+INCLUDE = M.C.INCLUDE                          # OSM ref -> stroke name
+WAY_INCLUDE = getattr(M.C, "WAY_INCLUDE", {})  # roads without a code by OSM id (name -> way ids)
+X_CUT = getattr(M.C, "X_CUT", {})              # ref -> maximum local x (cut before the edge)
+# ref -> dict(x0=, x1=, y0=, y1=) in local m: box the road is trimmed to (optional keys)
+WAY_EXCLUDE = set(getattr(M.C, "WAY_EXCLUDE", ()))  # way ids left out (e.g. one direction of a dual stretch)
 CUT = {r: dict(x1=v) for r, v in X_CUT.items()} | getattr(M.C, "CUT", {})
-# tramo de una vía (modo pasillo): nombre del trazo -> [(x, y) UTM inicio, (puntos de paso...), (x, y) UTM fin]. La vía
-# se corta en el inicio y el fin (finales de mapa con explanada de giro; no se corta si el punto cae en un cruce o en
-# el final de la vía) y solo queda el camino más corto que pasa por los puntos de paso en orden
+# stretch of a road (corridor mode): stroke name -> [(x, y) UTM start, (waypoints...), (x, y) UTM end]. The road
+# is cut at the start and the end (map ends with a turning pad; it is not cut if the point falls on a junction or at
+# the end of the road) and only the shortest path through the waypoints in order remains
 SEGMENT = getattr(M.C, "SEGMENT", {})
-SEG_ENDS = []              # puntos de corte de SEGMENT (locales): no son muñones ni se unen a otras vías
-# ruta por puntos de paso (mapas lineales): dict(points=[(x, y) UTM, ...], prefer=[refs]). network.py busca en OSM el
-# camino más corto que pasa por los puntos en orden, respetando los sentidos únicos (rotondas y calzadas de autovía en
-# su sentido), prefiriendo las vías de 'prefer' y las calles de los pueblos a otras carreteras. Cada trozo toma el
-# nombre de su ref (o el de la vía anterior si no tiene: travesías, enlaces). Se suma a INCLUDE / WAY_INCLUDE.
+SEG_ENDS = []              # SEGMENT cut points (local): they are not stubs and do not join other roads
+# route through waypoints (linear maps): dict(points=[(x, y) UTM, ...], prefer=[refs]). network.py searches OSM for the
+# shortest path through the points in order, respecting one-way streets (roundabouts and motorway carriageways in
+# their direction), preferring the roads in 'prefer' and the town streets over other roads. Each piece takes the
+# name of its ref (or that of the previous road if it has none: through-town streets, links). Added to INCLUDE / WAY_INCLUDE.
 ROUTE = getattr(M.C, "ROUTE", None)
 SPLIT_REFS = bool((ROUTE or {}).get("split_refs", False))
-# enlaces sin código en mapas de área: nombre -> [(x, y) UTM, ...] o dict(points=[...], pad=True). network.py busca en
-# OSM el camino más corto por los puntos (prefiere carreteras a calles y pistas de servicio) y lo añade con ese nombre;
-# los trozos que ya son vías de INCLUDE se quedan con su ref. pad=True: el último punto es un final de vía (ramal a una
-# playa...) con explanada de giro. Sin ids de way en la config.
+# links without a code in area maps: name -> [(x, y) UTM, ...] or dict(points=[...], pad=True). network.py searches
+# OSM for the shortest path through the points (prefers roads to streets and service tracks) and adds it with that name;
+# the pieces that are already INCLUDE roads keep their ref. pad=True: the last point is a road end (a branch to a
+# beach...) with a turning pad. No way ids in the config.
 LINKS = getattr(M.C, "LINKS", {})
-RING_TAGS = ("roundabout", "circular")   # junction=* de los anillos de rotonda
-# rotondas grandes enteras (radio >= ROUNDABOUT_MIN_R): sus arcos no se funden como triángulo y el anillo cerrado se
-# parte en dos lejos de las salidas. Sin la opción (mapas anteriores) se funden como cualquier triángulo pequeño
+RING_TAGS = ("roundabout", "circular")   # junction=* of roundabout rings
+# whole large roundabouts (radius >= ROUNDABOUT_MIN_R): their arcs are not merged as a triangle and the closed ring is
+# split in two away from the exits. Without the option (older maps) they are merged like any small triangle
 KEEP_ROUNDABOUTS = bool(getattr(M.C, "KEEP_ROUNDABOUTS", False))
 RING_MIN_R = float(getattr(M.C, "ROUNDABOUT_MIN_R", 18.0))
 
 
 def _ring(t, g):
-    """Arco de una rotonda grande que se conserva (ver KEEP_ROUNDABOUTS): radio del círculo ajustado a sus puntos."""
+    """Arc of a large roundabout that is kept (see KEEP_ROUNDABOUTS): radius of the circle fitted to its points."""
     if not KEEP_ROUNDABOUTS or t.get("junction") not in RING_TAGS or len(g) < 3:
         return False
     x, y = g[:, 0] - g[:, 0].mean(), g[:, 1] - g[:, 1].mean()
@@ -68,7 +68,7 @@ def _ring(t, g):
     r = float(np.sqrt(max(c + (a * a + b * b) / 4, 0.0)))
     return r >= RING_MIN_R
 CLASS_RANK = {"primary": 3, "secondary": 2, "tertiary": 1, "unclassified": 0}
-# sección transversal por clase: semiancho de asfalto, posición de la línea de borde, línea central
+# cross-section by class: asphalt half-width, edge line position, centre line
 SECTIONS = {
     "primary":   dict(hw=4.25, edge_line=3.50, center="dashed"),
     "secondary": dict(hw=3.00, edge_line=2.85, center="dashed"),
@@ -80,8 +80,8 @@ def load_ways():
     T = M.to_utm()
     d = json.loads(OSM.read_text(encoding="utf-8"))
     ways = []
-    # WAY_INCLUDE admite el id del way o (id, (x, y), (x, y)) UTM: solo el tramo del way entre esos dos puntos
-    # (calles de OSM que son un solo way largo y de las que la ruta usa un trozo)
+    # WAY_INCLUDE accepts the way id or (id, (x, y), (x, y)) UTM: only the stretch of the way between those two points
+    # (OSM streets that are a single long way of which the route uses a piece)
     own_of, part_of = {}, {}
     for r, ids in WAY_INCLUDE.items():
         for it in ids:
@@ -122,23 +122,23 @@ DRIVABLE = {"motorway": 1, "trunk": 1, "primary": 1, "secondary": 1, "tertiary":
 
 
 def route_ways(d, T):
-    """Trozos de way de la ruta ROUTE (camino más corto por los puntos de paso, con sentidos únicos)."""
-    # pad_end=False: el final no es explanada sino un cruce con la propia ruta (recorrido que cierra un bucle)
+    """Way pieces of the ROUTE (shortest path through the waypoints, with one-way streets)."""
+    # pad_end=False: the end is not a pad but a junction with the route itself (a route that closes a loop)
     out = path_ways(d, T, ROUTE["points"], prefer=set(ROUTE.get("prefer", ())), pad=ROUTE.get("pad_end", True))
-    # el principio también es final (explanada) con ROUTE['pad_start']. Sin él, puede empalmar con la vía de la que sale
+    # the start is also an end (pad) with ROUTE['pad_start']. Without it, it may join the road it leaves from
     if ROUTE.get("pad_start"):
         SEG_ENDS.append(np.array(out[0]["pts"][0]))
     return out
 
 
-_LINK_USED = set()          # (id de way, índice de segmento) ya usados por un enlace de LINKS
+_LINK_USED = set()          # (way id, segment index) already used by a LINKS link
 
 
 def path_ways(d, T, points, prefer=(), name=None, pad=False):
-    """Camino más corto en OSM por los puntos de paso (UTM), con sentidos únicos -> trozos de way.
-    name=None (ROUTE): cada trozo toma su ref si está en prefer, o el nombre del anterior; se prefieren las vías de
-    'prefer' y las travesías de pueblo. name (LINKS): se prefieren carreteras a calles; los trozos de vías de
-    INCLUDE se descartan (ya están) y el resto se llama name. pad: el último punto es un final con explanada."""
+    """Shortest path in OSM through the waypoints (UTM), with one-way streets -> way pieces.
+    name=None (ROUTE): each piece takes its ref if it is in prefer, or the name of the previous one; the roads in
+    'prefer' and the through-town streets are preferred. name (LINKS): roads are preferred to streets; the pieces of
+    INCLUDE roads are discarded (they are already there) and the rest are called name. pad: the last point is an end with a pad."""
     import heapq
     prefer = set(prefer)
     geo, adj = {}, defaultdict(list)
@@ -153,7 +153,7 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False):
             or (t["highway"] in ("motorway", "motorway_link") and ow != "no")
         rev_only = ow == "-1"
         if name is not None and t.get("junction") not in ("roundabout", "circular"):
-            fwd_only = rev_only = False                 # enlaces: en el juego la vía es de doble sentido
+            fwd_only = rev_only = False                 # links: in the game the road is two-way
         if name is None:
             f = 0.8 if t.get("ref") in prefer else DRIVABLE[t["highway"]] * (1.0 if t["highway"] in (
                 "residential", "living_street", "unclassified", "service") or "_link" in t["highway"] else 3.0)
@@ -192,20 +192,20 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False):
                     dist[u] = dd + w; prev[u] = (v, wid, i, j); n_ += 1
                     heapq.heappush(h, (dd + w, n_, u))
         if b not in prev:
-            raise SystemExit(f"{name or 'ROUTE'}: sin camino entre ({a[0] + WIN_X0:.0f}, {a[1] + WIN_Y0:.0f}) y "
+            raise SystemExit(f"{name or 'ROUTE'}: no path between ({a[0] + WIN_X0:.0f}, {a[1] + WIN_Y0:.0f}) and "
                              f"({b[0] + WIN_X0:.0f}, {b[1] + WIN_Y0:.0f})")
         leg, v = [], b
         while v != a:
             v, wid, i, j = prev[v]; leg.append((wid, i, j))
         steps += leg[::-1]
-    # tramos contiguos por way -> trozos con nombre (ref, o el del trozo anterior)
+    # contiguous stretches per way -> named pieces (ref, or that of the previous piece)
     runs = []
     for wid, i, j in steps:
         if runs and runs[-1][0] == wid and runs[-1][2] == i:
             runs[-1][2] = j
         else:
             runs.append([wid, i, j])
-    # enlaces: los tramos de way que ya usó otro enlace no se repiten (dos lazos que comparten un trozo)
+    # links: the way stretches already used by another link are not repeated (two loops sharing a piece)
     if name is not None:
         split = []
         for wid, i, j in runs:
@@ -228,8 +228,8 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False):
         if name is not None:
             r_ = M.osm_ref(t)
             if r_ in INCLUDE:
-                # ya está como vía de INCLUDE... salvo que su recorte CUT la deje fuera aquí (p. ej. una vía por el
-                # centro de un pueblo, del que el enlace usa un trozo): entonces el trozo es del enlace
+                # already there as an INCLUDE road... unless its CUT trim leaves it out here (e.g. a road through the
+                # centre of a town, of which the link uses a piece): then the piece belongs to the link
                 bx = _box(INCLUDE[r_]); m_ = q[len(q) // 2]
                 if bx[0] <= m_[0] <= bx[1] and bx[2] <= m_[1] <= bx[3]:
                     continue
@@ -244,11 +244,11 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False):
         out.append(dict(ref=nm, cls=cls, name=t.get("name", ""), bridge=t.get("bridge") == "yes",
                         route=name is None, pts=q, ring=_ring(t, q)))
         km[nm] += float(np.linalg.norm(np.diff(q, axis=0), axis=1).sum())
-    # final (explanada de giro, sin uniones con otras vías)
+    # end (turning pad, no joins with other roads)
     if pad and out:
         SEG_ENDS.append(np.array(out[-1]["pts"][-1]))
-    print(f"  {'enlace' if name else 'ruta'}: " + ", ".join(f"{r} {v / 1000:.1f} km" for r, v in km.items())
-          + f"; {len(runs)} trozos de {len({r[0] for r in runs})} ways")
+    print(f"  {'link' if name else 'route'}: " + ", ".join(f"{r} {v / 1000:.1f} km" for r, v in km.items())
+          + f"; {len(runs)} pieces of {len({r[0] for r in runs})} ways")
     return out
 
 
@@ -257,7 +257,7 @@ def key(p):
 
 
 def build_graph(ways):
-    """Parte las vías en aristas entre vértices de grado != 2."""
+    """Splits the roads into edges between vertices of degree != 2."""
     deg = defaultdict(int)
     for w in ways:
         for i, p in enumerate(w["pts"]):
@@ -265,7 +265,7 @@ def build_graph(ways):
             deg[k] += 1 if 0 < i < len(w["pts"]) - 1 else 1
             if 0 < i < len(w["pts"]) - 1:
                 deg[k] += 1
-    # deg cuenta incidencias de aristas: interior = 2, extremo = 1
+    # deg counts edge incidences: interior = 2, end = 1
     edges = []
     for w in ways:
         cur = [w["pts"][0]]
@@ -282,7 +282,7 @@ def build_graph(ways):
 
 
 def _box(ref):
-    """Caja (x0, x1, y0, y1) en la que se queda la vía: ventana menos CLIP, recortada con CUT."""
+    """Box (x0, x1, y0, y1) the road stays in: window minus CLIP, trimmed with CUT."""
     c = CUT.get(ref, {})
     return (max(CLIP, c.get("x0", -1e9)), min(WIN_W - CLIP, c.get("x1", 1e9)),
             max(CLIP, c.get("y0", -1e9)), min(WIN_H - CLIP, c.get("y1", 1e9)))
@@ -297,7 +297,7 @@ def clip_edges(edges):
         ins = (p[:, 0] > x0) & (p[:, 0] < x1) & (p[:, 1] > y0) & (p[:, 1] < y1)
         if ins.all():
             out.append(dict(e, ends=["?", "?"])); continue
-        # trozos interiores; el punto de corte con el borde se añade como final de mapa
+        # inner pieces; the cut point with the edge is added as a map end
         cur, start_cut = [], False
         for i in range(len(p)):
             if ins[i]:
@@ -322,7 +322,7 @@ def _plen(p):
 
 
 def _locate(edges, ref, q):
-    """Punto de las aristas de ref más cercano a q: (distancia, índice de arista, segmento, punto)."""
+    """Point of the edges of ref nearest to q: (distance, edge index, segment, point)."""
     best = None
     for ei, e in enumerate(edges):
         if e["ref"] != ref:
@@ -334,15 +334,15 @@ def _locate(edges, ref, q):
         if best is None or d[j] < best[0]:
             best = (float(d[j]), ei, j, c[j])
     if best is None or best[0] > 150:
-        raise SystemExit(f"SEGMENT: {ref} no pasa cerca de ({q[0] + WIN_X0:.0f}, {q[1] + WIN_Y0:.0f})"
-                         + (f" (a {best[0]:.0f} m)" if best else ""))
+        raise SystemExit(f"SEGMENT: {ref} does not pass near ({q[0] + WIN_X0:.0f}, {q[1] + WIN_Y0:.0f})"
+                         + (f" ({best[0]:.0f} m away)" if best else ""))
     return best
 
 
 def _split_at(edges, ref, q, end=True, snap=3.0):
-    """Parte la arista de ref más cercana a q por su proyección. end=True: los dos trozos acaban en 'mapend' (corte
-    del tramo); end=False: quedan unidos (punto de paso). Si la proyección cae a menos de snap m de un extremo de la
-    arista (un cruce o el final de la vía), no se corta. Devuelve el punto (local) del vértice resultante."""
+    """Splits the edge of ref nearest to q at its projection. end=True: both pieces end in 'mapend' (cut of the
+    stretch); end=False: they stay joined (waypoint). If the projection falls within snap m of an end of the
+    edge (a junction or the end of the road), it is not cut. Returns the point (local) of the resulting vertex."""
     _, ei, j, c = _locate(edges, ref, q)
     e = edges[ei]
     for k in (0, -1):
@@ -360,14 +360,14 @@ def _split_at(edges, ref, q, end=True, snap=3.0):
 
 
 def apply_segments(edges):
-    """SEGMENT: ref -> [inicio, (puntos de paso...), fin] en UTM. Corta la vía en el inicio y el fin (salvo que caigan
-    en un cruce o en el final de la vía) y se queda con las aristas del camino más corto que pasa por los puntos de
-    paso en orden; el resto de aristas de esa vía se quitan."""
+    """SEGMENT: ref -> [start, (waypoints...), end] in UTM. Cuts the road at the start and the end (unless they fall
+    on a junction or at the end of the road) and keeps the edges of the shortest path through the waypoints in
+    order; the other edges of that road are removed."""
     import heapq
     for ref, pts in SEGMENT.items():
         loc = [np.array(u, float) - [WIN_X0, WIN_Y0] for u in pts]
         if len(loc) < 2:
-            raise SystemExit(f"SEGMENT: {ref} necesita al menos inicio y fin")
+            raise SystemExit(f"SEGMENT: {ref} needs at least a start and an end")
         verts = []
         for k, q in enumerate(loc):
             last = k in (0, len(loc) - 1)
@@ -381,7 +381,7 @@ def apply_segments(edges):
                 if np.hypot(*(q - c)) < 1e-3:
                     return ("P", k)
             return key(q)
-        mine = [i for i, e in enumerate(edges) if e["ref"] == ref and not e.get("route")]   # ROUTE aparte
+        mine = [i for i, e in enumerate(edges) if e["ref"] == ref and not e.get("route")]   # ROUTE apart
         adj = defaultdict(list)
         for i in mine:
             a, b = vid(edges[i]["pts"][0]), vid(edges[i]["pts"][-1])
@@ -399,19 +399,19 @@ def apply_segments(edges):
                     continue
                 for u, i, w in adj[v]:
                     if i in keep:
-                        continue                       # no volver por lo ya recorrido
+                        continue                       # do not go back over what was already covered
                     if d + w < dist.get(u, 1e18):
                         dist[u] = d + w; prev[u] = (v, i); n_ += 1
                         heapq.heappush(heap, (d + w, n_, u))
             if dst not in prev:
-                raise SystemExit(f"SEGMENT: no hay camino por {ref} entre los puntos {k} y {k + 1}")
+                raise SystemExit(f"SEGMENT: no path along {ref} between points {k} and {k + 1}")
             v = dst
             while v != src:
                 v, i = prev[v]; keep.add(i)
             total += dist[dst]
         drop = set(mine) - keep
         edges[:] = [e for i, e in enumerate(edges) if i not in drop]
-        print(f"  tramo {ref}: {total / 1000:.2f} km por {len(loc)} puntos ({len(keep)} aristas, {len(drop)} fuera)")
+        print(f"  stretch {ref}: {total / 1000:.2f} km through {len(loc)} points ({len(keep)} edges, {len(drop)} out)")
     return edges
 
 
@@ -425,14 +425,14 @@ def _cross(a, b, box):
     return a + best * (b - a)
 
 
-STUB_MAX = 150.0       # m: muñón sin salida que cuelga de un cruce (resto de calle de pueblo): se quita
-BRIDGE_MAX = 120.0     # m: hueco máximo entre un extremo suelto y otra vía que se cierra en recto (calles de pueblo)
+STUB_MAX = 150.0       # m: dead-end stub hanging from a junction (remains of a town street): removed
+BRIDGE_MAX = 120.0     # m: maximum gap between a loose end and another road that is closed in a straight line (town streets)
 
 
 def prune_stubs(edges):
-    """Quita las aristas sin salida (extremo de grado 1, no en el borde) de menos de STUB_MAX que cuelgan de un
-    cruce. Una sola pasada. Sin esto la vía sigue recta por el muñón, el giro real queda como trazo corto que se
-    descarta y bridge_gaps une después los dos extremos sueltos en recto a través de las casas (Viñaspre)."""
+    """Removes the dead-end edges (degree-1 end, not at the edge) shorter than STUB_MAX that hang from a
+    junction. A single pass. Without this the road goes straight on along the stub, the real turn stays as a short
+    stroke that is discarded, and bridge_gaps then joins the two loose ends straight through the houses (Viñaspre)."""
     deg = defaultdict(int)
     for e in edges:
         for n in e["ends"]:
@@ -443,24 +443,24 @@ def prune_stubs(edges):
         a, b = e["ends"]
         L = float(np.linalg.norm(np.diff(e["pts"], axis=0), axis=1).sum())
         dead = [n for n in (a, b) if isinstance(n, int) and deg[n] == 1]
-        # final creado por un recorte CUT dentro del mapa (no en el borde de la ventana): también es muñón
+        # end created by a CUT trim inside the map (not at the window edge): also a stub
         for side, n in ((0, a), (1, b)) if PRUNE_CUT_STUBS else ():
             q = e["pts"][0 if side == 0 else -1]
             if n == "mapend" and min(q[0], q[1], WIN_W - q[0], WIN_H - q[1]) > CLIP + 5 and not _seg_end(q):
                 dead.append(n)
         hub = [n for n in (a, b) if isinstance(n, int) and deg[n] >= 3]
         if len(dead) == 1 and hub and L < STUB_MAX:
-            print(f"  muñón quitado: {e['ref']} ({L:.0f} m)")
+            print(f"  stub removed: {e['ref']} ({L:.0f} m)")
             continue
         out.append(e)
     return prune_way_spurs(out) if PRUNE_WAY_SPURS else out
 
 
 def prune_way_spurs(edges):
-    """Vías de WAY_INCLUDE (sin código, armadas con calles sueltas de OSM): se incluyen los ways enteros, así que
-    las calles de urbanización dejan ramales sin salida más largos que STUB_MAX. Se quita, de cualquier
-    longitud, la arista sin salida de esas vías que cuelga de un cruce donde la misma vía sigue por otro lado.
-    Se repite hasta que no queda ninguna (un ramal puede tener varios tramos)."""
+    """WAY_INCLUDE roads (without a code, made of loose OSM streets): the whole ways are included, so
+    housing estate streets leave dead-end branches longer than STUB_MAX. The dead-end edge of those roads, of any
+    length, that hangs from a junction where the same road continues another way is removed.
+    Repeated until there are none left (a branch may have several stretches)."""
     own = set(WAY_INCLUDE) - set(INCLUDE.values())
     while True:
         deg, refs = defaultdict(int), defaultdict(list)
@@ -480,12 +480,12 @@ def prune_way_spurs(edges):
         if drop is None:
             return edges
         e = edges.pop(drop)
-        print(f"  ramal sin salida quitado: {e['ref']} ({np.linalg.norm(np.diff(e['pts'], axis=0), axis=1).sum():.0f} m)")
+        print(f"  dead-end branch removed: {e['ref']} ({np.linalg.norm(np.diff(e['pts'], axis=0), axis=1).sum():.0f} m)")
 
 
 def bridge_gaps(strokes, nodes):
-    """Extremos sueltos dentro del mapa (no en el borde) a menos de BRIDGE_MAX de otra vía: se prolongan en recto
-    hasta ella y quedan como cruce. Son calles de pueblo que OSM parte de forma rara."""
+    """Loose ends inside the map (not at the edge) within BRIDGE_MAX of another road: extended in a straight line
+    to it and left as a junction. They are town streets that OSM splits oddly."""
     for st_ in strokes:
         for k in (0, 1):
             if st_["ends"][k] != "mapend":
@@ -503,7 +503,7 @@ def bridge_gaps(strokes, nodes):
             if best is None:
                 continue
             dd, o, j = best
-            # si cae cerca de un extremo suelto de la otra vía, se unen los dos extremos (un solo enlace)
+            # if it falls near a loose end of the other road, the two ends are joined (a single link)
             if j < 45 and o["ends"][0] == "mapend":
                 j = 0
             elif j > len(o["pts"]) - 46 and o["ends"][1] == "mapend":
@@ -511,21 +511,21 @@ def bridge_gaps(strokes, nodes):
             tgt = o["pts"][j].copy(); dd = float(np.linalg.norm(tgt - q))
             end_j = 0 if j == 0 else (1 if j == len(o["pts"]) - 1 else None)
             if end_j is not None and isinstance(o["ends"][end_j], int):
-                nid = o["ends"][end_j]                          # cruce ya existente
+                nid = o["ends"][end_j]                          # existing junction
             else:
                 nodes.append(tgt); nid = len(nodes) - 1
                 if end_j is not None:
-                    o["ends"][end_j] = nid                      # dos extremos sueltos que se encuentran
+                    o["ends"][end_j] = nid                      # two loose ends that meet
             m = max(2, int(dd / 2.0))
             link = q + (tgt - q) * np.linspace(0, 1, m + 1)[1:, None]
             st_["pts"] = np.vstack([link[::-1], st_["pts"]]) if k == 0 else np.vstack([st_["pts"], link])
             st_["length"] = float(np.linalg.norm(np.diff(st_["pts"], axis=0), axis=1).sum())
             st_["ends"][k] = nid
-            print(f"  unión en pueblo: {st_['ref']} -> {o['ref']} ({dd:.0f} m)")
+            print(f"  join in town: {st_['ref']} -> {o['ref']} ({dd:.0f} m)")
 
 
 def _passes(st, n, strokes, nodes):
-    """¿Pasa otra vía (de paso, no por su extremo) por el nudo n?"""
+    """Does another road pass (through, not by its end) through node n?"""
     p = np.asarray(nodes[n])
     for o in strokes:
         if o is st:
@@ -535,16 +535,16 @@ def _passes(st, n, strokes, nodes):
     return False
 
 
-# Opciones de limpieza (config del mapa; por defecto apagadas para no cambiar redes ya construidas):
-TRIANGLE_MAX = getattr(M.C, "TRIANGLE_MAX", 0.0)          # m: arista entre dos cruces más corta = un solo nudo
-PRUNE_WAY_SPURS = getattr(M.C, "PRUNE_WAY_SPURS", False)  # quitar ramales sin salida de las vías de WAY_INCLUDE
-PRUNE_CUT_STUBS = getattr(M.C, "PRUNE_CUT_STUBS", False)  # el final de un recorte CUT cuenta como muñón
+# Clean-up options (map config; off by default so as not to change networks already built):
+TRIANGLE_MAX = getattr(M.C, "TRIANGLE_MAX", 0.0)          # m: shorter edge between two junctions = a single node
+PRUNE_WAY_SPURS = getattr(M.C, "PRUNE_WAY_SPURS", False)  # remove dead-end branches of the WAY_INCLUDE roads
+PRUNE_CUT_STUBS = getattr(M.C, "PRUNE_CUT_STUBS", False)  # the end of a CUT trim counts as a stub
 
 
 def _collapse_triangles(edges, ends, label):
-    """Cruces en triángulo (ramales de giro de OSM) o con dos nudos muy juntos: la arista corta que une dos cruces
-    (grado >= 3 los dos) se funde y sus dos nudos pasan a ser uno. Sin esto quedan 2-3 nudos a 30-90 m sin unir
-    entre sí (las aristas cortas no llegan a trazo) y las vías no se conectan."""
+    """Triangle junctions (OSM turning slips) or with two nodes very close together: the short edge joining two
+    junctions (both of degree >= 3) is merged and its two nodes become one. Without this 2-3 nodes are left 30-90 m
+    apart without joining (the short edges do not become strokes) and the roads do not connect."""
     lab = label.copy()
     while TRIANGLE_MAX > 0:
         deg = defaultdict(int); emap = defaultdict(dict)
@@ -556,19 +556,19 @@ def _collapse_triangles(edges, ends, label):
                 continue
             a, b = sides[0], sides[1]
             L = float(np.linalg.norm(np.diff(edges[ei]["pts"], axis=0), axis=1).sum())
-            # los arcos de una rotonda no son triángulos: fundirlos convertía la rotonda entera en un nudo
+            # the arcs of a roundabout are not triangles: merging them turned the whole roundabout into a node
             if L < TRIANGLE_MAX and deg[a] >= 3 and deg[b] >= 3 and not edges[ei].get("ring"):
                 merge = (a, b); break
         if merge is None:
             break
         lab[lab == merge[1]] = merge[0]
-    # renumerar 0..n-1
+    # renumber 0..n-1
     _, lab = np.unique(lab, return_inverse=True)
     return lab
 
 
 def cluster_nodes(edges):
-    """Fusiona extremos cercanos en cruces; elimina aristas diminutas y duplicadas."""
+    """Merges nearby ends into junctions; removes tiny and duplicate edges."""
     ends = []
     for ei, e in enumerate(edges):
         for side in (0, 1):
@@ -591,7 +591,7 @@ def cluster_nodes(edges):
     nodes = [pts[label == n].mean(0) for n in range(nid)]
     for (ei, side, _), n in zip(ends, label):
         edges[ei]["ends"][side] = int(n)
-    # quitar aristas internas de un cruce y duplicadas
+    # remove edges inside a junction and duplicates
     keep, seen = [], {}
     for e in edges:
         a, b = e["ends"]
@@ -602,12 +602,12 @@ def cluster_nodes(edges):
         if pair and pair in seen:
             other = seen[pair]
             if CLASS_RANK[e["cls"]] > CLASS_RANK[other["cls"]]:
-                keep = [k for k in keep if k is not other] + [e]; seen[pair] = e   # por identidad: los dict llevan arrays
+                keep = [k for k in keep if k is not other] + [e]; seen[pair] = e   # by identity: the dicts carry arrays
             continue
         if pair:
             seen[pair] = e
         keep.append(e)
-    # anclar extremos al centro del cruce
+    # anchor ends to the junction centre
     for e in keep:
         for side in (0, 1):
             n = e["ends"][side]
@@ -616,24 +616,24 @@ def cluster_nodes(edges):
     return nodes, keep
 
 
-# ------------------------------------------------------------------------------ paso de una vía A a otra B (regla A→B)
-# Nudo con solo dos vías en el mapa (A llega, B sigue) donde en OSM hay más ramas (un cruce real del que el mapa solo
-# usa el giro de A a B: ROUTE, SEGMENT, LINKS o dos refs encadenadas). Antes quedaba un codo con la esquina de OSM, o
-# con split_refs dos trazos punta con punta que build_track trataba como cruce raro. Ahora, por cruce:
-#   "stub"  la rama de OSM que sigue recta (A que continúa, o B que viene de más atrás) entra como muñón de
-#           TRANSITION_STUB m con final (explanada y barrera): el cruce queda como una T o Y normal;
-#   "merge" A y B se funden en una curva continua (acuerdo de radio MERGE_R según la clase) y el resto se queda fuera.
-# Automático: giro < 45° -> merge; giro mayor y una rama de OSM que sigue recta (±35°) a A o a B -> stub; si no, merge.
-# A mano en la config: TRANSITIONS = [dict(at=(x, y) UTM, mode="stub" | "merge" | "none", len=m, radius=m)].
-TRANSITION_AUTO = getattr(M.C, "TRANSITION_AUTO", False)   # mapas nuevos: True en la plantilla
+# ------------------------------------------------------------------------------ passing from a road A to another B (A→B rule)
+# Node with only two roads in the map (A arrives, B continues) where OSM has more branches (a real junction of which the
+# map only uses the turn from A to B: ROUTE, SEGMENT, LINKS or two chained refs). It used to stay as an elbow with the OSM
+# corner or, with split_refs, two strokes end to end that build_track treated as an odd junction. Now, per junction:
+#   "stub"  the OSM branch that continues straight (A going on, or B coming from further back) goes in as a stub of
+#           TRANSITION_STUB m with an end (pad and barrier): the junction stays as a normal T or Y;
+#   "merge" A and B are merged into a continuous curve (curve of radius MERGE_R by class) and the rest is left out.
+# Automatic: turn < 45° -> merge; larger turn and an OSM branch continuing straight (±35°) from A or B -> stub; otherwise merge.
+# By hand in the config: TRANSITIONS = [dict(at=(x, y) UTM, mode="stub" | "merge" | "none", len=m, radius=m)].
+TRANSITION_AUTO = getattr(M.C, "TRANSITION_AUTO", False)   # new maps: True in the template
 TRANSITIONS = list(getattr(M.C, "TRANSITIONS", []))
 TRANSITION_STUB = float(getattr(M.C, "TRANSITION_STUB", 40.0))
 MERGE_R = {"primary": 60.0, "secondary": 45.0, "tertiary": 30.0, "unclassified": 20.0}
-MERGE_ANGLE = 45.0         # grados de giro por debajo de los cuales se funden siempre
-STRAIGHT_TOL = 35.0        # grados: una rama de OSM "sigue recta" a A o a B
+MERGE_ANGLE = 45.0         # degrees of turn below which they are always merged
+STRAIGHT_TOL = 35.0        # degrees: an OSM branch "continues straight" from A or B
 BRANCH_HW = ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
              "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link")
-TRANSITION_LOG = []        # (UTM, A, B, giro, modo) para el informe
+TRANSITION_LOG = []        # (UTM, A, B, turn, mode) for the report
 
 
 def _osm_lines():
@@ -656,14 +656,14 @@ def _unit(v):
 
 
 def _dir_from(p, reach=20.0):
-    """Dirección de salida de la polilínea p desde su primer punto (a 'reach' m)."""
+    """Exit direction of the polyline p from its first point (at 'reach' m)."""
     s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
     r = min(reach, s[-1])
     return _unit(np.array([np.interp(r, s, p[:, 0]), np.interp(r, s, p[:, 1])]) - p[0])
 
 
 def _cut_len(p, L):
-    """Primeros L m de la polilínea p."""
+    """First L m of the polyline p."""
     s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
     if s[-1] <= L:
         return p
@@ -672,7 +672,7 @@ def _cut_len(p, L):
 
 
 def _branches(P, lines, own_dirs):
-    """Ramas de OSM que salen del punto P (sin las de A y B): [(dirección, polilínea desde P, etiquetas)]."""
+    """OSM branches leaving point P (without those of A and B): [(direction, polyline from P, tags)]."""
     out = []
     for g, t, lo, hi in lines:
         if not (lo[0] <= P[0] <= hi[0] and lo[1] <= P[1] <= hi[1]):
@@ -690,13 +690,13 @@ def _branches(P, lines, own_dirs):
             if any(np.degrees(np.arccos(np.clip(np.dot(v, u), -1, 1))) < 25 for u in own_dirs):
                 continue
             if any(np.degrees(np.arccos(np.clip(np.dot(v, w), -1, 1))) < 20 for w, _, _ in out):
-                continue                                   # calzadas separadas o ways solapados: una sola rama
+                continue                                   # separate carriageways or overlapping ways: a single branch
             out.append((v, q, t))
     return out
 
 
 def _major(t):
-    """Rama de OSM que es una carretera (con código o de clase terciaria o mayor), no una calle."""
+    """OSM branch that is a road (with a code or of tertiary class or higher), not a street."""
     hw = t.get("highway", "").replace("_link", "")
     return bool(t.get("ref")) or hw in ("motorway", "trunk", "primary", "secondary", "tertiary")
 
@@ -706,9 +706,9 @@ def _ang(u, v):
 
 
 def _bezier_fillet(e_a, side_a, e_b, side_b, P, R):
-    """Funde el codo en P: acuerdo (Bézier cuadrática con control en P) entre A y B. Devuelve el nuevo punto del
-    nudo (mitad del acuerdo) o None si no cabe."""
-    pa = e_a["pts"] if side_a == 0 else e_a["pts"][::-1]          # desde P hacia fuera
+    """Merges the elbow at P: curve (quadratic Bézier with its control at P) between A and B. Returns the new point of
+    the node (middle of the curve) or None if it does not fit."""
+    pa = e_a["pts"] if side_a == 0 else e_a["pts"][::-1]          # from P outwards
     pb = e_b["pts"] if side_b == 0 else e_b["pts"][::-1]
     th = np.radians(180.0 - _ang(_dir_from(pa), _dir_from(pb)))
     if th < np.radians(8):
@@ -725,10 +725,10 @@ def _bezier_fillet(e_a, side_a, e_b, side_b, P, R):
     b, rest_b = at(pb, half)
     n = max(6, int(2 * half / 2.0))
     t = np.linspace(0, 1, n)[:, None]
-    curve = (1 - t) ** 2 * a + 2 * (1 - t) * t * P + t ** 2 * b         # de A a B
+    curve = (1 - t) ** 2 * a + 2 * (1 - t) * t * P + t ** 2 * b         # from A to B
     m = n // 2
     mid = curve[m].copy()
-    new_a = np.vstack([curve[:m + 1][::-1], rest_a])               # desde el nudo nuevo hacia fuera por A
+    new_a = np.vstack([curve[:m + 1][::-1], rest_a])               # from the new node outwards along A
     new_b = np.vstack([curve[m:], rest_b])
     e_a["pts"] = new_a if side_a == 0 else new_a[::-1]
     e_b["pts"] = new_b if side_b == 0 else new_b[::-1]
@@ -736,7 +736,7 @@ def _bezier_fillet(e_a, side_a, e_b, side_b, P, R):
 
 
 def transitions(nodes, edges):
-    """Regla A→B en los nudos con solo dos vías del mapa que en OSM son un cruce (ver arriba)."""
+    """A→B rule at the nodes with only two roads of the map that are a junction in OSM (see above)."""
     if not TRANSITION_AUTO and not TRANSITIONS:
         return edges
     lines = _osm_lines()
@@ -758,7 +758,7 @@ def transitions(nodes, edges):
         pa = A["pts"] if sa == 0 else A["pts"][::-1]
         pb = B["pts"] if sb == 0 else B["pts"][::-1]
         da, db = _dir_from(pa), _dir_from(pb)
-        turn = 180.0 - _ang(da, db)                                 # 0 = sigue recto
+        turn = 180.0 - _ang(da, db)                                 # 0 = straight on
         over = None
         for o in TRANSITIONS:
             q = np.array(o["at"], float) - [WIN_X0, WIN_Y0]
@@ -767,11 +767,11 @@ def transitions(nodes, edges):
         over = over[1] if over else None
         br = _branches(P, lines, (da, db))
         if over is None and A["ref"] == B["ref"] and turn < 20:
-            continue                                                # la misma vía sigue casi recta: nada que hacer
+            continue                                                # the same road continues almost straight: nothing to do
         if over is None and (not TRANSITION_AUTO or not br):
-            continue                                                # codo sin cruce en OSM: como antes
+            continue                                                # elbow without a junction in OSM: as before
         mode = over.get("mode") if over else None
-        best = None                                                 # rama que sigue recta a A (-da) o a B (-db)
+        best = None                                                 # branch continuing straight from A (-da) or B (-db)
         for v, q, t in br:
             for who, u in (("A", -da), ("B", -db)):
                 g = _ang(v, u)
@@ -780,9 +780,9 @@ def transitions(nodes, edges):
         if mode is None:
             mode = "merge" if turn < MERGE_ANGLE or best is None else "stub"
             if mode == "stub" and not _major(best[3]):
-                continue                    # esquina de calles (sigue recta una calle sin código): se deja como está
+                continue                    # street corner (a street without a code continues straight): left as it is
         if mode == "stub" and best is None and br:
-            # forzado a muñón sin rama recta: la rama más alineada con A o B
+            # forced to a stub with no straight branch: the branch most aligned with A or B
             best = min(((min(_ang(v, -da), _ang(v, -db)), "A" if _ang(v, -da) < _ang(v, -db) else "B", q, t)
                         for v, q, t in br), key=lambda x: x[0])
         utm = (P[0] + WIN_X0, P[1] + WIN_Y0)
@@ -795,17 +795,17 @@ def transitions(nodes, edges):
             cls = hw if hw in CLASS_RANK else ("primary" if hw in ("motorway", "trunk") else own["cls"])
             edges.append(dict(ref=own["ref"], cls=own["cls"] if CLASS_RANK.get(cls, 0) < CLASS_RANK[own["cls"]] else cls,
                               bridge=False, route=False, ring=False, stub=True, pts=q.copy(), ends=[n, "mapend"]))
-            SEG_ENDS.append(q[-1].copy())                           # final con explanada, sin uniones
-            print(f"  paso {A['ref']} -> {B['ref']} (UTM {utm[0]:.0f} {utm[1]:.0f}): giro {turn:.0f}°, "
-                  f"muñón de {_plen(q):.0f} m de {own['ref']} ({'sigue A' if who == 'A' else 'B viene de atrás'})")
+            SEG_ENDS.append(q[-1].copy())                           # end with a pad, no joins
+            print(f"  transition {A['ref']} -> {B['ref']} (UTM {utm[0]:.0f} {utm[1]:.0f}): turn {turn:.0f}°, "
+                  f"stub of {_plen(q):.0f} m of {own['ref']} ({'A continues' if who == 'A' else 'B comes from behind'})")
             TRANSITION_LOG.append((utm, A["ref"], B["ref"], turn, "stub"))
         elif mode == "merge":
             R = float((over or {}).get("radius", MERGE_R[min(A["cls"], B["cls"], key=lambda c: CLASS_RANK[c])]))
             mid = _bezier_fillet(A, sa, B, sb, P, R)
             if mid is not None:
                 nodes[n] = mid
-            print(f"  paso {A['ref']} -> {B['ref']} (UTM {utm[0]:.0f} {utm[1]:.0f}): giro {turn:.0f}°, "
-                  f"fundidas en una curva (R {R:.0f} m){'' if mid is not None else ' (ya era recta)'}")
+            print(f"  transition {A['ref']} -> {B['ref']} (UTM {utm[0]:.0f} {utm[1]:.0f}): turn {turn:.0f}°, "
+                  f"merged into a curve (R {R:.0f} m){'' if mid is not None else ' (already straight)'}")
             TRANSITION_LOG.append((utm, A["ref"], B["ref"], turn, "merge"))
     return edges
 
@@ -817,12 +817,12 @@ def _split_ring(edges, chain, sides, start, nodes):
         pp = q if pp is None else np.vstack([pp, q[1:]])
         at.append((_plen(pp), edges[c]["ends"][1 - s_]))
     L = _plen(pp)
-    sn = sorted({round(a_, 3) for a_, _ in at[:-1]})                 # posición de cada salida a lo largo del anillo
+    sn = sorted({round(a_, 3) for a_, _ in at[:-1]})                 # position of each exit along the ring
     gaps = [(b_ - a_, a_) for a_, b_ in zip(sn, sn[1:] + [sn[0] + L])]
     g, a0 = max(gaps)
     s1 = (a0 + g / 2) % L
     s2 = (s1 + L / 2) % L
-    for g_, a_ in gaps:                                               # el segundo corte, también lejos de las salidas
+    for g_, a_ in gaps:                                               # the second cut, also away from the exits
         if (s2 - a_) % L < g_ and min((s2 - a_) % L, g_ - (s2 - a_) % L) < 15:
             s2 = (a_ + g_ / 2) % L
     sc = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pp, axis=0), axis=1))])
@@ -840,10 +840,10 @@ def _split_ring(edges, chain, sides, start, nodes):
 
 
 def snap_ends(strokes):
-    """Extremo de trazo en un cruce que no cae sobre el eje de la vía que pasa por él (nudo fundido, unión a un vértice
-    cercano): build_track no podía meter su calzada en la principal y quedaba un hueco entre los rellenos de esquina
-    (entre 3 y 7,5 m en varios casos). Se desplaza el final del trazo
-    con una transición suave (>= 30 m, 4 veces el desvío) hasta el punto más cercano del eje de la principal."""
+    """End of a stroke at a junction that does not fall on the centreline of the road passing through it (merged node,
+    join to a nearby vertex): build_track could not fit its carriageway into the main road and a gap was left between
+    the corner fills (between 3 and 7.5 m in several cases). The end of the stroke is moved
+    with a smooth transition (>= 30 m, 4 times the offset) to the nearest point of the main road's centreline."""
     for st in strokes:
         for k, n in enumerate(st["ends"]):
             if not isinstance(n, int):
@@ -863,7 +863,7 @@ def snap_ends(strokes):
                 d = np.linalg.norm(c - q, axis=1); j = int(np.argmin(d))
                 s_o = np.r_[0, np.cumsum(np.linalg.norm(ab, axis=1))]
                 along = s_o[j] + t[j] * np.linalg.norm(ab[j])
-                if d[j] > 15 or along < 15 or along > s_o[-1] - 15:      # solo vías que pasan de largo por el cruce
+                if d[j] > 15 or along < 15 or along > s_o[-1] - 15:      # only roads passing through the junction
                     continue
                 key = (CLASS_RANK.get(o["cls"], 0), -d[j])
                 if best is None or key > best[0]:
@@ -876,12 +876,12 @@ def snap_ends(strokes):
             L = min(max(30.0, 4 * best[2]), 0.5 * ss[-1])
             w = np.clip(1 - dist / L, 0, 1); w = w * w * (3 - 2 * w)
             st["pts"] = P + w[:, None] * delta[None, :]
-            print(f"  extremo de {st['ref']} llevado al eje de la vía del cruce ({best[2]:.1f} m, en {L:.0f} m)")
+            print(f"  end of {st['ref']} moved to the centreline of the junction's road ({best[2]:.1f} m, over {L:.0f} m)")
 
 
 def strokes_from(nodes, edges):
-    """Une aristas en trazos continuos: en cada cruce sigue de paso el par con la misma ref
-    (o la clase más alta y más recta); las demás aristas terminan en ese cruce."""
+    """Joins edges into continuous strokes: at each junction the pair with the same ref goes through
+    (or the highest and straightest class); the other edges end at that junction."""
     inc = defaultdict(list)
     for ei, e in enumerate(edges):
         for side in (0, 1):
@@ -901,9 +901,9 @@ def strokes_from(nodes, edges):
     for n, lst in inc.items():
         if len(lst) < 2:
             continue
-        if len(lst) == 2:                       # codo: solo dos aristas en el nudo, siempre siguen
-            # ROUTE['split_refs']: un trazo por carretera (cambio de ref = unión de extremo a extremo). Hace falta en
-            # una ruta que cierra un bucle sobre sí misma: un trazo no puede acabar en un cruce consigo mismo
+        if len(lst) == 2:                       # elbow: only two edges at the node, they always continue
+            # ROUTE['split_refs']: one stroke per road (change of ref = end-to-end join). Needed in
+            # a route that closes a loop on itself: a stroke cannot end at a junction with itself
             if SPLIT_REFS and edges[lst[0][0]]["ref"] != edges[lst[1][0]]["ref"]:
                 continue
             through[(n, *lst[0])] = lst[1]; through[(n, *lst[1])] = lst[0]
@@ -913,7 +913,7 @@ def strokes_from(nodes, edges):
             for j in range(i + 1, len(lst)):
                 (ei, si), (ej, sj) = lst[i], lst[j]
                 if edges[ei].get("stub") or edges[ej].get("stub"):
-                    continue                    # el muñón de la regla A->B acaba en el cruce, nunca sigue de paso
+                    continue                    # the stub of the A->B rule ends at the junction, never goes through
                 ang = np.degrees(np.arccos(np.clip(-np.dot(out_dir(ei, si), out_dir(ej, sj)), -1, 1)))
                 same = edges[ei]["ref"] == edges[ej]["ref"]
                 rank = CLASS_RANK[edges[ei]["cls"]] + CLASS_RANK[edges[ej]["cls"]]
@@ -929,7 +929,7 @@ def strokes_from(nodes, edges):
     for ei in range(len(edges)):
         if ei in used:
             continue
-        # retroceder hasta el inicio del trazo
+        # go back to the start of the stroke
         cur, side = ei, 0
         guard = 0
         while guard < 5000:
@@ -939,7 +939,7 @@ def strokes_from(nodes, edges):
             if not nxt or nxt[0] == ei or nxt[0] in used:
                 break
             cur, side = nxt[0], 1 - nxt[1]
-        # avanzar desde (cur, side) que es el extremo inicial
+        # go forward from (cur, side), which is the starting end
         chain, pts = [], None
         start_end = edges[cur]["ends"][side]
         sides = []
@@ -956,19 +956,19 @@ def strokes_from(nodes, edges):
                 end_end = n
                 break
             cur, side = nxt[0], nxt[1]
-        # trazo que acaba en un nudo por el que ya pasa (anillo alrededor de un monte, lazo de
-        # LINKS): un trazo no puede acabar en un cruce consigo mismo (sus extremos quedaban como finales de mapa). Se
-        # parte en el nudo intermedio más cercano a la mitad de su longitud: dos trazos unidos extremo con extremo
+        # stroke ending at a node it already passes through (ring around a hill, LINKS
+        # loop): a stroke cannot end at a junction with itself (its ends were left as map ends). It is
+        # split at the intermediate node nearest to the middle of its length: two strokes joined end to end
         passed = [edges[c]["ends"][1 - s_] for c, s_ in zip(chain[:-1], sides[:-1])]   # nudos interiores
         loops = (isinstance(end_end, int) and end_end in passed) or (isinstance(start_end, int) and start_end in passed)             or (isinstance(start_end, int) and start_end == end_end)             # anillo cerrado (rotonda entera)
         if isinstance(start_end, int) and start_end == end_end and all(edges[c].get("ring") for c in chain):
-            # rotonda entera: se parte en dos trazos por dos puntos lejos de las salidas (nudos nuevos de paso), para
-            # que todas las ramas desemboquen en mitad de un trazo del anillo y no en su extremo
+            # whole roundabout: split into two strokes at two points away from the exits (new through nodes), so
+            # that all branches end in the middle of a ring stroke and not at its end
             strokes += _split_ring(edges, chain, sides, start_end, nodes)
             continue
         if loops and len(chain) >= 2:
             L = np.cumsum([float(np.linalg.norm(np.diff(edges[c]["pts"], axis=0), axis=1).sum()) for c in chain])
-            k = int(np.argmin(np.abs(L[:-1] - L[-1] / 2))) + 1          # la primera mitad son chain[:k]
+            k = int(np.argmin(np.abs(L[:-1] - L[-1] / 2))) + 1          # the first half is chain[:k]
             parts = [(chain[:k], sides[:k], start_end, passed[k - 1]), (chain[k:], sides[k:], passed[k - 1], end_end)]
         else:
             parts = [(chain, sides, start_end, end_end)]
@@ -977,7 +977,7 @@ def strokes_from(nodes, edges):
             for c, s_ in zip(ch, sd):
                 q = edges[c]["pts"] if s_ == 0 else edges[c]["pts"][::-1]
                 pp = q if pp is None else np.vstack([pp, q[1:]])
-            lens = defaultdict(float)                     # nombre: la ref con más longitud en el trazo
+            lens = defaultdict(float)                     # name: the ref with the most length in the stroke
             for c in ch:
                 lens[edges[c]["ref"]] += float(np.linalg.norm(np.diff(edges[c]["pts"], axis=0), axis=1).sum())
             cls = max((edges[c]["cls"] for c in ch), key=lambda c: CLASS_RANK[c])
@@ -988,7 +988,7 @@ def strokes_from(nodes, edges):
 
 
 def dehook(p, reach=40.0):
-    """Quita los retrocesos junto a los extremos (aparecen al llevar el extremo al centro del cruce)."""
+    """Removes the backtracks next to the ends (they appear when the end is moved to the junction centre)."""
     for _ in range(2):
         d0 = np.linalg.norm(p - p[0], axis=1)
         s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
@@ -1007,12 +1007,12 @@ def smooth_stroke(p):
     si = np.linspace(0, s[-1], max(3, int(s[-1] / STEP) + 1))
     xy = np.column_stack([np.interp(si, s, p[:, 0]), np.interp(si, s, p[:, 1])])
     sm = gaussian_filter1d(xy, 3, axis=0, mode="nearest")
-    w = np.clip(np.minimum(si, si[-1] - si) / 20.0, 0, 1)[:, None]   # extremos fijos (cruces)
+    w = np.clip(np.minimum(si, si[-1] - si) / 20.0, 0, 1)[:, None]   # fixed ends (junctions)
     xy = xy * (1 - w) + sm * w
     return min_radius(xy, w[:, 0]) if MIN_RADIUS > 0 else xy
 
 
-MIN_RADIUS = float(getattr(M.C, "MIN_RADIUS", 0.0))   # m: codos más cerrados (esquinas de calle) se suavizan; 0 = no
+MIN_RADIUS = float(getattr(M.C, "MIN_RADIUS", 0.0))   # m: tighter elbows (street corners) are smoothed; 0 = no
 
 
 def _radius(xy):
@@ -1023,8 +1023,8 @@ def _radius(xy):
 
 
 def min_radius(xy, wend, it=30):
-    """Suaviza solo alrededor de los codos con radio < MIN_RADIUS (esquinas de calle de OSM: con una calzada de 8 m
-    la malla se pliega por dentro y el terreno asoma), sin mover los extremos."""
+    """Smooths only around the elbows with radius < MIN_RADIUS (OSM street corners: with an 8 m carriageway
+    the mesh folds on the inside and the terrain shows through), without moving the ends."""
     for _ in range(it):
         R = _radius(xy)
         bad = R < MIN_RADIUS
@@ -1038,7 +1038,7 @@ def min_radius(xy, wend, it=30):
 
 
 def self_overlaps(st, near=15.0, gap=60):
-    """Tramos donde un trazo vuelve a pasar a menos de 'near' m de sí mismo (bucles por calles de sentido único)."""
+    """Stretches where a stroke passes again within 'near' m of itself (loops through one-way streets)."""
     from scipy.spatial import cKDTree
     p = np.asarray(st["pts"])
     out = []
@@ -1050,8 +1050,8 @@ def self_overlaps(st, near=15.0, gap=60):
 
 def main():
     import synth_roads
-    synth_roads.terrain()                 # relieve inventado (SYNTH_TERRAIN), si lo hay
-    synth_roads.build()                   # vías inventadas de la config (SYNTH_ROADS), si las hay
+    synth_roads.terrain()                 # invented relief (SYNTH_TERRAIN), if any
+    synth_roads.build()                   # invented roads from the config (SYNTH_ROADS), if any
     ways = load_ways()
     edges = clip_edges(build_graph(ways))
     if SEGMENT:
@@ -1060,18 +1060,18 @@ def main():
     edges = prune_stubs(edges)
     edges = transitions(nodes, edges)
     strokes = strokes_from(nodes, edges)
-    # nodos en uso
+    # nodes in use
     for st in strokes:
         st["pts"] = smooth_stroke(st["pts"])
         st["length"] = float(np.linalg.norm(np.diff(st["pts"], axis=0), axis=1).sum())
     strokes = [s for s in strokes if s["length"] > 30]
-    # fragmentos sueltos que entran y salen por el borde sin conectar con nada
+    # loose fragments entering and leaving through the edge without connecting to anything
     strokes = [s for s in strokes if not (s["ends"] == ["mapend", "mapend"] and s["length"] < 1500
                                           and not (_seg_end(s["pts"][0]) or _seg_end(s["pts"][-1])))]
-    # restos de glorietas o calzadas duplicadas (los arcos de una rotonda entera con varias salidas se quedan)
+    # remains of small roundabouts or duplicated carriageways (the arcs of a whole roundabout with several exits stay)
     strokes = [s for s in strokes if s["length"] >= 120 or (s.get("ring") and isinstance(s["ends"][0], int)
                                                              and isinstance(s["ends"][1], int))]
-    # extremos en un cruce con una vía no incluida (nada continúa): se tratan como final de mapa (explanada + barrera)
+    # ends at a junction with a road not included (nothing continues): treated as a map end (pad + barrier)
     touch = defaultdict(int)
     for st_ in strokes:
         for n_ in st_["ends"]:
@@ -1082,19 +1082,19 @@ def main():
                        for n_ in st_["ends"]]
     bridge_gaps(strokes, nodes)
     snap_ends(strokes)
-    # sin puntos repetidos (una unión de 0 m los añadía): tangente nula -> vértices NaN en las mallas
+    # no repeated points (a 0 m join added them): null tangent -> NaN vertices in the meshes
     for st_ in strokes:
         p_ = np.asarray(st_["pts"])
         st_["pts"] = p_[np.r_[True, np.linalg.norm(np.diff(p_, axis=0), axis=1) > 0.05]]
-    # clasificar extremos: cruce donde el trazo continúa de paso vs termina
+    # classify ends: junction where the stroke goes through vs ends
     node_strokes = defaultdict(list)
     for i, st in enumerate(strokes):
         for k, n in enumerate(st["ends"]):
             if isinstance(n, int):
                 node_strokes[n].append((i, k))
     data = dict(
-        _doc="Red vial B2 (bucle + comarcales). Coordenadas locales en m desde la esquina SO de la ventana "
-             "(UTM 30N, ver 'window'). 'ends': id de cruce, 'mapend' (borde) o null (fin de vía real).",
+        _doc="Road network. Local coordinates in m from the SW corner of the window "
+             "(map CRS, see 'window'). 'ends': junction id, 'mapend' (edge) or null (real end of the road).",
         window=dict(x0=WIN_X0, y0=WIN_Y0, w=WIN_W, h=WIN_H),
         sections=SECTIONS,
         nodes=[dict(id=i, x=round(float(p[0]), 2), y=round(float(p[1]), 2)) for i, p in enumerate(nodes)],
@@ -1122,17 +1122,17 @@ def main():
             ax.plot(*p, "o", color="black", ms=5)
     ax.set_xlim(0, WIN_W); ax.set_ylim(0, WIN_H); ax.set_aspect("equal"); ax.grid(alpha=0.3)
     total = sum(s["length"] for s in strokes)
-    ax.set_title(f"Red B2: {len(strokes)} trazos, {total / 1000:.1f} km · ● cruce · ■ fin de mapa")
+    ax.set_title(f"Network: {len(strokes)} strokes, {total / 1000:.1f} km · ● junction · ■ map end")
     fig.savefig(OUT_PNG); plt.close(fig)
     for i, s in enumerate(strokes):
         print(f"{i:3} {s['ref']:8} {s['cls']:10} {s['length']:8.0f} m  ends={s['ends']}")
-    print(f"total {total / 1000:.1f} km, {len(nodes)} nodos")
+    print(f"total {total / 1000:.1f} km, {len(nodes)} nodes")
     for s_ in strokes:
         lo = self_overlaps(s_)
         if lo:
             q = np.asarray(s_["pts"])[lo[0]] + [WIN_X0, WIN_Y0]
-            print(f"  AVISO: {s_['ref']} vuelve a pasar por donde ya pasó ({len(lo)} puntos, p. ej. UTM {q[0]:.0f}, "
-                  f"{q[1]:.0f}): ¿un punto de paso de ROUTE que obliga a dar una vuelta?")
+            print(f"  WARNING: {s_['ref']} passes again where it already went ({len(lo)} points, e.g. UTM {q[0]:.0f}, "
+                  f"{q[1]:.0f}): a ROUTE waypoint that forces a detour?")
 
 
 if __name__ == "__main__":

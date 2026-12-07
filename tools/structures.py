@@ -1,35 +1,36 @@
-"""Estructuras de las vías: puentes (caño, losa o vigas, viaducto) y túneles.
+"""Road structures: bridges (culvert, slab or girder, viaduct) and tunnels.
 
-Detección: etiquetas bridge=* / tunnel=* de los ways de OSM que coinciden en planta con un trazo (por geometría:
-no hace falta regenerar network.json), más STRUCTURES de la config del mapa (coordenadas UTM, nunca ids):
+Detection: bridge=* / tunnel=* tags of the OSM ways that coincide in plan with a stroke (by geometry:
+network.json need not be regenerated), plus STRUCTURES in the map's config (UTM coordinates, never ids):
 
     STRUCTURES = [
-        dict(at=(x, y), kind="none"),                     # quitar la estructura más cercana
-        dict(at=(x, y), kind="viaduct", style="piedra"),  # forzar tipo y/o estilo
-        dict(start=(x, y), end=(x, y), kind="tunnel"),    # añadir una que OSM no tiene (sobre la vía más cercana)
+        dict(at=(x, y), kind="none"),                     # remove the nearest structure
+        dict(at=(x, y), kind="viaduct", style="stone"),   # force type and/or style
+        dict(start=(x, y), end=(x, y), kind="tunnel"),    # add one OSM does not have (on the nearest road)
     ]
-    BRIDGE_STYLE = "hormigon"                             # o "piedra" (por defecto para todos los puentes)
+    BRIDGE_STYLE = "concrete"                             # or "stone" (default for all bridges)
 
-Tipos (automáticos por la luz y el hueco bajo la rasante, que se mide en el MDT):
-  culvert  caño u obra de drenaje: terraplén como hasta ahora y pretiles a los dos lados.
-  bridge   losa o vigas: tablero, pretiles con colisión, estribos y pilas cada <= 25 m; terreno natural debajo.
-  viaduct  pilas altas cada <= 50 m y tablero cajón.
-  tunnel   tubo con bóveda, aceras, luces (CSP); boca con muro frontal y agujero en el terreno.
-  open     túnel corto sin monte encima (paso bajo otra vía que no está en el mapa): queda a cielo abierto.
-  gallery  galería de aludes o vía cubierta (tunnel=avalanche_protector, covered=yes): terreno y rasante
-           normales, pared en el lado del monte, techo plano y pilares con pretil en el lado del valle.
-  cbridge  viaducto cubierto (bridge=* con covered=yes, bridge=covered): tablero sobre pilas a los dos lados,
-           pretiles, paneles laterales altos y techo. También los extremos de un túnel sin monte encima que
-           cruzan un valle (el túnel se recorta: OSM suele marcar como tunnel la galería que sigue a la boca).
+Types (automatic from the span and the clearance under the grade line, measured on the DEM):
+  culvert  culvert or drainage work: embankment as before and parapets on both sides.
+  bridge   slab or girders: deck, parapets with collision, abutments and piers every <= 25 m; natural terrain below.
+  viaduct  tall piers every <= 50 m and box-girder deck.
+  tunnel   tube with vault, walkways, lights (CSP); portal with a headwall and a hole in the terrain.
+  open     short tunnel with no hill above (underpass of another road that is not in the map): left open to the sky.
+  gallery  avalanche gallery or covered road (tunnel=avalanche_protector, covered=yes): normal terrain and grade
+           line, wall on the hill side, flat roof and pillars with parapet on the valley side.
+  cbridge  covered viaduct (bridge=* with covered=yes, bridge=covered): deck on piers on both sides,
+           parapets, high side panels and roof. Also the ends of a tunnel with no hill above that
+           cross a valley (the tunnel is trimmed: OSM often tags as tunnel the gallery that follows the portal).
 
-Reglas que usa build_track: rasante libre (recta) entre los extremos de cada estructura; `st.free` por fila
-(1 = tablero: el terreno no se adapta y queda bajo él; 2 = túnel: el terreno no se toca y cubre el tubo);
-`st.no_verge` (sin arcén verde), `st.no_rail` (sin bionda ni hitos: hay pretil).
+Rules used by build_track: free (straight) grade line between the ends of each structure; `st.free` per row
+(1 = deck: the terrain does not adapt and stays below it; 2 = tunnel: the terrain is not touched and covers the tube);
+`st.no_verge` (no green verge), `st.no_rail` (no guardrail or posts: there is a parapet).
 """
 from __future__ import annotations
 
 import json
 import math
+import sys
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -39,55 +40,67 @@ from meshutil import strip_tris
 
 X0, Y0 = float(M.WIN["x0"]), float(M.WIN["y0"])
 CFG = list(getattr(M.C, "STRUCTURES", []) or [])
-STYLE = getattr(M.C, "BRIDGE_STYLE", "hormigon")
+_OLD_STYLE = {"piedra": "stone", "hormigon": "concrete"}   # names before the English translation (migrate_config.py renames them)
+
+
+def _style_name(v, where):
+    """Bridge style with the old Spanish names mapped to the new ones (with a note)."""
+    if v in _OLD_STYLE:
+        print(f"note: {where} style \"{v}\" is now \"{_OLD_STYLE[v]}\" (the old name will be removed in the next version)",
+              file=sys.stderr)
+        return _OLD_STYLE[v]
+    return v
+
+
+STYLE = _style_name(getattr(M.C, "BRIDGE_STYLE", "concrete"), "BRIDGE_STYLE")
 
 VEHICLE = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "service",
            "track", "living_street", "road", "motorway_link", "trunk_link", "primary_link", "secondary_link",
            "tertiary_link"}
 
-CULVERT_GAP = 2.5        # m de hueco bajo la rasante por debajo del cual un puente es un caño (terraplén)
-CULVERT_LEN = 6.0        # m: más corto que esto y con hueco < 4 m, caño
-VIADUCT_LEN = 150.0      # m: más largo que esto (o hueco > VIADUCT_GAP), viaducto
+CULVERT_GAP = 2.5        # m of clearance under the grade line below which a bridge is a culvert (embankment)
+CULVERT_LEN = 6.0        # m: shorter than this and with clearance < 4 m, culvert
+VIADUCT_LEN = 150.0      # m: longer than this (or clearance > VIADUCT_GAP), viaduct
 VIADUCT_GAP = 20.0
 SPAN_MAX = {"bridge": 25.0, "viaduct": 50.0}
-CORNICE = {"bridge": 0.6, "viaduct": 1.0}     # m de acera / imposta entre el borde de la calzada y el pretil
+CORNICE = {"bridge": 0.6, "viaduct": 1.0}     # m of walkway / parapet base between the carriageway edge and the parapet
 KERB = 0.15
 PARAPET_H = 0.85
 PARAPET_T = 0.30
-UNDER_CLEAR = 0.5        # m mínimos entre el fondo del tablero y el terreno
+UNDER_CLEAR = 0.5        # minimum m between the bottom of the deck and the terrain
 
-OPEN_TUNNEL_LEN = 30.0   # túnel más corto que esto y sin monte encima: a cielo abierto
-T_WALK = 0.9             # acera del túnel
+OPEN_TUNNEL_LEN = 30.0   # tunnel shorter than this and with no hill above: open to the sky
+T_WALK = 0.9             # tunnel walkway
 T_KERB = 0.20
-T_WALL_H = 3.2           # hastial vertical sobre la acera
-T_CROWN = 7.0            # clave de la bóveda sobre el eje
-T_COVER = 0.6            # m mínimos de terreno sobre la clave
+T_WALL_H = 3.2           # vertical side wall over the walkway
+T_CROWN = 7.0            # crown of the vault above the centreline
+T_COVER = 0.6            # minimum m of terrain over the crown
 LAMP_EVERY = 20.0
-G_ROOF = 5.5             # galería: intradós del techo sobre el eje
+G_ROOF = 5.5             # gallery: underside of the roof above the centreline
 G_SLAB = 0.6
 G_PILLAR_EVERY = 5.0
-G_UNDER = 0.8            # galería: canto de la losa bajo la calzada (se ve desde abajo donde el terreno no llega)
-CB_THICK = 1.2           # viaducto cubierto: canto del tablero
+G_UNDER = 0.8            # gallery: depth of the slab under the carriageway (seen from below where the terrain does not reach)
+CB_THICK = 1.2           # covered viaduct: depth of the deck
 CB_PIER_EVERY = 12.0
-CLEAR_UNDER = 5.0        # gálibo libre sobre una vía que pasa por debajo de otra
-MATCH_COVER = 0.6        # una estructura de OSM cuenta si coincide con la vía en >= 60 % de su longitud (o le faltan
-                         # < 15 m): no vale que la vía del puerto pase en planta sobre el túnel
+CLEAR_UNDER = 5.0        # free headroom over a road passing under another
+MATCH_COVER = 0.6        # an OSM structure counts if it coincides with the road over >= 60 % of its length (or < 15 m
+                         # are missing): it is not enough for the pass road to run over the tunnel in plan
 
 
-# ------------------------------------------------------------------------------------------- detección
+# ------------------------------------------------------------------------------------------- detection
 class Struct:
     def __init__(self, st, i0, i1, kind, tags=None, force=None, style=None):
         self.st, self.i0, self.i1 = st, int(i0), int(i1)
-        self.osm_kind = kind                      # "bridge" | "tunnel" (lo que dice OSM o la config)
+        self.osm_kind = kind                      # "bridge" | "tunnel" (what OSM or the config says)
         self.tags = tags or {}
         self.force = force
         self.style = style or _style_from_tags(self.tags)
-        self.kind = None                          # tipo final (classify)
+        self.kind = None                          # final type (classify)
         self.gap = self.cover = 0.0
         self.thick = 0.0
         self.spans = 1
         self.portals = {}
-        self.span = None                          # (fila, fila) de las bocas originales: recta de la rasante
+        self.span = None                          # (row, row) of the original portals: straight grade line
 
     @property
     def rows(self):
@@ -109,7 +122,7 @@ class Struct:
 def _style_from_tags(t):
     mat = (t.get("bridge:material") or t.get("material") or "").lower()
     if mat in ("stone", "masonry", "brick") or t.get("bridge:structure") == "arch" or "historic" in t:
-        return "piedra"
+        return "stone"
     return STYLE
 
 
@@ -136,7 +149,7 @@ def _osm_ways():
         if tu == "avalanche_protector":
             kind = "gallery"
         elif b not in (None, "no") and (cov == "yes" or b == "covered"):
-            kind = "cbridge"                              # viaducto cubierto (galería elevada sobre pilas)
+            kind = "cbridge"                              # covered viaduct (elevated gallery on piers)
         elif b not in (None, "no"):
             kind = "bridge"
         elif cov == "yes" and tu in (None, "no", "culvert"):
@@ -160,7 +173,7 @@ def _runs(mask):
 
 
 def detect(strokes):
-    """Estructuras de cada trazo (st.structs) a partir de OSM y de STRUCTURES. Antes de las rasantes."""
+    """Structures of each stroke (st.structs) from OSM and STRUCTURES. Before the grade lines."""
     ways = _osm_ways()
     found = {id(st): [] for st in strokes}
     for kind, g, tags in ways:
@@ -176,7 +189,7 @@ def detect(strokes):
             r = max(3.5, 0.6 * st.hw)
             align = np.abs((gt[j] * st.t).sum(1)) > 0.85
             inner = ((j > 0) & (j < len(g) - 1)) | (d < 1.0)
-            Lw = len(g) - 1.0                                  # densificada a 1 m
+            Lw = len(g) - 1.0                                  # densified to 1 m
             for a, b in _runs(inb & (d < r) & align & inner):
                 run = st.s[b] - st.s[a]
                 if b > a and (run >= MATCH_COVER * Lw or Lw - run < 15.0):
@@ -187,7 +200,7 @@ def detect(strokes):
         for f in lst:
             if merged and merged[-1][2] == f[2] and f[0] <= merged[-1][1] + 3:
                 m = merged[-1]
-                if (f[1] - f[0]) > (m[1] - m[0]):           # etiquetas del trozo más largo
+                if (f[1] - f[0]) > (m[1] - m[0]):           # tags of the longest piece
                     m[3] = {**f[3], **{k: v for k, v in m[3].items() if k == "name" and v}}
                 m[1] = max(m[1], f[1])
             else:
@@ -216,11 +229,11 @@ def _apply_config(strokes):
             da, st, ia = _nearest_stroke(strokes, a)
             db, ib = st.tree.query(b)
             if max(da, db) > 30:
-                print(f"  STRUCTURES: {c} no cae sobre ninguna vía (a {max(da, db):.0f} m)")
+                print(f"  STRUCTURES: {c} does not fall on any road ({max(da, db):.0f} m away)")
                 continue
             ok = "tunnel" if kind in ("tunnel", "open") else "bridge"
             st.structs.append(Struct(st, min(ia, ib), max(ia, ib), ok, {"name": c.get("name", "")},
-                                     force=None if kind in ("bridge", "tunnel") else kind, style=c.get("style")))
+                                     force=None if kind in ("bridge", "tunnel") else kind, style=_style_name(c.get("style"), "STRUCTURES")))
             st.structs.sort(key=lambda s_: s_.i0)
             continue
         p = np.asarray(c["at"], float) - [X0, Y0]
@@ -231,7 +244,7 @@ def _apply_config(strokes):
                 if best is None or d < best[0]:
                     best = (d, st, s_)
         if best is None or best[0] > 40:
-            print(f"  STRUCTURES: no hay estructura cerca de {c['at']}")
+            print(f"  STRUCTURES: no structure near {c['at']}")
             continue
         _, st, s_ = best
         if kind == "none":
@@ -240,7 +253,7 @@ def _apply_config(strokes):
             if kind not in ("bridge", "tunnel"):
                 s_.force = kind
             if c.get("style"):
-                s_.style = c["style"]
+                s_.style = _style_name(c["style"], "STRUCTURES")
 
 
 def _init_flags(st):
@@ -251,27 +264,27 @@ def _init_flags(st):
     st.no_rail = np.zeros(n, bool)
 
 
-# ------------------------------------------------------------------------------------------- rasante
+# ------------------------------------------------------------------------------------------- grade line
 def profile_inputs(st, z_nat):
-    """Terreno de referencia de la rasante con cada estructura rellena en recta entre sus extremos (2 filas más
-    allá de cada uno) y pesos del ajuste casi nulos dentro: el tablero o el túnel van en recta / acuerdo suave."""
+    """Reference terrain for the grade line with each structure filled in a straight line between its ends (2 rows
+    beyond each one) and near-zero fitting weights inside: the deck or the tunnel go straight / with a smooth curve."""
     from scipy.ndimage import maximum_filter1d
     z = np.asarray(z_nat, float).copy()
     w = np.ones(len(z))
     n = len(z)
     trim_tunnels(st, z_nat)
     for s_ in getattr(st, "structs", []):
-        if s_.osm_kind == "gallery":                      # las galerías van pegadas a la ladera: rasante normal
+        if s_.osm_kind == "gallery":                      # galleries hug the hillside: normal grade line
             continue
-        if s_.span is not None:                           # túnel recortado y sus trozos: la recta de las bocas
+        if s_.span is not None:                           # trimmed tunnel and its pieces: the straight line between the portals
             A, B = s_.span
             r = np.arange(max(0, s_.i0 - 2), min(n - 1, s_.i1 + 2) + 1)
             z[r] = np.interp(st.s[r], [st.s[A], st.s[B]], [z_nat[A], z_nat[B]])
             w[s_.i0:s_.i1 + 1] = 0.02
             continue
         if s_.osm_kind == "cbridge" and s_.length > 400:
-            # viaducto cubierto largo a media ladera: sigue el terreno por encima (envolvente), sin hundirse en las
-            # vaguadas que cruza
+            # long covered viaduct halfway up a hillside: follows the terrain from above (envelope), without sinking into
+            # the hollows it crosses
             r = s_.rows
             z[r] = maximum_filter1d(z_nat, 25, mode="nearest")[r] + 1.0
             continue
@@ -285,21 +298,21 @@ def profile_inputs(st, z_nat):
 
 
 def trim_tunnels(st, ground):
-    """Recorta por los extremos los túneles sin monte encima (rasante en recta entre sus extremos frente al terreno):
-    lo recortado pasa a viaducto cubierto si cruza un hueco, o a galería si no."""
+    """Trims at the ends the tunnels with no hill above (straight grade line between their ends against the terrain):
+    the trimmed part becomes a covered viaduct if it crosses a gap, or a gallery if not."""
     out = []
     n = len(st.xy)
     for s_ in st.structs:
         if s_.osm_kind != "tunnel" or s_.force:
             out.append(s_)
             continue
-        # la rasante del túnel es la recta entre sus bocas originales (OSM); lo que queda sin monte encima por los
-        # extremos se recorta, y cada trozo se mide contra esa misma recta
+        # the tunnel's grade line is the straight line between its original portals (OSM); whatever is left with no hill above at
+        # the ends is trimmed, and each piece is measured against that same line
         A, B = max(0, s_.i0 - 2), min(n - 1, s_.i1 + 2)
         line = np.interp(st.s, [st.s[A], st.s[B]], [ground[A], ground[B]])
         covered = (ground[s_.i0:s_.i1 + 1] - line[s_.i0:s_.i1 + 1]) > T_CROWN + 1.0
         if not covered.any():
-            out.append(s_)                                # sin monte en ningún punto: se queda (corto / a cielo abierto)
+            out.append(s_)                                # no hill anywhere: it stays (short / open to the sky)
             continue
         k = np.flatnonzero(covered)
         i0, i1 = s_.i0 + k[0], s_.i0 + k[-1]
@@ -318,7 +331,7 @@ def trim_tunnels(st, ground):
 
 
 def classify(strokes, sample, log=print):
-    """Tipo final de cada estructura (con la rasante ya resuelta) y marcas por fila para el terreno y los props."""
+    """Final type of each structure (with the grade line already solved) and per-row marks for the terrain and the props."""
     opened = []
     for st in strokes:
         _init_flags(st)
@@ -372,8 +385,8 @@ def classify(strokes, sample, log=print):
                 st.no_rail[max(0, s_.i0 - 1):min(n, s_.i1 + 2)] = True
             elif kind == "cbridge":
                 s_.thick = CB_THICK
-                # libre solo donde el terreno queda bajo el tablero en el eje y a los dos lados (a media ladera el lado
-                # del monte va en desmonte normal)
+                # free only where the terrain stays below the deck on the centreline and on both sides (halfway up a
+                # hillside the hill side goes in a normal cutting)
                 Wl = tunnel_width(st) + 2.0
                 gl = sample(st.xy[r, 0] + Wl * st.left[r, 0], st.xy[r, 1] + Wl * st.left[r, 1])
                 gr = sample(st.xy[r, 0] - Wl * st.left[r, 0], st.xy[r, 1] - Wl * st.left[r, 1])
@@ -382,15 +395,15 @@ def classify(strokes, sample, log=print):
                 st.zb[r] = st.z[r] - CB_THICK
                 st.no_verge[r] = True
                 st.no_rail[max(0, s_.i0 - 1):min(n, s_.i1 + 2)] = True
-        # trozos contiguos del mismo tipo (OSM parte las estructuras en ways; recortes y montículos dejan pedazos):
-        # uno solo, sin remates ni bocas intermedias
+                # contiguous pieces of the same type (OSM splits structures into ways; trims and mounds leave bits):
+                # a single one, without intermediate ends or portals
         merged = []
         for s_ in sorted(keep, key=lambda q: q.i0):
             if merged and merged[-1].kind == s_.kind and s_.i0 <= merged[-1].i1 + 3:
                 merged[-1].i1 = max(merged[-1].i1, s_.i1)
             else:
                 merged.append(s_)
-        for s_ in merged:                                 # filas de hueco entre trozos juntados: sus marcas
+        for s_ in merged:                                 # gap rows between joined pieces: their marks
             r = s_.rows
             if s_.kind == "tunnel":
                 st.free[r] = 2; st.zb[r] = st.z[r] + T_CROWN
@@ -401,15 +414,15 @@ def classify(strokes, sample, log=print):
     for st in strokes:
         for s_ in st.structs:
             cnt[s_.kind] = cnt.get(s_.kind, 0) + 1
-    log("estructuras: " + (", ".join(f"{k} {v}" for k, v in sorted(cnt.items())) or "ninguna")
-        + (f"; {len(opened)} túneles cortos a cielo abierto" if opened else ""))
+    log("structures: " + (", ".join(f"{k} {v}" for k, v in sorted(cnt.items())) or "none")
+        + (f"; {len(opened)} short tunnels open to the sky" if opened else ""))
     for st in strokes:
         for s_ in st.structs:
             x, y = s_.utm()
-            extra = (f"hueco {s_.gap:4.1f} m, {s_.spans} vano(s), canto {s_.thick:.1f} m" if s_.kind in ("bridge", "viaduct")
-                     else f"hueco hasta {s_.gap:4.1f} m" if s_.kind == "cbridge"
-                     else f"hueco {s_.gap:4.1f} m" if s_.kind == "culvert"
-                     else "" if s_.kind == "gallery" else f"monte encima hasta {s_.cover:.0f} m")
+            extra = (f"clearance {s_.gap:4.1f} m, {s_.spans} span(s), depth {s_.thick:.1f} m" if s_.kind in ("bridge", "viaduct")
+                     else f"clearance up to {s_.gap:4.1f} m" if s_.kind == "cbridge"
+                     else f"clearance {s_.gap:4.1f} m" if s_.kind == "culvert"
+                     else "" if s_.kind == "gallery" else f"hill above up to {s_.cover:.0f} m")
             log(f"   {s_.kind:8} {st.ref:8} {s_.name[:26]:26} {s_.length:6.0f} m  {extra}  {s_.style}  UTM {x:.0f} {y:.0f}")
     return opened
 
@@ -418,10 +431,10 @@ def tunnel_width(st):
     return st.hw + T_WALK
 
 
-# ------------------------------------------------------------------------------------------- terreno
+# ------------------------------------------------------------------------------------------- terrain
 def portal_holes(tiles, strokes):
-    """Celdas del terreno que se quitan en cada boca de túnel (las que cruzan el plano de la boca y asoman sobre la
-    calzada). Devuelve {(tx, ty): máscara de celdas} y guarda en cada túnel la altura y el ancho del muro frontal."""
+    """Terrain cells removed at each tunnel portal (those crossing the portal plane and sticking out over the
+    carriageway). Returns {(tx, ty): cell mask} and stores in each tunnel the height and width of the headwall."""
     holes = {}
     for st in strokes:
         for s_ in st.structs:
@@ -439,15 +452,15 @@ def portal_holes(tiles, strokes):
                         continue
                     a = (X - P[0]) * tin[0] + (Y - P[1]) * tin[1]
                     lt = (X - P[0]) * lf[0] + (Y - P[1]) * lf[1]
-                    # dentro de la boca el terreno cubre el tubo (también si la red de seguridad de la calzada
-                    # bajó algún vértice compartido con la trinchera)
+                    # inside the portal the terrain covers the tube (also if the carriageway's safety net
+                    # lowered some vertex shared with the cutting)
                     ins = (a > 0.5) & (a < 3 * res + 5) & (np.abs(lt) <= Wt + 1.5)
                     H[ins] = np.maximum(H[ins], zr + T_CROWN + T_COVER)
                     def cells(A):
                         return np.stack([A[:-1, :-1], A[:-1, 1:], A[1:, :-1], A[1:, 1:]])
                     Ac, Lc, Hc = cells(a), cells(lt), cells(H)
-                    # celdas que cruzan la boca, con una fila de margen hacia fuera (los puntos a menos de una
-                    # fila de la boca ya toman el terreno natural del monte)
+                    # cells crossing the portal, with one row of margin outwards (the points less than one
+                    # row from the portal already take the natural terrain of the hill)
                     m = (Ac.min(0) < 0.3) & (Ac.max(0) > -(res + 1.0)) & (np.abs(Lc).min(0) <= Wt + res) & (Hc.max(0) > zr + 0.2)
                     if not m.any():
                         continue
@@ -461,9 +474,9 @@ def portal_holes(tiles, strokes):
     return holes
 
 
-# ------------------------------------------------------------------------------------------- mallas
+# ------------------------------------------------------------------------------------------- meshes
 def _orient(P, tris, nrm):
-    """Gira los triángulos cuya normal no mira hacia nrm (una por triángulo)."""
+    """Flips the triangles whose normal does not face nrm (one per triangle)."""
     a, b, c = P[tris[:, 0]], P[tris[:, 1]], P[tris[:, 2]]
     fn = np.cross(b - a, c - a)
     tris = tris.copy()
@@ -473,9 +486,10 @@ def _orient(P, tris, nrm):
 
 
 def _sweep(st, rows, prof, side, tex=3.0):
-    """Banda barrida a lo largo de las filas con el perfil prof = [(modo, o, dz, ref)]: o medido hacia fuera del eje
-    (modo "h": desde el borde de la calzada, "a": desde el eje), dz sobre la cota del borde de ese lado (ref "e"),
-    del eje (ref "a") o absoluta (ref "z"); o y dz pueden ser escalares o un valor por fila. Lado visible a la derecha del recorrido del perfil (visto con el lado izquierdo de la vía)."""
+    """Band swept along the rows with the profile prof = [(mode, o, dz, ref)]: o measured outwards from the centreline
+    (mode "h": from the carriageway edge, "a": from the centreline), dz above the height of that side's edge (ref "e"),
+    of the centreline (ref "a") or absolute (ref "z"); o and dz may be scalars or one value per row. Visible side to the
+    right of the profile's path (seen with the left side of the road)."""
     rows = np.asarray(rows)
     m, k = len(rows), len(prof)
     ze = st.edge_z(rows, side)
@@ -484,7 +498,7 @@ def _sweep(st, rows, prof, side, tex=3.0):
     O = np.zeros((m, k)); Z = np.zeros((m, k))
     for c, (mode, o, dz, ref) in enumerate(prof):
         O[:, c] = (hw + o) if mode == "h" else o
-        Z[:, c] = (ze if ref == "e" else za if ref == "a" else 0.0) + dz      # ref "z": cota absoluta
+        Z[:, c] = (ze if ref == "e" else za if ref == "a" else 0.0) + dz      # ref "z": absolute height
     P = np.zeros((m, k, 3))
     P[:, :, 0] = st.xy[rows, 0][:, None] + side * O * st.left[rows, 0][:, None]
     P[:, :, 1] = st.xy[rows, 1][:, None] + side * O * st.left[rows, 1][:, None]
@@ -494,7 +508,7 @@ def _sweep(st, rows, prof, side, tex=3.0):
     U[:, :, 0] = np.r_[0, np.cumsum(dl)][None, :] / tex
     U[:, :, 1] = st.s[rows][:, None] / tex
     tris = strip_tris(m, k)
-    # normal buscada por triángulo: (dz·lado, -do) en el plano (lateral, altura) del perfil
+    # normal wanted per triangle: (dz·side, -do) in the (lateral, height) plane of the profile
     cell = np.r_[np.arange((m - 1) * (k - 1)), np.arange((m - 1) * (k - 1))]
     ri, ci = cell // (k - 1), cell % (k - 1)
     do = O[ri, ci + 1] - O[ri, ci]; dzz = Z[ri, ci + 1] - Z[ri, ci]
@@ -505,7 +519,7 @@ def _sweep(st, rows, prof, side, tex=3.0):
 
 
 def _quads(quads, tex=2.0):
-    """Caras planas [(4 esquinas (4, 3) en orden de recorrido, normal (3,))] con vértices propios."""
+    """Flat faces [(4 corners (4, 3) in path order, normal (3,))] with their own vertices."""
     P, U, T = [], [], []
     for q, n in quads:
         q = np.asarray(q, float); n = np.asarray(n, float)
@@ -520,7 +534,7 @@ def _quads(quads, tex=2.0):
 
 
 def _box(c, ax, ay, hx, hy, z0, z1, tex=2.0, bottom=False):
-    """Prisma de planta rectangular (centro c, ejes unitarios ax, ay, semilados hx, hy) entre z0 y z1."""
+    """Prism with a rectangular footprint (centre c, unit axes ax, ay, half-sides hx, hy) between z0 and z1."""
     c = np.asarray(c, float)
     corners = [c + sx * hx * ax + sy * hy * ay for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     qs = []
@@ -536,18 +550,18 @@ def _box(c, ax, ay, hx, hy, z0, z1, tex=2.0, bottom=False):
 
 
 def _mat(s_, base):
-    return ("stone" if s_.style == "piedra" else "concrete") if base == "struct" else base
+    return ("stone" if s_.style == "stone" else "concrete") if base == "struct" else base
 
 
 def bridge_parts(s_, ground):
-    """Tablero, pretiles, estribos y pilas de un puente / viaducto. Partes: (material, papel, pos, uv, tris) con
-    papel "wall" (visible y con colisión), "road" (rodable) o "vis" (solo visual). Coordenadas locales."""
+    """Deck, parapets, abutments and piers of a bridge / viaduct. Parts: (material, role, pos, uv, tris) with
+    role "wall" (visible and with collision), "road" (drivable) or "vis" (visual only). Local coordinates."""
     st = s_.st
     out = []
     c = CORNICE[s_.kind]
     th = s_.thick
-    ph = PARAPET_H + (0.1 if s_.style == "piedra" else 0.0)
-    pt = PARAPET_T + (0.2 if s_.style == "piedra" else 0.0)
+    ph = PARAPET_H + (0.1 if s_.style == "stone" else 0.0)
+    pt = PARAPET_T + (0.2 if s_.style == "stone" else 0.0)
     mat = _mat(s_, "struct")
     rows = s_.rows
     for side in (1, -1):
@@ -557,7 +571,7 @@ def bridge_parts(s_, ground):
         out.append((mat, "vis", *_sweep(st, rows, vis, side)))
         out.append((mat, "wall", *_sweep(st, rows, wall, side)))
         out.append(("walk", "road", *_sweep(st, rows, road, side)))
-        # remates de los pretiles en los extremos
+        # parapet end caps
         for i, sgn in ((s_.i0, -1), (s_.i1, 1)):
             t = st.t[i] * sgn
             ze = float(st.edge_z(np.array([i]), side)[0])
@@ -565,7 +579,7 @@ def bridge_parts(s_, ground):
             p0 = st.xy[i] + side * o0 * st.left[i]; p1 = st.xy[i] + side * o1 * st.left[i]
             q = [[*p0, ze + KERB], [*p1, ze + KERB], [*p1, ze + KERB + ph], [*p0, ze + KERB + ph]]
             out.append((mat, "wall", *_quads([(q, [t[0], t[1], 0.0])])))
-    # estribos: bloque bajo cada extremo, del fondo del tablero al terreno
+    # abutments: block under each end, from the bottom of the deck to the terrain
     half = st.hw + c + pt + 0.2
     for i, sgn in ((s_.i0, 1), (s_.i1, -1)):
         tin = st.t[i] * sgn
@@ -576,7 +590,7 @@ def bridge_parts(s_, ground):
         ztop = float(st.z[i] - th - 0.01)
         if ztop - zg > 0.3:
             out.append((mat, "wall", *_box(cen, tin, lf, 1.0, half, zg - 1.0, ztop)))
-    # pilas
+    # piers
     if s_.spans > 1:
         s0, s1 = st.s[s_.i0], st.s[s_.i1]
         for k in range(1, s_.spans):
@@ -593,18 +607,18 @@ def bridge_parts(s_, ground):
             if ztop - zg < 0.5:
                 continue
             out.append((mat, "wall", *_box(cen, t, lf, hx, hy, zg - 1.5, ztop - (0.8 if s_.kind == "bridge" else 0.0))))
-            if s_.kind == "bridge":                  # dintel bajo el tablero
+            if s_.kind == "bridge":                  # crossbeam under the deck
                 out.append((mat, "vis", *_box(cen, t, lf, 0.7, st.hw + c, ztop - 0.8, ztop, bottom=True)))
     return out
 
 
 def culvert_parts(s_):
-    """Pretiles (muretes) a los dos lados de un caño, del arcén a 0,55 m sobre la calzada."""
+    """Parapets (low walls) on both sides of a culvert, from the verge to 0.55 m above the carriageway."""
     st = s_.st
     n = len(st.xy)
     rows = np.arange(max(0, s_.i0 - 1), min(n, s_.i1 + 2))
     o_in, o_out = 0.35, 0.65
-    mat = "stone" if s_.style == "piedra" else "whitewash"
+    mat = "stone" if s_.style == "stone" else "whitewash"
     out = []
     prof = [("h", o_out, -0.45, "e"), ("h", o_out, 0.55, "e"), ("h", o_in, 0.55, "e"), ("h", o_in, -0.45, "e")]
     for side in (1, -1):
@@ -629,7 +643,7 @@ def _vault(st, n=8):
 
 
 def tunnel_parts(s_):
-    """Tubo (bóveda y hastiales con colisión, aceras rodables), luminarias y muros frontales de las bocas."""
+    """Tube (vault and side walls with collision, drivable walkways), luminaires and portal headwalls."""
     st = s_.st
     out, lamps = [], []
     Wt = tunnel_width(st)
@@ -639,19 +653,19 @@ def tunnel_parts(s_):
         walk = [("a", Wt, T_KERB, "e"), ("h", 0.0, T_KERB, "e"), ("h", 0.0, 0.0, "e")]
         out.append(("tunnel", "wall", *_sweep(st, rows, lining, side)))
         out.append(("tunnel_walk", "road", *_sweep(st, rows, walk, side)))
-    # luminarias en la clave
+    # luminaires on the crown
     s0, s1 = st.s[s_.i0] + 6, st.s[s_.i1] - 6
     for sk in np.arange(s0, s1 + 1e-6, LAMP_EVERY):
         i = int(np.clip(np.searchsorted(st.s, sk), s_.i0, s_.i1))
         z = float(st.z[i] + T_CROWN - 0.12)
         lamps.append(_box(st.xy[i], st.t[i], st.left[i], 0.7, 0.18, z - 0.1, z, bottom=True, tex=1.0))
-    # bocas: muro frontal con el hueco del tubo (también donde sigue una galería: tapa el agujero del terreno y el
-    # escalón del monte; el hueco entre la bóveda y el techo plano lo cierra collar_parts)
+    # portals: headwall with the tube opening (also where a gallery follows: it covers the hole in the terrain and the
+    # step in the hill; the gap between the vault and the flat roof is closed by collar_parts)
     for end, pr in s_.portals.items():
         P, tin, lf, zr = pr["P"], pr["tin"], pr["lf"], pr["zr"]
         hw = float(st.hwv[s_.i0 if end == 0 else s_.i1])
         wh, ztop, zlow = pr["wh"], pr["ztop"], zr - 2.0
-        # hueco (izquierda -> derecha en lf): borde de calzada, acera, hastial, bóveda
+        # opening (left -> right in lf): carriageway edge, walkway, side wall, vault
         vault = _vault(st, 12)
         inner = [(-hw, zlow), (-hw, zr + T_KERB), (-Wt, zr + T_KERB)]
         inner += [(-o, zr + dz) for _, o, dz, _ in vault[::-1]]
@@ -676,7 +690,7 @@ def tunnel_parts(s_):
             tris += [[j, j + 1, nq + j], [j + 1, nq + j + 1, nq + j]]
         tris = np.array(tris)
         out.append(("portal", "wall", pos, uv, _orient(pos, tris, np.tile([-tin[0], -tin[1], 0.0], (len(tris), 1)))))
-        # coronación y costados del muro (1 m de espesor hacia dentro)
+        # top and sides of the wall (1 m thick inwards)
         a0, a1 = P - wh * lf, P + wh * lf
         qs = [([[*a0, ztop], [*a1, ztop], [*(a1 + tin), ztop], [*(a0 + tin), ztop]], [0, 0, 1.0]),
               ([[*a0, zlow], [*(a0 + tin), zlow], [*(a0 + tin), ztop], [*a0, ztop]], [-lf[0], -lf[1], 0.0]),
@@ -686,8 +700,8 @@ def tunnel_parts(s_):
 
 
 def _both(parts, mats=("gallery", "panel")):
-    """Paredes, techos y paneles visibles por las dos caras (desde dentro y desde fuera): copia con vértices propios y
-    los triángulos al revés."""
+    """Walls, roofs and panels visible from both sides (from inside and outside): copy with their own vertices and
+    the triangles reversed."""
     out = []
     for p in parts:
         out.append(p)
@@ -698,28 +712,28 @@ def _both(parts, mats=("gallery", "panel")):
 
 
 def covered_road(s_):
-    """Galería que es una vía cubierta (covered=yes) y no una galería de aludes (tunnel=avalanche_protector) ni el
-    trozo de un túnel recortado."""
+    """Gallery that is a covered road (covered=yes) and not an avalanche gallery (tunnel=avalanche_protector) nor the
+    piece of a trimmed tunnel."""
     t = s_.tags
     return t.get("covered") == "yes" and t.get("tunnel") in (None, "no", "building_passage") and s_.span is None
 
 
 def gallery_parts(s_, ground):
-    """Galería: pared y acera en el lado del monte, techo plano, acera, pretil y pilares en el lado del valle."""
+    """Gallery: wall and walkway on the hill side, flat roof, walkway, parapet and pillars on the valley side."""
     st = s_.st
     out = []
     Wt = tunnel_width(st)
     rows = s_.rows
-    # lado del monte: el de terreno natural más alto a Wt + 6 m
+    # hill side: the one with the highest natural terrain at Wt + 6 m
     zs = {}
     for side in (1, -1):
         p = st.xy[rows] + (side * (Wt + 6.0)) * st.left[rows]
         zs[side] = float(np.nanmean(ground(p[:, 0], p[:, 1])))
     hill = 1 if zs[1] >= zs[-1] else -1
-    s_.hill = hill                                     # signs.py: en el lado del valle, colgadas de un pilar
+    s_.hill = hill                                     # signs.py: on the valley side, hung from a pillar
     for side in (1, -1):
-        # losa bajo la calzada: enterrada donde el terreno llega al borde; donde no (otra vía que pasa por debajo,
-        # ladera cortada), es el fondo de la galería visto desde fuera (antes se veía su techo por dentro)
+        # slab under the carriageway: buried where the terrain reaches the edge; where it does not (another road passing
+        # underneath, cut hillside), it is the bottom of the gallery seen from outside (formerly its ceiling was seen from inside)
         if side == hill:
             under = [("a", 0.0, -G_UNDER, "a"), ("a", Wt, -G_UNDER, "e"), ("a", Wt, T_KERB, "e")]
             out.append(("concrete", "wall", *_sweep(st, rows, under, side)))
@@ -746,8 +760,8 @@ def gallery_parts(s_, ground):
 
 
 def cbridge_parts(s_, ground, others=()):
-    """Viaducto cubierto: tablero, pretil bajo, pilares y paneles laterales altos a los dos lados, techo y pilas
-    pareadas bajo los bordes (no se apoyan sobre otra calzada: others = [(xy, semiancho)] de las demás vías)."""
+    """Covered viaduct: deck, low parapet, pillars and high side panels on both sides, roof and paired piers
+    under the edges (they do not rest on another carriageway: others = [(xy, half-width)] of the other roads)."""
     st = s_.st
     out = []
     Wt = tunnel_width(st)
@@ -762,7 +776,7 @@ def cbridge_parts(s_, ground, others=()):
         we = Wt + 0.5
         roof = [("a", 0.0, G_ROOF, "a"), ("a", we, G_ROOF, "a"), ("a", we, G_ROOF + G_SLAB, "a"), ("a", 0.0, G_ROOF + G_SLAB, "a")]
         out.append(("gallery", "wall", *_sweep(st, rows, roof, side)))
-        # banda de paneles en la parte alta (por fuera y por dentro)
+        # band of panels at the top (outside and inside)
         band = [("a", Wt + 0.2, G_ROOF - 2.4, "a"), ("a", Wt + 0.2, G_ROOF, "a")]
         out.append(("panel", "vis", *_sweep(st, rows, band, side)))
         band_in = [("a", Wt + 0.1, G_ROOF, "a"), ("a", Wt + 0.1, G_ROOF - 2.4, "a")]
@@ -780,7 +794,7 @@ def cbridge_parts(s_, ground, others=()):
                 continue
             c = st.xy[i] + side * (Wt - 0.4) * st.left[i]
             if any(np.min(np.linalg.norm(xy_ - c, axis=1) - hw_) < 1.0 for xy_, hw_ in others):
-                continue                                  # no apoyar una pila sobre la otra calzada
+                continue                                  # do not rest a pier on the other carriageway
             zg = float(ground(np.array([c[0]]), np.array([c[1]]))[0])
             ztop = float(st.z[i] - th)
             if ztop - zg > 0.5:
@@ -794,8 +808,8 @@ def _adjacent_cover(st, s_, end):
 
 
 def collar_parts(strokes):
-    """Remate entre la boca de un túnel y la galería o el viaducto cubierto que sigue: tapa el hueco entre la bóveda
-    y el techo plano (por las dos caras) para que no se vea el cielo al pasar de uno a otro."""
+    """Collar between a tunnel portal and the gallery or covered viaduct that follows: covers the gap between the vault
+    and the flat roof (on both sides) so the sky is not seen when passing from one to the other."""
     out = []
     for st in strokes:
         Wt = tunnel_width(st)
@@ -826,7 +840,7 @@ def collar_parts(strokes):
 
 
 def meshes(strokes, ground):
-    """Todas las partes de las estructuras: ([(material, papel, pos, uv, tris)], [luminarias de túnel])."""
+    """All structure parts: ([(material, role, pos, uv, tris)], [tunnel luminaires])."""
     parts, lamps = [], []
     for st in strokes:
         for s_ in st.structs:
@@ -838,8 +852,8 @@ def meshes(strokes, ground):
                 p_, l_ = tunnel_parts(s_)
                 parts += p_; lamps += l_
             elif s_.kind == "gallery" and covered_road(s_):
-                # vía cubierta (covered=yes, no de aludes): como el viaducto cubierto que suele seguirla (paneles y
-                # pilares a los dos lados, tablero visible desde abajo); sin pilas donde va sobre el terreno
+                # covered road (covered=yes, not avalanche): like the covered viaduct that usually follows it (panels and
+                # pillars on both sides, deck visible from below); no piers where it runs on the terrain
                 others = [(o.xy[o.keep], float(o.hw)) for o in strokes if o is not st]
                 parts += cbridge_parts(s_, ground, others)
             elif s_.kind == "gallery":
@@ -852,8 +866,8 @@ def meshes(strokes, ground):
 
 
 def split_parts(parts, tile=250.0):
-    """Trocea las partes largas (tubos, galerías, tableros de kilómetros) por zonas de `tile` m: AC descarta las mallas
-    por su esfera envolvente."""
+    """Splits the long parts (tubes, galleries, kilometres of deck) into zones of `tile` m: AC culls meshes
+    by their bounding sphere."""
     out = []
     for mat, role, P, U, T in parts:
         lo, hi = P[:, :2].min(0), P[:, :2].max(0)
@@ -871,7 +885,7 @@ def split_parts(parts, tile=250.0):
 
 
 class _Light:
-    """Trazo de network.json con lo justo para detect() (sin rasante): para terrain_tex y trees."""
+    """network.json stroke with just enough for detect() (no grade line): for terrain_tex and trees."""
     def __init__(self, d):
         self.ref = d["ref"]
         self.xy = np.array(d["pts"], float)
@@ -885,8 +899,8 @@ class _Light:
 
 
 def surface_mask(sample):
-    """Por cada trazo de network.json (en su orden), True donde la vía va en superficie y False en los túneles con
-    monte encima: ahí la ortofoto no se borra (terrain_tex) ni se quitan árboles (trees). sample: MDT en locales."""
+    """For each network.json stroke (in its order), True where the road is on the surface and False in the tunnels with
+    a hill above: there the orthophoto is not erased (terrain_tex) nor trees removed (trees). sample: DEM in local coordinates."""
     sts = [_Light(d) for d in M.network()["strokes"]]
     detect(sts)
     out = []
@@ -902,7 +916,7 @@ def surface_mask(sample):
             a, b = max(0, s_.i0 - 2), min(n - 1, s_.i1 + 2)
             line = np.interp(st.s[r], [st.s[a], st.s[b]], [ground[a], ground[b]])
             deep = ground[r] - line > T_CROWN + 3.0
-            deep[:8] = False; deep[-8:] = False              # 16 m de boca: la trinchera sí se ve
+            deep[:8] = False; deep[-8:] = False              # 16 m of portal: the cutting is visible
             m[r[deep]] = False
         out.append(m)
     return out
@@ -912,16 +926,16 @@ def has_tunnels(strokes):
     return any(s_.kind == "tunnel" for st in strokes for s_ in st.structs)
 
 
-# ------------------------------------------------------------------------------------------- texturas
+# ------------------------------------------------------------------------------------------- textures
 def textures(rng):
-    """Texturas propias: hormigón de encofrado, mampostería (de PavingStones070 si está), encalado, revestimiento
-    de túnel, acera y luminaria. {nombre: imagen RGB uint8}."""
+    """Own textures: formwork concrete, masonry (from PavingStones070 if present), whitewash, tunnel
+    lining, walkway and luminaire. {name: RGB uint8 image}."""
     from meshutil import tile_noise
     from PIL import Image
     out = {}
     n = tile_noise((256, 256), [12, 3, 0.8], rng)
     g = np.clip(0.62 + 0.035 * n, 0, 1)
-    g[::64, :] *= 0.86; g[:, ::128] *= 0.9                       # juntas de encofrado
+    g[::64, :] *= 0.86; g[:, ::128] *= 0.9                       # formwork joints
     out["concrete"] = np.dstack([g, g * 0.99, g * 0.96])
     f = next((M.CC0 / "PavingStones070").glob("*_Color.jpg"), None) if (M.CC0 / "PavingStones070").exists() else None
     if f is not None:
@@ -934,12 +948,12 @@ def textures(rng):
     w = np.clip(0.82 + 0.03 * tile_noise((128, 128), [8, 2], rng), 0, 1)
     out["whitewash"] = np.dstack([w, w, w * 0.97])
     t = np.clip(0.55 + 0.03 * tile_noise((256, 256), [10, 2], rng), 0, 1)
-    t[:, ::85] *= 0.8                                          # juntas de anillo cada ~2,5 m
+    t[:, ::85] *= 0.8                                          # ring joints every ~2.5 m
     out["tunnel"] = np.dstack([t, t * 0.98, t * 0.95])
     out["portal"] = out["concrete"]
     out["gallery"] = np.clip(out["concrete"] * 0.92, 0, 1)
     pn = np.clip(0.6 + 0.03 * tile_noise((128, 128), [4, 1], rng), 0, 1)
-    pn[:, ::16] *= 0.6                                         # lamas verticales de los paneles
+    pn[:, ::16] *= 0.6                                         # vertical slats of the panels
     out["panel"] = np.dstack([pn, pn * 0.98, pn * 0.94])
     k = np.clip(0.45 + 0.03 * tile_noise((128, 128), [6, 1.5], rng), 0, 1)
     out["walk"] = np.dstack([k, k, k * 0.98])
@@ -948,7 +962,7 @@ def textures(rng):
     return {k_: (np.clip(v, 0, 1) * 255).astype(np.uint8) for k_, v in out.items()}
 
 
-# luz de los materiales: el revestimiento del túnel casi no recibe el ambiente (por dentro no hay cielo)
+# material lighting: the tunnel lining barely receives ambient light (there is no sky inside)
 MAT_LIGHT = {"concrete": (0.30, 0.32), "stone": (0.28, 0.30), "whitewash": (0.32, 0.34), "portal": (0.30, 0.32),
              "walk": (0.27, 0.27), "tunnel": (0.07, 0.25), "tunnel_walk": (0.06, 0.25), "tunnel_lamp": (0.5, 0.5),
              "gallery": (0.22, 0.30), "panel": (0.26, 0.30)}
@@ -956,7 +970,7 @@ MAT_LIGHT = {"concrete": (0.30, 0.32), "stone": (0.28, 0.30), "whitewash": (0.32
 EXT_TUNNEL = """
 [LIGHT_SERIES_9]
 ACTIVE = 1
-DESCRIPTION = luminarias de los túneles (siempre encendidas)
+DESCRIPTION = tunnel luminaires (always on)
 MATERIALS = svz_str_tunnel_lamp
 OFFSET = 0, -0.15, 0
 DIRECTION = 0, -1, 0
@@ -972,16 +986,16 @@ COLOR = 255, 214, 160, 0.05
 
 [MATERIAL_ADJUSTMENT_9]
 ACTIVE = 1
-DESCRIPTION = brillo de las luminarias de los túneles
+DESCRIPTION = glow of the tunnel luminaires
 MATERIALS = svz_str_tunnel_lamp
 KEY_0 = ksEmissive
 VALUE_0 = 255, 220, 170, 0.5
 """
 
 
-# ------------------------------------------------------------------------------------------- informe
+# ------------------------------------------------------------------------------------------- report
 def plot(strokes, sample, out):
-    """Perfil de cada puente y túnel: rasante, terreno natural, tablero / tubo."""
+    """Profile of each bridge and tunnel: grade line, natural terrain, deck / tube."""
     import matplotlib.pyplot as plt
     items = [(st, s_) for st in strokes for s_ in st.structs if s_.kind in ("bridge", "viaduct", "tunnel", "culvert", "gallery", "cbridge")]
     if not items:
