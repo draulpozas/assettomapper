@@ -1,4 +1,4 @@
-"""Utilidades de malla y textura procedural compartidas (venían de la pista de prueba F0)."""
+"""Shared mesh and procedural texture utilities (they came from the F0 test track)."""
 from __future__ import annotations
 
 import numpy as np
@@ -6,7 +6,7 @@ from scipy.ndimage import gaussian_filter
 
 
 def orient_up(pos, tris):
-    """Gira los triángulos cuya normal apunta hacia abajo (Y < 0)."""
+    """Flips the triangles whose normal points down (Y < 0)."""
     a, b, c = pos[tris[:, 0]], pos[tris[:, 1]], pos[tris[:, 2]]
     ny = np.cross(b - a, c - a)[:, 1]
     tris = tris.copy()
@@ -16,14 +16,14 @@ def orient_up(pos, tris):
 
 
 def strip_tris(n_rows, n_cols):
-    """Triángulos de una rejilla n_rows x n_cols de vértices (fila a fila)."""
+    """Triangles of a grid of n_rows x n_cols vertices (row by row)."""
     i, j = np.meshgrid(np.arange(n_rows - 1), np.arange(n_cols - 1), indexing="ij")
     a = (i * n_cols + j).ravel(); b = a + 1; c = a + n_cols; d = c + 1
     return np.vstack([np.column_stack([a, c, b]), np.column_stack([b, c, d])])
 
 
 def tile_noise(shape, sigmas, rng, weights=None):
-    """Ruido repetible (envuelve en los bordes) suma de varias escalas."""
+    """Repeatable noise (wraps at the edges), sum of several scales."""
     acc = np.zeros(shape)
     weights = weights or [1.0] * len(sigmas)
     for sg, w in zip(sigmas, weights):

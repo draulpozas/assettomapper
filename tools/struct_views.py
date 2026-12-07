@@ -1,8 +1,8 @@
-"""Vistas 3D de cada puente y túnel de la pista ya compilada (para revisar sin abrir AC).
+"""3D views of each bridge and tunnel of the compiled track (to review without opening AC).
 
-Uso:  .venv\\Scripts\\python.exe tools\\struct_views.py [--map <id>] [--only <n,n,...>]
-Lee los KN5 de maps/<id>/build/track/<TRACK_ID>/ y las rasantes de build/profiles.npz; dibuja el terreno, la
-calzada y las mallas de structures.py alrededor de cada estructura en out/estructuras_3d/<n>_<tipo>.png.
+Usage:  .venv\Scripts\python.exe tools\struct_views.py [--map <id>] [--only <n,n,...>]
+Reads the KN5 files of maps/<id>/build/track/<TRACK_ID>/ and the profiles of build/profiles.npz; draws the terrain,
+the carriageway and the meshes of structures.py around each structure in out/structures_3d/<n>_<kind>.png.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def colour(name):
 
 
 def load_tris():
-    """Triángulos (n, 3, 3) en coordenadas locales (x este, y norte, z) y su color, de los KN5 del mundo."""
+    """Triangles (n, 3, 3) in local coordinates (x east, y north, z) and their colour, from the world KN5 files."""
     T, C = [], []
     for f in sorted(bt.BUILD.glob(f"{bt.TRACK_ID}*.kn5")):
         if "spawn" in f.name:
@@ -74,7 +74,7 @@ def main():
     only = None
     if "--only" in sys.argv:
         only = {int(v) for v in sys.argv[sys.argv.index("--only") + 1].split(",")}
-    print(f"{len(items)} estructuras; leyendo KN5...")
+    print(f"{len(items)} structures; reading KN5...")
     T, C = load_tris()
     cen = T.mean(1)
     light = np.array([0.4, -0.5, 0.77]); light /= np.linalg.norm(light)
@@ -82,7 +82,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     views = []
     for n, (st, s_) in enumerate(items):
-        if s_.length > 300:                              # estructuras largas: los dos extremos
+        if s_.length > 300:                              # long structures: both ends
             views += [(n, st, s_, s_.i0 + 20, 70.0, "a"), (n, st, s_, s_.i1 - 20, 70.0, "b")]
         else:
             views.append((n, st, s_, (s_.i0 + s_.i1) // 2, s_.length / 2 + 30, ""))
@@ -101,7 +101,7 @@ def main():
         fc = np.clip(col * shade[:, None], 0, 1)
         fig = plt.figure(figsize=(16, 7))
         heading = np.degrees(np.arctan2(t[1], t[0]))
-        for k_, (elev, azim, ttl) in enumerate(((18, heading - 90, "de lado"), (12, heading + 180 - 25, "de frente"))):
+        for k_, (elev, azim, ttl) in enumerate(((18, heading - 90, "side"), (12, heading + 180 - 25, "front"))):
             ax = fig.add_subplot(1, 2, k_ + 1, projection="3d")
             ax.add_collection3d(Poly3DCollection(tri, facecolors=fc, edgecolors="none"))
             lo, hi = tri.reshape(-1, 3).min(0), tri.reshape(-1, 3).max(0)
@@ -116,7 +116,7 @@ def main():
         f = out / f"{n:02d}{tag}_{s_.kind}.png"
         fig.savefig(f, dpi=80)
         plt.close(fig)
-        print(f"  {f.name}: {len(tri)} triángulos")
+        print(f"  {f.name}: {len(tri)} triangles")
 
 
 if __name__ == "__main__":

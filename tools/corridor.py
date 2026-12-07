@@ -1,16 +1,16 @@
-"""Modo pasillo: mapa lineal que cubre una carretera concreta en vez de un área.
+"""Corridor mode: a linear map that covers one specific road instead of an area.
 
-La ventana sigue siendo un rectángulo (el que encierra el tramo), pero el detalle se reparte por distancia a las
-vías de network.json:
-    hasta DETAIL m   ortofoto y texturas a 2048 px/km, terreno normal (2,5-10 m), árboles, pueblos, viñedo
-    hasta MID m      ortofoto y texturas a 1024 px/km, terreno a 20 m
-    más lejos        fondo barato: ortofoto y textura a FAR_PX px/km, terreno a 40 m, nada encima
-Opcionalmente, un muro invisible a WALL m de las vías que no deja salir del pasillo.
+The window is still a rectangle (the one that encloses the stretch), but the detail is spread by distance to the
+roads of network.json:
+    up to DETAIL m   orthophoto and textures at 2048 px/km, normal terrain (2.5-10 m), trees, villages, vineyards
+    up to MID m      orthophoto and textures at 1024 px/km, terrain at 20 m
+    further away     cheap background: orthophoto and texture at FAR_PX px/km, terrain at 40 m, nothing on top
+Optionally, an invisible wall at WALL m from the roads that keeps cars inside the corridor.
 
-Config del mapa (maps/<id>/config.py):
-    CORRIDOR = dict(detail=500.0, mid=1500.0, far_px=256, wall=None)    # None (o ausente) = mapa de área normal
-Las vías del tramo se recortan entre dos puntos con SEGMENT (network.py) y el cronometraje A→B se define en
-LAYOUTS con finish= (layouts.py).
+Map config (maps/<id>/config.py):
+    CORRIDOR = dict(detail=500.0, mid=1500.0, far_px=256, wall=None)    # None (or absent) = normal area map
+The roads of the stretch are cut between two points with SEGMENT (network.py) and the A→B timing is defined in
+LAYOUTS with finish= (layouts.py).
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ _TREE = None
 
 
 def road_tree():
-    """KD-tree de los puntos de eje de todas las vías (coordenadas locales)."""
+    """KD-tree of the centreline points of all roads (local coordinates)."""
     global _TREE
     if _TREE is None:
         from scipy.spatial import cKDTree
@@ -40,23 +40,23 @@ def road_tree():
 
 
 def dist(x, y):
-    """Distancia (m) de cada punto local al eje de vía más cercano."""
+    """Distance (m) from each local point to the nearest road centreline."""
     x = np.asarray(x, float); y = np.asarray(y, float)
     d, _ = road_tree().query(np.column_stack([x.ravel(), y.ravel()]))
     return d.reshape(x.shape)
 
 
 def block_dist(bx, by):
-    """Distancia mínima aproximada de un bloque de 1 km a las vías (centro − media diagonal)."""
+    """Approximate minimum distance from a 1 km block to the roads (centre − half diagonal)."""
     return float(dist(bx * 1000 + 500, by * 1000 + 500)) - 707.0
 
 
 _SEA = None
-SEA_PX = int(getattr(M.C, "SEA_PX", 256))     # px/km de los bloques que son todo mar (ortofoto y textura)
+SEA_PX = int(getattr(M.C, "SEA_PX", 256))     # px/km of the blocks that are all sea (orthophoto and texture)
 
 
 def sea_frac(bx, by):
-    """Fracción de mar de un bloque de 1 km (data/dem/sea.npy de fetch_mdt05; 0 si el mapa no tiene mar)."""
+    """Sea fraction of a 1 km block (data/dem/sea.npy from fetch_dem; 0 if the map has no sea)."""
     global _SEA
     if _SEA is None:
         import json
@@ -77,7 +77,7 @@ def sea_frac(bx, by):
 
 
 def block_px(bx, by, inside):
-    """Resolución (px por km) de ortofoto y textura de color de un bloque de 1 km. Bloques todo mar: SEA_PX."""
+    """Resolution (px per km) of the orthophoto and colour texture of a 1 km block. All-sea blocks: SEA_PX."""
     if sea_frac(bx, by) >= 0.995:
         return SEA_PX
     d = block_dist(bx, by)
@@ -91,7 +91,7 @@ def block_px(bx, by, inside):
 
 
 def wall_polylines(ext, step=20.0):
-    """Contorno (polilíneas locales) de la línea a WALL m de las vías dentro de ext = (x0, y0, x1, y1)."""
+    """Contour (local polylines) of the line at WALL m from the roads inside ext = (x0, y0, x1, y1)."""
     if WALL is None:
         return []
     import matplotlib
@@ -101,7 +101,7 @@ def wall_polylines(ext, step=20.0):
     gx = np.arange(x0 + 25, x1 - 25, step); gy = np.arange(y0 + 25, y1 - 25, step)
     X, Y = np.meshgrid(gx, gy)
     D = dist(X, Y)
-    # el borde de la rejilla cuenta como lejos: el contorno se cierra en vez de salir por el borde de la ventana
+    # the edge of the grid counts as far: the contour closes instead of leaving through the edge of the window
     D[0, :] = D[-1, :] = D[:, 0] = D[:, -1] = WALL * 4
     fig = plt.figure()
     cs = plt.contour(X, Y, D, levels=[WALL])
@@ -112,6 +112,6 @@ def wall_polylines(ext, step=20.0):
 
 def summary():
     if not ON:
-        return "mapa de área (sin modo pasillo)"
-    return (f"modo pasillo: detalle a {DETAIL:.0f} m, medio a {MID:.0f} m, fondo a {FAR_PX} px/km"
-            + (f", muro a {WALL:.0f} m" if WALL else ", sin muro"))
+        return "area map (no corridor mode)"
+    return (f"corridor mode: detail up to {DETAIL:.0f} m, medium up to {MID:.0f} m, background at {FAR_PX} px/km"
+            + (f", wall at {WALL:.0f} m" if WALL else ", no wall"))

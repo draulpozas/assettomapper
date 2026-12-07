@@ -1,10 +1,10 @@
-"""Cruces de las carreteras del mapa con límites de comunidad (4), provincia (6) y comarca (7), y mapa para elegir
-dónde poner carteles de región (REGION_SIGNS en maps/<id>/config.py).
+"""Crossings of the map's roads with region (4), province (6) and district (7) boundaries, and a map to choose where
+to put region signs (REGION_SIGNS in maps/<id>/config.py).
 
-Uso:  .venv\\Scripts\\python.exe tools\\border_map.py [--map <id>]
-Entrada: maps/<id>/data/osm/boundaries.json (fetch_osm.py), network.json
-Salida: lista de cruces (vía, s, de -> a, UTM) y maps/<id>/out/carteles_frontera.png con los cruces numerados y
-        los carteles ya configurados (flecha = sentido en el que se ve el cartel).
+Usage:  .venv\Scripts\python.exe tools\border_map.py [--map <id>]
+Input: maps/<id>/data/osm/boundaries.json (fetch_osm.py), network.json
+Output: list of crossings (road, s, from -> to, UTM) and maps/<id>/out/border_signs.png with the crossings numbered
+        and the signs already configured (arrow = direction in which the sign is seen).
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ PANEL_COL = {"green": "#1b7a3a", "red": "#c8102e", "brown": "#6e3a1e"}
 
 
 def load_regions(tags=False):
-    """{id: (nombre, nivel, [anillos en locales])} de boundaries.json; con tags=True, (nombre, nivel, anillos, tags)."""
+    """{id: (name, level, [rings in local coordinates])} from boundaries.json; with tags=True, (name, level, rings, tags)."""
     tr, W = M.to_utm(), M.WIN
     d = json.loads((M.DATA / "osm" / "boundaries.json").read_text(encoding="utf-8"))
     out = {}
@@ -39,7 +39,7 @@ def load_regions(tags=False):
                 x, y = tr.transform([p["lon"] for p in g], [p["lat"] for p in g])
                 segs.append(np.column_stack([np.array(x) - W["x0"], np.array(y) - W["y0"]]))
         rings = []
-        while segs:                                   # coser los ways en anillos cerrados
+        while segs:                                   # stitch the ways into closed rings
             cur = segs.pop(0)
             changed = True
             while changed and np.linalg.norm(cur[0] - cur[-1]) > 1:
@@ -84,7 +84,7 @@ def main():
     net = M.network()
     cr = crossings(regions, net)
     for k, c in enumerate(cr, 1):
-        print(f"{k:3} nivel {c['level']} {c['ref']:16} s={c['s']:7.0f} {c['a']:>22} -> {c['b']:<22} "
+        print(f"{k:3} level {c['level']} {c['ref']:16} s={c['s']:7.0f} {c['a']:>22} -> {c['b']:<22} "
               f"UTM ({c['x'] + W['x0']:.0f}, {c['y'] + W['y0']:.0f})")
     fig, ax = plt.subplots(figsize=(22, 22 * W["h"] / W["w"] + 1.5), dpi=90)
     lv4 = [v for v in regions.values() if v[1] == 4]
@@ -109,7 +109,7 @@ def main():
     for k, c in enumerate(cr, 1):
         ax.plot(c["x"], c["y"], "o", ms=10, mfc="white", mec="#333", mew=1.5, zorder=7)
         ax.text(c["x"], c["y"], str(k), fontsize=7, ha="center", va="center", zorder=8)
-    # carteles configurados
+    # configured signs
     panels = getattr(M.C, "REGION_PANELS", {}) or {}
     strokes = {}
     for st in net["strokes"]:
@@ -123,15 +123,15 @@ def main():
         b = p[int(np.clip(i + dr * sg.get("after", 25) / 2, 0, len(p) - 1))]
         col = PANEL_COL.get(panels.get(sg["panel"], {}).get("style"), "#333")
         ax.annotate("", xy=b, xytext=a, arrowprops=dict(arrowstyle="-|>", color=col, lw=2.5, mutation_scale=18), zorder=9)
-    ax.plot([], [], color="#7b1f3a", lw=2, ls=(0, (6, 3)), label="Comarca")
+    ax.plot([], [], color="#7b1f3a", lw=2, ls=(0, (6, 3)), label="District")
     ax.add_patch(plt.Rectangle((0, 0), W["w"], W["h"], fill=False, ec="#b00020", lw=2, zorder=3))
     ax.set_xlim(-300, W["w"] + 300); ax.set_ylim(-300, W["h"] + 300); ax.set_aspect("equal")
     ax.set_xticks([]); ax.set_yticks([])
     ax.legend(loc="lower left", fontsize=12, framealpha=0.95)
-    ax.set_title(f"{M.C.TRACK_NAME}: cruces de límites (números) y carteles de región (flechas)", fontsize=16, weight="bold")
+    ax.set_title(f"{M.C.TRACK_NAME}: boundary crossings (numbers) and region signs (arrows)", fontsize=16, weight="bold")
     fig.tight_layout()
     out = M.OUT / "border_signs.png"
-    fig.savefig(out); print("mapa:", out)
+    fig.savefig(out); print("map:", out)
 
 
 if __name__ == "__main__":

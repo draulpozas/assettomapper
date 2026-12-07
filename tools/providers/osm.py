@@ -12,7 +12,7 @@ import urllib.request
 
 import mapcfg as M
 
-# servidores de Overpass: se prueba el siguiente en cada reintento (el principal da a menudo 502 / 504)
+# Overpass servers: the next one is tried on each retry (the main one often gives 502 / 504)
 DEFAULT_URLS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
                 "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
 URLS = list(getattr(M.C, "OVERPASS_URLS", None) or DEFAULT_URLS)
@@ -20,7 +20,7 @@ URL = URLS[0]
 
 
 def bbox(margin):
-    """(sur, oeste, norte, este) en grados que cubre la ventana + margen (m)."""
+    """(south, west, north, east) in degrees covered by the window + margin (m)."""
     w = M.WIN
     tr = M.to_lonlat()
     xs = (w["x0"] - margin, w["x0"] + w["w"] + margin)
@@ -32,7 +32,7 @@ def bbox(margin):
 
 def fetch(query, out):
     if out.exists():
-        print(f"{out.name}: ya está ({out.stat().st_size / 1e6:.1f} MB)")
+        print(f"{out.name}: already there ({out.stat().st_size / 1e6:.1f} MB)")
         return
     out.parent.mkdir(parents=True, exist_ok=True)
     out.with_suffix(".overpassql").write_text(query, encoding="utf-8")
@@ -43,10 +43,10 @@ def fetch(query, out):
             raw = urllib.request.urlopen(req, timeout=300).read()
             d = json.loads(raw)
             break
-        except Exception as e:                       # Overpass limita la carga: esperar y reintentar
-            print(f"  reintento {attempt + 1}: {e}", flush=True)
+        except Exception as e:                       # Overpass limits the load: wait and retry
+            print(f"  retry {attempt + 1}: {e}", flush=True)
             time.sleep(30 * (attempt + 1))
     else:
-        raise SystemExit(f"no se pudo descargar {out.name} de Overpass")
+        raise SystemExit(f"could not download {out.name} from Overpass")
     out.write_bytes(raw)
-    print(f"{out.name}: {len(d['elements'])} elementos, {len(raw) / 1e6:.1f} MB")
+    print(f"{out.name}: {len(d['elements'])} elements, {len(raw) / 1e6:.1f} MB")

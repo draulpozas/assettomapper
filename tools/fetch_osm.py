@@ -1,12 +1,12 @@
-"""Descarga de OpenStreetMap (Overpass) los datos que usa el toolkit para la ventana del mapa activo.
+"""Downloads from OpenStreetMap (Overpass) the data the toolkit uses for the window of the active map.
 
-Uso:  .venv\\Scripts\\python.exe tools\\fetch_osm.py [--map <id>]
-Salida: maps/<id>/data/osm/osm.json        vías, ríos, usos del suelo, pueblos, cumbres y puertos (ventana + 3 km)
-        maps/<id>/data/osm/boundaries.json límites de comunidad, provincia y comarca (geometría completa)
-        maps/<id>/data/osm/buildings.json  edificios, iglesias y zonas residenciales (ventana + 300 m)
-        y las consultas .overpassql usadas, para repetirlas a mano si hace falta.
-La ventana sale de maps/<id>/config.py (WINDOW, CRS). Si un fichero ya existe no se vuelve a descargar
-(bórralo para actualizarlo: los ids de way de WAY_INCLUDE pueden cambiar entre descargas).
+Usage:  .venv\Scripts\python.exe tools\fetch_osm.py [--map <id>]
+Output: maps/<id>/data/osm/osm.json        roads, rivers, land use, villages, peaks and passes (window + 3 km)
+        maps/<id>/data/osm/boundaries.json region, province and district boundaries (full geometry)
+        maps/<id>/data/osm/buildings.json  buildings, churches and residential areas (window + 300 m)
+        and the .overpassql queries used, to repeat them by hand if needed.
+The window comes from maps/<id>/config.py (WINDOW, CRS). A file that already exists is not downloaded again
+(delete it to update it: the way ids of WAY_INCLUDE can change between downloads).
 Download provider: tools/providers/osm.py (Overpass servers: OVERPASS_URLS in the config).
 """
 from __future__ import annotations
@@ -43,10 +43,10 @@ out geom tags;
 
 
 def fetch_boundaries(out):
-    """Límites administrativos (comunidad 4, provincia 6, comarca 7) que tocan la ventana, con geometría completa
-    (hace falta el anillo entero para saber de qué lado de la frontera está cada punto)."""
+    """Administrative boundaries (region 4, province 6, district 7) that touch the window, with full geometry
+    (the whole ring is needed to know on which side of the border each point is)."""
     if out.exists():
-        print(f"{out.name}: ya está ({out.stat().st_size / 1e6:.1f} MB)")
+        print(f"{out.name}: already there ({out.stat().st_size / 1e6:.1f} MB)")
         return
     ids_q = f'[out:json][timeout:120];relation["boundary"="administrative"]["admin_level"~"^(4|6|7)$"]({bbox(500)});out ids tags;'
     tmp = out.with_name("boundaries_ids.json")

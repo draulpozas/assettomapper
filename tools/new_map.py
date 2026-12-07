@@ -1,19 +1,19 @@
-"""Crea un mapa nuevo en maps/<id>/ a partir de maps/_template/config.py.
+"""Creates a new map in maps/<id>/ from maps/_template/config.py.
 
-Uso:  .venv\\Scripts\\python.exe tools\\new_map.py <id> --center <lat> <lon> --size <ancho_km> <alto_km>
-                                                [--name "Nombre"] [--crs EPSG:258xx] [--activate]
-  <id>      nombre de carpeta y de pista en AC (minúsculas, sin espacios: p. ej. picos_europa)
-  --center  centro de la ventana en grados (como lo da Google Maps: lat, lon)
-  --size    tamaño de la ventana en km (p. ej. 27 x 13)
-  --crs     por defecto el huso UTM ETRS89 que corresponde a la longitud (25829 / 25830 / 25831)
-  --activate  deja el mapa como activo en maps/active.txt
+Usage:  .venv\Scripts\python.exe tools\new_map.py <id> --center <lat> <lon> --size <width_km> <height_km>
+                                                [--name "Name"] [--crs EPSG:258xx] [--activate]
+  <id>      folder and AC track name (lower case, no spaces: e.g. picos_europa)
+  --center  centre of the window in degrees (as Google Maps gives it: lat, lon)
+  --size    size of the window in km (e.g. 27 x 13)
+  --crs     by default the ETRS89 UTM zone that matches the longitude (25829 / 25830 / 25831)
+  --activate  makes it the active map in maps/active.txt
 
-Mapa lineal (modo pasillo, una carretera concreta):
+Linear map (corridor mode, one specific road):
        new_map.py <id> --route <lat> <lon> <lat> <lon> [<lat> <lon> ...] [--margin <km>] [--name "..."] [--activate]
-  --route   puntos del tramo (al menos salida y llegada; añadir puntos intermedios si la carretera hace curvas
-            grandes): la ventana es el rectángulo que los encierra más --margin km (2 por defecto), en km enteros,
-            y la config sale con CORRIDOR activado
-Después: fetch_osm, fetch_mdt05, fetch_pnoa, candidates_map (elegir vías), network... (ver CLAUDE.md).
+  --route   points of the stretch (at least start and finish; add intermediate points if the road makes big
+            bends): the window is the rectangle that encloses them plus --margin km (2 by default), in whole km,
+            and the config comes with CORRIDOR enabled
+Then: fetch_osm, fetch_dem, fetch_ortho, candidates_map (choose roads), network... (see CLAUDE.md).
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-# ASSETTOMAPPER_WORKSPACE=<carpeta>: el mapa se crea en <carpeta>/maps/ (como en mapcfg.py); la plantilla es la de este repo
+# ASSETTOMAPPER_WORKSPACE=<folder>: the map is created in <folder>/maps/ (as in mapcfg.py); the template is this repo's
 WORKSPACE = Path(os.environ["ASSETTOMAPPER_WORKSPACE"]).resolve() if os.environ.get("ASSETTOMAPPER_WORKSPACE") else ROOT
 MAPS = WORKSPACE / "maps"
 
@@ -36,7 +36,7 @@ def arg(name, n):
     i = sys.argv.index(name)
     vals = sys.argv[i + 1:i + 1 + n]
     if len(vals) < n:
-        raise SystemExit(f"{name} necesita {n} valores")
+        raise SystemExit(f"{name} needs {n} values")
     return vals
 
 
@@ -45,10 +45,10 @@ def main():
         raise SystemExit(__doc__)
     mid = sys.argv[1]
     if not re.fullmatch(r"[a-z0-9_]+", mid):
-        raise SystemExit("el id solo puede tener minúsculas, números y _")
+        raise SystemExit("the id can only have lower-case letters, digits and _")
     d = MAPS / mid
     if (d / "config.py").exists():
-        raise SystemExit(f"{d} ya existe")
+        raise SystemExit(f"{d} already exists")
     route = None
     if "--route" in sys.argv:
         i = sys.argv.index("--route") + 1
@@ -56,13 +56,13 @@ def main():
         while i < len(sys.argv) and re.fullmatch(r"-?\d+(\.\d+)?", sys.argv[i]):
             vals.append(float(sys.argv[i])); i += 1
         if len(vals) < 4 or len(vals) % 2:
-            raise SystemExit("--route necesita al menos dos puntos: <lat> <lon> <lat> <lon> ...")
+            raise SystemExit("--route needs at least two points: <lat> <lon> <lat> <lon> ...")
         route = np.array(vals).reshape(-1, 2)          # (lat, lon)
         lat, lon = route[:, 0].mean(), route[:, 1].mean()
     else:
         c, s = arg("--center", 2), arg("--size", 2)
         if not c or not s:
-            raise SystemExit("faltan --center <lat> <lon> y --size <ancho_km> <alto_km> (o --route)")
+            raise SystemExit("missing --center <lat> <lon> and --size <width_km> <height_km> (or --route)")
         lat, lon = float(c[0]), float(c[1])
         w, h = float(s[0]) * 1000, float(s[1]) * 1000
     crs = (arg("--crs", 1) or [None])[0]
@@ -94,10 +94,10 @@ def main():
     if "--activate" in sys.argv:
         (MAPS / "active.txt").write_text(mid + "\n", encoding="utf-8")
     if route is not None:
-        print("modo pasillo; puntos del tramo en UTM (para SEGMENT / LAYOUTS): "
+        print("corridor mode; points of the stretch in UTM (for SEGMENT / LAYOUTS): "
               + ", ".join(f"({x:.0f}, {y:.0f})" for x, y in zip(xs, ys)))
-    print(f"creado {d} ({crs}, esquina SO {x0:.0f}, {y0:.0f}, {w / 1000:.1f} x {h / 1000:.1f} km)"
-          + (" — mapa activo" if "--activate" in sys.argv else f" — usa --map {mid}"))
+    print(f"created {d} ({crs}, SW corner {x0:.0f}, {y0:.0f}, {w / 1000:.1f} x {h / 1000:.1f} km)"
+          + (" — active map" if "--activate" in sys.argv else f" — use --map {mid}"))
 
 
 if __name__ == "__main__":

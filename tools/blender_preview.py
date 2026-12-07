@@ -1,5 +1,5 @@
-"""Lado Blender de tools/kn5_preview.py: monta la escena exportada (una malla por material con sus normales) y
-renderiza cada cámara con EEVEE.
+"""Blender side of tools/kn5_preview.py: builds the exported scene (one mesh per material with its normals) and
+renders each camera with EEVEE.
 
   blender -b --factory-startup -P tools/blender_preview.py -- <scene.json> <scene.npz>
 """
@@ -29,7 +29,7 @@ try:
 except Exception:
     pass
 
-# cielo y sol (de la tarde, desde el suroeste, como el sol por defecto de AC a media tarde)
+# sky and sun (afternoon, from the south-west, like AC's default mid-afternoon sun)
 world = bpy.data.worlds.new("w"); scene.world = world
 world.use_nodes = True
 bg = world.node_tree.nodes["Background"]
@@ -52,7 +52,7 @@ def material(i, d):
     m = bpy.data.materials.new(f"m{i}_{d['name']}")
     m.use_nodes = True
     nt = m.node_tree
-    m.use_backface_culling = True               # como AC: las caras traseras no se dibujan
+    m.use_backface_culling = True               # like AC: back faces are not drawn
     bsdf = nt.nodes["Principled BSDF"]
     bsdf.inputs["Roughness"].default_value = 0.85
     if "Specular IOR Level" in bsdf.inputs:
@@ -80,7 +80,7 @@ def material(i, d):
         bsdf.inputs["Base Color"].default_value = (0.5, 0.5, 0.5, 1)
     if d.get("emissive", 0) > 0.5:
         bsdf.inputs["Emission Strength"].default_value = 0.0
-    if d["shader"] == "ksTree":                 # copas: algo de translucidez y nada de brillo
+    if d["shader"] == "ksTree":                 # crowns: some translucency and no shine
         bsdf.inputs["Roughness"].default_value = 1.0
     return m
 
@@ -101,9 +101,9 @@ for i, d in man["materials"].items():
     try:
         me.normals_split_custom_set_from_vertices(n.astype(np.float64))
     except Exception as e:
-        print("normales", e)
-    # caras con orden de AC (cara visible = cross(b - a, c - a)); el paso a Blender (x, -z, y) es un giro, no una
-    # simetría: el sentido de las caras se conserva (antes se invertían y el terreno, visto por debajo, no salía)
+        print("normals", e)
+    # faces in AC order (visible face = cross(b - a, c - a)); the change to Blender (x, -z, y) is a rotation, not a
+    # mirror: the winding is kept (they used to be flipped and the terrain, seen from below, did not show)
     me.materials.append(material(i, d))
     ob = bpy.data.objects.new(f"ob{i}", me)
     scene.collection.objects.link(ob)
@@ -116,7 +116,7 @@ trees_ob = {ob.name for ob, (i, d) in zip(objs, man["materials"].items()) if d["
 
 
 def ground(x, y):
-    """Altura del suelo (sin contar las copas de los árboles)."""
+    """Ground height (not counting the tree crowns)."""
     z = 5000.0
     for _ in range(50):
         hit, loc, _n, _i, ob, _m = scene.ray_cast(dg, Vector((x, y, z)), Vector((0, 0, -1)))

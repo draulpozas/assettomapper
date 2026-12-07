@@ -1,8 +1,8 @@
-"""Lado Blender de tools/proc_trees.py: monta las variantes de un árbol procedural (v<k>.npz: ramas y tarjetas de hojas)
-con sus materiales (corteza, hojas con transparencia y algo de translucidez) y guarda un .blend con una raíz por
-variante, listo para tools/blender_sprites.py.
+"""Blender side of tools/proc_trees.py: assembles the variants of a procedural tree (v<k>.npz: branches and leaf cards)
+with their materials (bark, leaves with transparency and some translucency) and saves a .blend with one root per
+variant, ready for tools/blender_sprites.py.
 
-  blender -b --factory-startup -P tools/blender_proc_trees.py -- <carpeta> <salida.blend> <nombre>
+  blender -b --factory-startup -P tools/blender_proc_trees.py -- <folder> <output.blend> <name>
 """
 import glob
 import os
@@ -45,13 +45,13 @@ def mat_leaf():
     nt.links.new(tx.outputs["Color"], b.inputs["Base Color"])
     nt.links.new(tx.outputs["Alpha"], b.inputs["Alpha"])
     b.inputs["Roughness"].default_value = 0.7
-    # algo de luz a través de la hoja (las copas a contraluz no salen negras)
+    # some light through the leaf (backlit crowns do not come out black)
     tr = nt.nodes.new("ShaderNodeBsdfTranslucent")
     nt.links.new(tx.outputs["Color"], tr.inputs["Color"])
     mix = nt.nodes.new("ShaderNodeMixShader"); mix.inputs[0].default_value = 0.25
     outn = nt.nodes["Material Output"]
     nt.links.new(b.outputs[0], mix.inputs[1]); nt.links.new(tr.outputs[0], mix.inputs[2])
-    # la transparencia también para la parte translúcida
+    # transparency also for the translucent part
     tp = nt.nodes.new("ShaderNodeBsdfTransparent")
     mix2 = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(tx.outputs["Alpha"], mix2.inputs[0])

@@ -1,9 +1,9 @@
-"""Vistas de cerca de las señales colocadas, renderizadas desde el KN5 compilado (sin abrir AC).
+"""Close-up views of the placed signs, rendered from the compiled KN5 (without opening AC).
 
-Uso:  .venv\\Scripts\\python.exe tools\\sign_views.py [--map <id>] [--tag x] [--kinds curve_r,town,chev_l:it,...] [--mount wall,deck] [--n 1]
-Lee maps/<id>/out/senales.json (lo escribe build_track.py), elige n señales de cada clase y pone dos cámaras por
-señal: de frente (desde donde llega el conductor) y por detrás en oblicuo (reverso y poste). Renderiza con
-kn5_preview.py y junta las vistas en maps/<id>/out/senales_3d[_<tag>].png.
+Usage:  .venv\Scripts\python.exe tools\sign_views.py [--map <id>] [--tag x] [--kinds curve_r,town,chev_l:it,...] [--mount wall,deck] [--n 1]
+Reads maps/<id>/out/signs.json (written by build_track.py), picks n signs of each kind and sets two cameras per
+sign: from the front (where the driver comes from) and obliquely from behind (back and post). Renders with
+kn5_preview.py and joins the views in maps/<id>/out/signs_3d[_<tag>].png.
 """
 from __future__ import annotations
 
@@ -40,23 +40,23 @@ def main():
     for k, r in enumerate(pick):
         P = np.array([r["x"], r["y"]]); f = np.array([r["fx"], r["fy"]]); rt = np.array([-f[1], f[0]])
         big = r["key"].split(":")[0] in ("town", "townend")
-        d = 9.0 + 3.0 * r.get("w", 0) if big or r.get("w") else 7.0      # carteles de región: más lejos
-        views[f"s{k:02d}_frente"] = dict(pos=(P + f * d - rt * 1.0).tolist(), h=1.8, look=P.tolist(), lh=2.0, fov=40)
-        views[f"s{k:02d}_detras"] = dict(pos=(P - f * 4.5 - rt * 2.5).tolist(), h=1.8, look=P.tolist(), lh=1.8, fov=50)
-        if r.get("mount"):                    # en túnel o puente: cotas absolutas (el terreno queda encima / debajo)
-            for v in (views[f"s{k:02d}_frente"], views[f"s{k:02d}_detras"]):
+        d = 9.0 + 3.0 * r.get("w", 0) if big or r.get("w") else 7.0      # region signs: further away
+        views[f"s{k:02d}_front"] = dict(pos=(P + f * d - rt * 1.0).tolist(), h=1.8, look=P.tolist(), lh=2.0, fov=40)
+        views[f"s{k:02d}_back"] = dict(pos=(P - f * 4.5 - rt * 2.5).tolist(), h=1.8, look=P.tolist(), lh=1.8, fov=50)
+        if r.get("mount"):                    # in a tunnel or on a bridge: absolute heights (terrain above / below)
+            for v in (views[f"s{k:02d}_front"], views[f"s{k:02d}_back"]):
                 v.update(z=r["z"] + 1.3, lz=r["z"] + 2.2)
     vf = M.BUILD / "sign_views.json"
     vf.write_text(json.dumps(views), encoding="utf-8")
     py = sys.executable
     cmd = [py, str(ROOT / "tools" / "kn5_preview.py"), "--map", M.MAP_ID, "--views", str(vf)] + (["--tag", tag] if tag else [])
     subprocess.run(cmd, check=True)
-    # hoja de contacto: una fila por señal (frente | detrás)
+    # contact sheet: one row per sign (front | back)
     tw = 640
     imgs = []
     for k, r in enumerate(pick):
         row = []
-        for side in ("frente", "detras"):
+        for side in ("front", "back"):
             f = M.OUT / "preview" / (f"s{k:02d}_{side}" + (f"_{tag}" if tag else "") + ".png")
             im = Image.open(f).convert("RGB")
             row.append(im.resize((tw, int(im.height * tw / im.width))))

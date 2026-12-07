@@ -7,10 +7,10 @@ config.py, as before:
     module      config option                 sources                                     written by
     osm         OVERPASS_URLS (servers)       Overpass API (roads, land use, places,       tools/fetch_osm.py
                                               boundaries, buildings)
-    dem         DEM_SOURCE                    "ign", "tinitaly", "swiss+tinitaly"          tools/fetch_mdt05.py
-    ortho       ORTHO                         IGN PNOA (default), any WMS, several WMS     tools/fetch_pnoa.py
+    dem         DEM_SOURCE                    "ign", "tinitaly", "swiss+tinitaly"          tools/fetch_dem.py
+    ortho       ORTHO                         IGN PNOA (default), any WMS, several WMS     tools/fetch_ortho.py
                                               by zone (where="swiss" / OSM boundary name)
-    buildings   CATASTRO_SOURCE               "dgc", "araba", "navarra",                   tools/fetch_catastro.py
+    buildings   CATASTRO_SOURCE               "dgc", "araba", "navarra",                   tools/fetch_buildings.py
                 (BUILDINGS_SOURCE picks OSM   dict(url=, layer=) for any INSPIRE WFS
                  or cadastre in villages.py)
 

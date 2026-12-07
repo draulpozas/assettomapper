@@ -1,11 +1,12 @@
-"""Vistas previas de la pista compilada renderizadas en Blender (sin abrir AC), para comparar antes y después.
+"""Previews of the compiled track rendered in Blender (without opening AC), to compare before and after.
 
-Uso:  .venv\\Scripts\\python.exe tools\\kn5_preview.py [--map <id>] [--tag antes] [--only vista,vista] [--kn5 <fichero>] [--views <json>] [--blender <exe>]
-Lee los KN5 de maps/<id>/build/track/<TRACK_ID>/, toma las mallas visibles a menos de RANGE m de cada cámara, pasa sus
-texturas difusas a PNG y lanza tools/blender_preview.py (EEVEE). Salida: maps/<id>/out/preview/<vista>[_<tag>].png.
-Cámaras: PREVIEW_VIEWS de la config, nombre -> dict(pos=(x, y) UTM, h=m sobre el terreno, look=(x, y) UTM, lh=m sobre
-el terreno del punto mirado, fov=grados); sin ellas, una a la altura del conductor en cada salida de LAYOUTS.
-Es una aproximación (sin GrassFX, ni sombreado de CSP, ni luces): sirve para formas, colores y repeticiones.
+Usage:  .venv\Scripts\python.exe tools\kn5_preview.py [--map <id>] [--tag before] [--only view,view] [--kn5 <file>] [--views <json>] [--blender <exe>]
+Reads the KN5 files of maps/<id>/build/track/<TRACK_ID>/, takes the visible meshes closer than RANGE m to each camera,
+converts their diffuse textures to PNG and launches tools/blender_preview.py (EEVEE). Output:
+maps/<id>/out/preview/<view>[_<tag>].png.
+Cameras: PREVIEW_VIEWS in the config, name -> dict(pos=(x, y) UTM, h=m above the terrain, look=(x, y) UTM, lh=m above
+the terrain of the target point, fov=degrees); without them, one at driver height at each layout of LAYOUTS.
+It is an approximation (no GrassFX, no CSP shading, no lights): good for shapes, colours and repetitions.
 """
 from __future__ import annotations
 
@@ -21,13 +22,13 @@ import kn5
 import mapcfg as M
 
 RANGE = 900.0
-BLENDER = M.BLENDER                                   # "blender" de settings.json
+BLENDER = M.BLENDER                                   # "blender" from settings.json
 ROOT = Path(__file__).resolve().parents[1]
 W, H = M.WIN["w"], M.WIN["h"]
 
 
 def views():
-    if "--views" in sys.argv:                                     # cámaras en un json (p. ej. tools/sign_views.py)
+    if "--views" in sys.argv:                                     # cameras in a json (e.g. tools/sign_views.py)
         return json.loads(Path(sys.argv[sys.argv.index("--views") + 1]).read_text(encoding="utf-8"))
     v = getattr(M.C, "PREVIEW_VIEWS", None)
     if v:
@@ -45,17 +46,17 @@ def main():
     V = {k: v for k, v in views().items() if only is None or k in only}
     tmp = M.BUILD / "preview_tmp"
     (tmp / "tex").mkdir(parents=True, exist_ok=True)
-    fresh = set()                                                  # texturas ya convertidas en esta pasada
-    # cámaras en coordenadas de Blender: x este, y norte, z arriba, origen en el centro de la ventana
+    fresh = set()                                                  # textures already converted in this pass
+    # cameras in Blender coordinates: x east, y north, z up, origin at the centre of the window
     cams = {}
     for k, v in V.items():
         p = np.array(v["pos"], float) - (M.WIN["x0"] + W / 2, M.WIN["y0"] + H / 2)
         q = np.array(v["look"], float) - (M.WIN["x0"] + W / 2, M.WIN["y0"] + H / 2)
         cams[k] = dict(pos=p.tolist(), h=v.get("h", 1.3), look=q.tolist(), lh=v.get("lh", v.get("h", 1.3)),
-                       fov=v.get("fov", 60.0), z=v.get("z"), lz=v.get("lz"))     # z, lz: cotas absolutas (túneles)
+                       fov=v.get("fov", 60.0), z=v.get("z"), lz=v.get("lz"))     # z, lz: absolute heights (tunnels)
     centres = np.array([c["pos"] for c in cams.values()])
     meshes, mats, texs = {}, {}, {}
-    if "--kn5" in sys.argv:                                       # otro KN5 (p. ej. una copia de referencia)
+    if "--kn5" in sys.argv:                                       # another KN5 (e.g. a reference copy)
         files = [Path(sys.argv[sys.argv.index("--kn5") + 1])]
     else:
         files = [f for f in sorted(M.TRACK_BUILD.glob("*.kn5")) if "spawn" not in f.name]
@@ -66,7 +67,7 @@ def main():
             if nd.cls != 2 or not nd.visible or not getattr(nd, "renderable", True) or nd.vertices is None:
                 continue
             p = nd.vertices["pos"].astype(np.float64)
-            xy = np.column_stack([p[:, 0], -p[:, 2]])                 # KN5 X = este, Z = sur
+            xy = np.column_stack([p[:, 0], -p[:, 2]])                 # KN5 X = east, Z = south
             c = xy.mean(0); r = np.linalg.norm(xy - c, axis=1).max()
             if np.linalg.norm(centres - c, axis=1).min() > RANGE + r:
                 continue
@@ -77,13 +78,13 @@ def main():
                 png = None
                 if tx and tx in tex_by_name:
                     png = tmp / "tex" / (Path(tx).stem + ".png")
-                    if png not in fresh:                     # siempre de este KN5 (mismos nombres, otro contenido)
+                    if png not in fresh:                     # always from this KN5 (same names, other content)
                         fresh.add(png)
                         try:
                             from io import BytesIO
                             Image.open(BytesIO(tex_by_name[tx].data)).save(png)
-                        except Exception as e:                       # formato que PIL no lee
-                            print("textura sin leer", tx, e); png = None
+                        except Exception as e:                       # format PIL cannot read
+                            print("texture not read", tx, e); png = None
                 ks = {n: v[0] for n, v in m.props.items()}
                 mats[mk] = dict(name=m.name, shader=m.shader, alpha=bool(m.alpha_tested or m.blend), tex=str(png) if png else None,
                                 diffuse=ks.get("ksDiffuse", 0.6), ambient=ks.get("ksAmbient", 0.4),
@@ -104,12 +105,12 @@ def main():
         arrays[f"t{i}"] = np.concatenate([a[3] + o for a, o in zip(lst, off)]).astype(np.int32)
         man["materials"][str(i)] = mats[mk]
     np.savez(tmp / "scene.npz", **arrays)
-    # altura del terreno bajo cada cámara: la pone Blender con un rayo contra la escena
+    # terrain height under each camera: Blender sets it with a ray against the scene
     out = M.OUT / "preview"; out.mkdir(parents=True, exist_ok=True)
     man["out"] = str(out); man["tag"] = tag
     (tmp / "scene.json").write_text(json.dumps(man, indent=1), encoding="utf-8")
     nv = sum(len(a) for k_, a in arrays.items() if k_[0] == "p")
-    print(f"{len(meshes)} materiales, {nv / 1e6:.2f} M vértices; renderizando {len(cams)} vistas en Blender...")
+    print(f"{len(meshes)} materials, {nv / 1e6:.2f} M vertices; rendering {len(cams)} views in Blender...")
     r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / "tools" / "blender_preview.py"), "--",
                         str(tmp / "scene.json"), str(tmp / "scene.npz")], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
@@ -118,7 +119,7 @@ def main():
             print(ln)
     if r.returncode != 0:
         print(r.stdout[-3000:], r.stderr[-3000:])
-        raise SystemExit("Blender falló")
+        raise SystemExit("Blender failed")
 
 
 if __name__ == "__main__":

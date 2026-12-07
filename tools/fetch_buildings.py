@@ -1,25 +1,25 @@
-"""Edificios del Catastro (INSPIRE, España) cerca de las carreteras del mapa: huellas reales por partes con su
-número de plantas. OSM suele no tener las urbanizaciones ni muchos pueblos; el Catastro sí.
+"""Cadastre buildings (INSPIRE, Spain by default) near the roads of the map: real footprints by parts with their
+number of floors. OSM often lacks housing estates and many villages; the cadastre has them.
 
-Uso:  .venv\\Scripts\\python.exe tools\\fetch_catastro.py [--map <id>]
-Entrada: maps/<id>/network.json (solo se piden las cuadrículas de 1 km a menos de NEAR m de alguna vía).
-Salida: maps/<id>/data/catastro/tiles/<bx>_<by>.json (caché por cuadrícula, se puede reanudar) y
+Usage:  .venv\\Scripts\\python.exe tools\\fetch_buildings.py [--map <id>]   (old name: fetch_catastro.py)
+Input: maps/<id>/network.json (only the 1 km cells closer than NEAR m to some road are requested).
+Output: maps/<id>/data/catastro/tiles/<bx>_<by>.json (cache per cell, can be resumed) and
         maps/<id>/data/catastro/buildings.json: [{id, use, floors, ring: [[x, y] UTM...]}]
-Lo usa tools/villages.py (BUILDINGS_SOURCE = "catastro" en la config).
-Fuente: Dirección General del Catastro (WFS INSPIRE BU), CRS del mapa (huso 29/30/31 ETRS89). Los territorios
-forales tienen catastro propio y el estatal no devuelve nada allí: CATASTRO_SOURCE = "araba" usa el de la
-Diputación Foral de Álava (geo.araba.eus, CC BY 4.0; edificio entero con plantas y altura en m).
-Opcional en la config: CATASTRO_AREAS = [(x0, y0, x1, y1) UTM, ...] para pedir solo esas zonas (p. ej. un pueblo)
-en vez de todo lo cercano a las vías; con CATASTRO_NEAR_ROADS = True, esas zonas además de lo cercano a las vías.
-CATASTRO_SOURCE puede ser una lista (p. ej. ["araba", "dgc"] en un mapa a caballo entre Álava y La Rioja): cada
-fuente devuelve solo lo suyo y se juntan. Una fuente puede ir como (fuente, "nombre de límite de OSM") para pedirla solo
-en las cuadrículas que tocan ese límite (data/osm/boundaries.json), p. ej. ("dgc", "La Rioja"): menos peticiones al
-Catastro estatal, que corta con 403 si se le pide mucho.
-Navarra: CATASTRO_SOURCE = "navarra" (Registro de la Riqueza Territorial, inspire.navarra.es, CC BY 4.0 «Servicio
-proporcionado por el Gobierno de Navarra»; edificio entero con plantas, altura, uso y año).
-Cualquier otro servicio INSPIRE de edificios (BU, esquema bu-core2d: otra comunidad, otro país) sin tocar el código:
-CATASTRO_SOURCE = dict(name="bizkaia", url="https://.../wfs", layer="bu:Building") (WFS 2.0 que sirva el CRS del mapa).
-Las fuentes (descarga y lectura de cada servicio) están en tools/providers/buildings.py.
+Used by tools/villages.py (BUILDINGS_SOURCE = "catastro" in the config).
+Source: Spanish Dirección General del Catastro (INSPIRE BU WFS), in the map CRS (zone 29/30/31 ETRS89). The foral
+territories have their own cadastre and the national one returns nothing there: CATASTRO_SOURCE = "araba" uses the
+one of the Diputación Foral de Álava (geo.araba.eus, CC BY 4.0; whole building with floors and height in m).
+Optional in the config: CATASTRO_AREAS = [(x0, y0, x1, y1) UTM, ...] to request only those areas (e.g. a village)
+instead of everything near the roads; with CATASTRO_NEAR_ROADS = True, those areas plus what is near the roads.
+CATASTRO_SOURCE can be a list (e.g. ["araba", "dgc"] on a map that straddles Álava and La Rioja): each source returns
+only its own and they are joined. A source can be given as (source, "OSM boundary name") to request it only in the
+cells that touch that boundary (data/osm/boundaries.json), e.g. ("dgc", "La Rioja"): fewer requests to the national
+cadastre, which cuts you off with 403 if asked too much.
+Navarre: CATASTRO_SOURCE = "navarra" (Registro de la Riqueza Territorial, inspire.navarra.es, CC BY 4.0 «Servicio
+proporcionado por el Gobierno de Navarra»; whole building with floors, height, use and year).
+Any other INSPIRE buildings service (BU, bu-core2d schema: another region, another country) without touching code:
+CATASTRO_SOURCE = dict(name="bizkaia", url="https://.../wfs", layer="bu:Building") (WFS 2.0 serving the map CRS).
+The sources (download and parsing of each service) are in tools/providers/buildings.py.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from scipy.spatial import cKDTree
 import mapcfg as M
 from providers import buildings as _P
 
-NEAR = float(getattr(M.C, "BUILDINGS_MAX_DIST", 200.0)) + 50.0   # m: cuadrículas con alguna vía a esta distancia
+NEAR = float(getattr(M.C, "BUILDINGS_MAX_DIST", 200.0)) + 50.0   # m: cells with some road at this distance
 OUT = M.DATA / "catastro"
 
 
@@ -46,13 +46,13 @@ def main():
     todo = []
     for by in range(nby):
         for bx in range(nbx):
-            # distancia de la cuadrícula a la vía más cercana (muestreo de la cuadrícula cada 100 m)
+            # distance from the cell to the nearest road (cell sampled every 100 m)
             g = np.stack(np.meshgrid(np.arange(bx * 1000, bx * 1000 + 1001, 100.0),
                                      np.arange(by * 1000, by * 1000 + 1001, 100.0)), -1).reshape(-1, 2)
             if tree.query(g)[0].min() < NEAR:
                 todo.append((bx, by))
     areas = getattr(M.C, "CATASTRO_AREAS", None)
-    if areas:                                       # las cuadrículas que tocan las zonas pedidas
+    if areas:                                       # the cells that touch the requested areas
         in_areas = [(bx, by) for by in range(nby) for bx in range(nbx)
                     if any(W["x0"] + bx * 1000 < a[2] and W["x0"] + bx * 1000 + 1000 > a[0] and
                            W["y0"] + by * 1000 < a[3] and W["y0"] + by * 1000 + 1000 > a[1] for a in areas)]
@@ -63,24 +63,24 @@ def main():
     seen, allp = set(), []
     for source in sources:
         cells = todo
-        if isinstance(source, tuple):               # (fuente, límite): solo las cuadrículas que tocan ese límite
+        if isinstance(source, tuple):               # (source, boundary): only the cells that touch that boundary
             source, region = source
             cells = [c for c in todo if _touches(region, c)]
         name = source.get("name", "inspire") if isinstance(source, dict) else source
         tiles = fetch_source(source, cells, epsg, (OUT / "tiles" / name) if multi else (OUT / "tiles"))
         for f in tiles:
             for p in json.loads(f.read_text(encoding="utf-8")):
-                if p["id"] not in seen:             # una parte que cae en dos cuadrículas viene repetida
+                if p["id"] not in seen:             # a part that falls in two cells comes twice
                     seen.add(p["id"]); allp.append(p)
     (OUT / "buildings.json").write_text(json.dumps(allp), encoding="utf-8")
-    print(f"buildings.json: {len(allp)} partes de {len({p['building'] for p in allp})} edificios")
+    print(f"buildings.json: {len(allp)} parts of {len({p['building'] for p in allp})} buildings")
 
 
 _REGIONS = None
 
 
 def _touches(region, cell):
-    """¿La cuadrícula de 1 km (bx, by) toca el límite administrativo de OSM llamado region?"""
+    """Does the 1 km cell (bx, by) touch the OSM administrative boundary called region?"""
     global _REGIONS
     from matplotlib.path import Path as MPath
     if _REGIONS is None:
@@ -88,7 +88,7 @@ def _touches(region, cell):
         _REGIONS = border_map.load_regions()
     rings = [r for name, _lvl, rr in _REGIONS.values() if name == region for r in rr]
     if not rings:
-        raise SystemExit(f"CATASTRO_SOURCE: no hay límite '{region}' en data/osm/boundaries.json")
+        raise SystemExit(f"CATASTRO_SOURCE: no boundary '{region}' in data/osm/boundaries.json")
     bx, by = cell
     g = np.stack(np.meshgrid(np.arange(bx * 1000, bx * 1000 + 1001, 100.0),
                              np.arange(by * 1000, by * 1000 + 1001, 100.0)), -1).reshape(-1, 2)
@@ -96,11 +96,11 @@ def _touches(region, cell):
 
 
 def fetch_source(source, todo, epsg, tdir):
-    """Pide las cuadrículas de una fuente (caché por cuadrícula en tdir) y devuelve la lista de ficheros."""
+    """Requests the cells of a source (cache per cell in tdir) and returns the list of files."""
     W = M.WIN
     svc = _P.resolve(source)
     tdir.mkdir(parents=True, exist_ok=True)
-    print(f"cuadrículas de 1 km a pedir: {len(todo)} ({_P.label(svc)})")
+    print(f"1 km cells to request: {len(todo)} ({_P.label(svc)})")
     for k, (bx, by) in enumerate(todo):
         f = tdir / f"{bx}_{by}.json"
         if f.exists():
@@ -108,7 +108,7 @@ def fetch_source(source, todo, epsg, tdir):
         x0, y0 = W["x0"] + bx * 1000, W["y0"] + by * 1000
         parts = _P.fetch_cell(svc, x0, y0, epsg)
         f.write_text(json.dumps(parts), encoding="utf-8")
-        print(f"{tdir.name} {k + 1}/{len(todo)} {bx}_{by}: {len(parts)} partes", flush=True)
+        print(f"{tdir.name} {k + 1}/{len(todo)} {bx}_{by}: {len(parts)} parts", flush=True)
         time.sleep(_P.pause(svc))
     return [tdir / f"{bx}_{by}.json" for bx, by in todo]
 

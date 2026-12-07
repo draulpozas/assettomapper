@@ -1,4 +1,4 @@
-"""Escritor DDS sin comprimir (B8G8R8A8) con cadena de mipmaps. Suficiente para F0; más adelante BC1/BC3."""
+"""Uncompressed DDS writer (B8G8R8A8) with a mipmap chain, and compressed DXT1/DXT5 (BC1/BC3)."""
 from __future__ import annotations
 
 import struct
@@ -23,9 +23,9 @@ def _mips(img):
 
 
 def _sharp_alpha(levels, ref=0.5, r=16):
-    """Alfa de todo o nada (0 / 255) en cada nivel, conservando en cada zona de r x r px la fracción cubierta del
-    nivel 0: con el promedio de los mipmaps la copa se aclara y se vuelve translúcida al alejarse, y los valores
-    intermedios salen semitransparentes con el antialiasing (alpha to coverage)."""
+    """All-or-nothing alpha (0 / 255) at each level, keeping in each r x r px zone the covered fraction of level 0:
+    with averaged mipmaps the crown gets lighter and translucent with distance, and intermediate values come out
+    semi-transparent with antialiasing (alpha to coverage)."""
     cov = (levels[0][..., 3] > ref * 255).astype(np.float32)
     out = []
     for m in levels:
@@ -36,7 +36,7 @@ def _sharp_alpha(levels, ref=0.5, r=16):
         a = m[..., 3].astype(np.float32).reshape(h // rr, rr, w // rr, rr).transpose(0, 2, 1, 3).reshape(h // rr, w // rr, -1)
         n = a.shape[-1]
         k = np.round(tgt.reshape(h // rr, rr, w // rr, rr).transpose(0, 2, 1, 3).reshape(h // rr, w // rr, -1).sum(-1))
-        k = np.clip(k, 0, n).astype(int)                    # píxeles que deben quedar opacos en cada zona
+        k = np.clip(k, 0, n).astype(int)                    # pixels that must stay opaque in each zone
         o = np.argsort(-(a + np.random.default_rng(0).uniform(0, 1e-3, a.shape)), -1)
         keep = np.zeros_like(a, bool)
         np.put_along_axis(keep, o, np.arange(n)[None, None, :] < k[..., None], -1)
@@ -46,9 +46,9 @@ def _sharp_alpha(levels, ref=0.5, r=16):
 
 
 def encode_bc(img: np.ndarray, fmt: str = "DXT1", sharp_alpha: float | None = None) -> bytes:
-    """DDS comprimido (DXT1 = BC1 sin alfa, DXT5 = BC3 con alfa) con cadena de mipmaps hasta 4x4.
-    img: (alto, ancho, 3|4) uint8, fila 0 = arriba. Usa Pillow para comprimir cada nivel.
-    sharp_alpha = umbral (0-1): alfa de todo o nada que conserva la parte cubierta en los mipmaps (árboles)."""
+    """Compressed DDS (DXT1 = BC1 without alpha, DXT5 = BC3 with alpha) with a mipmap chain down to 4x4.
+    img: (height, width, 3|4) uint8, row 0 = top. Uses Pillow to compress each level.
+    sharp_alpha = threshold (0-1): all-or-nothing alpha that keeps the covered part in the mipmaps (trees)."""
     import io
     from PIL import Image
     img = np.ascontiguousarray(img, np.uint8)
