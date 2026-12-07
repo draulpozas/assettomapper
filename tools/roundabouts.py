@@ -1,11 +1,11 @@
-"""Rotondas de OSM (junction=roundabout) por las que pasa una vía del mapa, para que se vean venir.
+"""OSM roundabouts (junction=roundabout) that a road of the map goes through, so that they can be seen coming.
 
-Las pequeñas (radio < ROUNDABOUT_MIN_R) ya quedan como un cruce o un paso recto (network.py funde sus nudos). En
-las grandes la vía sigue el anillo y aquí se añade: bordillo rojo y blanco alrededor de la isleta (y matorral dentro,
-trees.py), aviso de rotonda (P-4) antes de llegar, ceda el paso (R-1) y rotonda (R-402) a la entrada, y la marca de
-ceda el paso pintada en el carril. En los dos sentidos de la vía.
+The small ones (radius < ROUNDABOUT_MIN_R) are left as a junction or a straight passage (network.py merges their
+nodes). On the big ones the road follows the ring and this adds: red and white kerb around the island (and shrubs
+inside, trees.py), roundabout warning (P-4) before arriving, give way (R-1) and roundabout (R-402) at the entry, and
+the give-way marking painted in the lane. In both directions of the road.
 
-Config (opcional): ROUNDABOUT_MARKS = True, ROUNDABOUT_MIN_R = 18.0 (m, radio del eje del anillo).
+Config (optional): ROUNDABOUT_MARKS = True, ROUNDABOUT_MIN_R = 18.0 (m, radius of the ring centreline).
 """
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ _RINGS = None
 
 
 def rings():
-    """Rotondas de OSM en coordenadas locales: [dict(c=(x, y), r=radio mediano del eje, ta/tr=forma del anillo en polar
-    alrededor de c (ángulos ordenados y radio))]. Las vías de una rotonda se agrupan porque comparten nudos (antes, por
-    cercanía de 80 m: juntaba dos rotondas vecinas en una falsa de radio 10-70 m)."""
+    """OSM roundabouts in local coordinates: [dict(c=(x, y), r=median radius of the centreline, ta/tr=shape of the ring
+    in polar coordinates around c (sorted angles and radius))]. The ways of a roundabout are grouped because they share
+    nodes (before, by proximity of 80 m: it joined two neighbouring roundabouts into a false one of radius 10-70 m)."""
     global _RINGS
     if _RINGS is not None:
         return _RINGS
@@ -40,7 +40,7 @@ def rings():
         g = np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - [M.WIN["x0"], M.WIN["y0"]]
         nodes = set(e.get("nodes", [])) or {tuple(np.round(g[0], 1)), tuple(np.round(g[-1], 1))}
         ways.append((g, nodes))
-    # unión de ways que comparten algún nudo (o extremo)
+    # union of ways that share some node (or end)
     par = list(range(len(ways)))
     def find(i):
         while par[i] != i:
@@ -54,7 +54,7 @@ def rings():
     for i, (g, _) in enumerate(ways):
         groups.setdefault(find(i), []).append(g)
     for gr in groups.values():
-        # puntos cada 1 m a lo largo de los ways: el centro no se va hacia donde OSM pone más vértices
+        # points every 1 m along the ways: the centre does not drift to where OSM puts more vertices
         S = []
         for g in gr:
             seg = np.linalg.norm(np.diff(g, axis=0), axis=1); sl = np.r_[0, np.cumsum(seg)]
@@ -68,7 +68,7 @@ def rings():
         c = G.mean(0)
         dd = np.hypot(*(G - c).T)
         r = float(np.median(dd))
-        # anillo de verdad (no un trozo suelto ni dos rotondas juntas): puntos alrededor del centro y radio parecido
+        # a real ring (not a loose piece or two roundabouts together): points around the centre and similar radius
         ang = np.arctan2(*(G - c)[:, ::-1].T)
         sa = np.sort(ang)
         gap = np.max(np.diff(np.r_[sa, sa[0] + 2 * np.pi]))
@@ -79,7 +79,7 @@ def rings():
 
 
 def r_osm(rb, ang):
-    """Radio del eje del anillo de OSM en los ángulos ang (alrededor de rb["c"])."""
+    """Radius of the OSM ring centreline at angles ang (around rb["c"])."""
     return np.interp(ang, rb["ta"], rb["tr"], period=2 * np.pi)
 
 
@@ -89,15 +89,15 @@ def _polar(rb, P):
 
 
 def on_ring(rb, xy, band=6.0):
-    """Puntos de una vía sobre el anillo: a menos de band m del eje de OSM en su ángulo (la red puede apartarse unos
-    metros de OSM en las entradas). Antes, a ±4 m de un círculo: en un anillo ovalado se partía el paso."""
+    """Points of a road on the ring: closer than band m to the OSM centreline at their angle (the network can move a
+    few metres away from OSM at the entries). Before, ±4 m from a circle: on an oval ring the passage was split."""
     ang, d = _polar(rb, xy)
     return np.abs(d - r_osm(rb, ang)) < band
 
 
 def passes(xy, keep=None, only=None):
-    """Tramos de una vía (puntos xy en orden) que van por el anillo de alguna rotonda (o solo de 'only'):
-    [(rotonda, a, b)] con a, b índices de entrada y salida en el sentido de la vía."""
+    """Stretches of a road (xy points in order) that go along the ring of some roundabout (or only of 'only'):
+    [(roundabout, a, b)] with a, b entry and exit indices in the direction of the road."""
     out = []
     xy = np.asarray(xy, float)
     for rb in ([only] if only is not None else rings()):
@@ -105,7 +105,7 @@ def passes(xy, keep=None, only=None):
         if keep is not None:
             on &= keep
         idx = np.flatnonzero(on)
-        if len(idx) < 10:                          # menos de ~20 m sobre el anillo: no pasa por ella
+        if len(idx) < 10:                          # less than ~20 m on the ring: it does not go through it
             continue
         for run in np.split(idx, np.flatnonzero(np.diff(idx) > 3) + 1):
             if len(run) >= 10:
@@ -114,11 +114,11 @@ def passes(xy, keep=None, only=None):
 
 
 def island(rb, samples, fallback, n=None, caps=()):
-    """Contorno de la isleta en polar: (ang (n,), radio (n,)). samples = [(puntos (m, 2), retranqueo m)] del borde
-    interior de la calzada del anillo; en cada sector, el más interior; donde no pasa ninguna vía, el anillo de OSM
-    menos fallback m. caps = lo mismo, pero solo recortan (asfalto de otras vías que entra en la isleta: el final de
-    una vía que acaba en el anillo de una rotonda de la que la red solo usa un lado). Suavizado sin salirse hacia la
-    calzada."""
+    """Outline of the island in polar coordinates: (ang (n,), radius (n,)). samples = [(points (m, 2), setback m)] of
+    the inner edge of the ring carriageway; in each sector, the innermost; where no road passes, the OSM ring minus
+    fallback m. caps = the same, but they only trim (asphalt of other roads that enters the island: the end of a road
+    that ends on the ring of a roundabout of which the network only uses one side). Smoothed without bulging towards
+    the carriageway."""
     from scipy.ndimage import minimum_filter1d, uniform_filter1d
     n = n or max(72, int(2 * np.pi * rb["r"] / 1.0))
     ang = np.linspace(-np.pi, np.pi, n, endpoint=False)
@@ -133,7 +133,7 @@ def island(rb, samples, fallback, n=None, caps=()):
     if miss.all():
         r = r_osm(rb, ang) - fallback
     elif miss.any():
-        # huecos cortos entre muestras: interpolados; tramos sin vía (más de 20 m): forma de OSM
+        # short gaps between samples: interpolated; stretches without a road (more than 20 m): OSM shape
         idx = np.flatnonzero(~miss)
         ri = np.interp(np.arange(n), idx, r[idx], period=n)
         runs = np.split(np.flatnonzero(miss), np.flatnonzero(np.diff(np.flatnonzero(miss)) > 1) + 1)
@@ -153,14 +153,14 @@ def island(rb, samples, fallback, n=None, caps=()):
 
 
 def _ring_edges(rb, st_list):
-    """Borde interior (hacia la isleta) de las filas de las vías que van por el anillo: [(puntos, semiancho)]."""
+    """Inner edge (towards the island) of the rows of the roads that go along the ring: [(points, half-width)]."""
     out = []
     for st in st_list:
         rows = np.flatnonzero(on_ring(rb, st.xy) & st.keep)
         if len(rows) < 3:
             continue
         rad = st.xy[rows] - rb["c"]; rad /= np.linalg.norm(rad, axis=1, keepdims=True) + 1e-9
-        rows = rows[np.abs((st.t[rows] * rad).sum(1)) < 0.5]          # tangentes al anillo, no las entradas
+        rows = rows[np.abs((st.t[rows] * rad).sum(1)) < 0.5]          # tangent to the ring, not the entries
         if len(rows) < 3:
             continue
         EL, ER = st.edge_xy(1)[rows], st.edge_xy(-1)[rows]
@@ -170,8 +170,8 @@ def _ring_edges(rb, st_list):
 
 
 def island_points(rng, strokes_pts):
-    """Matorral dentro de las isletas de las rotondas por las que pasa alguna vía: puntos (n, 2) locales, a más de
-    2,5 m del borde interior de la calzada (con la forma real del anillo, no un círculo)."""
+    """Shrubs inside the islands of the roundabouts some road goes through: points (n, 2) local, more than 2.5 m from
+    the inner edge of the carriageway (with the real shape of the ring, not a circle)."""
     pts = []
     for rb in rings():
         P = [np.asarray(p, float) for p in strokes_pts if passes(p, only=rb)]
@@ -189,11 +189,11 @@ def island_points(rng, strokes_pts):
 
 
 def kerb_mesh(st_list, tz, L, height=0.18, width=0.45):
-    """Bordillo de la isleta (prisma bajo, sin colisión) de cada rotonda con paso: [(pos, uv, tris)], una malla por
-    rotonda (todas en una pasaban del radio de malla de 800 m con dos rotondas a 1,9 km).
-    Sigue el borde interior real de la calzada del anillo, 0,3 m dentro (island); donde la ruta no va por el anillo, el
-    anillo de OSM menos el semiancho. Antes era un círculo (centro y radio medianos de OSM): en un anillo ovalado, o
-    donde la red se aparta de OSM, cruzaba el carril por un lado y dejaba hierba por el otro."""
+    """Island kerb (low prism, no collision) of each roundabout with a passage: [(pos, uv, tris)], one mesh per
+    roundabout (all in one exceeded the 800 m mesh radius with two roundabouts 1.9 km apart).
+    It follows the real inner edge of the ring carriageway, 0.3 m inside (island); where the route does not go along
+    the ring, the OSM ring minus the half-width. Before it was a circle (median OSM centre and radius): on an oval
+    ring, or where the network moves away from OSM, it crossed the lane on one side and left grass on the other."""
     P_all, U_all, T_all = [], [], []
     for rb in rings():
         zr = None
@@ -206,7 +206,7 @@ def kerb_mesh(st_list, tz, L, height=0.18, width=0.45):
         edges = _ring_edges(rb, st_list)
         hw = float(np.median([h for _, h in edges])) if edges else float(np.median(zr.hwv))
         caps = []
-        for st in st_list:                                   # asfalto de cualquier vía dentro del anillo de OSM
+        for st in st_list:                                   # asphalt of any road inside the OSM ring
             Q = np.vstack([st.xy[st.keep]] + [st.edge_xy(sd)[st.keep] for sd in (1, -1)])
             a_, d_ = _polar(rb, Q)
             caps.append((Q[d_ < r_osm(rb, a_)], 0.3))
@@ -217,7 +217,7 @@ def kerb_mesh(st_list, tz, L, height=0.18, width=0.45):
         n = len(ang) - 1
         rings_xy = [rb["c"] + rr[:, None] * np.column_stack([np.cos(ang), np.sin(ang)]) for rr in (ro, ro - width)]
         z0 = tz(rings_xy[0][:, 0], rings_xy[0][:, 1])
-        # nunca enterrado bajo la calzada: al menos la cota del borde de la vía más cercana del anillo
+        # never buried under the carriageway: at least the height of the edge of the nearest road of the ring
         zs = [(st, st.tree.query(rings_xy[0])) for st in st_list if passes(st.xy, st.keep, only=rb)]
         best = np.argmin(np.vstack([d_ for _, (d_, _) in zs]), axis=0)
         zedge = np.array([zs[b][0].z[zs[b][1][1][k]] - 0.02 * zs[b][0].hwv[zs[b][1][1][k]] for k, b in enumerate(best)])
@@ -228,24 +228,24 @@ def kerb_mesh(st_list, tz, L, height=0.18, width=0.45):
         for k, (q, z) in enumerate(cols):
             X, Z = L(q[:, 0], q[:, 1])
             V[:, k, 0], V[:, k, 1], V[:, k, 2] = X, z, Z
-            U[:, k, 0] = s_ / 1.0                      # franjas rojas y blancas de 1 m
+            U[:, k, 0] = s_ / 1.0                      # red and white 1 m stripes
             U[:, k, 1] = (0.0, 0.3, 0.7, 1.0)[k]
         from meshutil import strip_tris
         P_all.append(V.reshape(-1, 3)); U_all.append(U.reshape(-1, 2))
         t = strip_tris(n + 1, 4)
-        T_all.append(np.vstack([t, t[:, ::-1]]))                     # las dos caras
+        T_all.append(np.vstack([t, t[:, ::-1]]))                     # both faces
     return list(zip(P_all, U_all, T_all))
 
 
 def kerb_texture():
-    """64 x 16: mitad roja, mitad blanca (u se repite cada 2 m de bordillo)."""
+    """64 x 16: half red, half white (u repeats every 2 m of kerb)."""
     img = np.zeros((16, 64, 3), np.uint8)
     img[:, :32] = (190, 30, 35); img[:, 32:] = (235, 235, 230)
     return img
 
 
 def signs(strokes, advance):
-    """Señales de las rotondas: dict(kind, key, st, i, dir) como signs.place (P-4 antes, R-1 y R-402 a la entrada)."""
+    """Roundabout signs: dict(kind, key, st, i, dir) like signs.place (P-4 before, R-1 and R-402 at the entry)."""
     out = []
     for st in strokes:
         for rb, a, b in passes(st.xy, st.keep):
@@ -259,17 +259,17 @@ def signs(strokes, advance):
 
 
 def near_ring(st, i, margin=40):
-    """¿Está la muestra i de la vía a menos de margin muestras de un paso por rotonda?"""
+    """Is sample i of the road closer than margin samples to a roundabout passage?"""
     return any(a - margin <= i <= b + margin for _, a, b in passes(st.xy, st.keep))
 
 
 def marks(st, grids, cells, rect_world):
-    """Marca de ceda el paso pintada en el carril de entrada a la rotonda, en los dos sentidos."""
+    """Give-way marking painted in the entry lane of the roundabout, in both directions."""
     out = []
-    if st.ring:                                    # el anillo tiene preferencia: nunca un ceda en él
+    if st.ring:                                    # the ring has priority: never a give-way on it
         return out
     for rb, a, b in passes(st.xy, st.keep):
-        if a == 0 or b == len(st.xy) - 1:          # la vía acaba en el anillo: su ceda lo pone junction_marks
+        if a == 0 or b == len(st.xy) - 1:          # the road ends on the ring: its give-way is set by junction_marks
             continue
         for dr, ent in ((1, a), (-1, b)):
             s_ent = st.s[ent]

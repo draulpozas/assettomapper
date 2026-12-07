@@ -1,18 +1,18 @@
-"""Vías inventadas (SYNTH_ROADS en la config) añadidas a los datos de OSM del mapa, para probar casos concretos sobre
-terreno real (mapas de prueba de cruces): cada vía se dibuja como un way de OSM más, con sus etiquetas
-(highway, ref, junction=roundabout, bridge, layer, oneway), así que todo el código la trata igual que una real.
+"""Invented roads (SYNTH_ROADS in the config) added to the OSM data of the map, to test specific cases on real
+terrain (junction test maps): each road is drawn as one more OSM way, with its tags (highway, ref,
+junction=roundabout, bridge, layer, oneway), so all the code treats it like a real one.
 
-Uso:  .venv\\Scripts\\python.exe tools\\synth_roads.py [--map <id>]   (network.py lo ejecuta solo si hace falta)
-Entrada: data/osm/osm.json (la descarga real, no se toca) y SYNTH_ROADS de la config:
+Usage:  .venv\\Scripts\\python.exe tools\\synth_roads.py [--map <id>]   (network.py runs it by itself when needed)
+Input: data/osm/osm.json (the real download, left untouched) and SYNTH_ROADS in the config:
     SYNTH_ROADS = dict(
-        roads={nombre: dict(pts=[(x, y) UTM, ...], ref="CT-1", highway="tertiary", smooth=True,
-                            bridge=[((x, y) UTM, largo m), ...],      # tramos en puente (bridge=yes, layer=1)
-                            auto=[i, ...])},     # tramos pts[i] -> pts[i+1] trazados por el terreno (ver _route)
-        rings={nombre: dict(c=(x, y) UTM, r=25.0, ref="CT-R", highway="tertiary")},   # rotonda (sentido antihorario)
+        roads={name: dict(pts=[(x, y) UTM, ...], ref="CT-1", highway="tertiary", smooth=True,
+                          bridge=[((x, y) UTM, length m), ...],      # stretches on a bridge (bridge=yes, layer=1)
+                          auto=[i, ...])},     # stretches pts[i] -> pts[i+1] routed over the terrain (see _route)
+        rings={name: dict(c=(x, y) UTM, r=25.0, ref="CT-R", highway="tertiary")},   # roundabout (counter-clockwise)
     )
-Salida: data/osm/osm_synth.json = osm.json + los ways inventados (ids negativos). mapcfg.OSM apunta a ella.
-Uniones: el extremo de una vía a menos de SNAP m de otra (inventada o real) se lleva a ella y se inserta ese vértice
-en las dos (cruce); dos vías inventadas que se cortan en planta sin puente forman un cruce en X.
+Output: data/osm/osm_synth.json = osm.json + the invented ways (negative ids). mapcfg.OSM points to it.
+Joins: the end of a road closer than SNAP m to another one (invented or real) is moved onto it and that vertex is
+inserted in both (junction); two invented roads that cross in plan without a bridge form an X junction.
 """
 from __future__ import annotations
 
@@ -30,8 +30,8 @@ _DEM = None
 
 
 def _route(a, b, gmax=0.08):
-    """Camino de mínimo coste entre a y b (locales) sobre el MDT a 10 m, con 16 vecinos: longitud x (1 + (pendiente /
-    gmax)^4), como trazaría una carretera de montaña (sigue las curvas de nivel y busca los collados)."""
+    """Least-cost path between a and b (local) over the DEM at 10 m, with 16 neighbours: length x (1 + (slope /
+    gmax)^4), as a mountain road would be laid out (it follows the contour lines and looks for the saddles)."""
     global _DEM
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import dijkstra
@@ -67,7 +67,7 @@ def _route(a, b, gmax=0.08):
 
 
 def _rdp(q, tol):
-    """Douglas-Peucker: los vértices que hacen falta para seguir q a menos de tol m."""
+    """Douglas-Peucker: the vertices needed to follow q within tol m."""
     keep = np.zeros(len(q), bool); keep[[0, -1]] = True
     st = [(0, len(q) - 1)]
     while st:
@@ -82,14 +82,13 @@ def _rdp(q, tol):
     return q[keep]
 
 
-AUTO_TOL = 25.0      # m: desvío medio admitido del camino de mínimo coste (spline de aproximación)
-AUTO_GAP = 40.0      # m: separación de los puntos de control que salen del tramo trazado
+AUTO_TOL = 25.0      # m: average deviation allowed from the least-cost path (approximating spline)
+AUTO_GAP = 40.0      # m: spacing of the control points taken from the routed stretch
 
 
 def _trace(pts, auto):
-    """Puntos de control con los tramos 'auto' trazados por el terreno: camino de mínimo coste aproximado por un
-    spline de suavizado (desvío ~AUTO_TOL m, extremos fijos), para que salgan curvas de carretera y no el zigzag
-    de la rejilla."""
+    """Control points with the 'auto' stretches routed over the terrain: least-cost path approximated by a smoothing
+    spline (deviation ~AUTO_TOL m, fixed ends), so that road bends come out and not the zigzag of the grid."""
     from scipy.interpolate import splev, splprep
     out = [pts[0]]
     for i in range(len(pts) - 1):
@@ -97,7 +96,7 @@ def _trace(pts, auto):
             q = _rdp(_route(pts[i], pts[i + 1]), 3.0)
             d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
             if len(q) >= 4 and d[-1] > 3 * AUTO_GAP:
-                # remuestreo uniforme, extremos con peso alto
+                # uniform resampling, ends with a high weight
                 u = np.linspace(0, d[-1], int(d[-1] / 10) + 1)
                 q = np.column_stack([np.interp(u, d, q[:, 0]), np.interp(u, d, q[:, 1])])
                 w = np.ones(len(q)); w[[0, -1]] = 100
@@ -114,7 +113,7 @@ def _trace(pts, auto):
 
 def _spline(pts, smooth=True):
     p = np.asarray(pts, float)
-    p = p[np.r_[True, np.linalg.norm(np.diff(p, axis=0), axis=1) > 0.5]]     # sin puntos repetidos
+    p = p[np.r_[True, np.linalg.norm(np.diff(p, axis=0), axis=1) > 0.5]]     # no repeated points
     if smooth and len(p) >= 3:
         from scipy.interpolate import splev, splprep
         d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
@@ -123,14 +122,14 @@ def _spline(pts, smooth=True):
         q = np.array(splev(np.linspace(0, 1, n), tck)).T
     else:
         q = p
-    # remuestreo cada STEP m (los extremos exactos)
+    # resampling every STEP m (exact ends)
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
     s = np.linspace(0, d[-1], max(2, int(round(d[-1] / STEP)) + 1))
     return np.column_stack([np.interp(s, d, q[:, 0]), np.interp(s, d, q[:, 1])])
 
 
 def _project(poly, q):
-    """Punto de la polilínea más cercano a q: (distancia, índice del segmento, punto)."""
+    """Point of the polyline nearest to q: (distance, segment index, point)."""
     a, b = poly[:-1], poly[1:]; ab = b - a
     t = np.clip(((q - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-12), 0, 1)
     c = a + t[:, None] * ab
@@ -139,7 +138,7 @@ def _project(poly, q):
 
 
 def _insert(poly, j, c):
-    """Inserta c en el segmento j (si no coincide ya con un vértice) y devuelve la polilínea."""
+    """Inserts c in segment j (unless it already matches a vertex) and returns the polyline."""
     for k in (j, j + 1):
         if np.linalg.norm(poly[k] - c) < 0.05:
             poly[k] = c
@@ -148,7 +147,7 @@ def _insert(poly, j, c):
 
 
 def _seg_cross(p, q):
-    """Cortes en planta entre dos polilíneas: [(i, j, punto)]."""
+    """Crossings in plan between two polylines: [(i, j, point)]."""
     out = []
     for i in range(len(p) - 1):
         a, b = p[i], p[i + 1]
@@ -168,15 +167,15 @@ def _seg_cross(p, q):
 
 
 def terrain():
-    """SYNTH_TERRAIN = dict(box=(x0, y0, x1, y1) UTM, smooth=40, regional=300, relief=0.5, margin=200): relieve
-    suavizado dentro de la caja (para que las vías inventadas no vayan en terraplenes de 50 m por un monte real
-    demasiado abrupto). z' = R + relief·(S − R), con S el MDT suavizado a 'smooth' m y R a 'regional' m (conserva la
-    pendiente general y atenúa barrancos y crestas); se funde con el original en 'margin' m. El MDT real se guarda en
-    mdt05_real.npy y el meta lleva 'synth' con los parámetros: se rehace solo si cambian."""
-    spec = json.loads(json.dumps(getattr(M.C, "SYNTH_TERRAIN", None)))       # tuplas -> listas, como en el meta
+    """SYNTH_TERRAIN = dict(box=(x0, y0, x1, y1) UTM, smooth=40, regional=300, relief=0.5, margin=200): relief
+    smoothed inside the box (so that the invented roads do not run on 50 m embankments over a real mountain that is
+    too rugged). z' = R + relief·(S − R), with S the DEM smoothed at 'smooth' m and R at 'regional' m (it keeps the
+    general slope and softens ravines and ridges); it blends with the original over 'margin' m. The real DEM is saved
+    in mdt05_real.npy and the meta carries 'synth' with the parameters: it is redone only if they change."""
+    spec = json.loads(json.dumps(getattr(M.C, "SYNTH_TERRAIN", None)))       # tuples -> lists, as in the meta
     meta = json.loads(M.DEM_META.read_text())
     real = M.DEM_NPY.with_name(M.DEM_NPY.stem + "_real.npy")
-    if "synth" not in meta:                        # el npy actual es el real (recién descargado o nunca tocado)
+    if "synth" not in meta:                        # the current npy is the real one (just downloaded or never touched)
         if not spec:
             return
         np.save(real, np.load(M.DEM_NPY))
@@ -195,7 +194,7 @@ def terrain():
         wx = np.clip(np.minimum(X - x0, x1 - X) / m, 0, 1); wy = np.clip(np.minimum(Y - y0, y1 - Y) / m, 0, 1)
         w = np.minimum(wy[:, None], wx[None, :]); w = w * w * (3 - 2 * w)
         z = z + w * (zs - z)
-        print(f"terreno inventado: relieve suavizado en {(x1 - x0) / 1000:.1f} x {(y1 - y0) / 1000:.1f} km")
+        print(f"invented terrain: relief smoothed over {(x1 - x0) / 1000:.1f} x {(y1 - y0) / 1000:.1f} km")
     np.save(M.DEM_NPY, z.astype(np.float32))
     if spec:
         meta["synth"] = spec
@@ -215,18 +214,18 @@ def build(force=False):
     d = json.loads(src.read_text(encoding="utf-8"))
     T = M.to_utm()
     o = np.array([M.WIN["x0"], M.WIN["y0"]])
-    # vías reales conducibles (para empalmar los extremos de las inventadas con ellas)
+    # real drivable roads (to join the ends of the invented ones to them)
     real = []
     for e in d["elements"]:
         t = e.get("tags", {})
         if e["type"] == "way" and "geometry" in e and t.get("highway") in (
                 "primary", "secondary", "tertiary", "unclassified", "residential", "trunk", "motorway"):
             real.append(np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - o)
-    ways = []          # dict(name, tags, pts (locales))
+    ways = []          # dict(name, tags, pts (local))
     for name, r in spec.get("rings", {}).items():
         c = np.array(r["c"], float) - o
         a = np.linspace(0, 2 * np.pi, max(24, int(2 * np.pi * r["r"] / STEP)) + 1)
-        pts = c + r["r"] * np.column_stack([np.cos(a), np.sin(a)])            # antihorario, cerrado
+        pts = c + r["r"] * np.column_stack([np.cos(a), np.sin(a)])            # counter-clockwise, closed
         ways.append(dict(name=name, ring=True, tags=dict(highway=r.get("highway", "tertiary"), junction="roundabout",
                                                           ref=r.get("ref", name), name=name), pts=pts))
     for name, r in spec.get("roads", {}).items():
@@ -238,7 +237,7 @@ def build(force=False):
         ctrl = _trace(np.array(r["pts"], float) - o, set(r.get("auto", ())))
         ways.append(dict(name=name, ring=False, tags=tags, pts=_spline(ctrl, r.get("smooth", True)),
                          bridge=[(np.array(b[0], float) - o, float(b[1])) for b in r.get("bridge", [])]))
-    # extremos que tocan otra vía: se llevan a ella y el vértice entra en las dos
+    # ends that touch another road: they are moved onto it and the vertex goes into both
     for w in ways:
         if w["ring"]:
             continue
@@ -255,14 +254,14 @@ def build(force=False):
                 for g in real:
                     dd = np.linalg.norm(g - q, axis=1); j = int(np.argmin(dd))
                     if dd[j] < SNAP and (best is None or dd[j] < best[0]):
-                        best = (float(dd[j]), None, j, g[j].copy())     # vértice real tal cual
+                        best = (float(dd[j]), None, j, g[j].copy())     # real vertex as it is
             if best is None:
                 continue
             _, v, j, c = best
             w["pts"][k] = c
             if v is not None:
                 v["pts"] = _insert(v["pts"], j, c)
-    # cortes en planta sin puente: cruce en X (vértice común)
+    # crossings in plan without a bridge: X junction (shared vertex)
     for a_ in range(len(ways)):
         for b_ in range(a_ + 1, len(ways)):
             wa, wb = ways[a_], ways[b_]
@@ -275,7 +274,7 @@ def build(force=False):
                     continue
                 wa["pts"] = _insert(wa["pts"], *_project(wa["pts"], c)[1:])
                 wb["pts"] = _insert(wb["pts"], *_project(wb["pts"], c)[1:])
-    # tramos en puente: way aparte con bridge=yes, layer=1 (como en OSM)
+    # stretches on a bridge: separate way with bridge=yes, layer=1 (as in OSM)
     out_ways = []
     for w in ways:
         cuts = []
@@ -308,7 +307,7 @@ def build(force=False):
                                   geometry=[dict(lat=float(a), lon=float(b)) for a, b in zip(lat, lon)]))
     dst.write_text(json.dumps(d), encoding="utf-8")
     km = sum(float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) for _, p in out_ways) / 1000
-    print(f"vías inventadas: {len(out_ways)} ways, {km:.1f} km -> {dst.name}")
+    print(f"invented roads: {len(out_ways)} ways, {km:.1f} km -> {dst.name}")
     return dst
 
 

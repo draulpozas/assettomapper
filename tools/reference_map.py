@@ -1,8 +1,8 @@
-"""Mapa de referencia del mapa activo: relieve sombreado, cobertura simplificada (viña, bosque, cultivo),
-ríos, pueblos con sus edificios, carreteras conducibles con su código, puertos, bucle de IA, salidas y finales de mapa.
+"""Reference map of the active map: shaded relief, simplified land cover (vineyard, forest, farmland), rivers,
+villages with their buildings, drivable roads with their code, passes, AI loop, layouts and map ends.
 
-Uso:  .venv\\Scripts\\python.exe tools\\reference_map.py
-Salida: maps/<id>/out/mapa_referencia.png
+Usage:  .venv\\Scripts\\python.exe tools\\reference_map.py
+Output: maps/<id>/out/reference_map.png
 """
 from __future__ import annotations
 
@@ -55,14 +55,14 @@ def main():
         fig = plt.figure(figsize=(27, 14.6), dpi=130)
         ax = fig.add_axes([0.01, 0.06, 0.98, 0.88])
         legend_out = False
-    else:                                          # ventana estrecha: mapa a la izquierda, leyenda a la derecha
+    else:                                          # narrow window: map on the left, legend on the right
         fh = 18.0
         aw = fh * 0.88 * aspect
         fw = aw + 7.5
         fig = plt.figure(figsize=(fw, fh), dpi=130)
         ax = fig.add_axes([0.6 / fw, 0.05, aw / fw, 0.88])
         legend_out = True
-    # estructuras (structures.py): túneles a trazos, puentes con borde, galerías punteadas
+    # structures (structures.py): dashed tunnels, bridges with an outline, dotted galleries
     import structures as SX
     sample_, _ = bt.load_dem()
     SX.detect(strokes)
@@ -70,23 +70,23 @@ def main():
         SX.trim_tunnels(st, sample_(st.xy[:, 0], st.xy[:, 1]))
     SX.classify(strokes, sample_, log=lambda *a: None)
 
-    # ---------------------------------------------------------------- relieve y cobertura
+    # ---------------------------------------------------------------- relief and land cover
     meta = json.loads(bt.M.DEM_META.read_text(encoding="utf-8"))
     h = np.load(bt.M.DEM_NPY)[::4, ::4]            # 20 m
     res = meta["res"] * 4
     ext = (meta["x0"] - WIN["x0"], meta["x0"] - WIN["x0"] + h.shape[1] * res,
            meta["y0"] - WIN["y0"], meta["y0"] - WIN["y0"] + h.shape[0] * res)
-    # mar (mapas de isla/costa): máscara de fetch_mdt05
+    # sea (island/coast maps): mask from fetch_dem
     sea = None
     if meta.get("sea") and (bt.M.DEM / "sea.npy").exists():
         sea = np.load(bt.M.DEM / "sea.npy")[::4, ::4][: h.shape[0], : h.shape[1]]
     land = h[~sea] if sea is not None else h
     zlo, zhi = float(np.percentile(land, 2)), float(land.max())
-    # tinte por altitud: valle de cereal dorado -> monte pardo -> cumbres grises
+    # tint by altitude: golden cereal valley -> brown hills -> grey summits
     t = np.clip((h - zlo) / max(zhi - zlo, 1.0), 0, 1)[..., None]
     low, mid, top = np.array([0.93, 0.88, 0.72]), np.array([0.80, 0.78, 0.66]), np.array([0.86, 0.85, 0.83])
     base = np.where(t < 0.5, low + (mid - low) * (t / 0.5), mid + (top - mid) * ((t - 0.5) / 0.5))
-    # bosque: densidad de árboles 3D (y su continuación) a 50 m
+    # forest: density of 3D trees (and their continuation) at 50 m
     trees = np.load(bt.M.BUILD / "trees" / "instances.npz", allow_pickle=True)
     hb, ye, xe = np.histogram2d(trees["y"], trees["x"], bins=[int(H / 50), int(W / 50)], range=[[0, H], [0, W]])
     forest = np.clip(gaussian_filter(hb, 1.2) / 6.0, 0, 1)
@@ -96,11 +96,11 @@ def main():
     r0 = int((0 - ext[2]) / res); c0 = int((0 - ext[0]) / res)
     fz[r0:r0 + forest.shape[0], c0:c0 + forest.shape[1]] = forest[: h.shape[0] - r0, : h.shape[1] - c0]
     base = base * (1 - 0.55 * fz[..., None]) + np.array([0.45, 0.58, 0.36]) * 0.55 * fz[..., None]
-    # viñedo detectado (máscara de 2 m) a 20 m, si el mapa tiene viñedo
+    # detected vineyard (2 m mask) at 20 m, if the map has vineyards
     has_vines = (bt.M.BUILD / "vines" / "mask.npz").exists() and getattr(bt.M.C, "VINEYARDS", None)
     vm = np.load(bt.M.BUILD / "vines" / "mask.npz") if has_vines else None
     if vm is not None:
-        mask = vm["mask"][::-1].astype(np.float32)                                # fila 0 = sur
+        mask = vm["mask"][::-1].astype(np.float32)                                # row 0 = south
         mres = float(vm["res"])
         mz = zoom(gaussian_filter(mask, 3), mres / res, order=1)
         vz = np.zeros(h.shape[:2])
@@ -111,7 +111,7 @@ def main():
         base = base * (1 - 0.5 * vz[..., None]) + np.array([0.72, 0.42, 0.40]) * 0.5 * vz[..., None]
     ls = LightSource(azdeg=315, altdeg=38)
     shaded = ls.shade_rgb(np.clip(base, 0, 1), np.maximum(h, 0), vert_exag=2.2, dx=res, dy=res, blend_mode="soft")
-    if sea is not None:                                    # mar: azul, más oscuro con la profundidad
+    if sea is not None:                                    # sea: blue, darker with depth
         deep = np.clip(-h / 40.0, 0, 1)[..., None]
         water = np.array([0.66, 0.82, 0.92]) * (1 - deep) + np.array([0.45, 0.66, 0.82]) * deep
         shaded = np.where(sea[..., None], water, shaded)
@@ -126,7 +126,7 @@ def main():
                     linewidths=0.6, alpha=0.5, zorder=1)
     ax.clabel(cs, fmt="%d m", fontsize=7, colors="#6b5a45")
 
-    # ---------------------------------------------------------------- ríos, pueblos y edificios
+    # ---------------------------------------------------------------- rivers, villages and buildings
     osm = json.loads(bt.M.OSM.read_text(encoding="utf-8"))
     rivers, resid, places, peaks, lakes = [], [], [], [], []
     for e in osm["elements"]:
@@ -161,7 +161,7 @@ def main():
             polys.append(np.column_stack(loc([p["lon"] for p in e["geometry"]], [p["lat"] for p in e["geometry"]])))
     ax.add_collection(PolyCollection(polys, facecolors="#7a5c48", edgecolors="none", zorder=3))
 
-    # ---------------------------------------------------------------- carreteras
+    # ---------------------------------------------------------------- roads
     nodes = {n["id"]: (n["x"], n["y"]) for n in bt.NET["nodes"]}
     lp = lay.loop_path(strokes, nodes) if getattr(bt.M.C, "AI_LINE", True) and getattr(bt.M.C, "LOOP", None) else None
     if lp is not None:
@@ -169,7 +169,7 @@ def main():
     style = {"primary": ("#c62828", 4.2), "secondary": ("#ef7d00", 3.4), "tertiary": ("#f2c230", 2.6)}
     def masked(st, m):
         x, y = st.xy[:, 0].copy(), st.xy[:, 1].copy()
-        m2 = m | np.r_[m[1:], False] | np.r_[False, m[:-1]]         # una fila de solape: sin huecos
+        m2 = m | np.r_[m[1:], False] | np.r_[False, m[:-1]]         # one row of overlap: no gaps
         x[~m2] = np.nan; y[~m2] = np.nan
         return x, y
     for st in sorted(strokes, key=lambda s_: bt.RANK[s_.cls]):
@@ -193,7 +193,7 @@ def main():
         if gal.any():
             x, y = masked(st, gal)
             ax.plot(x, y, color="#555", lw=lw * 0.45, ls=(0, (1, 1.5)), zorder=6.5)
-        # código de la vía cada ~4 km, girado con la carretera
+        # road code every ~4 km, rotated with the road
         for s0 in np.arange(1200, st.s[-1] - 600, 4000):
             i = int(np.argmin(np.abs(st.s - s0)))
             ang = np.degrees(np.arctan2(st.t[i, 1], st.t[i, 0]))
@@ -205,8 +205,8 @@ def main():
             if n == "mapend":
                 p = st.xy[0 if kk == 0 else -1]
                 ax.plot(*p, marker="s", color="#b00020", ms=7, mec="white", zorder=8)
-    # puertos: punto más alto de cada vía de montaña
-    # PASSES: vía -> nombre (el puerto es el punto más alto de la vía) o vía -> (nombre, (x, y) UTM del collado)
+    # passes: highest point of each mountain road
+    # PASSES: road -> name (the pass is the highest point of the road) or road -> (name, (x, y) UTM of the saddle)
     for ref, name in getattr(bt.M.C, "PASSES", {}).items():
         st = next((s_ for s_ in strokes if s_.ref == ref), None)
         if st is None:
@@ -220,7 +220,7 @@ def main():
         ax.text(st.xy[i, 0] + 150, st.xy[i, 1] + 150, f"{name}\n{st.z[i]:.0f} m", fontsize=10, weight="bold",
                 color="#222", zorder=10, path_effects=HALO)
 
-    # ---------------------------------------------------------------- pueblos, cumbres y salidas
+    # ---------------------------------------------------------------- villages, peaks and layouts
     for name, kind, x, y in places:
         if not (-300 < x < W + 300 and -300 < y < H + 300):
             continue
@@ -237,7 +237,7 @@ def main():
     starts = []
     for key, d in lay.LAYOUTS.items():
         _, p, tdir = lay.spawn_on_road(strokes, key, bt.L, kn5)
-        name = d["name"] + (" (por defecto)" if key == lay.DEFAULT_LAYOUT else "")
+        name = d["name"] + (" (default)" if key == lay.DEFAULT_LAYOUT else "")
         for grp in starts:
             if np.linalg.norm(grp[0] - p) < 150:
                 grp[2].append(name); break
@@ -248,13 +248,13 @@ def main():
                     arrowprops=dict(arrowstyle="-|>", color="#0b6e4f", lw=3, mutation_scale=20))
         ax.plot(*p, marker="o", color="#0b6e4f", ms=13, mec="white", mew=2, zorder=12)
         ha = "left" if (legend_out or p[0] < W / 2) else "right"
-        # varias en el mismo punto: solo el nombre corto (sin el paréntesis del recorrido)
-        short = [n.split(" (")[0] + (" (por defecto)" if n.endswith("(por defecto)") else "") for n in names]
-        txt = ("Salida " + names[0]) if len(names) == 1 else "Salidas:\n" + "\n".join("· " + n for n in short)
+        # several at the same point: only the short name (without the parenthesis of the route)
+        short = [n.split(" (")[0] + (" (default)" if n.endswith("(default)") else "") for n in names]
+        txt = ("Layout " + names[0]) if len(names) == 1 else "Layouts:\n" + "\n".join("· " + n for n in short)
         ax.text(p[0] + (250 if ha == "left" else -250), p[1] - 330, txt, fontsize=10, weight="bold", color="#0b6e4f",
                 ha=ha, va="top", zorder=12, path_effects=HALO)
 
-    # ---------------------------------------------------------------- marco, escala, leyenda
+    # ---------------------------------------------------------------- frame, scale, legend
     ax.set_xlim(0, W); ax.set_ylim(0, H); ax.set_aspect("equal")
     ax.set_xticks(np.arange(0, W + 1, 1000)); ax.set_yticks(np.arange(0, H + 1, 1000))
     ax.set_xticklabels([f"{(WIN['x0'] + v) / 1000:.0f}" for v in np.arange(0, W + 1, 1000)], fontsize=7)
@@ -272,32 +272,32 @@ def main():
     total = sum(s_.s[-1] for s_ in strokes) / 1000
     classes = {s_.cls for s_ in strokes}
     leg = [Line2D([], [], color=style[c][0], lw=w, label=lab) for c, w, lab in
-           (("primary", 5, "Nacional / principal"), ("secondary", 4, "Comarcal / provincial"), ("tertiary", 3, "Local"))
+           (("primary", 5, "National / main"), ("secondary", 4, "Regional / provincial"), ("tertiary", 3, "Local"))
            if c in classes]
     if lp is not None:
         leg += [Line2D([], [], color="#7b3fb5", lw=10, alpha=0.35,
-                       label=f"Bucle de IA{' / tráfico' if bt.TRAFFIC else ''} ({lp['s'][-1] / 1000:.1f} km)")]
+                       label=f"AI loop{' / traffic' if bt.TRAFFIC else ''} ({lp['s'][-1] / 1000:.1f} km)")]
     leg += [
-           Line2D([], [], color="#0b6e4f", marker="o", lw=0, ms=10, label="Salida (flecha: sentido)"),
-           Line2D([], [], color="#b00020", marker="s", lw=0, ms=8, label="Fin de mapa (explanada de giro)"),
-           Line2D([], [], color="#333", marker="^", lw=0, ms=9, label="Puerto")]
+           Line2D([], [], color="#0b6e4f", marker="o", lw=0, ms=10, label="Layout start (arrow: direction)"),
+           Line2D([], [], color="#b00020", marker="s", lw=0, ms=8, label="Map end (turning area)"),
+           Line2D([], [], color="#333", marker="^", lw=0, ms=9, label="Pass")]
     if vm is not None:
-        leg += [Patch(fc="#b86b66", alpha=0.6, label="Viñedo")]
-    leg += [Patch(fc="#73945c", alpha=0.7, label="Bosque"), Patch(fc="#eee0b8", label="Cultivo / monte bajo"),
-            Patch(fc="#7a5c48", label="Edificios")]
+        leg += [Patch(fc="#b86b66", alpha=0.6, label="Vineyard")]
+    leg += [Patch(fc="#73945c", alpha=0.7, label="Forest"), Patch(fc="#eee0b8", label="Farmland / scrub"),
+            Patch(fc="#7a5c48", label="Buildings")]
     if sea is not None:
-        leg += [Patch(fc="#9fcbe6", label="Mar")]
+        leg += [Patch(fc="#9fcbe6", label="Sea")]
     kinds = {s_.kind for st in strokes for s_ in st.structs}
     if lakes:
-        leg += [Patch(fc="#9fcbe6", ec="#4a86c5", label="Lago / embalse")]
+        leg += [Patch(fc="#9fcbe6", ec="#4a86c5", label="Lake / reservoir")]
     if "tunnel" in kinds:
-        leg += [Line2D([], [], color="#c62828", lw=3, ls=(0, (2.5, 2)), label="Túnel")]
+        leg += [Line2D([], [], color="#c62828", lw=3, ls=(0, (2.5, 2)), label="Tunnel")]
     if kinds & {"bridge", "viaduct", "cbridge"}:
         leg += [Line2D([], [], color="#c62828", lw=3, path_effects=[pe.withStroke(linewidth=7, foreground="black")],
-                       label="Puente / viaducto")]
+                       label="Bridge / viaduct")]
     if "gallery" in kinds:
-        leg += [Line2D([], [], color="#555", lw=2, ls=(0, (1, 1.5)), label="Galería cubierta")]
-    # leyenda en la esquina con menos tierra (en las islas, sobre el mar)
+        leg += [Line2D([], [], color="#555", lw=2, ls=(0, (1, 1.5)), label="Covered gallery")]
+    # legend in the corner with the least land (on islands, over the sea)
     corners = {"upper left": (slice(-h.shape[0] // 3, None), slice(0, h.shape[1] // 3)),
                "upper right": (slice(-h.shape[0] // 3, None), slice(-h.shape[1] // 3, None)),
                "lower left": (slice(0, h.shape[0] // 3), slice(0, h.shape[1] // 3)),
@@ -307,14 +307,14 @@ def main():
         ax.legend(handles=leg, loc="upper left", bbox_to_anchor=(1.10, 1.0), fontsize=11, framealpha=0.95, ncol=1)
     else:
         ax.legend(handles=leg, loc=where, fontsize=10, framealpha=0.9, ncol=2)
-    fig.suptitle(f"{bt.TRACK_NAME} — carreteras conducibles ({total:.0f} km)", fontsize=20, weight="bold", y=0.985)
+    fig.suptitle(f"{bt.TRACK_NAME} — drivable roads ({total:.0f} km)", fontsize=20, weight="bold", y=0.985)
     zone = bt.M.CRS.split(":")[1][-2:]
-    credit = getattr(bt.M.C, "DATA_CREDITS", None) or ("Relieve IGN MDT05 · Carreteras y pueblos © OpenStreetMap · "
-                                                        "Viñedo detectado en la ortofoto PNOA (© IGN)")
-    fig.text(0.5, 0.012, f"{credit} · Coordenadas UTM {zone}N (km)", ha="center", fontsize=9, color="#555")
+    credit = getattr(bt.M.C, "DATA_CREDITS", None) or ("Relief IGN MDT05 · Roads and villages © OpenStreetMap · "
+                                                        "Vineyards detected on the PNOA orthophoto (© IGN)")
+    fig.text(0.5, 0.012, f"{credit} · UTM coordinates {zone}N (km)", ha="center", fontsize=9, color="#555")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUT, dpi=130)
-    print("mapa:", OUT)
+    print("map:", OUT)
 
 
 if __name__ == "__main__":
