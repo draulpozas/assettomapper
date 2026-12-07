@@ -1,16 +1,16 @@
-"""Elementos singulares junto a la carretera, descritos en la config del mapa:
+"""Singular elements by the road, described in the map's config:
 
-- FENCES: vallados a lo largo de un tramo de vía. Estilos "wood_wire" (postes de madera torcidos con 4 hilos de
-  alambre, el de las fincas de la Sierra Oeste) y "block_mesh" (murete de bloque con malla de simple torsión).
-  dict(road, frm=UTM, to=UTM, style, sides=(1, -1) | side_point=UTM, offset=(mín, máx) m desde el borde,
-       gaps=True (entradas a fincas), brush=True (maleza a lo largo, la pone trees.py))
-- GATES: puertas de urbanización. dict(road, at=UTM, toward=UTM (hacia dentro), name, items=[...]) con piezas
-  colocadas en el marco de la vía en ese punto: ds (m a lo largo, hacia dentro), side (1 izquierda, -1 derecha
-  según se entra), off (m desde el borde de la calzada). Tipos: pillar, wall, boulder, booth, barrier, board,
+- FENCES: fences along a stretch of road. Styles "wood_wire" (crooked wooden posts with 4 strands of
+  wire, the one of the estates of the Sierra Oeste) and "block_mesh" (low block wall with chain-link mesh).
+  dict(road, frm=UTM, to=UTM, style, sides=(1, -1) | side_point=UTM, offset=(min, max) m from the edge,
+       gaps=True (entrances to estates), brush=True (scrub along it, placed by trees.py))
+- GATES: housing estate gates. dict(road, at=UTM, toward=UTM (inwards), name, items=[...]) with pieces
+  placed in the road's frame at that point: ds (m along, inwards), side (1 left, -1 right
+  when entering), off (m from the carriageway edge). Types: pillar, wall, boulder, booth, barrier, board,
   rusty_board, bollards, green_gate.
 
-Las mallas salen en coordenadas locales (x este, y norte, z) como las de villages.py: (material, P, uv, tris,
-colisión). build_track.py las pasa al KN5 (1WALL_ las que llevan colisión).
+The meshes come out in local coordinates (x east, y north, z) like those of villages.py: (material, P, uv, tris,
+collision). build_track.py puts them in the KN5 (1WALL_ the ones with collision).
 """
 from __future__ import annotations
 
@@ -37,9 +37,9 @@ def _stroke(strokes, ref):
     return next((st for st in strokes if st.ref == ref), None)
 
 
-# ------------------------------------------------------------------------------ geometría
+# ------------------------------------------------------------------------------ geometry
 def _orient(P, tris, out):
-    """Normales (cross(b-a, c-a)) hacia `out` (vector 3D por triángulo o común), en coordenadas locales."""
+    """Normals (cross(b-a, c-a)) towards `out` (3D vector per triangle or shared), in local coordinates."""
     tris = np.array(tris)
     a, b, c = P[tris[:, 0]], P[tris[:, 1]], P[tris[:, 2]]
     n = np.cross(b - a, c - a)
@@ -49,9 +49,9 @@ def _orient(P, tris, out):
 
 
 def box(c, t2, size, z0, uvm=None, region=None, lean=(0.0, 0.0), yaw=0.0):
-    """Prisma de base centrada en c (x, y), eje largo según t2, size = (largo, ancho, alto), base a la cota z0.
-    uvm: m por repetición de textura (caras con UV en metros) o region=(u0, v0, u1, v1) (cada cara estirada a
-    la región). lean = desplazamiento (a lo largo, a lo ancho) de la tapa (postes torcidos)."""
+    """Prism with its base centred on c (x, y), long axis along t2, size = (length, width, height), base at height z0.
+    uvm: m per texture repeat (faces with UV in metres) or region=(u0, v0, u1, v1) (each face stretched to
+    the region). lean = offset (along, across) of the top (crooked posts)."""
     t2 = np.asarray(t2, float) / np.linalg.norm(t2)
     if yaw:
         ca, sa = np.cos(yaw), np.sin(yaw)
@@ -90,7 +90,7 @@ def box(c, t2, size, z0, uvm=None, region=None, lean=(0.0, 0.0), yaw=0.0):
 
 
 def beam(a, b, w, region):
-    """Prisma de sección cuadrada w entre los puntos 3D a y b (brazos de barrera)."""
+    """Square-section prism of side w between the 3D points a and b (barrier arms)."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     u = (b - a) / np.linalg.norm(b - a)
     v = np.cross(u, [0, 0, 1.0]); v = v / np.linalg.norm(v) if np.linalg.norm(v) > 1e-6 else np.array([1.0, 0, 0])
@@ -107,12 +107,12 @@ def beam(a, b, w, region):
     P = np.array(P); T = np.array(T)
     c = (a + b) / 2
     out = P[T].mean(1) - c
-    out -= np.outer(out @ u, u)                       # normal radial (sin componente a lo largo)
+    out -= np.outer(out @ u, u)                       # radial normal (no component along)
     return P, np.array(U, float), _orient(P, T, out)
 
 
 def panel(left, right, z0, z1, normal2, region):
-    """Plano vertical de una cara: `left` y `right` vistos de frente (texto legible), normal hacia `normal2`."""
+    """Single-sided vertical plane: `left` and `right` seen from the front (readable text), normal towards `normal2`."""
     P = np.array([[left[0], left[1], z0], [right[0], right[1], z0], [right[0], right[1], z1], [left[0], left[1], z1]])
     u0, v0, u1, v1 = region
     U = np.array([[u0, v1], [u1, v1], [u1, v0], [u0, v0]], float)
@@ -121,7 +121,7 @@ def panel(left, right, z0, z1, normal2, region):
 
 
 def quad2(a, b, z0, z1, region, za=None):
-    """Plano vertical de doble cara entre los puntos a y b (x, y), de z0 a z1 (cota base za=(za_a, za_b))."""
+    """Double-sided vertical plane between the points a and b (x, y), from z0 to z1 (base height za=(za_a, za_b))."""
     za = za or (0.0, 0.0)
     P = np.array([[a[0], a[1], za[0] + z0], [b[0], b[1], za[1] + z0], [b[0], b[1], za[1] + z1], [a[0], a[1], za[0] + z1]])
     u0, v0, u1, v1 = region
@@ -132,7 +132,7 @@ def quad2(a, b, z0, z1, region, za=None):
 
 
 def ribbon(q, zb, z0, z1, uvm, double=True):
-    """Tira vertical a lo largo de la polilínea q (n, 2) con base zb (n): de zb+z0 a zb+z1, UV en metros."""
+    """Vertical strip along the polyline q (n, 2) with base zb (n): from zb+z0 to zb+z1, UV in metres."""
     n = len(q)
     s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))])
     lo = np.column_stack([q, zb + z0]); hi = np.column_stack([q, zb + z1])
@@ -146,7 +146,7 @@ def ribbon(q, zb, z0, z1, uvm, double=True):
 
 
 def wall_strip(q, zb, thick, h, uvm):
-    """Muro macizo a lo largo de q: caras delantera y trasera, tapa y testeros (colisión cerrada)."""
+    """Solid wall along q: front and back faces, top and ends (closed collision)."""
     q = np.asarray(q, float)
     d = np.gradient(q, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True)
     nrm = np.column_stack([-d[:, 1], d[:, 0]])
@@ -173,8 +173,8 @@ def wall_strip(q, zb, thick, h, uvm):
     return P, U, T
 
 
-# ------------------------------------------------------------------------------ texturas
-# atlas de pintura (1024 x 1024): regiones en UV (u0, v0, u1, v1)
+# ------------------------------------------------------------------------------ textures
+# paint atlas (1024 x 1024): regions in UV (u0, v0, u1, v1)
 R = {
     "booth": (0.0, 0.0, 0.5, 0.25), "board": (0.5, 0.0, 0.75, 0.375), "rusty": (0.0, 0.25, 0.5, 0.5),
     "notice": (0.5, 0.375, 0.75, 0.65625),
@@ -195,22 +195,22 @@ def _font(sz):
 
 
 def tex_paint(name="", notice=("", "", "")):
-    """Atlas de pintura de vallados y puertas. name: nombre de la urbanización (config GATE_NAME); notice: las 3 líneas
-    del cartel de entrada (config GATE_NOTICE). Vacíos -> paneles sin texto."""
+    """Paint atlas of fences and gates. name: name of the housing estate (config GATE_NAME); notice: the 3 lines
+    of the entrance sign (config GATE_NOTICE). Empty -> panels without text."""
     S = 1024
     img = Image.new("RGB", (S, S), (128, 128, 128)); dr = ImageDraw.Draw(img)
     solid = {"red": (190, 30, 30), "white": (236, 236, 230), "metal": (120, 124, 126), "wire": (70, 70, 72),
              "yellow": (232, 180, 30), "roof": (225, 222, 210), "green": (70, 150, 70), "rust": (130, 70, 40)}
     for k, c in solid.items():
         x0, y0, x1, y1 = _px(k); dr.rectangle([x0 - 4, y0 - 4, x1 + 4, y1 + 4], fill=c)
-    # garita: revoco blanco, zócalo y franja amarillos, ventana oscura con marco
+    # booth: white render, yellow plinth and stripe, dark window with frame
     x0, y0, x1, y1 = _px("booth"); w, h = x1 - x0, y1 - y0
     dr.rectangle([x0, y0, x1, y1], fill=(236, 234, 226))
     dr.rectangle([x0, y1 - h * 0.18, x1, y1], fill=(220, 170, 40))
     dr.rectangle([x0, y0, x1, y0 + h * 0.08], fill=(220, 170, 40))
     dr.rectangle([x0 + w * 0.25, y0 + h * 0.22, x0 + w * 0.75, y0 + h * 0.6], fill=(205, 205, 200))
     dr.rectangle([x0 + w * 0.27, y0 + h * 0.25, x0 + w * 0.73, y0 + h * 0.57], fill=(45, 55, 60))
-    # panel de normas: fondo amarillo, nombre arriba y señales
+    # rules panel: yellow background, name at the top and signs
     x0, y0, x1, y1 = _px("board"); w, h = x1 - x0, y1 - y0
     dr.rectangle([x0, y0, x1, y1], fill=(222, 170, 40)); dr.rectangle([x0 + 4, y0 + 4, x1 - 4, y1 - 4], outline=(60, 60, 40), width=3)
     dr.ellipse([x0 + w * 0.1, y0 + h * 0.03, x0 + w * 0.32, y0 + h * 0.15], fill=(70, 150, 70))
@@ -236,7 +236,7 @@ def tex_paint(name="", notice=("", "", "")):
             else:
                 dr.rectangle([cx - r * 0.8, cy - r, cx + r * 0.8, cy + r], fill=(250, 250, 250)); dr.rectangle([cx - r * 0.8, cy - r, cx + r * 0.8, cy - r * 0.6], fill=(200, 30, 30))
                 dr.text((cx - r * 0.6, cy - r * 0.4), "AVISO", font=_font(r * 0.38), fill=(200, 30, 30))
-    # cartel viejo oxidado
+    # old rusty sign
     x0, y0, x1, y1 = _px("rusty"); w, h = x1 - x0, y1 - y0
     rng = np.random.default_rng(3)
     base = np.array([150, 85, 45]) + rng.normal(0, 18, (h, w, 3))
@@ -245,7 +245,7 @@ def tex_paint(name="", notice=("", "", "")):
     f = _font(h * 0.16)
     for line, yy in ((f"URBANIZACIÓN", 0.22), (name, 0.52)):
         tw = dr.textlength(line, font=f); dr.text((x0 + (w - tw) / 2, y0 + h * yy), line, font=f, fill=(225, 195, 120))
-    # cartel blanco de entrada a urbanización: nombre, RECUERDE, 20 y prohibido adelantar
+    # white housing estate entrance sign: name, RECUERDE, 20 and no overtaking
     x0, y0, x1, y1 = _px("notice"); w, h = x1 - x0, y1 - y0
     dr.rectangle([x0, y0, x1, y1], fill=(242, 242, 238)); dr.rectangle([x0 + 2, y0 + 2, x1 - 2, y1 - 2], outline=(90, 90, 90), width=2)
     def ctext(txt, yy, sz, col):
@@ -257,11 +257,11 @@ def tex_paint(name="", notice=("", "", "")):
         dr.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(200, 30, 30)); dr.ellipse([cx - r * 0.75, cy - r * 0.75, cx + r * 0.75, cy + r * 0.75], fill=(250, 250, 250))
         if txt:
             f = _font(r * 0.9); tw = dr.textlength(txt, font=f); dr.text((cx - tw / 2, cy - r * 0.55), txt, font=f, fill=(0, 0, 0))
-        else:                                       # prohibido adelantar: coche rojo y coche negro
+        else:                                       # no overtaking: red car and black car
             dr.rectangle([cx - r * 0.5, cy - r * 0.15, cx - r * 0.08, cy + r * 0.2], fill=(200, 30, 30))
             dr.rectangle([cx + r * 0.08, cy - r * 0.15, cx + r * 0.5, cy + r * 0.2], fill=(20, 20, 20))
     ctext(notice[1], h * 0.68, w * 0.085, (20, 20, 20)); ctext(notice[2], h * 0.79, w * 0.085, (20, 20, 20))
-    # franjas rojiblancas (barrera) y azul-blancas (balizas)
+    # red-white (barrier) and blue-white (bollards) stripes
     x0, y0, x1, y1 = _px("redwhite")
     for i in range(8):
         dr.rectangle([x0 + i * (x1 - x0) / 8, y0, x0 + (i + 1) * (x1 - x0) / 8, y1], fill=(200, 30, 30) if i % 2 else (245, 245, 245))
@@ -274,7 +274,7 @@ def tex_paint(name="", notice=("", "", "")):
 def tex_granite():
     im = Image.open(M.CC0 / "Rock058" / "Rock058_2K-JPG_Color.jpg").convert("RGB").resize((512, 512), Image.LANCZOS)
     a = np.asarray(im).astype(np.float32)
-    a = a * 0.85 + np.array([150, 148, 140]) * 0.15          # granito gris claro
+    a = a * 0.85 + np.array([150, 148, 140]) * 0.15          # light grey granite
     return np.clip(a, 0, 255).astype(np.uint8)
 
 
@@ -288,7 +288,7 @@ def tex_wood():
 
 
 def tex_block():
-    """Bloque de hormigón gris 40 x 20 cm con juntas: 1 m x 1 m en 256 px."""
+    """Grey 40 x 20 cm concrete block with joints: 1 m x 1 m in 256 px."""
     rng = np.random.default_rng(6)
     a = np.full((256, 256, 3), 168.0) + rng.normal(0, 7, (256, 256, 1))
     for r in range(5):
@@ -302,7 +302,7 @@ def tex_block():
 
 
 def tex_mesh():
-    """Malla de simple torsión (rombos de 5 cm, alambre galvanizado), RGBA, 1 m x 1 m en 256 px."""
+    """Chain-link mesh (5 cm diamonds, galvanised wire), RGBA, 1 m x 1 m in 256 px."""
     a = np.zeros((256, 256, 4), np.uint8)
     yy, xx = np.mgrid[0:256, 0:256]
     p = 12.8
@@ -315,7 +315,7 @@ def tex_mesh():
 
 
 def tex_green_gate():
-    """Cancela verde de barrotes en diagonal con marco, RGBA (4 m x 1,6 m en 512 x 256)."""
+    """Green gate with diagonal bars and frame, RGBA (4 m x 1.6 m in 512 x 256)."""
     a = np.zeros((256, 512, 4), np.uint8); a[..., :3] = (60, 140, 60)
     yy, xx = np.mgrid[0:256, 0:512]
     bars = (np.abs(((xx + yy) % 48) - 24) < 2) | (np.abs(xx % 128) < 3)
@@ -325,15 +325,15 @@ def tex_green_gate():
 
 
 def textures():
-    """{nombre: (imagen, alfa)}"""
+    """{name: (image, alpha)}"""
     return {"paint": (tex_paint(getattr(M.C, "GATE_NAME", ""), tuple(getattr(M.C, "GATE_NOTICE", ("", "", "")))), False), "granite": (tex_granite(), False),
             "wood": (tex_wood(), False), "block": (tex_block(), False), "mesh": (tex_mesh(), True),
             "gate": (tex_green_gate(), True)}
 
 
-# ------------------------------------------------------------------------------ vallados
+# ------------------------------------------------------------------------------ fences
 def _fence_lines(st, f, space, rng):
-    """{lado: [(índices, puntos (n, 2))]} tramos continuos del vallado f a lo largo del trazo st."""
+    """{side: [(indices, points (n, 2))]} continuous stretches of fence f along stroke st."""
     i0, i1 = sorted((_idx(st, f["frm"]), _idx(st, f["to"])))
     idx = np.arange(i0, i1 + 1)
     if "side_point" in f:
@@ -344,13 +344,13 @@ def _fence_lines(st, f, space, rng):
     omin, omax = f.get("offset", (2.0, 3.5))
     out = {}
     for side in sides:
-        # separación al borde que varía despacio (cada finca a su manera)
+        # distance to the edge that varies slowly (each estate its own way)
         noise = np.interp(np.arange(len(idx)), np.arange(0, len(idx) + 30, 30),
                           rng.uniform(0, 1, len(range(0, len(idx) + 30, 30))))
         off = omin + (omax - omin) * noise
         q = st.xy[idx] + (side * (st.hwv[idx] + off))[:, None] * st.left[idx]
         ok = ~space.blocked(st, q, idx) if space is not None else np.ones(len(idx), bool)
-        if f.get("gaps", True):                                   # entradas a fincas: huecos de 4-6 m
+        if f.get("gaps", True):                                   # entrances to estates: gaps of 4-6 m
             s = st.s[idx] - st.s[idx[0]]; nxt = rng.uniform(60, 180)
             while nxt < s[-1]:
                 ok &= ~((s > nxt) & (s < nxt + rng.uniform(4, 6)))
@@ -361,10 +361,10 @@ def _fence_lines(st, f, space, rng):
 
 
 def fence_meshes(strokes, ground, space=None):
-    """Piezas (material, P, uv, tris, colisión) de los vallados FENCES."""
+    """Pieces (material, P, uv, tris, collision) of the FENCES."""
     rng = np.random.default_rng(21)
     parts = []
-    block_cover = {}                       # (ref, lado) -> índices con murete: el de madera no se solapa
+    block_cover = {}                       # (ref, side) -> indices with a low wall: the wooden one does not overlap
     order = sorted(FENCES, key=lambda f: f.get("style") != "block_mesh")
     for f in order:
         st = _stroke(strokes, f["road"])
@@ -392,7 +392,7 @@ def fence_meshes(strokes, ground, space=None):
                         j = int(np.argmin(np.abs(s - p))); d = q[min(j + 1, len(q) - 1)] - q[max(j - 1, 0)]
                         parts.append(("paint", *box(q[j], d, (0.05, 0.05, 2.2), zb[j] + 0.8, region=R["metal"]), False))
                     continue
-                # madera y alambre: postes cada ~3 m, torcidos; 4 hilos entre postes
+                # wood and wire: posts every ~3 m, crooked; 4 strands between posts
                 s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))])
                 ps = [0.0]
                 while ps[-1] + 3.4 < s[-1]:
@@ -409,13 +409,13 @@ def fence_meshes(strokes, ground, space=None):
                     for hw_ in (0.3, 0.6, 0.9, 1.15):
                         if hw_ > min(ha, hb) - 0.05:
                             continue
-                        if rng.random() < 0.06:          # algún hilo roto
+                        if rng.random() < 0.06:          # some broken strand
                             continue
                         parts.append(("paint", *quad2(a, b, hw_ - 0.006, hw_ + 0.006, R["wire"], za=(za, zb2)), False))
     return parts
 
 
-# ------------------------------------------------------------------------------ puertas de urbanización
+# ------------------------------------------------------------------------------ housing estate gates
 def gate_meshes(strokes, ground):
     parts = []
     rng = np.random.default_rng(31)
@@ -439,7 +439,7 @@ def gate_meshes(strokes, ground):
                 parts.append(("granite", *box(p, t2, (0.8, 0.8, 3.0), z - 0.3, uvm=1.2), True))
                 parts.append(("granite", *box(p, t2, (1.0, 1.0, 0.22), z + 2.7, uvm=1.2), True))
             elif kind == "wall":
-                # murete de granito desde off0 hasta off0 + length hacia fuera (o a lo largo si along=True)
+                # granite low wall from off0 to off0 + length outwards (or along if along=True)
                 o0, ln = it.get("off", 1.3), it.get("length", 6.0)
                 if it.get("along"):
                     q = np.array([at(o0, e) for e in np.linspace(0, ln, max(2, int(ln / 1.0)))])
@@ -455,7 +455,7 @@ def gate_meshes(strokes, ground):
                 parts.append(("paint", *box(p, t2, (2.6, 2.0, 2.5), z - 0.2, region=R["booth"]), True))
                 parts.append(("paint", *box(p, t2, (3.0, 2.4, 0.18), z + 2.3, region=R["yellow"]), False))
             elif kind == "barrier":
-                # poste rojo en el borde y brazo rojiblanco levantado (abierto: no corta el paso)
+                # red post at the edge and red-white arm raised (open: does not block the way)
                 p = at(it.get("off", 0.3)); z = gz(p)
                 parts.append(("paint", *box(p, t2, (0.3, 0.3, 1.0), z - 0.1, region=R["red"]), True))
                 lane = st.hwv[j] * 1.0
@@ -466,7 +466,7 @@ def gate_meshes(strokes, ground):
             elif kind in ("board", "rusty_board", "notice"):
                 w, h, b0 = {"board": (1.2, 1.8, 0.6), "rusty_board": (2.4, 1.4, 1.2), "notice": (1.7, 1.9, 0.9)}[kind]
                 p = at(it.get("off", 0.8)); z = gz(p)
-                # se lee de frente al llegar: cara impresa hacia el tráfico que entra (-t2), trasera de chapa
+                # read from the front on arrival: printed face towards incoming traffic (-t2), sheet-metal back
                 face = t2 if it.get("face", "out") == "out" else -t2
                 n2 = np.array([-face[1], face[0]])
                 a_, b_ = p - n2 * w / 2, p + n2 * w / 2

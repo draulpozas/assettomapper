@@ -1,19 +1,20 @@
-"""Carteles de región: entrada a país / comunidad autónoma / provincia / comarca (y cualquier panel grande).
+"""Region signs: entry into a country / autonomous community / province / district (and any large panel).
 
-Catálogo común (CATALOG: signs/regions/<código>.json + imágenes; maps/<id>/signs/ con prioridad): paneles de
-países, comunidades y provincias por su código ISO3166-2 de OSM. Con REGION_AUTO (por defecto, si el mapa no tiene REGION_SIGNS a mano) se pone un cartel en cada
-cruce de una vía con un límite de nivel 4 (comunidad, cantón, región) o 6 (provincia) de data/osm/boundaries.json,
-en los dos sentidos, con el panel de lo que se entra: país si cambia el país; comunidad (+ su provincia si está en
-el catálogo) si cambia la comunidad; provincia sola si solo cambia la provincia. No se pone si el límite va pegado a
-la vía (se vuelve a cruzar a menos de REGION_MIN_RUN m: un solo cartel en el cruce definitivo) ni en lo que no está en el catálogo (lo dice el log).
-Tampoco si falta la imagen de su escudo en maps/<id>/signs/ y en signs/regions/ (lo dice el log).
-REGION_SIGNS_REMOVE = [(x, y) UTM] quita los automáticos a menos de 150 m de esos puntos.
+Common catalogue (CATALOG: signs/regions/<code>.json + images; maps/<id>/signs/ takes priority): panels of
+countries, communities and provinces by their OSM ISO3166-2 code. With REGION_AUTO (default if the map has no hand-made
+REGION_SIGNS) a sign is placed at each crossing of a road with a level 4 (community, canton, region) or 6 (province)
+boundary of data/osm/boundaries.json, in both directions, with the panel of what is entered: country if the country
+changes; community (+ its province if it is in the catalogue) if the community changes; province alone if only the
+province changes. None is placed if the boundary runs alongside the road (it is crossed again within REGION_MIN_RUN m:
+a single sign at the final crossing) nor for what is not in the catalogue (the log says so).
+Nor if the image of its coat of arms is missing from maps/<id>/signs/ and signs/regions/ (the log says so).
+REGION_SIGNS_REMOVE = [(x, y) UTM] removes the automatic ones within 150 m of those points.
 
-A mano, en maps/<id>/config.py: REGION_PANELS (paneles propios del mapa, p. ej. la comarca; imágenes en
-maps/<id>/signs/, y si no está ahí, en signs/regions/) y REGION_SIGNS (colocación; panel = clave de REGION_PANELS o
-del catálogo). Se dibujan con PIL en un atlas propio y se colocan a la derecha del conductor, de cara a él, sobre dos
-postes detrás de la placa. Lo usa build_track.py; `python tools/region_signs.py` dibuja el atlas en
-maps/<id>/out/region_signs.png y lista los carteles automáticos sobre network.json.
+By hand, in maps/<id>/config.py: REGION_PANELS (the map's own panels, e.g. the district; images in
+maps/<id>/signs/, and if not there, in signs/regions/) and REGION_SIGNS (placement; panel = key of REGION_PANELS or
+of the catalogue). They are drawn with PIL in their own atlas and placed to the driver's right, facing them, on two
+posts behind the plate. Used by build_track.py; `python tools/region_signs.py` draws the atlas in
+maps/<id>/out/region_signs.png and lists the automatic signs over network.json.
 """
 from __future__ import annotations
 
@@ -27,20 +28,20 @@ import mapcfg as _M
 
 FONT = _M.FONT
 ATLAS = 2048
-PPM = 380                      # píxeles por metro de panel
+PPM = 380                      # pixels per metre of panel
 SIGNS_DIR = _M.DIR / "signs"
 CATALOG_DIR = _M.ROOT / "signs" / "regions"
-MIN_RUN = getattr(_M.C, "REGION_MIN_RUN", 400.0)     # m: tramo mínimo dentro de lo que se entra para poner cartel
+MIN_RUN = getattr(_M.C, "REGION_MIN_RUN", 400.0)     # m: minimum stretch inside what is entered to place a sign
 
-# Catálogo común: código ISO3166-2 (OSM, admin_level 4 / 6) o de país -> panel. "row" = fila de panel verde (escudo
-# y nombre), que se junta con la de la provincia; un panel completo (style + size) va solo.
+# Common catalogue: ISO3166-2 code (OSM, admin_level 4 / 6) or country code -> panel. "row" = green panel row (coat of
+# arms and name), joined with the province's; a full panel (style + size) goes alone.
 # One JSON file per entry: signs/regions/<code>.json, and maps/<id>/signs/<code>.json (same name: the map's wins; a
 # new code adds an entry for that map). A "row" without "shield" uses <code>.png. See signs/regions/README.md.
 _CODE = re.compile(r"^[A-Z]{2}(-[A-Z0-9]{1,3})?$")
 
 
 def load_catalog(dirs=None):
-    """Catálogo {código: panel} leído de los .json de signs/regions/ y de maps/<id>/signs/ (este con prioridad)."""
+    """Catalogue {code: panel} read from the .json files of signs/regions/ and maps/<id>/signs/ (the latter wins)."""
     cat = {}
     for d in dirs or (CATALOG_DIR, SIGNS_DIR):
         for f in sorted(d.glob("*.json")) if d.is_dir() else []:
@@ -61,8 +62,8 @@ STYLE = {"green": (18, 104, 66, 255), "red": (200, 16, 40, 255), "brown": (110, 
          "eu": (0, 51, 153, 255), "ch": (245, 245, 240, 255)}
 STAR = (255, 204, 0, 255)
 BACK = (150, 152, 150, 255)
-LIFT = 1.4                     # m del suelo al borde inferior del panel
-GAP = 1.0                      # m libres entre el borde de la calzada y el panel
+LIFT = 1.4                     # m from the ground to the bottom edge of the panel
+GAP = 1.0                      # m free between the carriageway edge and the panel
 
 
 def _font(sz):
@@ -77,12 +78,12 @@ def _fit_text(d, text, max_w, size):
 
 
 def _img(name):
-    """Imagen de un panel: la del mapa (maps/<id>/signs/) o la del catálogo común (signs/regions/)."""
+    """Image of a panel: the map's (maps/<id>/signs/) or the common catalogue's (signs/regions/)."""
     return SIGNS_DIR / name if (SIGNS_DIR / name).exists() else CATALOG_DIR / name
 
 
 def _paste_fit(img, name, box):
-    """Pega la imagen (con alfa) centrada y escalada dentro de box (x0, y0, x1, y1)."""
+    """Pastes the image (with alpha) centred and scaled inside box (x0, y0, x1, y1)."""
     im = Image.open(_img(name)).convert("RGBA")
     x0, y0, x1, y1 = box
     s = min((x1 - x0) / im.width, (y1 - y0) / im.height)
@@ -111,7 +112,7 @@ def draw_panel(img, box, spec):
     x0, y0, x1, y1 = box
     W, H = x1 - x0, y1 - y0
     col = STYLE[spec["style"]]
-    b = max(4, int(0.022 * PPM))                       # filete blanco
+    b = max(4, int(0.022 * PPM))                       # white border
     if spec["style"] == "green":
         rows = spec["rows"]
         gap = int(0.08 * PPM) if len(rows) > 1 else 0
@@ -123,35 +124,35 @@ def draw_panel(img, box, spec):
             ry0 = y0 + k * (rh + gap); ry1 = ry0 + rh
             _plate(d, (x0, ry0, x1, ry1), col, int(0.06 * PPM), b)
             pad = rh * 0.14
-            sh = rh - 2 * pad                              # escudo en un cuadrado a la izquierda
+            sh = rh - 2 * pad                              # coat of arms in a square on the left
             sx0 = x0 + pad * 1.2
             if row.get("shield_bg", True) and not row.get("big_bottom"):
                 d.rectangle([sx0, ry0 + pad, sx0 + sh * 0.95, ry1 - pad], fill=WHITE)
-            m_ = 0.06 if not row.get("big_bottom") else -0.06    # sin fondo blanco: escudo algo mayor
+            m_ = 0.06 if not row.get("big_bottom") else -0.06    # without white background: slightly larger coat of arms
             _paste_fit(img, row["shield"], (sx0 + sh * m_, ry0 + pad + sh * m_,
                                                          sx0 + sh * (0.95 - m_), ry1 - pad - sh * m_))
             tx0 = sx0 + sh + pad * 0.4; tx1 = x1 - pad
             tw = tx1 - tx0; cx = (tx0 + tx1) / 2
-            if row.get("big_bottom"):                     # "COMUNIDAD DE" / "LA RIOJA" grande
+            if row.get("big_bottom"):                     # "COMUNIDAD DE" / "LA RIOJA" large
                 f1 = _fit_text(d, row["top"], tw * 0.98, rh * 0.25)
                 f2 = _fit_text(d, row["bottom"], tw * 0.98, rh * 0.42)
                 d.text((cx, ry0 + rh * 0.30), row["top"], font=f1, fill=WHITE, anchor="mm")
                 d.text((cx, ry0 + rh * 0.66), row["bottom"], font=f2, fill=WHITE, anchor="mm")
-            else:                                          # bilingüe con raya entre las dos líneas
-                f = _font(fsz)                             # mismo tamaño en todas las filas
+            else:                                          # bilingual with a rule between the two lines
+                f = _font(fsz)                             # same size in all rows
                 d.text((cx, ry0 + rh * 0.32), row["top"], font=f, fill=WHITE, anchor="mm")
                 d.text((cx, ry0 + rh * 0.70), row["bottom"], font=f, fill=WHITE, anchor="mm")
                 lw = max(d.textlength(row["top"], font=f), d.textlength(row["bottom"], font=f)) * 0.9
                 d.rectangle([cx - lw / 2, ry0 + rh * 0.505, cx + lw / 2, ry0 + rh * 0.505 + b * 1.2], fill=WHITE)
     elif spec["style"] == "red":
         d.rectangle(box, fill=col)
-        d.rectangle([x0, y0, x1, y0 + H * 0.035], fill=WHITE)            # filete blanco superior
+        d.rectangle([x0, y0, x1, y0 + H * 0.035], fill=WHITE)            # top white border
         _paste_fit(img, spec["shield"], (x0, y0 + H * 0.08, x1, y0 + H * 0.40))
         f1 = _fit_text(d, spec["title"], W * 0.85, H * 0.22)
         f2 = _fit_text(d, spec["subtitle"], W * 0.6, H * 0.10)
         d.text(((x0 + x1) / 2, y0 + H * 0.58), spec["title"], font=f1, fill=WHITE, anchor="mm")
         d.text(((x0 + x1) / 2, y0 + H * 0.78), spec["subtitle"], font=f2, fill=WHITE, anchor="mm")
-    elif spec["style"] == "eu":                           # frontera UE: círculo de 12 estrellas y el país
+    elif spec["style"] == "eu":                           # EU border: circle of 12 stars and the country
         _plate(d, box, col, int(0.05 * PPM), b)
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         R = min(W, H) * 0.40
@@ -160,10 +161,10 @@ def draw_panel(img, box, spec):
             _star(d, cx + R * np.cos(a), cy + R * np.sin(a), R * 0.11, STAR)
         f = _fit_text(d, spec["title"], R * 1.45, R * 0.42)
         d.text((cx, cy), spec["title"], font=f, fill=WHITE, anchor="mm")
-    elif spec["style"] == "ch":                           # frontera suiza: bandera y nombre del país
+    elif spec["style"] == "ch":                           # Swiss border: flag and country name
         _plate(d, box, (190, 190, 190, 255), int(0.05 * PPM), b)
         d.rounded_rectangle([x0 + b * 2, y0 + b * 2, x1 - b * 2, y1 - b * 2], radius=int(0.04 * PPM), fill=col)
-        fs = H * 0.46                                     # bandera: cuadrado rojo con cruz blanca
+        fs = H * 0.46                                     # flag: red square with white cross
         fx0, fy0 = x0 + H * 0.12, y0 + (H - fs) / 2
         d.rectangle([fx0, fy0, fx0 + fs, fy0 + fs], fill=(213, 43, 30, 255))
         a_, w_ = fs * 0.20, fs * 0.6
@@ -191,7 +192,7 @@ def draw_panel(img, box, spec):
 
 
 class Atlas:
-    """Ancho ATLAS; el alto crece por potencias de 2 hasta 4 x ATLAS (close() lo recorta)."""
+    """ATLAS wide; the height grows by powers of 2 up to 4 x ATLAS (close() crops it)."""
 
     def __init__(self):
         self.img = Image.new("RGBA", (ATLAS, 4 * ATLAS), (0, 0, 0, 0))
@@ -203,7 +204,7 @@ class Atlas:
         if self.x + w > ATLAS:
             self.x = 0; self.y += self.rowh + 8; self.rowh = 0
         if self.y + h > 4 * ATLAS - 70:
-            raise SystemExit("region_signs: los paneles no caben en el atlas (reduce PPM o el tamaño)")
+            raise SystemExit("region_signs: the panels do not fit in the atlas (reduce PPM or the size)")
         r = (self.x, self.y, self.x + w, self.y + h)
         self.x += w + 8; self.rowh = max(self.rowh, h)
         return r
@@ -217,7 +218,7 @@ class Atlas:
         return self
 
     def add_back(self, key):
-        """Reverso: la silueta del panel en gris de chapa, pequeña y vista por detrás."""
+        """Back: the panel silhouette in sheet-metal grey, small and seen from behind."""
         x0, y0, x1, y1 = self.cells[key]
         a = self.img.crop((x0, y0, x1, y1)).getchannel("A")
         s = 96 / max(a.size)
@@ -237,7 +238,7 @@ def panels():
 
 
 def spec_of(key):
-    """Panel por su clave: REGION_PANELS del mapa, el catálogo, o uno compuesto "auto:ES-CL+ES-AV" (filas)."""
+    """Panel by its key: the map's REGION_PANELS, the catalogue, or a composite "auto:ES-CL+ES-AV" (rows)."""
     if key in panels():
         return panels()[key]
     parts = key[5:].split("+") if key.startswith("auto:") else [key]
@@ -249,7 +250,7 @@ def spec_of(key):
 
 
 def missing_shields(key):
-    """Escudos del panel que no están ni en maps/<id>/signs/ ni en signs/regions/ (el panel no se pone)."""
+    """Coats of arms of the panel that are neither in maps/<id>/signs/ nor in signs/regions/ (the panel is not placed)."""
     spec = spec_of(key)
     rows = spec.get("rows") or ([spec["row"]] if "row" in spec else [])
     names = [r_["shield"] for r_ in rows if r_.get("shield")] + ([spec["shield"]] if spec.get("shield") else [])
@@ -270,7 +271,7 @@ def draw_atlas(keys=None):
     return A.close()
 
 
-# ------------------------------------------------------------------------------ cruces de límites (automáticos)
+# ------------------------------------------------------------------------------ boundary crossings (automatic)
 def _labels(xy, zones):
     lab = np.full(len(xy), "", object)
     for iso, paths in zones:
@@ -282,7 +283,7 @@ def _labels(xy, zones):
 
 
 def _zones():
-    """[(nivel, [(iso, [MPath])])] de los límites de nivel 4 y 6 con código ISO3166-2."""
+    """[(level, [(iso, [MPath])])] of the level 4 and 6 boundaries with an ISO3166-2 code."""
     from matplotlib.path import Path as MPath
     import border_map
     if not (_M.DATA / "osm" / "boundaries.json").exists():
@@ -296,8 +297,8 @@ def _zones():
 
 
 def auto_crossings(strokes, log=print):
-    """Carteles en los cruces de límites: lista de dict(st, e, dr, panel, iso) (e = muestra antes del cruce en +s,
-    dr = sentido en que se entra). strokes: objetos con xy, s y ref (trazos de build_track o de network.json)."""
+    """Signs at boundary crossings: list of dict(st, e, dr, panel, iso) (e = sample before the crossing in +s,
+    dr = direction in which it is entered). strokes: objects with xy, s and ref (build_track strokes or network.json)."""
     z = _zones()
     if z is None:
         return []
@@ -310,9 +311,10 @@ def auto_crossings(strokes, log=print):
         cut = np.flatnonzero(lab[1:] != lab[:-1]) + 1
         runs = [(int(r[0]), int(r[-1])) for r in np.split(np.arange(len(lab)), cut)]
         for dr in (1, -1):
-            # histéresis: la región «vigente» solo cambia al entrar en otra y seguir en ella MIN_RUN m; el cartel va
-            # en ese último cruce (el definitivo), comparando con la vigente, no con el tramo de al lado: un límite
-            # que va pegado a la vía y se cruza varias veces da un solo cartel, y ninguno si se vuelve a la misma
+            # hysteresis: the "current" region only changes on entering another and staying in it MIN_RUN m; the sign
+            # goes at that last crossing (the final one), compared with the current region, not with the stretch next
+            # to it: a boundary that runs alongside the road and is crossed several times gives a single sign, and none
+            # if it returns to the same region
             seq = runs if dr == 1 else runs[::-1]
             cur = None
             for k_, (a_, b_) in enumerate(seq):
@@ -321,7 +323,7 @@ def auto_crossings(strokes, log=print):
                 if cur is None:
                     cur = a_
                     continue
-                run = abs(st.s[b_] - st.s[a_])                   # el último tramo sigue en la vía siguiente
+                run = abs(st.s[b_] - st.s[a_])                   # the last stretch continues on the next road
                 if lab[a_] == lab[cur] or (run < MIN_RUN and k_ < len(seq) - 1):
                     continue
                 new, old = (a_, cur) if dr == 1 else (b_, cur)
@@ -344,29 +346,29 @@ def auto_crossings(strokes, log=print):
                 key = parts[0] if len(parts) == 1 and parts[0] in CATALOG and "row" not in CATALOG[parts[0]]                     else "auto:" + "+".join(parts)
                 out.append(dict(st=st, e=int(e), dr=dr, panel=key, iso="+".join(parts)))
     if missing:
-        log("carteles de región: sin panel en el catálogo (signs/regions/<código>.json) para " + ", ".join(sorted(missing)))
+        log("region signs: no panel in the catalogue (signs/regions/<code>.json) for " + ", ".join(sorted(missing)))
     return out
 
 
 def _put(st, i0, dr, after, key, out):
-    """Cartel a after m de la muestra i0 en el sentido dr, fuera de cruces y de tramos cubiertos."""
+    """Sign `after` m from sample i0 in direction dr, away from junctions and covered stretches."""
     i = int(np.argmin(np.abs(st.s - (st.s[i0] + dr * after))))
-    # fuera de cruces y de tramos cubiertos o en tablero (túnel, galería, puente: structures.py): el cartel va en
-    # el primer tramo al aire libre (p. ej. al salir del túnel y de sus galerías)
+    # away from junctions and from covered stretches or decks (tunnel, gallery, bridge: structures.py): the sign goes
+    # on the first open-air stretch (e.g. on leaving the tunnel and its galleries)
     cov = getattr(st, "no_verge", np.zeros(len(st.xy), bool))
     while (not st.keep[i] or cov[i]) and 0 < i < len(st.xy) - 1:
         i += dr
     i = int(np.clip(i + dr * 5, 0, len(st.xy) - 1)) if cov[max(0, min(len(st.xy) - 1, i - dr))] else i
     w, h = spec_of(key)["size"]
-    side = -dr                                          # derecha del conductor
+    side = -dr                                          # driver's right
     p = st.xy[i] + side * (st.hwv[i] + GAP + w / 2) * st.left[i]
     out.append(dict(p=p, face=-st.t[i] * dr, key=key, w=w, h=h, z=float(st.edge_z(i, side)),
                     road=st.ref, s=float(st.s[i])))
 
 
 def place(strokes, log=print):
-    """Lista de dict(p, face, key, w, h, dist): REGION_SIGNS de la config (coordenadas UTM) y, con REGION_AUTO, uno
-    en cada cruce de límite del catálogo."""
+    """List of dict(p, face, key, w, h, dist): the config's REGION_SIGNS (UTM coordinates) and, with REGION_AUTO, one
+    at each boundary crossing in the catalogue."""
     W = _M.WIN
     out = []
     manual = getattr(_M.C, "REGION_SIGNS", None) or []
@@ -375,12 +377,12 @@ def place(strokes, log=print):
         to = np.array(sg["toward"], float) - (W["x0"], W["y0"])
         cands = [st for st in strokes if st.ref == sg["road"]]
         if not cands:
-            raise SystemExit(f"REGION_SIGNS: no hay vía {sg['road']}")
+            raise SystemExit(f"REGION_SIGNS: there is no road {sg['road']}")
         st = min(cands, key=lambda s_: np.linalg.norm(s_.xy - at, axis=1).min())
         i0 = int(np.argmin(np.linalg.norm(st.xy - at, axis=1)))
         j = int(np.argmin(np.linalg.norm(st.xy - to, axis=1)))
         if j == i0:
-            raise SystemExit(f"REGION_SIGNS: 'toward' no da sentido en {sg['road']} {sg['at']}")
+            raise SystemExit(f"REGION_SIGNS: 'toward' gives no direction at {sg['road']} {sg['at']}")
         _put(st, i0, 1 if j > i0 else -1, sg.get("after", 25.0), sg["panel"], out)
     if getattr(_M.C, "REGION_AUTO", not manual):
         for c in auto_crossings(strokes, log):
@@ -390,7 +392,7 @@ def place(strokes, log=print):
         for n_ in missing_shields(x["key"]):
             nos.setdefault(n_, set()).add(x["key"])
     if nos:
-        log("carteles de región: sin cartel por falta de escudo (ponerlo en maps/<id>/signs/ o signs/regions/): "
+        log("region signs: no sign for lack of a coat of arms (put it in maps/<id>/signs/ or signs/regions/): "
             + "; ".join(f"{n_} ({', '.join(sorted(k_))})" for n_, k_ in sorted(nos.items())))
         bad = {k_ for ks in nos.values() for k_ in ks}
         out = [x for x in out if x["key"] not in bad]
@@ -398,8 +400,8 @@ def place(strokes, log=print):
 
 
 def meshes(signs, A, L, ground=None):
-    """(pos KN5, uv, tris) de placas (anverso del atlas, reverso gris) y dos postes por panel.
-    ground(x, y) -> cota del terreno (locales) para apoyar los postes; si no, la del borde de la calzada."""
+    """(KN5 pos, uv, tris) of plates (front from the atlas, grey back) and two posts per panel.
+    ground(x, y) -> terrain height (local) to rest the posts on; otherwise, that of the carriageway edge."""
     plates, posts = [], []
     puv = A.uv("post")
     for pn in signs:
@@ -408,7 +410,7 @@ def meshes(signs, A, L, ground=None):
         right = np.array([-face[1], face[0]])
         feet = [p + right * sgn * w * 0.35 for sgn in (-1, 1)]
         zg = [float(ground(*f)) if ground else pn["z"] for f in feet]
-        base = max(pn["z"], max(zg))                       # el panel no queda por debajo de la calzada
+        base = max(pn["z"], max(zg))                       # the panel does not end up below the carriageway
         u0, v0, u1, v1 = A.uv(pn["key"])
         X0, Z0 = L(*(p - right * w / 2)); X1, Z1 = L(*(p + right * w / 2))
         yb, yt = base + LIFT, base + LIFT + h
@@ -421,7 +423,7 @@ def meshes(signs, A, L, ground=None):
         plates.append((quad + np.array([fx, 0, fz]) * 0.03, np.array([[u0, v1], [u1, v1], [u1, v0], [u0, v0]]), tri))
         plates.append((quad.copy(), np.array([[bu0, bv1], [bu1, bv1], [bu1, bv0], [bu0, bv0]]), tri[:, [0, 2, 1]]))
         for c, z0 in zip(feet, zg):
-            X, Z = L(*(c - face * (0.045 + 0.012)))          # detrás del reverso: no atraviesa la placa
+            X, Z = L(*(c - face * (0.045 + 0.012)))          # behind the back: does not go through the plate
             q = []
             for dy in (z0 - 0.5, yt - 0.05):
                 for a_, b_ in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
@@ -452,11 +454,11 @@ if __name__ == "__main__":
     for c in auto:
         st, e = c["st"], c["e"]
         print(f"{st.ref:14} s={st.s[e]:7.0f} UTM ({st.xy[e][0] + W['x0']:.0f}, {st.xy[e][1] + W['y0']:.0f}) "
-              f"sentido {'+' if c['dr'] == 1 else '-'}: {c['panel']}")
+              f"direction {'+' if c['dr'] == 1 else '-'}: {c['panel']}")
     keys = {c["panel"] for c in auto} | set(panels()) | {sg["panel"] for sg in getattr(_M.C, "REGION_SIGNS", None) or []}
     for k_ in sorted(keys):
         if missing_shields(k_):
-            print(f"sin escudo {', '.join(missing_shields(k_))}: el panel {k_} no se pone")
+            print(f"no coat of arms {', '.join(missing_shields(k_))}: panel {k_} is not placed")
     keys = {k_ for k_ in keys if not missing_shields(k_)}
     if keys:
         A = draw_atlas(keys)

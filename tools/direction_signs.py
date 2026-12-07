@@ -1,16 +1,17 @@
-"""Carteles de dirección: preaviso antes de un cruce (esquema con los destinos de cada rama) y flechas en el cruce.
+"""Direction signs: advance sign before a junction (diagram with the destinations of each branch) and arrows at the junction.
 
-Solo en los cruces que sirven de algo en el mapa: nudos de la red renderizada (network.json) donde al menos tres
-ramas llevan a algún pueblo; las vías que no se renderizan no cuentan y una rama que no lleva a ningún pueblo (un
-muñón, un final de mapa sin pueblos) no lleva cartel. Una rotonda es un solo nudo.
+Only at the junctions that are of some use in the map: nodes of the rendered network (network.json) where at least three
+branches lead to some town; roads that are not rendered do not count, and a branch that leads to no town (a
+stub, an edge of the map without towns) gets no sign. A roundabout is a single node.
 
-Destinos de cada rama: el pueblo (place town / village / city; una aldea, hamlet, solo si por esa rama no se llega a
-ningún pueblo) más cercano por carretera de entre los que se alcanzan antes por esa rama que por cualquier otra, y además las poblaciones importantes del mapa (DIRECTION_TOWNS = ["Ciudad del Valle", ...] en la config;
-vacío por defecto) a las que esa rama es el camino más corto. Distancias en km por la red, hasta el punto de la
-travesía más cercano al nodo place de OSM; un pueblo (no aldea) sin travesía (nodo place sin polígono residencial) a menos de
-NEAR_ANCHOR m de una vía, en el punto de la vía más cercano; una población importante sin travesía en la red se
-ancla en el punto de la red más cercano a su nodo place (hasta FAR_ANCHOR m) y suma el resto en línea recta por FAR_FACTOR. Los pueblos son las travesías de signs._town_rows (polígonos
-residenciales con nombre).
+Destinations of each branch: the nearest town by road (place town / village / city; a hamlet only if no town can be
+reached along that branch) among those reached sooner along that branch than along any other, plus the map's important
+places (DIRECTION_TOWNS = ["Ciudad del Valle", ...] in the config; empty by default) for which that branch is the
+shortest way. Distances in km along the network, to the point of the through-town stretch nearest to the OSM place
+node; a town (not a hamlet) without a through-town stretch (place node without a residential polygon) within
+NEAR_ANCHOR m of a road, at the nearest point of the road; an important place without a through-town stretch in the
+network is anchored at the network point nearest to its place node (up to FAR_ANCHOR m) and adds the rest in a straight
+line times FAR_FACTOR. The towns are the through-town stretches of signs._town_rows (named residential polygons).
 """
 from __future__ import annotations
 
@@ -21,20 +22,20 @@ import numpy as np
 import mapcfg as _M
 import roundabouts
 
-JOIN = 15.0          # m: extremos y enganches a menos de esto son el mismo nudo
+JOIN = 15.0          # m: ends and connections closer than this are the same node
 
 
-# ------------------------------------------------------------------------------ grafo de la red
+# ------------------------------------------------------------------------------ network graph
 class Graph:
-    """Nudos (cruces, rotondas enteras, extremos) y aristas (tramos de un trazo entre dos nudos)."""
+    """Nodes (junctions, whole roundabouts, ends) and edges (stretches of a stroke between two nodes)."""
 
     def __init__(self, strokes):
         self.strokes = strokes
-        pts = []                                   # (x, y, trazo, muestra)
+        pts = []                                   # (x, y, stroke, sample)
         for k, st in enumerate(strokes):
             n = len(st.xy)
             pts += [(*st.xy[0], k, 0), (*st.xy[-1], k, n - 1)]
-            for e in (0, n - 1):                   # extremo de otro trazo enganchado en mitad de este
+            for e in (0, n - 1):                   # end of another stroke attached in the middle of this one
                 for k2, o in enumerate(strokes):
                     if o is st:
                         continue
@@ -45,7 +46,7 @@ class Graph:
         lab = -np.ones(len(pts), int)
         nv = 0
         rings = roundabouts.rings()
-        for rb in rings:                           # una rotonda entera es un nudo
+        for rb in rings:                           # a whole roundabout is one node
             m = np.hypot(*(P - rb["c"]).T) < rb["r"] + JOIN
             if m.any():
                 lab[m] = nv; nv += 1
@@ -62,16 +63,16 @@ class Graph:
             nv += 1
         self.nv = nv
         self.pos = np.array([P[lab == v].mean(0) for v in range(nv)])
-        # por trazo: muestras con nudo, en orden; aristas entre consecutivas de nudo distinto
+        # per stroke: samples with a node, in order; edges between consecutive ones with different nodes
         self.on = {}
         for (x, y, k, i), v in zip(pts, lab):
             self.on.setdefault(k, {})[i] = v
-        self.adj = [[] for _ in range(nv)]         # (vecino, longitud, trazo, muestra de salida, sentido)
-        self.marks = {}                            # trazo -> [(muestra, nudo)] en orden
+        self.adj = [[] for _ in range(nv)]         # (neighbour, length, stroke, exit sample, direction)
+        self.marks = {}                            # stroke -> [(sample, node)] in order
         for k, st in enumerate(strokes):
             seq = sorted(self.on[k].items())
             clean = []
-            for i, v in seq:                       # dentro de una rotonda: el primer y el último punto del nudo
+            for i, v in seq:                       # inside a roundabout: the first and last point of the node
                 if clean and clean[-1][1] == v and len(clean) >= 2 and clean[-2][1] == v:
                     clean[-1] = (i, v)
                 else:
@@ -85,7 +86,7 @@ class Graph:
                 self.adj[vb].append((va, L, k, ib, -1))
 
     def dijkstra(self, src):
-        """Distancia y rama de salida (índice en adj[src]) a cada nudo desde src."""
+        """Distance and exit branch (index in adj[src]) to each node from src."""
         D = np.full(self.nv, np.inf); B = np.full(self.nv, -1)
         D[src] = 0.0
         h = [(0.0, src, -1)]
@@ -101,7 +102,7 @@ class Graph:
         return D, B
 
     def reach(self, src, k, i, D, B):
-        """(distancia, rama) desde src hasta la muestra i del trazo k (por el nudo de cada lado del tramo)."""
+        """(distance, branch) from src to sample i of stroke k (through the node on each side of the stretch)."""
         seq = self.marks[k]
         best = (np.inf, -1)
         st = self.strokes[k]
@@ -112,7 +113,7 @@ class Graph:
                 if not np.isfinite(D[v]):
                     continue
                 d = D[v] + abs(st.s[i] - s_v)
-                if v == src:                        # el tramo sale del propio cruce: esa es la rama
+                if v == src:                        # the stretch leaves the junction itself: that is the branch
                     b = next((e for e, (w, L, kk, ii, dd) in enumerate(self.adj[src])
                               if kk == k and ii == (ia if dr == 1 else ib) and dd == dr), -1)
                 else:
@@ -122,9 +123,9 @@ class Graph:
         return best
 
 
-# ------------------------------------------------------------------------------ destinos
+# ------------------------------------------------------------------------------ destinations
 def _anchors(strokes, town_of, places):
-    """{pueblo: [(trazo, muestra)]}: por cada travesía, el punto más cercano a su nodo place."""
+    """{town: [(stroke, sample)]}: for each through-town stretch, the point nearest to its place node."""
     where = {}
     for name, x, y in places:
         where.setdefault(name, np.array([x, y]))
@@ -143,7 +144,7 @@ def _anchors(strokes, town_of, places):
 
 
 def _place_kinds():
-    """{nombre: (tipo de place, (x, y) locales)} de los nodos place de OSM."""
+    """{name: (place type, (x, y) local)} of the OSM place nodes."""
     import json
     T = _M.to_utm()
     out = {}
@@ -155,30 +156,30 @@ def _place_kinds():
     return out
 
 
-NEAR_ANCHOR = 300.0  # m: pueblo sin travesía (nodo place sin polígono residencial) junto a la red
-FAR_ANCHOR = 3000.0  # m: población importante sin travesía en la red: el punto de la red más cercano, hasta esto
-FAR_FACTOR = 1.3     # y el resto en línea recta por este factor (la carretera no es recta)
-MAX_DESTS = 3        # destinos por rama como mucho: el siguiente y las importantes más cercanas
+NEAR_ANCHOR = 300.0  # m: town without a through-town stretch (place node without residential polygon) next to the network
+FAR_ANCHOR = 3000.0  # m: important place without a through-town stretch in the network: the nearest network point, up to this
+FAR_FACTOR = 1.3     # and the rest in a straight line times this factor (the road is not straight)
+MAX_DESTS = 3        # destinations per branch at most: the next one and the nearest important ones
 
 
 def junctions(strokes, town_of, places, log=print):
-    """Cruces con carteles: [dict(v, pos, ring, branches=[dict(k, i, dr, ref, cls, dests=[(nombre, km)])])]. k, i, dr:
-    trazo, muestra en el cruce y sentido en que la rama sale de él."""
+    """Junctions with signs: [dict(v, pos, ring, branches=[dict(k, i, dr, ref, cls, dests=[(name, km)])])]. k, i, dr:
+    stroke, sample at the junction and direction in which the branch leaves it."""
     G = Graph(strokes)
     anchors = {n: [(k, i, 0.0) for k, i in lst] for n, lst in _anchors(strokes, town_of, places).items()}
     important = list(getattr(_M.C, "DIRECTION_TOWNS", None) or [])
     kinds = _place_kinds()
-    for n, (kind, c) in kinds.items():              # pueblo sin travesía a menos de NEAR_ANCHOR m de una vía
-        if n in anchors or kind == "hamlet":        # (las aldeas, solo con travesía)
+    for n, (kind, c) in kinds.items():              # town without a through-town stretch within NEAR_ANCHOR m of a road
+        if n in anchors or kind == "hamlet":        # (hamlets, only with a through-town stretch)
             continue
         d, k, i = min((float(np.hypot(*(st.xy[j] - c))), k, j) for k, st in enumerate(strokes)
                       for j in [int(st.tree.query(c)[1])])
         if d <= NEAR_ANCHOR:
             anchors[n] = [(k, i, d)]
-    for n in important:                             # importante sin travesía en la red: hacia donde queda
+    for n in important:                             # important one without a through-town stretch in the network: towards where it lies
         if n in anchors or n not in kinds:
             if n not in kinds:
-                log(f"carteles de dirección: {n} (DIRECTION_TOWNS) no está en los place de OSM")
+                log(f"direction signs: {n} (DIRECTION_TOWNS) is not among the OSM places")
             continue
         c = kinds[n][1]
         d, k, i = min((float(np.hypot(*(st.xy[j] - c))), k, j) for k, st in enumerate(strokes)
@@ -186,13 +187,13 @@ def junctions(strokes, town_of, places, log=print):
         if d <= FAR_ANCHOR:
             anchors[n] = [(k, i, d * FAR_FACTOR)]
         else:
-            log(f"carteles de dirección: {n} (DIRECTION_TOWNS) a {d:.0f} m de la red: sin cartel")
+            log(f"direction signs: {n} (DIRECTION_TOWNS) {d:.0f} m from the network: no sign")
     out = []
     for v in range(G.nv):
         if len(G.adj[v]) < 3:
             continue
         D, B = G.dijkstra(v)
-        best = {}                                   # pueblo -> (distancia, rama)
+        best = {}                                   # town -> (distance, branch)
         for name, lst in anchors.items():
             r = min(((lambda t, x: (t[0] + x, t[1]))(G.reach(v, k, i, D, B), extra) for k, i, extra in lst),
                     key=lambda t: t[0])
@@ -202,7 +203,7 @@ def junctions(strokes, town_of, places, log=print):
         for e, (w, L, k, i, dr) in enumerate(G.adj[v]):
             mine = sorted((d, n) for n, (d, b) in best.items() if b == e)
             towns_ = [(d, n) for d, n in mine if kinds.get(n, ("village",))[0] != "hamlet"]
-            first = (towns_ or mine)[:1]              # el pueblo siguiente; una aldea solo si no hay pueblo
+            first = (towns_ or mine)[:1]              # the next town; a hamlet only if there is no town
             if not first:
                 continue
             dests = [first[0][::-1]]
@@ -216,13 +217,13 @@ def junctions(strokes, town_of, places, log=print):
     return out
 
 
-# ------------------------------------------------------------------------------ colocación
-PRE_TOWN = 60.0      # m de preaviso en travesía
-PRE_FACTOR = 1.6     # preaviso a 1,6 veces el preaviso de la clase (antes que la P-1 del cruce, que no lo tape)
+# ------------------------------------------------------------------------------ placement
+PRE_TOWN = 60.0      # m of advance sign in a through-town stretch
+PRE_FACTOR = 1.6     # advance sign at 1.6 times the class's advance distance (before the junction's P-1, so it does not hide it)
 
 
 def _ang(u, w):
-    """Ángulo de u a w en grados, positivo a la derecha (horario)."""
+    """Angle from u to w in degrees, positive to the right (clockwise)."""
     return float(np.degrees(np.arctan2(-(u[0] * w[1] - u[1] * w[0]), u[0] * w[0] + u[1] * w[1])))
 
 
@@ -233,8 +234,8 @@ def _out_dir(st, i, dr, d=20.0):
 
 
 def place(strokes, town_of, clear=None, log=print):
-    """(preavisos, flechas). Preavisos: señales como las de signs.place (kind "pre", st, i, dir) que coloca y malla
-    signs.meshes. Flechas: dict(p, face, z, keys) ya colocadas (con clear, sin pisar asfalto ni otra señal)."""
+    """(advance signs, arrows). Advance signs: signs like those of signs.place (kind "pre", st, i, dir), placed and
+    meshed by signs.meshes. Arrows: dict(p, face, z, keys) already placed (with clear, not on asphalt or another sign)."""
     import sign_art as art
     import signs as sg
     from signs import ADVANCE, style_at
@@ -246,7 +247,7 @@ def place(strokes, town_of, clear=None, log=print):
         J, ring = jn["pos"], jn["ring"]
         for ai, a in enumerate(jn["branches"]):
             sa = strokes[a["k"]]
-            h_in = -_out_dir(sa, a["i"], a["dr"])                    # sentido de llegada al cruce
+            h_in = -_out_dir(sa, a["i"], a["dr"])                    # direction of arrival at the junction
             u = (ring["c"] - sa.xy[a["i"]]) if ring else h_in
             u = u / (np.linalg.norm(u) + 1e-9)
             others = []
@@ -257,7 +258,7 @@ def place(strokes, town_of, clear=None, log=print):
                 w = (sb.xy[b["i"]] - ring["c"]) if ring else _out_dir(sb, b["i"], b["dr"])
                 others.append((_ang(u, w / (np.linalg.norm(w) + 1e-9)), b))
             others.sort(key=lambda t: t[0])
-            # preaviso en la vía por la que se llega
+            # advance sign on the road one arrives by
             key = f"pre:{sty}:{jn['v']}:{ai}"
             art.SPECS[key] = ("pre", dict(style=sty, ring=bool(ring), branches=[
                 dict(th=th, ref=b["ref"], cls=b["cls"], names=[n for n, _ in b["dests"]]) for th, b in others]))
@@ -267,25 +268,25 @@ def place(strokes, town_of, clear=None, log=print):
                 ip = int(np.clip(a["i"] + a["dr"] * int(D / 2), 0, len(sa.xy) - 1))
                 if sa.keep[ip]:
                     pre.append(dict(kind="pre", key=key, st=sa, i=ip, dir=-a["dr"]))
-        if not ring:                                                # rotondas: solo preaviso
+        if not ring:                                                # roundabouts: advance sign only
             arrows += _arrow_layout(jn, strokes, sty, clear)
     nc = len({(id(a_["jn"]), a_["corner"]) for a_ in arrows})
     bad = sum(a_["bad"] for a_ in arrows)
-    log(f"carteles de dirección: {len(js)} cruces, {len(pre)} preavisos, {len(arrows)} flechas en {nc} esquinas"
-        + (f" ({bad} flechas que algún conductor no ve bien)" if bad else ""))
+    log(f"direction signs: {len(js)} junctions, {len(pre)} advance signs, {len(arrows)} arrows at {nc} corners"
+        + (f" ({bad} arrows that some driver does not see well)" if bad else ""))
     return pre, arrows
 
 
-ARR_PHI = 30.0       # grados: cada flecha, girada respecto a su rama hacia dentro de la esquina (se lee también de frente)
-ARR_MARGIN = 2.5     # m del borde de la calzada al poste de la esquina
-ARR_LIFT = 1.4       # m del suelo al borde inferior de la flecha de abajo
-ARR_GAP = 0.12       # m entre flechas apiladas
-ARR_VIEW = 40.0      # m: conductor que llega, para comprobar que ve las flechas
-ARR_COS = 0.3        # |cos| mínimo entre la normal de la flecha y la visual (≈ 72°: no de canto)
+ARR_PHI = 30.0       # degrees: each arrow, turned from its branch towards the inside of the corner (also readable head-on)
+ARR_MARGIN = 2.5     # m from the carriageway edge to the corner post
+ARR_LIFT = 1.4       # m from the ground to the bottom edge of the lowest arrow
+ARR_GAP = 0.12       # m between stacked arrows
+ARR_VIEW = 40.0      # m: arriving driver, to check that they see the arrows
+ARR_COS = 0.3        # minimum |cos| between the arrow's normal and the line of sight (≈ 72°: not edge-on)
 
 
 def _seg_x(p1, p2, q1, q2):
-    """¿Se cortan los segmentos p1-p2 y q1-q2?"""
+    """Do the segments p1-p2 and q1-q2 intersect?"""
     def cr(a, b, c):
         return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
     d1, d2, d3, d4 = cr(q1, q2, p1), cr(q1, q2, p2), cr(p1, p2, q1), cr(p1, p2, q2)
@@ -298,13 +299,12 @@ def _rot(u, deg):
 
 
 def _arrow_layout(jn, strokes, sty, clear):
-    """Flechas de un cruce: una por rama con destinos (dest. y km), de doble cara, en postes de esquina (en el
-    hueco entre dos brazos del cruce), cada una a lo largo de su rama y girada ARR_PHI hacia dentro de la esquina:
-    se lee por las dos caras desde los brazos de los lados y en oblicuo desde el de enfrente. Se prueban todas las
-    formas de repartir las ramas entre las esquinas contiguas y se queda la que menos falla (cada conductor que
-    llega ve todas las flechas menos la de su propio brazo: no de canto ni tapadas por otra) y, a igualdad, la que
-    usa menos esquinas (en un cruce de 4 brazos, dos esquinas opuestas; en una T, el lado de enfrente de la
-    llegada por el pie y una esquina)."""
+    """Arrows of a junction: one per branch with destinations (dest. and km), double-sided, on corner posts (in the
+    gap between two arms of the junction), each along its branch and turned ARR_PHI towards the inside of the corner:
+    both faces are read from the side arms and obliquely from the opposite one. Every way of sharing the branches among
+    adjacent corners is tried, and the one that fails least is kept (each arriving driver sees all arrows except the one
+    of their own arm: not edge-on nor hidden by another) and, if equal, the one that uses fewer corners (at a 4-arm
+    junction, two opposite corners; at a T, the side opposite the stem and one corner)."""
     import itertools
     import sign_art as art
     J = jn["pos"]
@@ -318,7 +318,7 @@ def _arrow_layout(jn, strokes, sty, clear):
     arms.sort(key=lambda a_: a_["ang"])
     n = len(arms)
     corners = []
-    for c in range(n):                               # esquina c: de arms[c] a arms[c+1] en sentido antihorario
+    for c in range(n):                               # corner c: from arms[c] to arms[c+1] anticlockwise
         a1, a2 = arms[c], arms[(c + 1) % n]
         th = (a2["ang"] - a1["ang"]) % (2 * np.pi) or 2 * np.pi
         bis = _rot(a1["u"], np.degrees(th / 2))
@@ -330,7 +330,7 @@ def _arrow_layout(jn, strokes, sty, clear):
                 C = q
                 break
         corners.append(dict(C=C, th=float(np.degrees(th)), bis=bis))
-    # tamaño de cada flecha (las dos caras: hacia la izquierda y hacia la derecha)
+    # size of each arrow (both faces: pointing left and pointing right)
     tmp = art.Atlas()
     for a_ in arms:
         b = a_["br"]
@@ -353,7 +353,7 @@ def _arrow_layout(jn, strokes, sty, clear):
             phi = min(ARR_PHI, 0.35 * corners[c]["th"])
             y = ARR_LIFT
             for j in mine:
-                ccw = c == j                         # la esquina c sale de arms[j] en sentido antihorario
+                ccw = c == j                         # corner c leaves arms[j] anticlockwise
                 ax = _rot(arms[j]["u"], phi if ccw else -phi)
                 w, h = arms[j]["wh"]
                 e0, e1 = C + ax * 0.15, C + ax * (0.15 + w)
@@ -365,23 +365,23 @@ def _arrow_layout(jn, strokes, sty, clear):
         bad = {id(p_): 0 for p_ in pl}
         for p_ in pl:
             if clear is not None and not clear.free(np.array([p_["e0"], p_["mid"], p_["e1"]]), margin=0.3).all():
-                bad[id(p_)] += 10                    # vuela sobre el asfalto de otra vía
+                bad[id(p_)] += 10                    # hangs over the asphalt of another road
         for a_ in arms:
             hd = -a_["u"]
             V = J + a_["u"] * ARR_VIEW + np.array([hd[1], -hd[0]]) * a_["hw"] / 2
             for p_ in pl:
                 if arms[p_["j"]] is a_:
-                    continue                         # la de su propio brazo no le hace falta
+                    continue                         # the one of their own arm is not needed
                 nrm = np.array([-p_["ax"][1], p_["ax"][0]])
                 v = p_["mid"] - V
                 v = v / (np.linalg.norm(v) + 1e-9)
                 if abs(float(np.dot(nrm, v))) < ARR_COS:
-                    bad[id(p_)] += 1                 # de canto
+                    bad[id(p_)] += 1                 # edge-on
                 for q in pl:
                     if q is p_ or q["y"] > p_["y"] + p_["h"] or p_["y"] > q["y"] + q["h"]:
                         continue
                     if _seg_x(V, p_["mid"], q["e0"], q["e1"]):
-                        bad[id(p_)] += 1             # tapada por otra
+                        bad[id(p_)] += 1             # hidden by another
         return bad
 
     if not dest:
@@ -401,8 +401,8 @@ def _arrow_layout(jn, strokes, sty, clear):
     out = []
     for p_ in best[1]:
         a_ = arms[p_["j"]]
-        nrm = np.array([-p_["ax"][1], p_["ax"][0]])      # cara de delante; la de detrás, -nrm
-        right = np.array([-nrm[1], nrm[0]])              # derecha de quien mira esa cara (como en signs._plate)
+        nrm = np.array([-p_["ax"][1], p_["ax"][0]])      # front face; the back one, -nrm
+        right = np.array([-nrm[1], nrm[0]])              # right of whoever looks at that face (as in signs._plate)
         front = a_["keys"]["R" if np.dot(p_["ax"], right) > 0 else "L"]
         back = a_["keys"]["L" if front == a_["keys"]["R"] else "R"]
         so = strokes[a_["k"]]
@@ -418,8 +418,8 @@ def _arrow_layout(jn, strokes, sty, clear):
 
 
 def meshes(arrows, A, L):
-    """Flechas de doble cara (cada cara con el texto al derecho y la punta hacia su rama) en un poste por esquina,
-    apiladas (la de abajo a ARR_LIFT m); las de más de 1,6 m, con otro poste bajo la punta hasta su borde inferior."""
+    """Double-sided arrows (each face with the text the right way round and the tip towards its branch) on one post per
+    corner, stacked (the lowest at ARR_LIFT m); those over 1.6 m, with another post under the tip down to its bottom edge."""
     from signs import _plate, _post, POST
     plates, posts = [], []
     puv = A.uv("post")
@@ -431,16 +431,16 @@ def meshes(arrows, A, L):
         plates += _plate(A, ar["back"], ar["p"], -ar["face"], w, h, yb, L)[:1]
         ck = (id(ar["jn"]), ar["corner"])
         top[ck] = (ar["C"], ar["z"], max(top.get(ck, (None, None, 0.0))[2], yb + h))
-        if w > 1.6:                                       # apoyo bajo la parte de la punta
+        if w > 1.6:                                       # support under the tip part
             X, Z = L(*(ar["C"] + ar["ax"] * (0.15 + 0.75 * w)))
             posts.append(_post(X, Z, ar["z"] - 0.4, yb, POST, puv))
-    for C, z, ytop in top.values():                       # poste de la esquina, junto a la cola de las flechas
+    for C, z, ytop in top.values():                       # corner post, next to the tail of the arrows
         X, Z = L(*C)
         posts.append(_post(X, Z, z - 0.4, ytop + 0.05, POST * 1.3, puv))
     return plates, posts
 
 
-if __name__ == "__main__":     # lista los cruces con carteles sobre network.json (--candidates: candidatas a importantes)
+if __name__ == "__main__":     # lists the junctions with signs over network.json (--candidates: candidates for important places)
     import sys
     from types import SimpleNamespace
     from scipy.spatial import cKDTree
@@ -457,7 +457,7 @@ if __name__ == "__main__":     # lista los cruces con carteles sobre network.jso
     town_of = sg._town_rows(sts)
     places, _ = sg.towns()
     W = _M.WIN
-    if "--candidates" in sys.argv:                 # candidatas a DIRECTION_TOWNS, para elegir con el usuario
+    if "--candidates" in sys.argv:                 # candidates for DIRECTION_TOWNS, to choose with the user
         import json
         pop = {}
         for e in json.loads(_M.OSM.read_text(encoding="utf-8"))["elements"]:
@@ -477,15 +477,15 @@ if __name__ == "__main__":     # lista los cruces con carteles sobre network.jso
             for b in j["branches"]:
                 for n, _ in b["dests"][1:]:
                     n_br[n] = n_br.get(n, 0) + 1
-        print(f"{len(js)} cruces con carteles. Candidatas (población de OSM; ramas = en cuántas saldría como importante):")
+        print(f"{len(js)} junctions with signs. Candidates (OSM population; branches = in how many it would appear as important):")
         for n in sorted(pop, key=lambda n: -pop[n]):
             c = kinds[n][1]
             d = min(float(np.hypot(*(st.xy[int(st.tree.query(c)[1])] - c))) for st in sts)
-            where = "en la red" if n in on_net else f"a {d:.0f} m de la red" + ("" if d <= FAR_ANCHOR else " (sin cartel)")
-            print(f"  {kinds[n][0]:8} {n:28} {pop[n]:>7}  {where:28} ramas {n_br.get(n, 0)}")
+            where = "on the network" if n in on_net else f"{d:.0f} m from the network" + ("" if d <= FAR_ANCHOR else " (no sign)")
+            print(f"  {kinds[n][0]:8} {n:28} {pop[n]:>7}  {where:28} branches {n_br.get(n, 0)}")
         sys.exit()
     for j in junctions(sts, town_of, places):
         x, y = j["pos"] + (W["x0"], W["y0"])
-        print(f"cruce UTM ({x:.0f}, {y:.0f})" + (" rotonda" if j["ring"] else ""))
+        print(f"junction UTM ({x:.0f}, {y:.0f})" + (" roundabout" if j["ring"] else ""))
         for b in j["branches"]:
             print(f"    {b['ref']:12} -> " + ", ".join(f"{n} {km}" for n, km in b["dests"]))

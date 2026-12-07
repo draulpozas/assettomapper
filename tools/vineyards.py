@@ -1,14 +1,14 @@
-"""F4 · Viñedo en 3D: hileras de cepas otoñales junto a las carreteras.
+"""3D vineyard: rows of autumn vines next to the roads.
 
-Parcelas: detectadas en la ortofoto PNOA por la periodicidad de las hileras (FFT local en ventanas de 31 m)
-y agrupadas por orientación; para cada parcela, FFT de toda la parcela -> dirección, marco y fase, de modo que
-las cepas 3D caen sobre las hileras de la foto. Las parcelas landuse=vineyard de OSM sin hileras visibles se
-completan con el eje largo de la parcela.
+Plots: detected in the orthophoto by the periodicity of the rows (local FFT in 31 m windows)
+and grouped by orientation; for each plot, FFT of the whole plot -> direction, spacing and phase, so that
+the 3D vines fall on the rows of the photo. OSM landuse=vineyard plots without visible rows are
+completed with the plot's long axis.
 
-Uso:  .venv\\Scripts\\python.exe tools\\vineyards.py
-Salida: maps/<id>/build/vines/rows.npz (hileras), maps/<id>/build/vines/vines.dds (+ preview), maps/<id>/build/vines/mask.npz
-        (máscara de viñedo para no poner árboles dentro), maps/<id>/out/vines_map.png
-Lo usa tools/build_track.py (vine_groups, in_vineyard).
+Usage:  .venv\\Scripts\\python.exe tools\\vineyards.py
+Output: maps/<id>/build/vines/rows.npz (rows), maps/<id>/build/vines/vines.dds (+ preview), maps/<id>/build/vines/mask.npz
+        (vineyard mask so no trees are placed inside), maps/<id>/out/vines_map.png
+Used by tools/build_track.py (vine_groups, in_vineyard).
 """
 from __future__ import annotations
 
@@ -35,13 +35,13 @@ NET = _M.network()
 WIN = NET["window"]
 HW = {"primary": 4.25, "secondary": 3.0, "tertiary": 2.9}
 
-BAND = (7.0, 130.0)       # m desde el borde de la calzada en los que se ponen cepas 3D
-STEP = 3.0                # m entre vértices a lo largo de la hilera
-HEADLAND = 2.0            # cabecera libre dentro de la parcela (m)
-PX = 1000.0 / 2048        # m por píxel de la ortofoto
-VINE_H = 1.25             # altura de la cepa con hoja (m)
-TEX_LEN = 4.8             # m de hilera que cubre la textura (4 cepas cada 1,2 m)
-# límites del viñedo del mapa (maps/<id>/config.py, VINEYARDS): cota máxima y línea al sur de la cual hay viña
+BAND = (7.0, 130.0)       # m from the carriageway edge where 3D vines are placed
+STEP = 3.0                # m between vertices along the row
+HEADLAND = 2.0            # free headland inside the plot (m)
+PX = 1000.0 / 2048        # m per orthophoto pixel
+VINE_H = 1.25             # height of the vine with leaves (m)
+TEX_LEN = 4.8             # m of row covered by the texture (4 vines every 1.2 m)
+# limits of the map's vineyard (maps/<id>/config.py, VINEYARDS): maximum height and line south of which there are vines
 _VY = getattr(_M.C, "VINEYARDS", None) or {}
 VINE_MAX_Z = _VY.get("max_z", 1e9)
 CREST_UTM = _VY.get("south_of")
@@ -49,17 +49,17 @@ NBX = int(-(-WIN["w"] // 1000)); NBY = int(-(-WIN["h"] // 1000))
 
 
 def south_of_crest(x, y):
-    """x, y locales de la ventana -> True al sur de la cresta de la sierra."""
+    """Local x, y of the window -> True south of the sierra's ridge."""
     if not CREST_UTM:
         return np.ones(np.shape(x), bool)
     cx = np.array([c[0] for c in CREST_UTM]) - WIN["x0"]; cy = np.array([c[1] for c in CREST_UTM]) - WIN["y0"]
     return np.asarray(y) < np.interp(np.asarray(x), cx, cy)
-HALF_W = 0.18             # media anchura de la cepa: dos cintas paralelas
+HALF_W = 0.18             # half width of the vine: two parallel ribbons
 MAX_VERTS = 60000
 TILE = 250.0
 
 
-# ------------------------------------------------------------------------------ parcelas
+# ------------------------------------------------------------------------------ plots
 def parcels():
     tr = _M.to_utm()
     out = []
@@ -78,21 +78,21 @@ _BLK = {}
 
 
 def ortho(x0, y0, x1, y1):
-    """Luminancia de la ortofoto (0,49 m/px) para el rectángulo local dado (fila 0 = norte)."""
+    """Orthophoto luminance (0.49 m/px) for the given local rectangle (row 0 = north)."""
     c0, c1 = int(np.floor(x0 / PX)), int(np.ceil(x1 / PX))
-    r0, r1 = int(np.floor(-y1 / PX)), int(np.ceil(-y0 / PX))       # filas crecen hacia el sur
+    r0, r1 = int(np.floor(-y1 / PX)), int(np.ceil(-y0 / PX))       # rows grow southwards
     img = np.full((r1 - r0, c1 - c0), np.nan, np.float32)
     for by in range(int(np.floor(y0 / 1000)), int(np.floor(y1 / 1000)) + 1):
         for bx in range(int(np.floor(x0 / 1000)), int(np.floor(x1 / 1000)) + 1):
             a = _load_blk(bx, by)
             if a is None:
                 continue
-            # píxel global (columna, fila) del bloque
+            # global pixel (column, row) of the block
             gc0 = bx * 2048; gr0 = -(by + 1) * 2048
             cs0, cs1 = max(c0, gc0), min(c1, gc0 + 2048); rs0, rs1 = max(r0, gr0), min(r1, gr0 + 2048)
             if cs0 < cs1 and rs0 < rs1:
                 img[rs0 - r0:rs1 - r0, cs0 - c0:cs1 - c0] = a[rs0 - gr0:rs1 - gr0, cs0 - gc0:cs1 - gc0]
-    return img, c0 * PX, -r0 * PX        # imagen, x del borde oeste, y del borde norte
+    return img, c0 * PX, -r0 * PX        # image, x of the west edge, y of the north edge
 
 
 def poly_mask(poly, x_w, y_n, shape):
@@ -103,12 +103,12 @@ def poly_mask(poly, x_w, y_n, shape):
 
 
 def row_direction(poly):
-    """(dirección unitaria de las hileras, separación m, confianza) a partir de la ortofoto."""
+    """(unit direction of the rows, spacing m, confidence) from the orthophoto."""
     x0, y0 = poly.min(0); x1, y1 = poly.max(0)
     img, x_w, y_n = ortho(x0, y0, x1, y1)
     m = poly_mask(poly, x_w, y_n, img.shape) & np.isfinite(img)
     m = binary_erosion(m, iterations=6)
-    # eje largo de la parcela como alternativa
+    # long axis of the plot as a fallback
     c = poly - poly.mean(0)
     w, v = np.linalg.eigh(c.T @ c)
     axis = v[:, 1]
@@ -118,7 +118,7 @@ def row_direction(poly):
     n = int(2 ** np.ceil(np.log2(max(lum.shape) + 1)))
     n = max(n, 128)
     F = np.abs(np.fft.fftshift(np.fft.fft2(lum, (n, n)))) ** 2
-    f = np.fft.fftshift(np.fft.fftfreq(n, PX))           # ciclos por metro
+    f = np.fft.fftshift(np.fft.fftfreq(n, PX))           # cycles per metre
     FX, FY = np.meshgrid(f, f)
     R = np.hypot(FX, FY)
     ring = (R > 1 / 3.8) & (R < 1 / 1.9)
@@ -127,17 +127,17 @@ def row_direction(poly):
     vals = np.where(ring, F, 0)
     k = np.unravel_index(np.argmax(vals), vals.shape)
     conf = vals[k] / (F[ring].mean() + 1e-9)
-    kx, ky = FX[k], -FY[k]                               # fila hacia el sur -> norte positivo
+    kx, ky = FX[k], -FY[k]                               # row southwards -> north positive
     kn = np.hypot(kx, ky)
     if conf < 8:
         return axis, 2.7, float(conf)
-    d = np.array([-ky, kx]) / kn                         # hileras perpendiculares al vector de onda
+    d = np.array([-ky, kx]) / kn                         # rows perpendicular to the wave vector
     return d, float(np.clip(1 / kn, 2.2, 3.4)), float(conf)
 
 
-# ------------------------------------------------------------------------------ hileras
+# ------------------------------------------------------------------------------ rows
 def rows_for(poly, d, spacing, road_tree, road_hw, rng):
-    """Segmentos de hilera (polilíneas cada STEP m) dentro de la parcela y de la banda junto a la carretera."""
+    """Row segments (polylines every STEP m) inside the plot and the band next to the road."""
     x0, y0 = poly.min(0) - 2; x1, y1 = poly.max(0) + 2
     res = 0.5
     W = int((x1 - x0) / res) + 1; H = int((y1 - y0) / res) + 1
@@ -171,9 +171,9 @@ def rows_for(poly, d, spacing, road_tree, road_hw, rng):
     return out
 
 
-# ------------------------------------------------------------------------------ textura
+# ------------------------------------------------------------------------------ texture
 def tex_vines(seed=5):
-    """Dos franjas de 1024x256 (4,8 m x 1,25 m): tempranillo rojizo y uva blanca dorada, cordón en espaldera."""
+    """Two 1024x256 strips (4.8 m x 1.25 m): reddish tempranillo and golden white grape, trained cordon."""
     rng = np.random.default_rng(seed)
     w, h = 1024, 256
     out = np.zeros((2 * h, w, 4), np.float32)
@@ -187,7 +187,7 @@ def tex_vines(seed=5):
     for s, pal in enumerate(palettes):
         rgb = np.zeros((h, w, 3), np.float32); a = np.zeros((h, w), np.float32)
         cols = np.array([p[0] for p in pal]); wts = np.array([p[1] for p in pal]); wts /= wts.sum()
-        # tronco y cordón
+        # trunk and cordon
         for k in range(4):
             xc = 128 + 256 * k + rng.normal(0, 10)
             for y in range(150, h):
@@ -201,15 +201,15 @@ def tex_vines(seed=5):
                     xi = int(xc + side * x) % w
                     yi = int(150 - 6 * np.sin(x / 40) + rng.normal(0, 0.4))
                     rgb[yi - 3:yi + 3, xi] = (0.28, 0.22, 0.17); a[yi - 3:yi + 3, xi] = 1
-        # hojas: discos con borde oscuro, más densos alrededor del cordón
-        # densidad variable a lo largo de la hilera (cepas más o menos deshojadas) y copa redondeada
+        # leaves: discs with a dark edge, denser around the cordon
+        # density varying along the row (vines more or less stripped) and rounded canopy
         dens = 0.55 + 0.45 * np.sin(np.linspace(0, 2 * np.pi * 3, w, endpoint=False) + rng.uniform(0, 6)) ** 2
         for _ in range(2100):
             xc = rng.uniform(0, w)
             if rng.random() > dens[int(xc)]:
                 continue
             r = rng.uniform(6, 13)
-            top = 22 + 16 * np.cos((xc % 256) / 256 * 2 * np.pi) ** 2      # copa más alta sobre cada cepa
+            top = 22 + 16 * np.cos((xc % 256) / 256 * 2 * np.pi) ** 2      # canopy higher over each vine
             yc = np.clip(rng.normal(100, 34), top + r, 178)
             base = cols[rng.choice(len(cols), p=wts)] * (0.72 + 0.45 * rng.random())
             base = base.mean() + (base - base.mean()) * 0.85
@@ -218,24 +218,24 @@ def tex_vines(seed=5):
             xs = np.arange(x0i, x1i); xw = xs % w
             dy = (np.arange(y0i, y1i)[:, None] - yc); dx = (xs[None, :] - xc)
             dd = np.hypot(dx, dy * 1.1) / r
-            lobe = 1 + 0.18 * np.cos(5 * np.arctan2(dy, dx))       # silueta lobulada de hoja de vid
+            lobe = 1 + 0.18 * np.cos(5 * np.arctan2(dy, dx))       # lobed vine-leaf silhouette
             m = dd < lobe * 0.95
             shade = np.clip(light * (1.05 - 0.35 * dd), 0, 1.3)[..., None] * base
             sub = rgb[y0i:y1i][:, xw]; suba = a[y0i:y1i][:, xw]
             sub[m] = shade[m]; suba[m] = 1
             rgb[y0i:y1i, xw] = sub; a[y0i:y1i, xw] = suba
-        # sangrado de color bajo la parte transparente
+        # colour bleeding under the transparent part
         mean = (rgb * a[..., None]).sum((0, 1)) / max(a.sum(), 1)
         rgb = np.where(a[..., None] > 0, rgb, mean)
         out[s * h:(s + 1) * h, :, :3] = np.clip(rgb, 0, 1); out[s * h:(s + 1) * h, :, 3] = a
     return (out * 255).astype(np.uint8)
 
 
-# ------------------------------------------------------------------------------ detección en la ortofoto
-WN, CSTP = 64, 16          # ventana FFT (px, 31 m) y paso de celda (px, 7,8 m)
-NCELL = 2048 // CSTP       # celdas por bloque de 1 km
-SC_MIN, FR_MIN = 40.0, 0.45   # pico/media en el anillo de 1,6-3,8 m y fracción de energía en ese anillo
-ANG_TOL = np.radians(12)   # celdas vecinas de la misma parcela: orientación parecida
+# ------------------------------------------------------------------------------ detection in the orthophoto
+WN, CSTP = 64, 16          # FFT window (px, 31 m) and cell step (px, 7.8 m)
+NCELL = 2048 // CSTP       # cells per 1 km block
+SC_MIN, FR_MIN = 40.0, 0.45   # peak/mean in the 1.6-3.8 m ring and fraction of energy in that ring
+ANG_TOL = np.radians(12)   # neighbouring cells of the same plot: similar orientation
 
 
 def _block_padded(bx, by, pad=32):
@@ -250,7 +250,7 @@ def _block_padded(bx, by, pad=32):
             nb = _load_blk(bx + dx, by + dy)
             if nb is None:
                 continue
-            # filas: by+1 está al norte (arriba)
+            # rows: by+1 is to the north (above)
             rs = slice(0, pad) if dy == 1 else slice(pad + 2048, 2 * pad + 2048) if dy == -1 else slice(pad, pad + 2048)
             cs = slice(0, pad) if dx == -1 else slice(pad + 2048, 2 * pad + 2048) if dx == 1 else slice(pad, pad + 2048)
             nr = slice(2048 - pad, 2048) if dy == 1 else slice(0, pad) if dy == -1 else slice(0, 2048)
@@ -268,10 +268,10 @@ def _load_blk(bx, by):
 
 
 def detect_block(args):
-    """Celdas de 7,8 m del bloque: (es viñedo, ángulo del vector de onda mod pi) solo donde `want`."""
+    """7.8 m cells of the block: (is vineyard, angle of the wave vector mod pi) only where `want`."""
     bx, by, want = args
     from numpy.lib.stride_tricks import sliding_window_view
-    _BLK.clear()                                  # cada proceso solo guarda los bloques del trabajo actual
+    _BLK.clear()                                  # each process only keeps the blocks of the current job
     a = _block_padded(bx, by)
     vine = np.zeros((NCELL, NCELL), bool); ang = np.zeros((NCELL, NCELL), np.float32)
     if a is None or not want.any():
@@ -283,7 +283,7 @@ def detect_block(args):
     R = np.hypot(FX, FY)
     ring = (R > PX / 3.8) & (R < PX / 1.6)
     outer = R > 0.02
-    angs = np.arctan2(-FY[ring], FX[ring]) % np.pi          # fila hacia el sur -> norte positivo
+    angs = np.arctan2(-FY[ring], FX[ring]) % np.pi          # row southwards -> north positive
     idx = np.argwhere(want)
     for c0 in range(0, len(idx), 1000):
         ii = idx[c0:c0 + 1000]
@@ -300,11 +300,11 @@ def detect_block(args):
 
 
 def detect(road, hw, dem):
-    """Rejilla global de celdas (filas desde el norte de la ventana, columnas desde el oeste)."""
+    """Global grid of cells (rows from the north of the window, columns from the west)."""
     from concurrent.futures import ProcessPoolExecutor
     V = np.zeros((NBY * NCELL, NBX * NCELL), bool); A = np.zeros((NBY * NCELL, NBX * NCELL), np.float32)
     jobs = []
-    cs = (np.arange(NCELL) * CSTP + 8) * PX               # centro de celda (m) dentro del bloque
+    cs = (np.arange(NCELL) * CSTP + 8) * PX               # cell centre (m) inside the block
     for by in range(NBY):
         for bx in range(NBX):
             X = bx * 1000 + cs[None, :] * np.ones((NCELL, 1)); Y = by * 1000 + 1000 - cs[:, None] * np.ones((1, NCELL))
@@ -322,7 +322,7 @@ def detect(road, hw, dem):
 
 
 def fields(V, A, min_cells=6):
-    """Parcelas: componentes conexas de celdas de viñedo con orientación parecida."""
+    """Plots: connected components of vineyard cells with similar orientation."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     ny, nx = V.shape
@@ -351,11 +351,11 @@ def fields(V, A, min_cells=6):
     return out
 
 
-SUB = 8                    # subparcela de ajuste: 8 x 8 celdas (~62 m); las hileras curvan y las parcelas vecinas giran
+SUB = 8                    # fitting sub-plot: 8 x 8 cells (~62 m); rows bend and neighbouring plots turn
 
 
 def _fit(img, inside, n_min=256):
-    """Pico del espectro dentro de la máscara: (u, v) en ciclos/píxel refinados y fase de las cepas, o None."""
+    """Spectrum peak inside the mask: (u, v) in refined cycles/pixel and phase of the vines, or None."""
     if inside.sum() < 1200:
         return None
     lum = np.where(inside, img - img[inside].mean(), 0.0)
@@ -382,10 +382,10 @@ def _fit(img, inside, n_min=256):
 
 
 def _lines(region, fit, x_w, y_n, road, hw):
-    """Hileras (cepas oscuras: 2*pi*(u c + v r) + phi = pi) dentro de `region` (máscara en píxeles del recorte)."""
+    """Rows (dark vines: 2*pi*(u c + v r) + phi = pi) inside `region` (mask in pixels of the crop)."""
     u, v, phi = fit
     hpx, wpx = region.shape
-    kx, ky = u / PX, -v / PX                       # x = x_w + (c+0,5)PX ; y = y_n - (r+0,5)PX
+    kx, ky = u / PX, -v / PX                       # x = x_w + (c+0.5)PX ; y = y_n - (r+0.5)PX
     kn = np.hypot(kx, ky)
     if not (2.0 <= 1 / kn <= 3.9):
         return []
@@ -413,19 +413,19 @@ def _lines(region, fit, x_w, y_n, road, hw):
         for r in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):
             if len(r) >= 2:
                 seg = Pp[r]
-                # alargar medio paso en cada extremo para que las subparcelas vecinas empalmen
+                # extend half a step at each end so neighbouring sub-plots join up
                 seg = np.vstack([seg[0] - d * STEP / 2, seg, seg[-1] + d * STEP / 2])
                 out.append(seg)
     return out
 
 
 def field_rows(cells, road, hw, tracks, rng):
-    """Hileras de una parcela detectada: máscara suavizada (0,49 m/px) y, por subparcelas de ~62 m, FFT para
-    dirección, separación y fase (las cepas 3D caen sobre las hileras oscuras de la foto)."""
+    """Rows of a detected plot: smoothed mask (0.49 m/px) and, by sub-plots of ~62 m, FFT for
+    direction, spacing and phase (the 3D vines fall on the dark rows of the photo)."""
     from scipy.ndimage import gaussian_filter
     r0, c0 = cells.min(0); r1, c1 = cells.max(0) + 1
-    m = 2                                                    # margen en celdas
-    pr0, pc0 = (r0 - m) * CSTP, (c0 - m) * CSTP              # píxel global (fila desde el norte de la ventana)
+    m = 2                                                    # margin in cells
+    pr0, pc0 = (r0 - m) * CSTP, (c0 - m) * CSTP              # global pixel (row from the north of the window)
     hpx, wpx = (r1 - r0 + 2 * m) * CSTP, (c1 - c0 + 2 * m) * CSTP
     x_w = pc0 * PX; y_n = NBY * 1000 - pr0 * PX
     img, _, _ = ortho(x_w, y_n - hpx * PX, x_w + wpx * PX, y_n)
@@ -435,7 +435,7 @@ def field_rows(cells, road, hw, tracks, rng):
     cm = np.zeros((r1 - r0 + 2 * m, c1 - c0 + 2 * m), np.float32)
     cm[cells[:, 0] - r0 + m, cells[:, 1] - c0 + m] = 1
     fine = gaussian_filter(np.kron(cm, np.ones((CSTP, CSTP), np.float32)), 5) > 0.5
-    if tracks:                                               # caminos de OSM fuera (5 m)
+    if tracks:                                               # OSM tracks out (5 m)
         im = Image.new("L", (wpx, hpx), 0); dr = ImageDraw.Draw(im)
         for t in tracks:
             if t[:, 0].max() < x_w or t[:, 0].min() > x_w + wpx * PX or t[:, 1].max() < y_n - hpx * PX or t[:, 1].min() > y_n:
@@ -455,7 +455,7 @@ def field_rows(cells, road, hw, tracks, rng):
             region = np.zeros_like(inside); region[a:a + S, b:b + S] = inside[a:a + S, b:b + S]
             if region.sum() < 100:
                 continue
-            # ajuste con un poco de contexto (subparcela + 16 px) dentro de la misma parcela
+            # fit with a bit of context (sub-plot + 16 px) inside the same plot
             ctx = np.zeros_like(inside); ctx[max(a - 16, 0):a + S + 16, max(b - 16, 0):b + S + 16] = 1
             fit = _fit(img, inside & ctx) or whole
             if fit is None:
@@ -474,7 +474,7 @@ def osm_lines(kinds=("track", "service", "unclassified", "residential", "living_
     return out
 
 
-# ------------------------------------------------------------------------------ principal
+# ------------------------------------------------------------------------------ main
 def build():
     OUT.mkdir(parents=True, exist_ok=True)
     pts = np.vstack([np.array(s["pts"]) for s in NET["strokes"]])
@@ -483,10 +483,10 @@ def build():
     rng = np.random.default_rng(21)
     polys = parcels()
     tracks = osm_lines()
-    print(f"parcelas de viñedo en OSM: {len(polys)}; caminos OSM: {len(tracks)}")
+    print(f"vineyard plots in OSM: {len(polys)}; OSM tracks: {len(tracks)}")
     V, A = detect(road, hw, load_dem())
     flds = fields(V, A)
-    print(f"celdas de viñedo detectadas en la ortofoto: {V.sum()} ({V.sum() * (CSTP * PX) ** 2 / 1e4:.0f} ha); parcelas: {len(flds)}")
+    print(f"vineyard cells detected in the orthophoto: {V.sum()} ({V.sum() * (CSTP * PX) ** 2 / 1e4:.0f} ha); plots: {len(flds)}")
 
     rows, info = [], []
     for cells in flds:
@@ -494,7 +494,7 @@ def build():
         for seg in field_rows(cells, road, hw, tracks, rng):
             rows.append(seg); info.append((variant, rng.random()))
     n_det = len(rows)
-    # parcelas OSM sin hileras visibles en la foto (cepas jóvenes, en vaso...): eje largo de la parcela
+    # OSM plots without rows visible in the photo (young vines, bush-trained...): long axis of the plot
     def covered(p):
         c = ((p[:, 0]) / (CSTP * PX)).astype(int); r = ((NBY * 1000 - p[:, 1]) / (CSTP * PX)).astype(int)
         ok = (c >= 0) & (c < V.shape[1]) & (r >= 0) & (r < V.shape[0])
@@ -509,13 +509,13 @@ def build():
         for seg in rows_for(p, d, spacing, road, hw, rng):
             rows.append(seg); info.append((variant, rng.random()))
     if not rows:
-        raise SystemExit("sin hileras")
+        raise SystemExit("no rows")
     lens = np.array([len(r) for r in rows])
     total = sum(np.linalg.norm(np.diff(r, axis=0), axis=1).sum() for r in rows)
-    print(f"hileras: {len(rows)} ({n_det} de la ortofoto), {total / 1000:.1f} km de cepas")
+    print(f"rows: {len(rows)} ({n_det} from the orthophoto), {total / 1000:.1f} km of vines")
     np.savez_compressed(OUT / "rows.npz", pts=np.vstack(rows), lens=lens, info=np.array(info))
 
-    # máscara de viñedo a 2 m (detección + OSM) para quitar árboles mal detectados en las hileras
+    # 2 m vineyard mask (detection + OSM) to remove trees wrongly detected in the rows
     mres = 2.0; mx0, my1 = -1000.0, WIN["h"] + 1000.0
     mnx, mny = int((WIN["w"] + 2000) / mres), int((WIN["h"] + 2000) / mres)
     mim = Image.new("L", (mnx, mny), 0); dr = ImageDraw.Draw(mim)
@@ -548,11 +548,11 @@ def preview(rows, polys):
     for r in rows:
         ax.plot(r[:, 0], r[:, 1], color="#8a1c10", lw=0.25)
     ax.set_xlim(0, WIN["w"]); ax.set_ylim(0, WIN["h"]); ax.set_aspect("equal")
-    ax.set_title("Viñedo 3D (hileras) sobre parcelas OSM")
+    ax.set_title("3D vineyard (rows) over OSM plots")
     fig.savefig(_M.OUT / "vines_map.png", bbox_inches="tight"); plt.close(fig)
 
 
-# ------------------------------------------------------------------------------ para build_track
+# ------------------------------------------------------------------------------ for build_track
 def in_vineyard():
     f = OUT / "mask.npz"
     if not f.exists():
@@ -569,8 +569,8 @@ def in_vineyard():
 
 
 def vine_groups(L, zfun):
-    """(nombre, pos, uv, tris, normales) por tesela de 250 m. Cada cepa: dos cintas verticales paralelas,
-    doble cara con vértices propios, normales inclinadas hacia arriba (luz de follaje)."""
+    """(name, pos, uv, tris, normals) per 250 m tile. Each vine: two parallel vertical ribbons,
+    double-sided with their own vertices, normals tilted upwards (foliage lighting)."""
     z_ = np.load(OUT / "rows.npz")
     pts, lens, info = z_["pts"], z_["lens"], z_["info"]
     starts = np.r_[0, np.cumsum(lens)[:-1]]
@@ -619,9 +619,9 @@ def _row_mesh(r, variant, phase, L, zfun):
         pos = pos.reshape(-1, 3); uv = uv.reshape(-1, 2)
         for face in (1, -1):
             tri = base_tris if face == 1 else base_tris[:, [0, 2, 1]]
-            # normal coherente con el sentido de giro (cara frontal = cross(b-a, c-a)), inclinada hacia arriba
+            # normal consistent with the winding (front face = cross(b-a, c-a)), tilted upwards
             g = np.cross(pos[tri[0, 1]] - pos[tri[0, 0]], pos[tri[0, 2]] - pos[tri[0, 0]])
-            lk = np.repeat(np.column_stack([left[:, 0], -left[:, 1]]), 2, axis=0)   # 'left' en X/Z del KN5
+            lk = np.repeat(np.column_stack([left[:, 0], -left[:, 1]]), 2, axis=0)   # 'left' in KN5 X/Z
             sgn = 1.0 if g[0] * lk[0, 0] + g[2] * lk[0, 1] >= 0 else -1.0
             nrm = np.column_stack([lk[:, 0] * sgn * 0.55, np.full(len(lk), 0.8), lk[:, 1] * sgn * 0.55])
             nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)

@@ -1,9 +1,9 @@
-"""Marcas viales: línea central según visibilidad real, marcas de cruce, flechas de retorno y captafaros.
+"""Road markings: centre line by real visibility, junction markings, return arrows and cat's eyes.
 
-Qué vías tienen líneas lo dice la ortofoto PNOA a resolución completa (revisada a ojo cada ~1 km, recortes en
-maps/<id>/data/pnoa_hires). Dónde la central es continua lo calcula la visibilidad: línea de vista entre dos coches
-(1,1 m) bloqueada por el terreno real (desmontes) y por los árboles fuera de la calzada.
-Todas las marcas son mallas sobre los vértices exactos de la calzada (build_track.road_grid), elevadas 5 mm.
+Which roads have lines is said by the orthophoto at full resolution (checked by eye every ~1 km). Where the centre
+line is solid is computed from visibility: line of sight between two cars (1.1 m) blocked by the real terrain (cuts)
+and by the trees outside the carriageway.
+All markings are meshes on the exact vertices of the carriageway (build_track.road_grid), raised 5 mm.
 """
 from __future__ import annotations
 
@@ -16,17 +16,17 @@ import surface
 
 import mapcfg as _M
 
-# por vía, según la ortofoto (maps/<id>/config.py): (líneas de borde, línea central); bordes por tramos (s en m);
-# línea central por tramos (pares de puntos UTM)
+# per road, from the orthophoto (maps/<id>/config.py): (edge lines, centre line); edges by stretches (s in m);
+# centre line by stretches (pairs of UTM points)
 MARKINGS = _M.C.MARKINGS
 EDGE_RANGES = getattr(_M.C, "EDGE_RANGES", {})
 CENTER_RANGES = getattr(_M.C, "CENTER_RANGES", {})
-# visibilidad de adelantamiento exigida (m), calibrada contra la ortofoto: con estos valores la nacional sale con
-# ~50 % de continua y comarcales y locales casi todo discontinua, como están pintadas
+# required overtaking sight distance (m), calibrated against the orthophoto: with these values the national road gets
+# ~50 % of solid line and regional and local roads almost all dashed, as they are painted
 REQ = {"primary": 250.0, "secondary": 120.0, "tertiary": 100.0}
-WARN = {"primary": 75.0, "secondary": 60.0, "tertiary": 50.0}      # línea de aviso antes de la continua
+WARN = {"primary": 75.0, "secondary": 60.0, "tertiary": 50.0}      # warning line before the solid one
 EYE = 1.1
-PERIOD = 25.0                 # m de vía que cubre la textura de la línea central (12,5 y 5 caben)
+PERIOD = 25.0                 # m of road covered by the centre line texture (12.5 and 5 fit)
 LIFT = 0.005
 STEP = 2.0
 DASH, WARN_T, CONT = 0, 1, 2
@@ -34,12 +34,12 @@ FONT = _M.FONT
 
 
 def edges(st):
-    """¿Tiene la vía líneas de borde en algún tramo?"""
+    """Does the road have edge lines on some stretch?"""
     return MARKINGS.get(st.ref, (True, True))[0] or st.ref in EDGE_RANGES
 
 
 def edges_at(st, s):
-    """Líneas de borde en la posición s (m a lo largo del trazo)."""
+    """Edge lines at position s (m along the stroke)."""
     s = np.asarray(s, float)
     if st.ref in EDGE_RANGES:
         out = np.zeros(s.shape, bool)
@@ -54,7 +54,7 @@ def center(st):
 
 
 def center_at(st, s):
-    """Línea central en la posición s (m a lo largo del trazo)."""
+    """Centre line at position s (m along the stroke)."""
     s = np.asarray(s, float)
     if st.ref not in CENTER_RANGES:
         return np.full(s.shape, center(st))
@@ -66,7 +66,7 @@ def center_at(st, s):
     return out
 
 
-# ------------------------------------------------------------------------------ visibilidad
+# ------------------------------------------------------------------------------ visibility
 def load_trees(root=None):
     z = np.load(_M.BUILD / "trees" / "instances.npz", allow_pickle=True)
     big = z["h"] > 2.5
@@ -75,7 +75,7 @@ def load_trees(root=None):
 
 
 def no_passing(st, tz, trees):
-    """{+1: bool[n], -1: bool[n]}: prohibido adelantar (visibilidad < REQ) para cada sentido de marcha."""
+    """{+1: bool[n], -1: bool[n]}: no overtaking (visibility < REQ) for each direction of travel."""
     kd, tops = trees if trees is not None else (None, None)
     n = len(st.xy); idx = np.arange(0, n, 4)
     req = REQ[st.cls]; ds = np.arange(25.0, req + 1, 25.0)
@@ -94,7 +94,7 @@ def no_passing(st, tz, trees):
             Z = ze[:, None] * (1 - ts[None, :]) + zt[:, None] * ts[None, :]
             ter = tz(P[..., 0], P[..., 1])
             blk = np.nan_to_num(ter, nan=-1e9) > Z
-            if kd is not None:                          # árboles: la calibración con la ortofoto sale mejor sin ellos
+            if kd is not None:                          # trees: the calibration with the orthophoto comes out better without them
                 flat = P.reshape(-1, 2)
                 dd, ii = kd.query(flat, distance_upper_bound=2.0)
                 hit = np.isfinite(dd)
@@ -117,8 +117,8 @@ def _runs(mask):
 
 
 def line_types(st, forbid, node_pts):
-    """Tipo de línea por fila y sentido (DASH/WARN_T/CONT), con reglas de marcado: huecos cortos cerrados,
-    continua junto a los cruces y aviso antes de cada continua."""
+    """Line type per row and direction (DASH/WARN_T/CONT), with marking rules: short gaps closed, solid line next
+    to junctions and a warning line before each solid one."""
     n = len(st.xy)
     near_j = np.zeros(n, bool)
     for p in node_pts:
@@ -128,14 +128,14 @@ def line_types(st, forbid, node_pts):
     types = {}
     for dr in (1, -1):
         f = forbid[dr] | near_j
-        # cerrar tramos permitidos de menos de 60 m entre dos prohibidos
+        # close allowed stretches of less than 60 m between two forbidden ones
         for a, b in _runs(~f):
             if a > 0 and b < n - 1 and (b - a + 1) * STEP < 60:
                 f[a:b + 1] = True
         t = np.where(f, CONT, DASH)
         w = int(WARN[st.cls] / STEP)
         for a, b in _runs(f):
-            start = a if dr == 1 else b                     # donde empieza la continua según la marcha
+            start = a if dr == 1 else b                     # where the solid line starts for the direction of travel
             if dr == 1:
                 lo, hi = max(0, start - w), start
             else:
@@ -147,17 +147,17 @@ def line_types(st, forbid, node_pts):
     return types
 
 
-# ------------------------------------------------------------------------------ texturas
+# ------------------------------------------------------------------------------ textures
 def _paint_noise(shape, rng, scale=6):
     return np.clip(0.8 + 0.35 * gaussian_filter(rng.standard_normal(shape), scale), 0.35, 1)
 
 
 def center_atlas(rng):
-    """Textura 1024x1024: 9 columnas de 64 px (combinación de tipo de línea para cada sentido), 25 m de vía."""
+    """1024x1024 texture: 9 columns of 64 px (combination of line type for each direction), 25 m of road."""
     H, Wc = 1024, 64
     img = np.zeros((H, 1024, 4), np.float32)
     s = (np.arange(H) + 0.5) / H * PERIOD
-    o = (np.arange(Wc) - 2 + 0.5) / (Wc - 4) * 0.30 - 0.15        # 2 px de margen a cada lado
+    o = (np.arange(Wc) - 2 + 0.5) / (Wc - 4) * 0.30 - 0.15        # 2 px of margin on each side
     def on(t):
         return {DASH: (s % 12.5) < 3.5, WARN_T: (s % 5.0) < 3.5, CONT: np.ones_like(s, bool)}[t]
     for ta in (DASH, WARN_T, CONT):
@@ -177,14 +177,14 @@ def center_atlas(rng):
 
 
 def marks_atlas(rng):
-    """Atlas 1024x1024 de marcas sueltas, dibujadas 'de pie' (conductor abajo mirando hacia arriba).
-    Celdas: stop (3 x 7,5 m), ceda (3 x 7,5 m), flecha de retorno (1,5 x 5 m)."""
+    """1024x1024 atlas of single markings, drawn 'standing up' (driver at the bottom looking up).
+    Cells: stop (3 x 7.5 m), give way (3 x 7.5 m), return arrow (1.5 x 5 m)."""
     A = Image.new("RGBA", (1024, 1024), (204, 204, 204, 0))
     d = ImageDraw.Draw(A)
     cells = {}
     W_ = (255, 255, 255, 255)
-    # STOP: línea de detención de 0,4 m arriba y letras alargadas
-    x0, y0, w, h = 0, 0, 256, 640                    # 3 m x 7,5 m -> 85 px/m
+    # STOP: 0.4 m stop line at the top and elongated letters
+    x0, y0, w, h = 0, 0, 256, 640                    # 3 m x 7.5 m -> 85 px/m
     pm = h / 7.5
     d.rectangle([x0 + 6, y0 + int(0.3 * pm), x0 + w - 6, y0 + int(0.7 * pm)], fill=W_)
     txt = Image.new("L", (300, 90), 0)
@@ -192,15 +192,15 @@ def marks_atlas(rng):
     txt = txt.crop(txt.getbbox()).resize((int(w * 0.8), int(2.6 * pm)))
     A.paste(Image.new("RGBA", txt.size, W_), (x0 + int(w * 0.1), y0 + int(2.0 * pm)), txt)
     cells["stop"] = (x0, y0, w, h)
-    # CEDA: línea discontinua transversal y triángulo invertido (vértice hacia el conductor)
+    # GIVE WAY: transverse dashed line and inverted triangle (vertex towards the driver)
     x0 = 264
     for k in range(6):
         xa = x0 + 6 + k * 44
         d.rectangle([xa, y0 + int(0.3 * pm), xa + 28, y0 + int(0.7 * pm)], fill=W_)
     d.polygon([(x0 + 40, y0 + int(1.6 * pm)), (x0 + w - 40, y0 + int(1.6 * pm)), (x0 + w // 2, y0 + int(5.2 * pm))], fill=W_)
     cells["yield"] = (x0, y0, w, h)
-    # flecha de retorno: tallo recto que se curva hacia la derecha
-    x0, y0, w, h = 528, 0, 128, 426                  # 1,5 m x 5 m
+    # return arrow: straight stem that curves to the right
+    x0, y0, w, h = 528, 0, 128, 426                  # 1.5 m x 5 m
     pts = [(x0 + 40 + 50 * (1 - np.cos(t * np.pi / 2)), y0 + h - 10 - (h - 120) * np.sin(t * np.pi / 2))
            for t in np.linspace(0, 1, 20)]
     d.line(pts, fill=W_, width=14)
@@ -213,13 +213,13 @@ def marks_atlas(rng):
     return img, cells
 
 
-# ------------------------------------------------------------------------------ mallas
+# ------------------------------------------------------------------------------ meshes
 def _col(offs, o):
     return int(np.argmin(np.abs(offs - o)))
 
 
 def center_meshes(st, grids, types, col_index):
-    """Franjas de la línea central (±0,15 m) por tramos de combinación constante; nada en filas de cruce."""
+    """Centre line strips (±0.15 m) by stretches of constant combination; nothing on junction rows."""
     out = []
     if not center(st):
         return out
@@ -237,8 +237,8 @@ def center_meshes(st, grids, types, col_index):
                 continue
             o = offs[cols]
             u = (c * 64 + 2 + (o + 0.15) / 0.30 * 60) / 1024
-            for a2 in range(a, b, 150):                    # piezas de <= 150 m (AC descarta mallas largas)
-                b2 = min(a2 + 151, b + 1, len(sf))         # compartiendo la fila frontera
+            for a2 in range(a, b, 150):                    # pieces of <= 150 m (AC discards long meshes)
+                b2 = min(a2 + 151, b + 1, len(sf))         # sharing the boundary row
                 Q = P[a2:b2][:, cols].copy(); Q[..., 1] += LIFT
                 v = sf[a2:b2] / PERIOD
                 UV = np.zeros(Q.shape[:2] + (2,)); UV[..., 0] = u[None, :]; UV[..., 1] = v[:, None]
@@ -248,8 +248,8 @@ def center_meshes(st, grids, types, col_index):
 
 
 def rect_world(grid, S0, Ls, O0, Lo, cell, dr, atlas_px=1024):
-    """Marca 'de pie' sobre la rejilla de la calzada dentro de [S0, S0+Ls] x [O0, O0+Lo] para un conductor que
-    circula en sentido dr. UV: celda (x, y, w, h) del atlas."""
+    """Marking 'standing up' on the carriageway grid inside [S0, S0+Ls] x [O0, O0+Lo] for a driver travelling in
+    direction dr. UV: cell (x, y, w, h) of the atlas."""
     sf, offs, P, fade = grid
     ri = np.flatnonzero((sf >= S0 - 1e-6) & (sf <= S0 + Ls + 1e-6))
     ci = np.flatnonzero((offs >= O0 - 1e-6) & (offs <= O0 + Lo + 1e-6))
@@ -269,10 +269,10 @@ def rect_world(grid, S0, Ls, O0, Lo, cell, dr, atlas_px=1024):
 
 
 def junction_marks(st, grids, strokes, find_main, cells):
-    """STOP o ceda el paso pintados en la llegada de cada vía secundaria a un cruce."""
+    """STOP or give way painted where each secondary road arrives at a junction."""
     out = []
     kidx = np.flatnonzero(st.keep)
-    if not len(kidx) or getattr(st, "ring", False):     # arco de rotonda: tiene preferencia, sin ceda
+    if not len(kidx) or getattr(st, "ring", False):     # roundabout arc: it has priority, no give way
         return out
     for kk, nd in enumerate(st.ends):
         if not isinstance(nd, int):
@@ -283,7 +283,7 @@ def junction_marks(st, grids, strokes, find_main, cells):
             continue
         dr = 1 if kk == 1 else -1
         s_end = st.s[kidx[-1]] if dr == 1 else st.s[kidx[0]]
-        if kk in getattr(st, "exit_s", {}):              # donde sale entera de la principal (entrada oblicua)
+        if kk in getattr(st, "exit_s", {}):              # where it fully leaves the main road (oblique entry)
             s_end = min(s_end, st.exit_s[kk]) if dr == 1 else max(s_end, st.exit_s[kk])
         key = "stop" if (main.cls == "primary" or st.cls == "tertiary") else "yield"
         S0 = s_end - 7.8 if dr == 1 else s_end + 0.3
@@ -298,7 +298,7 @@ def junction_marks(st, grids, strokes, find_main, cells):
 
 
 def return_arrows(st, grids, types, cells):
-    """Flecha de retorno en el carril contrario ~40 m antes de cada línea continua (nacional y comarcales)."""
+    """Return arrow in the opposite lane ~40 m before each solid line (national and regional roads)."""
     out = []
     if not center(st) or st.cls == "tertiary":
         return out
@@ -308,7 +308,7 @@ def return_arrows(st, grids, types, cells):
             start = a if dr == 1 else b
             s_arr = st.s[start] - dr * 40.0
             S0 = s_arr - 5.0 if dr == 1 else s_arr
-            lane_c = dr * st.hw / 2                     # carril de adelantamiento de ese sentido
+            lane_c = dr * st.hw / 2                     # overtaking lane of that direction
             for g in grids:
                 if g[0][0] <= S0 and S0 + 5.0 <= g[0][-1]:
                     r = rect_world(g, S0, 5.0, lane_c - 0.75, 1.5, cells["arrow"], dr)
@@ -319,7 +319,7 @@ def return_arrows(st, grids, types, cells):
 
 
 def studs(st, grids, L, edge_line):
-    """Captafaros en las líneas de borde: cada 12,5 m en curva (R < 300 m), cada 25 m en recta."""
+    """Cat's eyes on the edge lines: every 12.5 m in bends (R < 300 m), every 25 m on straights."""
     out = []
     if not edges(st):
         return out

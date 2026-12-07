@@ -1,15 +1,16 @@
-"""Agua en tierra: lagos y embalses (natural=water de OSM), ríos y torrentes (waterway=river / stream) y presas.
+"""Inland water: lakes and reservoirs (OSM natural=water), rivers and streams (waterway=river / stream) and dams.
 
-- Lago: lámina plana a la cota del agua (mediana del MDT dentro del contorno: el MDT trae la superficie del agua) que
-  sigue el contorno de OSM (1 m por fuera), terreno hundido bajo ella (más hondo hacia el centro) y la franja de orilla
-  de fuera un poco por encima del agua, para que la orilla del terreno tape el borde de la lámina. Las teselas de terreno
-  de los lagos van a 5 m como mucho (build_terrain) y no hay árboles dentro (drop).
-- Río / torrente: cinta de agua por el cauce a una cota que siempre baja aguas abajo, con el terreno hundido debajo
-  y en los lados; nada junto a las calzadas (ahí el agua pasa por un caño o bajo un puente, sin cortar el terraplén).
-- Presa (waterway=dam): coronación con pretiles y paramento de aguas abajo hasta el terreno.
+- Lake: flat sheet at water level (median of the DEM inside the outline: the DEM has the water surface) that follows
+  the OSM outline (1 m outside), terrain sunk under it (deeper towards the centre) and the outer shore strip a bit
+  above the water, so that the terrain shore hides the edge of the sheet. Terrain tiles of lakes are at most 5 m
+  (build_terrain) and there are no trees inside (drop).
+- River / stream: water ribbon along the bed at a height that always goes down downstream, with the terrain sunk under
+  it and at the sides; nothing next to the carriageways (there the water goes through a culvert or under a bridge,
+  without cutting the embankment).
+- Dam (waterway=dam): crest with parapets and downstream face down to the terrain.
 
-Datos: data/osm/osm.json (lagos y ríos) y data/osm/dams.json (presas, ríos y torrentes; se descarga si falta).
-Config (opcional): WATER = dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500) o WATER = None.
+Data: data/osm/osm.json (lakes and rivers) and data/osm/dams.json (dams, rivers and streams; downloaded if missing).
+Config (optional): WATER = dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500) or WATER = None.
 """
 from __future__ import annotations
 
@@ -25,11 +26,11 @@ import mapcfg as M
 _W = getattr(M.C, "WATER", {})
 ON = _W is not None
 _W = _W or {}
-MIN_LAKE = float(_W.get("min_lake", 1500.0))        # m² mínimos de un lago
-STREAM_REACH = float(_W.get("stream_reach", 400.0))  # torrentes solo a menos de esto de una vía
+MIN_LAKE = float(_W.get("min_lake", 1500.0))        # minimum m² of a lake
+STREAM_REACH = float(_W.get("stream_reach", 400.0))  # streams only closer than this to a road
 WIDTH = {"river": 7.0, "stream": 2.5}
-DEPTH = {"river": 0.9, "stream": 0.4}                # m de cauce bajo la lámina
-ROAD_GAP = 7.0                                       # m libres de agua y de cauce a cada lado de una calzada
+DEPTH = {"river": 0.9, "stream": 0.4}                # m of bed under the sheet
+ROAD_GAP = 7.0                                       # m free of water and bed on each side of a carriageway
 X0, Y0 = float(M.WIN["x0"]), float(M.WIN["y0"])
 DAMS = M.DATA / "osm" / "dams.json"
 
@@ -43,15 +44,15 @@ def _ways(d):
 
 
 def _terrain_ext(margin=30.0):
-    """Caja (local) que cubre el terreno de la pista (el MDT del mapa), menos un margen: el agua no puede salir de ella
-    (fuera, el MDT repite su borde: cotas falsas y láminas flotando sobre el horizonte)."""
+    """Box (local) that covers the terrain of the track (the map's DEM), minus a margin: the water cannot leave it
+    (outside, the DEM repeats its edge: false heights and sheets floating over the horizon)."""
     m = json.loads(M.DEM_META.read_text(encoding="utf-8")); r2 = m["res"] / 2
     x0, y0 = m["x0"] - X0 - r2, m["y0"] - Y0 - r2
     return (x0 + margin, y0 + margin, x0 + (m["shape"][1] - 1) * m["res"] + 2 * r2 - margin,
             y0 + (m["shape"][0] - 1) * m["res"] + 2 * r2 - margin)
 
 
-LAKE_FLAT = 10.0       # m: un lago tiene la superficie plana en el MDT; más diferencia (p5–p95) no es un lago
+LAKE_FLAT = 10.0       # m: a lake has a flat surface in the DEM; a bigger difference (p5–p95) is not a lake
 
 
 def _inside(P, ext):
@@ -92,7 +93,7 @@ class Water:
                         and _inside(g, self.ext).all()):
                     self.dams.append((g, t))
 
-    # --------------------------------------------------------------------------------------------- lagos
+    # --------------------------------------------------------------------------------------------- lakes
     def _lake(self, g, t):
         if not _W.get("lakes", True):
             return
@@ -106,12 +107,12 @@ class Water:
             return
         name = t.get("name", "") or "?"
         if not _inside(g, self.ext).all():
-            self.skipped.append(f"{name} (sale del terreno)"); return
+            self.skipped.append(f"{name} (leaves the terrain)"); return
         zin = self.sample(P[inn, 0], P[inn, 1])
         if np.percentile(zin, 95) - np.percentile(zin, 5) > LAKE_FLAT:
-            self.skipped.append(f"{name} (no es plano)"); return
+            self.skipped.append(f"{name} (not flat)"); return
         level = float(np.median(zin))
-        # contorno cada 1 m (distancias a la orilla) y sentido (para desplazarlo hacia fuera)
+        # outline every 1 m (distances to the shore) and direction (to move it outwards)
         seg = np.linalg.norm(np.diff(g, axis=0), axis=1)
         sc = np.r_[0, np.cumsum(seg)]
         u = np.arange(0, sc[-1], 1.0)
@@ -121,15 +122,15 @@ class Water:
                                ccw=ccw, lo=g.min(0), hi=g.max(0)))
 
     def shore(self):
-        """cKDTree de las orillas de los lagos (un punto por metro) o None: build_terrain malla fino solo las teselas
-        que tocan la orilla (no toda la caja del lago: un embalse largo en diagonal eran miles de teselas a 5 m)."""
+        """cKDTree of the lake shores (one point per metre) or None: build_terrain meshes finely only the tiles that
+        touch the shore (not the whole box of the lake: a long diagonal reservoir meant thousands of 5 m tiles)."""
         if not self.lakes:
             return None
         return cKDTree(np.vstack([lk["ring"] for lk in self.lakes]))
 
     def drop(self, x, y, margin=2.5):
-        """True dentro de un lago (o a menos de margin m de su orilla): sin árboles en el agua (la foto del agua oscura
-        parece copa)."""
+        """True inside a lake (or closer than margin m to its shore): no trees in the water (the photo of dark water
+        looks like a crown)."""
         P = np.column_stack([np.ravel(x), np.ravel(y)])
         out = np.zeros(len(P), bool)
         for lk in self.lakes:
@@ -140,7 +141,7 @@ class Water:
                 out[np.flatnonzero(b)] |= lk["path"].contains_points(q) | (lk["rtree"].query(q)[0] < margin)
         return out.reshape(np.shape(x))
 
-    # --------------------------------------------------------------------------------------------- ríos
+    # --------------------------------------------------------------------------------------------- rivers
     def _river(self, g, t):
         kind = t.get("waterway")
         seg = np.linalg.norm(np.diff(g, axis=0), axis=1)
@@ -149,7 +150,7 @@ class Water:
             return
         u = np.arange(0, s[-1], 3.0)
         c = np.column_stack([np.interp(u, s, g[:, 0]), np.interp(u, s, g[:, 1])])
-        ins = _inside(c, self.ext)                     # solo dentro del terreno: el tramo interior más largo
+        ins = _inside(c, self.ext)                     # only inside the terrain: the longest inner stretch
         if not ins.all():
             if not ins.any():
                 return
@@ -162,7 +163,7 @@ class Water:
         if kind == "stream" and d.min() > STREAM_REACH:
             return
         z = gaussian_filter1d(self.sample(c[:, 0], c[:, 1]), 3, mode="nearest")
-        # aguas abajo = hacia la cota más baja; la lámina nunca sube
+        # downstream = towards the lowest height; the sheet never goes up
         if z[0] < z[-1]:
             c, z = c[::-1], z[::-1]
         z = np.minimum.accumulate(z) - 0.25
@@ -173,9 +174,9 @@ class Water:
         d, i = self.rtree.query(P)
         return d < self.rhw[i] + ROAD_GAP + extra
 
-    # --------------------------------------------------------------------------------------------- terreno
+    # --------------------------------------------------------------------------------------------- terrain
     def carve(self, tiles):
-        """Hunde el terreno bajo los lagos y en los cauces (in situ en las teselas). Antes de clamp_under_roads."""
+        """Sinks the terrain under the lakes and in the beds (in place in the tiles). Before clamp_under_roads."""
         n = 0
         for tx, ty, res, X, Y, H in tiles:
             box = (tx - 20, ty - 20, tx + 270, ty + 270)
@@ -189,12 +190,12 @@ class Water:
                 road = self.near_road(P)
                 dd = lk["rtree"].query(P)[0]
                 inn = lk["path"].contains_points(P) & ~road
-                # dentro: bajo el agua, más hondo hacia el centro (desde 0,2 m en la orilla hasta 1,5 m)
+                # inside: under the water, deeper towards the centre (from 0.2 m at the shore to 1.5 m)
                 if inn.any():
                     Hf[inn] = np.minimum(Hf[inn], lk["level"] - np.minimum(1.5, 0.2 + 0.35 * dd[inn]))
                     n += int(inn.sum())
-                # fuera, en la franja de orilla: un pelo por encima del agua para tapar el borde de la lámina (solo
-                # donde el MDT queda poco por debajo: junto a una presa el terreno de aguas abajo sigue a su cota)
+                # outside, in the shore strip: a hair above the water to hide the edge of the sheet (only where the
+                # DEM is a little below: next to a dam the downstream terrain stays at its height)
                 band = ~inn & ~road & (dd < max(3.0, 1.5 * res)) & ~lk["path"].contains_points(P)
                 lift = band & (Hf < lk["level"] + 0.1) & (Hf > lk["level"] - 1.0)
                 if lift.any():
@@ -218,17 +219,17 @@ class Water:
                 n += int(ok.sum())
         return n
 
-    # --------------------------------------------------------------------------------------------- mallas
+    # --------------------------------------------------------------------------------------------- meshes
     def meshes(self, tz=None):
-        """[(nombre, pos local (n, 3), uv, tris)] de las láminas de agua, con las caras hacia arriba. tz: cota de la malla de
-        terreno (los ríos y torrentes se apoyan en ella: el MDT va a otra resolución y los tapaba a trozos)."""
+        """[(name, local pos (n, 3), uv, tris)] of the water sheets, with the faces upwards. tz: height of the terrain
+        mesh (rivers and streams rest on it: the DEM is at another resolution and hid them in places)."""
         import structures as SX
         up = lambda P, T: SX._orient(P, np.asarray(T), np.tile([0, 0, 1.0], (len(T), 1)))
         out = []
         from scipy.spatial import Delaunay
         for k, lk in enumerate(self.lakes):
-            # lámina que sigue el contorno (1 m por fuera, bajo la orilla levantada por carve): contorno cada 3 m +
-            # rejilla de 10 m por dentro, triangulados, y fuera los triángulos que caen fuera del contorno o en una vía
+            # sheet that follows the outline (1 m outside, under the shore raised by carve): outline every 3 m +
+            # 10 m grid inside, triangulated, and out with the triangles that fall outside the outline or on a road
             ring = lk["ring"][::3]
             tg = np.roll(ring, -1, 0) - np.roll(ring, 1, 0)
             tg /= np.linalg.norm(tg, axis=1, keepdims=True) + 1e-9
@@ -259,12 +260,12 @@ class Water:
             for run in np.split(np.flatnonzero(keep), np.flatnonzero(np.diff(np.flatnonzero(keep)) > 1) + 1):
                 if len(run) < 3:
                     continue
-                for a in range(0, len(run) - 1, 80):                     # piezas de 240 m
+                for a in range(0, len(run) - 1, 80):                     # pieces of 240 m
                     rr = run[a:a + 81]
                     if len(rr) < 2:
                         continue
                     L_ = c[rr] + lf[rr] * (w / 2 + 0.5); R_ = c[rr] - lf[rr] * (w / 2 + 0.5)
-                    if tz is not None:                         # sobre el terreno ya hecho, cada borde a su cota
+                    if tz is not None:                         # on the finished terrain, each edge at its height
                         zl, zr = tz(L_[:, 0], L_[:, 1]), tz(R_[:, 0], R_[:, 1])
                         zc = tz(c[rr, 0], c[rr, 1])
                         zl = np.where(np.isfinite(zl), zl, z[rr]); zr = np.where(np.isfinite(zr), zr, z[rr])
@@ -281,7 +282,7 @@ class Water:
         return out
 
     def dam_parts(self):
-        """Presas: coronación de 4 m con pretiles y paramento aguas abajo hasta el terreno (partes de structures)."""
+        """Dams: 4 m crest with parapets and downstream face down to the terrain (structure parts)."""
         import structures as SX
         out = []
         for g, t in self.dams:
@@ -291,7 +292,7 @@ class Water:
             c = np.column_stack([np.interp(u, s, g[:, 0]), np.interp(u, s, g[:, 1])])
             tg = np.gradient(c, axis=0); tg /= np.linalg.norm(tg, axis=1, keepdims=True) + 1e-9
             lf = np.column_stack([-tg[:, 1], tg[:, 0]])
-            # lado del embalse: el del lago más cercano (o el de terreno más alto)
+            # reservoir side: that of the nearest lake (or that of the higher terrain)
             zl = self.sample(*(c + lf * 15).T); zr = self.sample(*(c - lf * 15).T)
             lake = next((lk for lk in self.lakes if np.min(np.linalg.norm(lk["g"] - c.mean(0), axis=1)) < 150), None)
             if lake is not None:
@@ -304,7 +305,7 @@ class Water:
             down = -up
             n = len(c)
             ground_d = self.sample(*(c + down * lf * 3.0).T)
-            # coronación (4 m de ancho) y paramento aguas abajo hasta el terreno
+            # crest (4 m wide) and downstream face down to the terrain
             A = c + up * lf * 2.0; B = c + down * lf * 2.0
             top = np.full(n, crest)
             lfm = lf.mean(0)
@@ -316,10 +317,10 @@ class Water:
             out.append(strip(np.column_stack([A, top]), np.column_stack([B, top]), [0, 0, 1.0]))
             low = np.minimum(ground_d - 1.0, crest - 2.0)
             out.append(strip(np.column_stack([B, top]), np.column_stack([B + down * lf * 0.5, low]), np.r_[down * lfm, 0.0]))
-            # aguas arriba: del borde de la coronación hasta 6 m bajo el agua
+            # upstream: from the edge of the crest down to 6 m under the water
             out.append(strip(np.column_stack([A, top]), np.column_stack([A + up * lf * 1.5, np.full(n, crest - 9.0)]),
                              np.r_[up * lfm, 0.0]))
-            # pretiles de 1 m a los dos lados de la coronación
+            # 1 m parapets on both sides of the crest
             for side_xy, sgn in ((A, up), (B, down)):
                 for nn in (sgn, -sgn):
                     out.append(strip(np.column_stack([side_xy, top]), np.column_stack([side_xy, top + 1.0]),
@@ -328,10 +329,10 @@ class Water:
 
     def summary(self):
         names = ", ".join("%s %.0f m" % (lk["name"] or "?", lk["level"]) for lk in self.lakes[:6])
-        return (f"agua: {len(self.lakes)} lagos ({names}), "
-                f"{sum(1 for r in self.rivers if r['kind'] == 'river')} ríos, "
-                f"{sum(1 for r in self.rivers if r['kind'] == 'stream')} torrentes, {len(self.dams)} presas"
-                + (f"; lagos descartados: {', '.join(self.skipped)}" if self.skipped else ""))
+        return (f"water: {len(self.lakes)} lakes ({names}), "
+                f"{sum(1 for r in self.rivers if r['kind'] == 'river')} rivers, "
+                f"{sum(1 for r in self.rivers if r['kind'] == 'stream')} streams, {len(self.dams)} dams"
+                + (f"; lakes rejected: {', '.join(self.skipped)}" if self.skipped else ""))
 
 
 def _split_grid(pos, tris, tile=400.0):

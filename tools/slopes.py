@@ -1,16 +1,18 @@
-"""Caras de talud junto a las vías (desmontes y terraplenes).
+"""Cut and fill slope faces next to the roads.
 
-El terreno lleva la ortofoto proyectada desde arriba: en una cara empinada se ve estirada y CSP le pone hierba.
-Aquí los triángulos muy empinados del terreno que la carretera ha movido (desmonte o terraplén: el terreno final se
-aparta del natural más de `moved` m) y que forman una mancha pegada a la calzada pasan a una malla propia (mismos
-vértices, sin huecos) con UV a lo largo de la vía y en altura (u = s, v = z: sin estirar), revestimiento gris de
-cemento / roca con la luminosidad media de la ortofoto del bloque (no destaca como una textura plantada), y fuera de
-GRASS_MATERIALS. Las laderas naturales empinadas conservan la ortofoto. La geometría no cambia.
+The terrain carries the orthophoto projected from above: on a steep face it looks stretched and CSP puts grass on
+it. Here the very steep terrain triangles that the road has moved (cut or fill: the final terrain differs from the
+natural one by more than `moved` m) and that form a patch next to the carriageway go to a mesh of their own (same
+vertices, no gaps) with UV along the road and in height (u = s, v = z: not stretched), a grey cement / rock facing
+with the average brightness of the block's orthophoto (it does not stand out like a pasted texture), and out of
+GRASS_MATERIALS. Natural steep hillsides keep the orthophoto. The geometry does not change.
 
-Config (opcional): SLOPES = dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058") o
-SLOPES = None para no hacerlo.
+Config (optional): SLOPES = dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058") or
+SLOPES = None to skip it.
 """
 from __future__ import annotations
+
+import sys
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -20,21 +22,21 @@ import mapcfg as M
 _T = getattr(M.C, "SLOPES", {})          # old name TALUD: mapcfg.RENAMED
 ON = _T is not None
 _T = _T or {}
-SLOPE = float(_T.get("slope", 1.1))       # tan: desde ~48° la cara es talud (antes 37°: salía en laderas normales)
-ROCK = float(_T.get("rock", 1.6))         # tan: desde ~58° es roca
-MOVED = float(_T.get("moved", 1.0))       # m que la carretera tiene que haber movido el terreno (desmonte o terraplén)
-SEED = 8.0                                # m desde el borde de la calzada donde arranca una mancha de talud
-REACH = float(_T.get("reach", 40.0))      # m desde el eje
+SLOPE = float(_T.get("slope", 1.1))       # tan: from ~48° the face is a cut/fill slope (before 37°: it showed on normal hillsides)
+ROCK = float(_T.get("rock", 1.6))         # tan: from ~58° it is rock
+MOVED = float(_T.get("moved", 1.0))       # m the road must have moved the terrain (cut or fill)
+SEED = 8.0                                # m from the carriageway edge where a slope patch starts
+REACH = float(_T.get("reach", 40.0))      # m from the centreline
 TEX_EARTH = _T.get("earth", "Ground109")
 TEX_ROCK = _T.get("rock_tex", "Rock058")
-TILE = 4.0                                # m por repetición de textura
-ABOVE_WALL = 25.0                         # m sobre un muro de contención que siguen siendo ladera (no talud de roca)
-WALL_GROW = 5                             # filas (10 m) que esa ladera se alarga más allá de cada extremo del muro
+TILE = 4.0                                # m per texture repetition
+ABOVE_WALL = 25.0                         # m above a retaining wall that are still hillside (not a rock face)
+WALL_GROW = 5                             # rows (10 m) that this hillside extends beyond each end of the wall
 
 
 class Faces:
     def __init__(self, strokes, natural=None):
-        self.natural = natural                    # MDT natural en locales (para ver qué ha movido la carretera)
+        self.natural = natural                    # natural DEM in local coordinates (to see what the road has moved)
         keep = [st.keep & (st.free == 0) for st in strokes]
         self.xy = np.vstack([st.xy[k] for st, k in zip(strokes, keep)])
         self.s = np.concatenate([st.s[k] for st, k in zip(strokes, keep)])
@@ -42,9 +44,9 @@ class Faces:
         self.sid = np.concatenate([np.full(int(k.sum()), i) for i, k in enumerate(keep)])
         self.hw = np.concatenate([st.hwv[k] for st, k in zip(strokes, keep)])
         self.left = np.vstack([st.left[k] for st, k in zip(strokes, keep)])
-        # muros de contención por lado (slopes.detect_walls), alargados WALL_GROW filas: encima, el talud de tierra
-        # 1:1 que sube del muro es ladera y se queda con la textura del terreno (antes pasaba a roca / tierra CC0 y se
-        # veía un cambio a piedra unos metros sobre cada muro)
+        # retaining walls per side (slopes.detect_walls), extended by WALL_GROW rows: above them, the 1:1 earth slope
+        # that rises from the wall is hillside and keeps the terrain texture (before it became CC0 rock / earth and a
+        # change to stone showed a few metres above each wall)
         def wall_up(st, side):
             if not hasattr(st, "wall"):
                 return np.zeros(len(st.xy), bool)
@@ -52,12 +54,12 @@ class Faces:
             return np.convolve(m.astype(int), np.ones(2 * WALL_GROW + 1, int), "same") > 0
         self.wup = {sd: np.concatenate([wall_up(st, sd)[k] for st, k in zip(strokes, keep)]) for sd in (1, -1)}
         self.tree = cKDTree(self.xy)
-        self.parts = {}                           # (tipo, bloque) -> piezas
+        self.parts = {}                           # (kind, block) -> pieces
         self.area = {"earth": 0.0, "rock": 0.0}
 
     def split(self, pos, tris, W, ngrid=None, block=(0, 0)):
-        """pos: vértices del KN5 (X, Y altura, Z sur); devuelve los triángulos que se quedan en el terreno y guarda
-        los de talud (con sus propios vértices y UV) en self.parts."""
+        """pos: KN5 vertices (X, Y height, Z south); returns the triangles that stay in the terrain and keeps the slope
+        ones (with their own vertices and UV) in self.parts."""
         if not ON or not len(tris):
             return tris
         x, y = W(pos[:, 0], pos[:, 2])
@@ -70,20 +72,20 @@ class Faces:
         d, j = self.tree.query(cen[:, :2], distance_upper_bound=REACH)
         near = np.isfinite(d)
         j = np.minimum(j, len(self.xy) - 1)
-        # fuera de la calzada y del arcén (eso es asfalto / cuneta), cara empinada
+        # outside the carriageway and the verge (that is asphalt / ditch), steep face
         sel = near & (tan > SLOPE) & (d > self.hw[j] + 1.0)
         lat = ((cen[:, :2] - self.xy[j]) * self.left[j]).sum(1)
         behind_wall = np.where(lat >= 0, self.wup[1][j], self.wup[-1][j]) & (d - self.hw[j] < W_UP + ABOVE_WALL)
         sel &= ~behind_wall
-        if ngrid is not None:                      # no los faldones de la tesela
+        if ngrid is not None:                      # not the skirts of the tile
             sel &= tris.max(1) < ngrid
-        if self.natural is not None and sel.any():  # solo donde la carretera ha movido tierra
+        if self.natural is not None and sel.any():  # only where the road has moved earth
             moved = np.abs(cen[:, 2] - self.natural(cen[:, 0], cen[:, 1])) > MOVED
             sel &= moved
         if not sel.any():
             return tris
-        # solo manchas pegadas a la calzada: componentes conexas (por vértices compartidos) que tocan la franja junto
-        # al borde; las sueltas se quedan en el terreno
+        # only patches next to the carriageway: connected components (by shared vertices) that touch the strip next
+        # to the edge; loose ones stay in the terrain
         from scipy.sparse import coo_matrix
         from scipy.sparse.csgraph import connected_components
         ids = np.flatnonzero(sel)
@@ -97,14 +99,14 @@ class Faces:
             sel = np.zeros(len(tris), bool); sel[ids[good[lab]]] = True
         if not sel.any():
             return tris
-        # un único trazo para los tres vértices (UV continuas)
+        # a single stroke for the three vertices (continuous UV)
         dv, jv = self.tree.query(P[:, :2])
         jv = np.minimum(jv, len(self.xy) - 1)
         tv = tris[sel]
         same = (self.sid[jv[tv[:, 0]]] == self.sid[jv[tv[:, 1]]]) & (self.sid[jv[tv[:, 1]]] == self.sid[jv[tv[:, 2]]])
         idx = np.flatnonzero(sel)[same]
         sel = np.zeros(len(tris), bool); sel[idx] = True
-        sv = self.s[jv] + ((P[:, :2] - self.xy[jv]) * self.t[jv]).sum(1)     # abscisa a lo largo de la vía
+        sv = self.s[jv] + ((P[:, :2] - self.xy[jv]) * self.t[jv]).sum(1)     # abscissa along the road
         for kind, m in (("rock", sel & (tan > ROCK)), ("earth", sel & (tan <= ROCK))):
             if not m.any():
                 continue
@@ -116,14 +118,14 @@ class Faces:
         return tris[~sel]
 
     def summary(self):
-        return f"caras de talud: tierra {self.area['earth'] / 1e4:.1f} ha, roca {self.area['rock'] / 1e4:.1f} ha"
+        return f"slope faces: earth {self.area['earth'] / 1e4:.1f} ha, rock {self.area['rock'] / 1e4:.1f} ha"
 
 
 _BASE = {}
 
 
 def _base(kind):
-    """Grano gris (media 1) de la textura CC0: solo su luminosidad, con el contraste suavizado."""
+    """Grey grain (mean 1) of the CC0 texture: only its brightness, with softened contrast."""
     if kind not in _BASE:
         from PIL import Image
         name = TEX_EARTH if kind == "earth" else TEX_ROCK
@@ -138,7 +140,7 @@ def _base(kind):
 
 
 def block_luminance(bx, by):
-    """Luminosidad media (0-1) de la ortofoto del bloque de 1 km, o None."""
+    """Average brightness (0-1) of the orthophoto of the 1 km block, or None."""
     from PIL import Image
     f = M.PNOA / f"blk_{bx}_{by}.jpg"
     if not f.exists():
@@ -147,39 +149,44 @@ def block_luminance(bx, by):
 
 
 def texture(kind, bx, by):
-    """Revestimiento gris (cemento si es tierra, roca si es muy empinado) con la luminosidad de la ortofoto del bloque:
-    gris, para que se lea como obra, pero sin destacar del entorno. RGB uint8 512 px."""
+    """Grey facing (cement if earth, rock if very steep) with the brightness of the block's orthophoto: grey, so that
+    it reads as civil works, but without standing out from the surroundings. RGB uint8 512 px."""
     lum = block_luminance(bx, by)
     target = float(np.clip((lum if lum is not None else 0.45) * 1.3, 0.36, 0.72))
     if kind == "rock":
         target *= 0.88
     g = np.clip(_base(kind) * target, 0, 1)
-    tint = np.array([0.99, 1.0, 1.02])                    # gris neutro, apenas frío
+    tint = np.array([0.99, 1.0, 1.02])                    # neutral grey, barely cold
     return (np.clip(g[..., None] * tint, 0, 1) * 255).astype(np.uint8)
 
 
-# ------------------------------------------------------------------------------------------- muros
-# Muro de contención (lado de arriba: la ladera queda detrás, con cuneta delante) y muro de sostenimiento (lado de
-# abajo: la plataforma llega hasta el muro y detrás cae al terreno natural). El MDT ya trae el desmonte o el
-# terraplén reales; donde es casi vertical junto al borde (desnivel > rise m entre 1 y 6 m del borde, sostenido) se
-# pone un muro en vez de un talud de tierra. Config:
-#   WALLS = dict(auto=True, rise=3.0, min_len=16, style="piedra",            # o WALLS = None: sin muros
-#                add=[dict(start=(x, y), end=(x, y), side="up" | "down")],    # tramos que el MDT no ve
-#                remove=[(x, y), ...])                                         # quitar el muro detectado más cercano
+# ------------------------------------------------------------------------------------------- walls
+# Retaining wall on the uphill side (the hillside is behind it, with a ditch in front) and supporting wall on the
+# downhill side (the platform reaches the wall and behind it drops to the natural terrain). The DEM already has the
+# real cut or fill; where it is almost vertical next to the edge (drop > rise m between 1 and 6 m from the edge,
+# sustained) a wall is put instead of an earth slope. Config:
+#   WALLS = dict(auto=True, rise=3.0, min_len=16, style="stone",             # or WALLS = None: no walls
+#                add=[dict(start=(x, y), end=(x, y), side="up" | "down")],    # stretches the DEM does not see
+#                remove=[(x, y), ...])                                         # remove the nearest detected wall
+#   style: "stone" or "concrete" (old names "piedra" / "hormigon" still work for one version)
 _WL = getattr(M.C, "WALLS", {})
 WALLS_ON = _WL is not None
 _WL = _WL or {}
 W_AUTO = bool(_WL.get("auto", True))
 W_RISE = float(_WL.get("rise", 3.0))
 W_MIN = float(_WL.get("min_len", 20.0))
-W_STYLE = _WL.get("style", "piedra")
-W_UP = 1.5          # m del borde de la calzada a la cara del muro de contención (cuneta delante)
-W_HMAX = float(_WL.get("height", 2.0))   # altura del muro de contención sobre el borde; encima, talud 1:1
-W_TAPER = 4         # filas (8 m) en que el muro baja a la altura mínima en cada extremo
+W_STYLE = _WL.get("style", "stone")
+if W_STYLE in ("piedra", "hormigon"):     # names before the English translation (tools/migrate_config.py renames them)
+    print(f"note: WALLS style \"{W_STYLE}\" is now \"{dict(piedra='stone', hormigon='concrete')[W_STYLE]}\" "
+          "(the old name will be removed in the next version)", file=sys.stderr)
+    W_STYLE = dict(piedra="stone", hormigon="concrete")[W_STYLE]
+W_UP = 1.5          # m from the carriageway edge to the face of the retaining wall (ditch in front)
+W_HMAX = float(_WL.get("height", 2.0))   # height of the retaining wall above the edge; above it, 1:1 slope
+W_TAPER = 4         # rows (8 m) over which the wall goes down to the minimum height at each end
 W_HMIN = 0.6
-W_DOWN = 3.3        # m del borde a la cara del muro de sostenimiento (albardilla ancha de 2,5 m encima)
-W_TIGHT = 0.6       # muro de sostenimiento pegado al borde, con pretil: plataforma sobre otra vía más baja
-STACK_DROP = 1.5    # m que tiene que estar más baja la otra vía junto al borde
+W_DOWN = 3.3        # m from the edge to the face of the supporting wall (2.5 m wide coping on top)
+W_TIGHT = 0.6       # supporting wall right at the edge, with a parapet: platform over another, lower road
+STACK_DROP = 1.5    # m the other road next to the edge has to be lower
 
 
 def _close(mask, gap):
@@ -200,8 +207,8 @@ def _wall_runs(mask, min_rows):
 
 
 def detect_walls(strokes, sample, log=print):
-    """st.wall[lado] = distancia del borde a la cara del muro (nan sin muro), st.wall_up[lado] = contención.
-    Tras resolve_junctions (no hay muros en los cruces) y structures.classify (ni en puentes, caños o túneles)."""
+    """st.wall[side] = distance from the edge to the face of the wall (nan without a wall), st.wall_up[side] = retaining.
+    After resolve_junctions (no walls at junctions) and structures.classify (nor on bridges, culverts or tunnels)."""
     X0_, Y0_ = float(M.WIN["x0"]), float(M.WIN["y0"])
     tot = {True: 0.0, False: 0.0}
     for st in strokes:
@@ -243,8 +250,8 @@ def detect_walls(strokes, sample, log=print):
                     ramp = np.clip(np.minimum(k, len(r) - 1 - k) / W_TAPER, 0, 1)
                     st.wall_h[side][r] = W_HMIN + (W_HMAX - W_HMIN) * ramp
                     tot[is_up] += st.s[r[-1]] - st.s[r[0]]
-            # plataforma que vuela sobre otra vía más baja pegada al borde (brazos de una horquilla, vías paralelas a
-            # distinto nivel): sin arcén, muro de sostenimiento en el borde hasta el terreno de abajo y pretil encima
+            # platform that overhangs another, lower road right next to the edge (arms of a hairpin, parallel roads at
+            # different levels): no verge, supporting wall at the edge down to the terrain below and a parapet on top
             stack = np.zeros(n, bool)
             for o in strokes:
                 if getattr(o, "z", None) is None:
@@ -261,7 +268,7 @@ def detect_walls(strokes, sample, log=print):
                 r = np.r_[max(0, r[0] - 2):min(n, r[-1] + 3)]
                 st.wall[side][r] = W_TIGHT; st.wall_up[side][r] = False; st.wall_tight[side][r] = True
                 st.wall_h[side][r] = 0.0
-                st.no_rail[r] = True                       # el pretil hace de barrera
+                st.no_rail[r] = True                       # the parapet acts as a barrier
                 tot[False] += st.s[r[-1]] - st.s[r[0]]
             w = st.wall[side]
             has = np.isfinite(w)
@@ -287,15 +294,15 @@ def detect_walls(strokes, sample, log=print):
         while b < len(w) - 1 and w[b + 1]:
             b += 1
         st.wall[side][a:b + 1] = np.nan; st.wall_up[side][a:b + 1] = False; st.wall_h[side][a:b + 1] = 0.0
-    log(f"muros: contención {tot[True] / 1000:.2f} km, sostenimiento {tot[False] / 1000:.2f} km")
+    log(f"walls: retaining {tot[True] / 1000:.2f} km, supporting {tot[False] / 1000:.2f} km")
 
 
 def wall_parts(strokes, tz, res=2.5):
-    """Mallas de los muros sobre el terreno ya hecho (tz = cota de la malla de terreno). Partes como las de
-    structures.meshes: (material, "wall", pos, uv, tris) en coordenadas locales."""
+    """Meshes of the walls over the finished terrain (tz = height of the terrain mesh). Parts like those of
+    structures.meshes: (material, "wall", pos, uv, tris) in local coordinates."""
     import structures as SX
     out = []
-    mat = "stone" if W_STYLE == "piedra" else "concrete"
+    mat = "stone" if W_STYLE == "stone" else "concrete"
     for st in strokes:
         if not hasattr(st, "wall"):
             continue
@@ -313,7 +320,7 @@ def wall_parts(strokes, tz, res=2.5):
                     top = ze + np.maximum(st.wall_h[side][r], W_HMIN)
                     foot = ze - 0.7
                     prof = [("h", o + 0.6, top, "z"), ("h", o, top, "z"), ("h", o, foot, "z")]
-                    # testeros: el muro es un bloque, no una lámina
+                    # ends: the wall is a block, not a sheet
                     for i, sgn in ((r[0], -1), (r[-1], 1)):
                         t = st.t[i] * sgn
                         p0 = st.xy[i] + side * (st.hwv[i] + o) * st.left[i]
@@ -327,7 +334,7 @@ def wall_parts(strokes, tz, res=2.5):
                     bot = np.minimum(np.nan_to_num(below, nan=ze - 3.0), ze - 1.0) - 0.6
                     bot = np.minimum.reduce([np.r_[bot[1:], bot[-1]], bot, np.r_[bot[0], bot[:-1]]])
                     top = ze + 0.05
-                    if bool(st.wall_tight[side][r[len(r) // 2]]):   # pegado al borde: pretil de 0,9 m
+                    if bool(st.wall_tight[side][r[len(r) // 2]]):   # right at the edge: 0.9 m parapet
                         prof = [("h", o, bot, "z"), ("h", o, top + 0.9, "z"), ("h", o - 0.4, top + 0.9, "z"),
                                 ("h", o - 0.4, top - 0.1, "z")]
                     else:
