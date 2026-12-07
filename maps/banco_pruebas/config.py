@@ -117,7 +117,7 @@ def tree_weights(z, umbria, smoothstep, xy):
 
 VINEYARDS = None
 BUILDINGS_SOURCE = "osm"
-BUILDING_STYLE = "castellano"           # estilo de las casas (tools/building_styles.py)
+BUILDING_STYLE = "castilian"           # estilo de las casas (tools/building_styles.py)
 TREE_VARIATION = dict()                 # variación por ejemplar (tonos, vistas, copa cenital, ancho, espejo)
 TREE_SHADOW = dict(strength=0.35, size=0.8)   # sombra de los árboles horneada en la textura del terreno
 

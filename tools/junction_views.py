@@ -127,7 +127,7 @@ def step2(Z):
     return out
 
 
-def check(js, r=22.0, h=0.25, name="cruces_check", what_="cruce"):
+def check(js, r=22.0, h=0.25, name="junctions_check", what_="cruce"):
     from scipy.ndimage import binary_closing
     T, N = load_named()
     names, nid = np.unique(N, return_inverse=True)
@@ -224,7 +224,7 @@ def overview(js):
     ax.set_aspect("equal"); ax.set_xlim(0, bt.M.WIN["w"]); ax.set_ylim(0, bt.M.WIN["h"]); ax.grid(alpha=0.2)
     ax.set_title(f"{bt.M.MAP_ID}: cruces numerados (vistas en out/cruces_3d/)")
     fig.tight_layout()
-    fig.savefig(bt.M.OUT / "cruces.png")
+    fig.savefig(bt.M.OUT / "junctions_index.png")
     plt.close(fig)
 
 
@@ -236,7 +236,7 @@ def main():
     js = junctions()
     if "--curves" in sys.argv:
         cs = curves(js)
-        check([c for c in cs if only is None or c[0] in only], name="curvas_check", what_="curva")
+        check([c for c in cs if only is None or c[0] in only], name="curves_check", what_="curva")
         return
     if "--check" in sys.argv:
         check([j for j in js if only is None or j[0] in only])
@@ -246,7 +246,7 @@ def main():
     T, C, R = load_tris()
     cen = T.mean(1)
     light = np.array([0.4, -0.5, 0.77]); light /= np.linalg.norm(light)
-    out = bt.M.OUT / "cruces_3d"
+    out = bt.M.OUT / "junctions_3d"
     out.mkdir(parents=True, exist_ok=True)
     x0, y0 = bt.M.WIN["x0"], bt.M.WIN["y0"]
     for n, x, y, refs in js:

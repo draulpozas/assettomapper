@@ -1,17 +1,18 @@
-"""Registro de builds: qué versión del mapper usó la última build de cada mapa.
+"""Build registry: which mapper version the last build of each map used.
 
-Escribe MAPAS_VERSIONES.txt en la raíz de la copia principal (la del repositorio, no la de una worktree), con
-una línea por mapa: última build, versión (último commit de master que lleva su código), si salió de una rama
-propia, cuánto le falta de master y cuándo se instaló en AC.
+Writes BUILDS.txt in the root of the main copy (the repository's, not a worktree's), with one line per map: last
+build, version (last master commit included in its code), whether it came from a branch with its own commits, how
+far behind master it is and when it was installed in AC.
 
-Datos: los logs de tools/rebuild.ps1 (maps/<id>/rebuild_<fecha>.log) de TODAS las copias de trabajo del
-repositorio (principal y worktrees), así que da igual en cuál se compiló cada mapa. Un mapa sin log (compilado
-antes de que existiera el script, o a mano) se estima por la fecha de su instalación en AC y el historial de la
-copia donde está su build; se marca con *.
+Data: the logs of tools/rebuild.ps1 (maps/<id>/rebuild_<date>.log) of ALL working copies of the repository (main
+and worktrees), so it does not matter in which one each map was built. A map without a log (built before the
+script existed, or by hand) is estimated from the date of its installation in AC and the history of the copy that
+holds its build; it is marked with *. Logs written before the English messages (Spanish header, «=== fin:»,
+«FALLO en») are still understood.
 
-Lo llama rebuild.ps1 al acabar cada build (bien o mal) y con -Registro. A mano:
+Called by rebuild.ps1 at the end of every build (successful or not) and with -Registry. By hand:
     .venv\\Scripts\\python.exe tools\\build_registry.py
-No necesita mapa activo ni importa mapcfg.
+Needs no active map and does not import mapcfg.
 """
 from __future__ import annotations
 
@@ -22,9 +23,13 @@ import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
-OUT_NAME = "MAPAS_VERSIONES.txt"
-HEADER = re.compile(r"^=== (\S+) desde (\S+), (\d{4}-\d\d-\d\d \d\d:\d\d)\s+\((.+?), rama ([^,)]+)"
-                    r"(?:, código ([0-9a-f]+))?( \+cambios sin commit)?\)")
+OUT_NAME = "BUILDS.txt"
+# header written by rebuild.ps1; the Spanish form is that of the logs written before the English messages
+HEADER = re.compile(r"^=== (\S+) (?:from|desde) (\S+), (\d{4}-\d\d-\d\d \d\d:\d\d)\s+\((.+?), (?:branch|rama) ([^,)]+)"
+                    r"(?:, (?:commit|código) ([0-9a-f]+))?( \+(?:uncommitted changes|cambios sin commit))?\)")
+END = ("=== end:", "=== fin:")
+FAIL = ("FAILED in ", "FALLO en ")
+INSTALLED = ("installed in AC", "instalado en AC")
 
 
 def git(*args, cwd=HERE, check=True) -> str:
@@ -47,7 +52,7 @@ def worktrees() -> list[tuple[Path, str]]:
         elif line.startswith("branch ") and path is not None:
             out.append((path, line[7:].replace("refs/heads/", "")))
         elif line == "detached" and path is not None:
-            out.append((path, "(sin rama)"))
+            out.append((path, "(no branch)"))
     return out
 
 
@@ -60,7 +65,7 @@ def commit_date(c: str) -> str:
 
 
 def head_at(copy: Path, when: str) -> str:
-    """Commit en el que estaba la copia `copy` en ese momento (historial de HEAD de esa copia)."""
+    """Commit the copy `copy` was at at that moment (HEAD history of that copy)."""
     c = git("rev-parse", f"HEAD@{{{when}}}", cwd=copy, check=False)
     return c or git("rev-list", "-1", f"--before={when}", "HEAD", cwd=copy, check=False)
 
@@ -76,14 +81,14 @@ def parse_log(f: Path) -> dict | None:
     if not m:
         return None
     mp, frm, when, root, branch, commit, dirty = m.groups()
-    if frm == "refmap":                      # rebuild.ps1 -From refmap: solo el mapa de referencia, no es una build
+    if frm == "refmap":                      # rebuild.ps1 -From refmap: only the reference map, not a build
         return None
-    fin = next((l for l in lines if l.startswith("=== fin:")), None)
-    fail = next((l for l in lines if l.startswith("FALLO en ")), None)
-    state = "ok" if fin else "fallo" if fail else "en curso o interrumpida"
+    fin = next((l for l in lines if l.startswith(END)), None)
+    fail = next((l for l in lines if l.startswith(FAIL)), None)
+    state = "ok" if fin else "failed" if fail else "running or interrupted"
     return dict(map=mp, when=when, root=Path(root), branch=branch.strip(), commit=commit, dirty=bool(dirty),
-                state=state, installed=bool(fin and "instalado en AC" in fin), log=f,
-                detail=(fail[9:].split(" (")[0] if fail else ""))
+                state=state, installed=bool(fin and any(k in fin for k in INSTALLED)), log=f,
+                detail=(fail.split(" ", 2)[2].split(" (")[0] if fail else ""))
 
 
 def track_id(cfg: Path) -> str | None:
@@ -109,7 +114,7 @@ def fmt(t: float | None) -> str:
 
 
 def version(commit: str) -> dict:
-    """Último commit de master dentro de `commit`, commits propios y lo que le falta de master."""
+    """Last master commit contained in `commit`, own commits and what it lacks from master."""
     base = git("merge-base", commit, "master", check=False)
     if not base:
         return dict(base=None)
@@ -118,8 +123,8 @@ def version(commit: str) -> dict:
 
 
 def behind(base: str, mapid: str) -> tuple[int, int]:
-    """(commits de master posteriores que tocan el código común, los que tocan la carpeta del mapa). Los scripts de
-    recompilar y de este registro no cuentan: no cambian la pista."""
+    """(later master commits that touch the common code, those that touch the map's folder). The rebuild script and
+    this registry do not count: they do not change the track."""
     code = int(git("rev-list", "--count", "--no-merges", f"{base}..master", "--", "tools",
                    ":(exclude)tools/rebuild.ps1", ":(exclude)tools/build_registry.py", check=False) or 0)
     mapc = int(git("rev-list", "--count", "--no-merges", f"{base}..master", "--", f"maps/{mapid}", check=False) or 0)
@@ -144,7 +149,7 @@ def collect():
 
 
 def estimate(mapid: str, copies, ac_dir: Path | None, tid: str | None):
-    """Build sin log: la copia cuya build coincide con la instalada en AC (o la más reciente)."""
+    """Build without a log: the copy whose build matches the one installed in AC (or the newest one)."""
     ac_t = newest_mtime(ac_dir / tid) if ac_dir and tid and (ac_dir / tid).is_dir() else None
     cands = []
     for path, branch in copies:
@@ -159,7 +164,7 @@ def estimate(mapid: str, copies, ac_dir: Path | None, tid: str | None):
         cands = near or cands
     t = max(c[0] for c in cands)
     same = [c for c in cands if abs(c[0] - t) < 120]
-    # misma build vista desde varias copias (carpeta enlazada): la de la rama del mapa antes que la principal
+    # the same build seen from several copies (linked folder): the map's branch before the main copy
     same.sort(key=lambda c: (c[2] == "master", c[1] == main_root()))
     t, path, branch = same[0]
     when = fmt(t)
@@ -184,11 +189,11 @@ def write():
         ac_t = newest_mtime(ac_dir / tid) if ac_dir and tid and (ac_dir / tid).is_dir() else None
         if mine and mine[-1]["state"] != "ok" and (not last or mine[-1]["when"] > last["when"]):
             l = mine[-1]
-            notes.append(f"{mapid}: el último intento ({l['when']}, {l['root']}) "
-                         + (f"falló en {l['detail']}" if l["state"] == "fallo" else "está en curso o se interrumpió")
+            notes.append(f"{mapid}: the last attempt ({l['when']}, {l['root']}) "
+                         + (f"failed in {l['detail']}" if l["state"] == "failed" else "is running or was interrupted")
                          + f". Log: {l['log']}")
         if not last:
-            rows.append((mapid, "sin build", "-", "-", "-", fmt(ac_t)))
+            rows.append((mapid, "no build", "-", "-", "-", fmt(ac_t)))
             continue
         commit = last["commit"] or (head_at(last["root"], last["when"]) if last["root"].exists() else "")
         star = "*" if last.get("estimated") else ""
@@ -202,54 +207,54 @@ def write():
         ver = f"{short(v['base'])} {commit_date(v['base'])}"
         own = "-" if v["own"] == 0 else f"{last['branch']} (+{v['own']})"
         if last["dirty"]:
-            own = (own if own != "-" else last["branch"]) + " +sin commit"
+            own = (own if own != "-" else last["branch"]) + " +uncommitted"
         code, mapc = behind(v["base"], mapid)
         if v["base"] == master or (code == 0 and mapc == 0):
-            lag = "al día"
+            lag = "up to date"
         else:
             parts = []
             if code:
-                parts.append(f"{code} de código")
+                parts.append(f"{code} code")
             if mapc:
-                parts.append(f"{mapc} del mapa")
-            lag = ", ".join(parts) if parts else "solo otros mapas"
+                parts.append(f"{mapc} map")
+            lag = ", ".join(parts) if parts else "other maps only"
         if ac_t and last["when"] and fmt(ac_t) > last["when"] and not star:
-            # instalación más nueva que la última build registrada: alguien compiló sin el script
+            # installation newer than the last registered build: someone built without the script
             t_build = dt.datetime.strptime(last["when"], "%Y-%m-%d %H:%M").timestamp()
             if ac_t - t_build > 3600:
-                notes.append(f"{mapid}: la pista instalada en AC ({fmt(ac_t)}) es posterior a la última build "
-                             "registrada; se compiló sin rebuild.ps1 y su versión no consta aquí.")
+                notes.append(f"{mapid}: the track installed in AC ({fmt(ac_t)}) is newer than the last registered "
+                             "build; it was built without rebuild.ps1 and its version is not recorded here.")
         rows.append((mapid, last["when"] + star, ver, own, lag, fmt(ac_t)))
 
-    head = ("MAPA", "ÚLTIMA BUILD", "VERSIÓN (master)", "RAMA PROPIA", "LE FALTA DE MASTER", "EN AC DESDE")
+    head = ("MAP", "LAST BUILD", "VERSION (master)", "OWN BRANCH", "BEHIND MASTER", "IN AC SINCE")
     w = [max(len(str(r[i])) for r in rows + [head]) for i in range(len(head))]
     line = lambda r: "  ".join(str(c).ljust(w[i]) for i, c in enumerate(r)).rstrip()
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     subj = git("show", "-s", "--format=%s", "master")
     out = [
-        "MAPAS DE ASSETTO CORSA: VERSIÓN DEL MAPPER DE CADA BUILD",
-        f"Actualizado {now}. Lo reescribe tools\\rebuild.ps1 al acabar cada build; para refrescarlo sin compilar:",
-        "    powershell -ExecutionPolicy Bypass -File tools\\rebuild.ps1 -Registro",
-        f"master ahora: {short(master)} {commit_date(master)}  «{subj[:90]}»",
+        "ASSETTO CORSA MAPS: MAPPER VERSION OF EACH BUILD",
+        f"Updated {now}. Rewritten by tools\\rebuild.ps1 at the end of every build; to refresh it without building:",
+        "    powershell -ExecutionPolicy Bypass -File tools\\rebuild.ps1 -Registry",
+        f"master now: {short(master)} {commit_date(master)}  \"{subj[:90]}\"",
         "",
-        "VERSIÓN = último commit de master que lleva el código de esa build.",
-        "RAMA PROPIA = la build salió de una rama con commits propios que master no tiene (+N commits).",
-        "LE FALTA DE MASTER = commits de master posteriores a su versión que cambian el código (tools/) o la carpeta",
-        "del mapa. «al día»: recompilar ahora no traería nada nuevo de master.",
+        "VERSION = last master commit included in the code of that build.",
+        "OWN BRANCH = the build came from a branch with its own commits that master does not have (+N commits).",
+        "BEHIND MASTER = master commits after its version that change the code (tools/) or the map's folder.",
+        "\"up to date\": rebuilding now would bring nothing new from master.",
         "",
         line(head),
         line(tuple("-" * x for x in w)),
         *[line(r) for r in rows],
     ]
     if any("*" in r[1] for r in rows):
-        out += ["", "* sin log de rebuild.ps1: estimada por la fecha de la build instalada en AC y el historial de la copia",
-                "  donde está esa build."]
+        out += ["", "* no rebuild.ps1 log: estimated from the date of the build installed in AC and the history of the copy",
+                "  that holds that build."]
     if notes:
-        out += ["", "AVISOS"] + [f"- {n}" for n in notes]
-    out += ["", "Copias de trabajo (carpeta: rama):"] + [f"  {p}: {b}" for p, b in wts]
+        out += ["", "WARNINGS"] + [f"- {n}" for n in notes]
+    out += ["", "Working copies (folder: branch):"] + [f"  {p}: {b}" for p, b in wts]
     f = root / OUT_NAME
     f.write_text("\n".join(out) + "\n", encoding="utf-8-sig")
-    print(f"registro: {f}")
+    print(f"registry: {f}")
 
 
 if __name__ == "__main__":

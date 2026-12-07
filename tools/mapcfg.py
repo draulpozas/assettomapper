@@ -56,6 +56,16 @@ _spec = importlib.util.spec_from_file_location(f"map_{MAP_ID}", DIR / "config.py
 C = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(C)
 
+# config options renamed in the English translation: the old name still works for one version, with a note
+# (tools/migrate_config.py rewrites a config with the new names)
+RENAMED = {"TALUD": "SLOPES"}
+for _old, _new in RENAMED.items():
+    if hasattr(C, _old):
+        if not hasattr(C, _new):
+            setattr(C, _new, getattr(C, _old))
+        print(f"note: config option {_old} is now {_new} (the old name will be removed in the next version; "
+              f"tools/migrate_config.py --map {MAP_ID} renames it)", file=sys.stderr)
+
 # rutas del mapa
 DATA = DIR / "data"
 OSM_REAL = DATA / "osm" / "osm.json"             # vías, usos del suelo, pueblos, cumbres (fetch_osm.py)

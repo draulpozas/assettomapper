@@ -25,7 +25,7 @@ import layouts as lay
 ROOT = bt.ROOT
 WIN = bt.WIN
 W, H = WIN["w"], WIN["h"]
-OUT = bt.M.OUT / "mapa_referencia.png"
+OUT = bt.M.OUT / "reference_map.png"
 TR = bt.M.to_utm()
 HALO = [pe.withStroke(linewidth=3, foreground="white")]
 

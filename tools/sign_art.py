@@ -674,6 +674,6 @@ if __name__ == "__main__":                      # muestrario de todos los estilo
     A = draw_atlas(keys)
     bb = A.img.getbbox()
     bg = Image.new("RGBA", A.img.size, (120, 140, 120, 255)); bg.alpha_composite(A.img)
-    out = M.OUT / "senales_atlas.png"
+    out = M.OUT / "signs_atlas.png"
     bg.crop((0, 0, bb[2], A.used_h)).convert("RGB").save(out)
     print(out)

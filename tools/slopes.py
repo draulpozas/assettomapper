@@ -7,8 +7,8 @@ vértices, sin huecos) con UV a lo largo de la vía y en altura (u = s, v = z: s
 cemento / roca con la luminosidad media de la ortofoto del bloque (no destaca como una textura plantada), y fuera de
 GRASS_MATERIALS. Las laderas naturales empinadas conservan la ortofoto. La geometría no cambia.
 
-Config (opcional): TALUD = dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058") o
-TALUD = None para no hacerlo.
+Config (opcional): SLOPES = dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058") o
+SLOPES = None para no hacerlo.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from scipy.spatial import cKDTree
 
 import mapcfg as M
 
-_T = getattr(M.C, "TALUD", {})
+_T = getattr(M.C, "SLOPES", {})          # old name TALUD: mapcfg.RENAMED
 ON = _T is not None
 _T = _T or {}
 SLOPE = float(_T.get("slope", 1.1))       # tan: desde ~48° la cara es talud (antes 37°: salía en laderas normales)

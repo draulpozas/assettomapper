@@ -229,7 +229,7 @@ def main():
            Line2D([], [], color="#b00020", lw=2.5, label="Límite del mapa")]
     ax.legend(handles=leg, loc="lower right", fontsize=11, framealpha=0.92)
     fig.suptitle(f"{M.C.TRACK_NAME} — carreteras candidatas a añadir", fontsize=20, weight="bold", y=0.985)
-    out = M.OUT / "carreteras_candidatas.png"
+    out = M.OUT / "candidate_roads.png"
     fig.savefig(out, dpi=120)
     for ref, L, prop in sorted(lines, key=lambda r: (not r[2], -r[1])):
         print(f"{'PROPUESTA' if prop else '         '} {ref:8} {L / 1000:4.1f} km")

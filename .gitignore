@@ -34,4 +34,5 @@ maps/*/*.err
 maps/active.txt
 
 # registro de builds (lo escribe tools/rebuild.ps1; estado local de cada PC)
+BUILDS.txt
 MAPAS_VERSIONES.txt

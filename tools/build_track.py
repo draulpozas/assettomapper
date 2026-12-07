@@ -2322,7 +2322,7 @@ def main():
     SX.detect(strokes)
     strokes = solve_profiles(strokes, sample, NET["nodes"])
     SX.classify(strokes, sample, log)
-    SX.plot(strokes, sample, M.OUT / "estructuras.png")
+    SX.plot(strokes, sample, M.OUT / "structures.png")
     fillets = resolve_junctions(strokes)
     verge_conflicts(strokes, fillets)
     fillet_edges(strokes, fillets)
@@ -2941,7 +2941,7 @@ def main():
             node.lod_out = 900.0
             sn.children.append(node)
         log("carteles de región: " + ", ".join(f"{x['key']} ({x['road']} s={x['s']:.0f})" for x in rsl))
-    sg_.dump(sgl, chev + rsl, M.OUT / "senales.json")      # para revisarlas con tools/sign_views.py
+    sg_.dump(sgl, chev + rsl, M.OUT / "signs.json")      # para revisarlas con tools/sign_views.py
 
     road_nodes = [n for n in roads.children + misc.children if n.cls == 2 and n.name.startswith("1ROAD")]
     validate(strokes, tiles, [n for n in road_nodes if not n.name.startswith("1ROAD_TUN")], fillets, holes)

@@ -2,8 +2,8 @@
 paleta (un color por casa), tipos de edificio según las etiquetas de OSM / el uso del Catastro, y las texturas
 generadas por código (sobre el grano de las texturas CC0 de assets/cc0).
 
-BUILDING_STYLE = "castellano" | "riojano" | "sierra" | "mediterraneo" | "alpino", o un dict con base = uno de ellos y
-claves que lo cambian (p. ej. dict(base="castellano", roofs=dict(teja=dict(colors=[...])), kinds=dict(house=dict(...)))).
+BUILDING_STYLE = "castilian" | "rioja" | "sierra" | "mediterranean" | "alpine", o un dict con base = uno de ellos y
+claves que lo cambian (p. ej. dict(base="castilian", roofs=dict(teja=dict(colors=[...])), kinds=dict(house=dict(...)))).
 Sin BUILDING_STYLE (None) villages.py hace lo de siempre (5 texturas, un solo estilo).
 
 Un acabado de fachada (walls) o de cubierta (roofs) es dict(gen, colors, ...): cada color es una textura y un material
@@ -14,6 +14,7 @@ pendiente (pitch, grados).
 from __future__ import annotations
 
 import copy
+import sys
 
 import numpy as np
 from PIL import Image
@@ -52,7 +53,7 @@ _BASE_KINDS = dict(
 
 STYLES = {
     # Castilla: arenisca dorada y revocos claros, contraventanas de madera, teja árabe
-    "castellano": dict(
+    "castilian": dict(
         walls=dict(
             stone=dict(gen="stone", colors=[(0.70, 0.58, 0.42), (0.66, 0.57, 0.46), (0.74, 0.62, 0.44)], windows="shutters", shutters=_SHUT_ES),
             stone_plain=dict(gen="stone", colors=[(0.68, 0.57, 0.43), (0.62, 0.55, 0.46)], windows=None),
@@ -72,12 +73,12 @@ STYLES = {
                    flat=dict(gen="flat", colors=[(0.58, 0.56, 0.52)])),
         kinds=_BASE_KINDS, plinth=1.0, parapet=0.6),    # plinth: alto (m) del zócalo de las bases (base != none)
     # La Rioja / Álava: sillería de arenisca más amarilla, revocos ocres, casas de 3 alturas
-    "riojano": dict(base="castellano",
+    "rioja": dict(base="castilian",
                     walls=dict(stone=dict(colors=[(0.76, 0.63, 0.42), (0.72, 0.60, 0.42), (0.78, 0.66, 0.46)]),
                                plaster=dict(colors=[(0.88, 0.78, 0.60), (0.84, 0.74, 0.58), (0.92, 0.88, 0.80), (0.86, 0.70, 0.54)])),
                     kinds=dict(house=dict(levels=([2, 3], [0.5, 0.5]), walls=dict(stone=0.65, plaster=0.35)))),
     # Sierra de Madrid / Gredos: mampostería de granito gris, revoco blanco, teja árabe oscura
-    "sierra": dict(base="castellano",
+    "sierra": dict(base="castilian",
                    walls=dict(stone=dict(gen="granite", colors=[(0.62, 0.61, 0.58), (0.66, 0.64, 0.60), (0.58, 0.57, 0.55)],
                                          windows="shutters", shutters=_SHUT_SIERRA, frame=_GRANITE_FRAME),
                               stone_plain=dict(gen="granite", colors=[(0.62, 0.61, 0.58), (0.56, 0.55, 0.53)]),
@@ -95,7 +96,7 @@ STYLES = {
                               church=dict(walls=dict(sillar=1.0, stone_plain=0.0), tower="sillar")),
                    plinth=3.0),    # zócalo = toda la planta baja de granito (arriba revoco)
     # Italia (Toscana): revocos de colores, persianas verdes, coppi de pendiente baja, muchas azoteas
-    "mediterraneo": dict(base="castellano",
+    "mediterranean": dict(base="castilian",
                          walls=dict(plaster=dict(colors=[(0.90, 0.74, 0.48), (0.88, 0.62, 0.48), (0.93, 0.86, 0.66), (0.82, 0.52, 0.40),
                                                          (0.94, 0.90, 0.80), (0.86, 0.78, 0.56)],
                                                  windows="persiane", shutters=[(0.24, 0.36, 0.22), (0.30, 0.42, 0.28), (0.36, 0.30, 0.22)]),
@@ -107,7 +108,7 @@ STYLES = {
                                     detached=dict(walls=dict(plaster=1.0), shapes=dict(hipped=0.6, gable=0.2, flat=0.2), pitch=(14, 20)),
                                     apartments=dict(walls=dict(flats=1.0), shapes=dict(hipped=0.5, flat=0.5), pitch=(14, 18)))),
     # Alpes (Valais / Valle d'Aosta): zócalo de piedra y planta alta de madera, cubiertas de losa de piedra o pizarra
-    "alpino": dict(base="castellano",
+    "alpine": dict(base="castilian",
                    walls=dict(stone=dict(gen="granite", colors=[(0.56, 0.55, 0.53), (0.60, 0.58, 0.55)], windows="shutters",
                                          shutters=[(0.36, 0.22, 0.14), (0.30, 0.20, 0.14), (0.56, 0.18, 0.14)]),
                               wood=dict(gen="wood", colors=[(0.40, 0.26, 0.16), (0.34, 0.22, 0.14), (0.48, 0.32, 0.20)], windows="shutters",
@@ -137,6 +138,9 @@ STYLES = {
                    plinth=2.8),
 }
 
+# names before the English translation (kept for one version; tools/migrate_config.py rewrites them)
+ALIASES = {"castellano": "castilian", "riojano": "rioja", "mediterraneo": "mediterranean", "alpino": "alpine"}
+
 
 def _merge(a, b):
     out = copy.deepcopy(a)
@@ -154,7 +158,11 @@ def style(cfg):
         return None
     if isinstance(cfg, str):
         cfg = dict(base=cfg)
-    base = cfg.get("base", "castellano")
+    base = cfg.get("base", "castilian")
+    if base in ALIASES:
+        print(f"note: BUILDING_STYLE \"{base}\" is now \"{ALIASES[base]}\" (the old name will be removed in the next version)",
+              file=sys.stderr)
+        base = ALIASES[base]
     s = STYLES[base]
     if s.get("base"):
         s = _merge(style(dict(base=s["base"])), {k: v for k, v in s.items() if k != "base"})

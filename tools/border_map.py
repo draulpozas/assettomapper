@@ -130,7 +130,7 @@ def main():
     ax.legend(loc="lower left", fontsize=12, framealpha=0.95)
     ax.set_title(f"{M.C.TRACK_NAME}: cruces de límites (números) y carteles de región (flechas)", fontsize=16, weight="bold")
     fig.tight_layout()
-    out = M.OUT / "carteles_frontera.png"
+    out = M.OUT / "border_signs.png"
     fig.savefig(out); print("mapa:", out)
 
 

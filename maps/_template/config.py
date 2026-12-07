@@ -105,9 +105,9 @@ def tree_weights(z, umbria, smoothstep):
 TREE_VARIATION = dict()
 # sombra de los árboles horneada en la textura del terreno (trees.py, después de terrain_tex.py); None = sin sombra
 TREE_SHADOW = dict(strength=0.35, size=0.8)
-# estilo de las casas (building_styles.py): castellano, riojano, sierra, mediterraneo, alpino, o dict(base=..., ...)
+# estilo de las casas (building_styles.py): castilian, rioja, sierra, mediterranean, alpine, o dict(base=..., ...)
 # para cambiar acabados, colores o tipos; None = las 5 texturas de los primeros mapas
-BUILDING_STYLE = "castellano"
+BUILDING_STYLE = "castilian"
 
 # viñedo (vineyards.py): None = sin viñedo; o dict(max_z=cota máxima, south_of=[(x, y) UTM...] o None)
 VINEYARDS = None

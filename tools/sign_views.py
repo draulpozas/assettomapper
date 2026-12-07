@@ -24,7 +24,10 @@ def main():
     tag = sys.argv[sys.argv.index("--tag") + 1] if "--tag" in sys.argv else ""
     n = int(sys.argv[sys.argv.index("--n") + 1]) if "--n" in sys.argv else 1
     kinds = sys.argv[sys.argv.index("--kinds") + 1].split(",") if "--kinds" in sys.argv else None
-    rows = json.loads((M.OUT / "senales.json").read_text(encoding="utf-8"))
+    f = M.OUT / "signs.json"
+    if not f.exists() and (M.OUT / "senales.json").exists():     # written by builds before the English names
+        f = M.OUT / "senales.json"
+    rows = json.loads(f.read_text(encoding="utf-8"))
     pick, seen = [], {}
     mounts = sys.argv[sys.argv.index("--mount") + 1].split(",") if "--mount" in sys.argv else None
     rows = [r for r in rows if mounts is None or r.get("mount") in mounts]
@@ -66,7 +69,7 @@ def main():
         d.text((8, y + 4), key, font=font, fill=(0, 0, 0))
         for i, im in enumerate(row):
             sheet.paste(im, (i * tw, y + 28))
-    out = M.OUT / (f"senales_3d_{tag}.png" if tag else "senales_3d.png")
+    out = M.OUT / (f"signs_3d_{tag}.png" if tag else "signs_3d.png")
     sheet.save(out)
     print(out)
 

@@ -78,7 +78,7 @@ def main():
     T, C = load_tris()
     cen = T.mean(1)
     light = np.array([0.4, -0.5, 0.77]); light /= np.linalg.norm(light)
-    out = bt.M.OUT / "estructuras_3d"
+    out = bt.M.OUT / "structures_3d"
     out.mkdir(parents=True, exist_ok=True)
     views = []
     for n, (st, s_) in enumerate(items):

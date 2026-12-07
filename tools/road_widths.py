@@ -249,8 +249,8 @@ def main():
         ax.set_title(f"{ref} km {g['s'] / 1000:.1f}: " + (f"{g['w']:.1f} m" if g["w"] else "sin medida")
                      + f" → {w:.1f}", fontsize=8)
     fig.tight_layout()
-    fig.savefig(M.OUT / "anchos.png", dpi=75)
-    print(f"diagnóstico: {M.OUT / 'anchos.png'} (sección media de cada grupo con los bordes medidos)")
+    fig.savefig(M.OUT / "widths.png", dpi=75)
+    print(f"diagnóstico: {M.OUT / 'widths.png'} (sección media de cada grupo con los bordes medidos)")
 
 
 if __name__ == "__main__":
