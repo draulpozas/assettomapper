@@ -414,7 +414,7 @@ def species_for(x, y, z, rng, sample):
     """Species from the real altitude and aspect (shady/sunny slope) with natural patches per species."""
     e = 15.0
     north = (sample(x, y + e) - sample(x, y - e)) / (2 * e)            # >0: the slope rises to the north (sunny side)
-    umbria = smoothstep((-north - 0.05) / 0.25)                        # north-facing slope (shady side)
+    shade = smoothstep((-north - 0.05) / 0.25)                         # north-facing slope (shady side)
     # weights per species: maps/<id>/config.py; optional arguments if the function declares them
     params = inspect.signature(_M.C.tree_weights).parameters
     kw = {}
@@ -422,7 +422,7 @@ def species_for(x, y, z, rng, sample):
         kw["forest"] = forest_masks(x, y)              # OSM forest patches by leaf type
     if "xy" in params:
         kw["xy"] = (np.asarray(x) + WIN["x0"], np.asarray(y) + WIN["y0"])   # UTM coordinates
-    w = _M.C.tree_weights(z, umbria, smoothstep, **kw)
+    w = _M.C.tree_weights(z, shade, smoothstep, **kw)
     names = list(w)
     W = np.stack([np.clip(w[k], 0, None) * (0.15 + 2.0 * stand_noise(k, x, y) ** 2) for k in names], 1)
     W = W / W.sum(1, keepdims=True)

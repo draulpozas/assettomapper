@@ -1,86 +1,86 @@
-"""{{NAME}}: todo lo propio de este mapa (plantilla creada por tools/new_map.py).
+"""{{NAME}}: everything specific to this map (template created by tools/new_map.py).
 
-Los módulos de tools/ lo leen a través de tools/mapcfg.py (mapa activo: --map <id> o maps/active.txt).
-Coordenadas: UTM (CRS de abajo), nunca ids de nudo (cambian al regenerar la red).
-Ejemplo pequeño y completo: maps/banco_pruebas/config.py.
+The modules in tools/ read it through tools/mapcfg.py (active map: --map <id> or maps/active.txt).
+Coordinates: UTM (CRS below), never node ids (they change when the network is regenerated).
+Small, complete example: maps/banco_pruebas/config.py.
 """
 
-# ------------------------------------------------------------------------------ identidad
-TRACK_ID = "{{ID}}"                     # carpeta en content/tracks de AC
+# ------------------------------------------------------------------------------ identity
+TRACK_ID = "{{ID}}"                     # folder in AC's content/tracks
 TRACK_NAME = "{{NAME}}"
 TRACK_NAME_SHORT = "{{NAME}}"
 COUNTRY = "Spain"
 CITY = "{{NAME}}"
 TAGS = ["freeroam", "mountain", "open world", "spain", "traffic"]
-TRAFFIC = False         # traffic.json de CSP (tráfico de la IA de CSP) en cada salida
-AI_LINE = False         # línea de IA de AC (fast_lane.ai): solo para correr contra la IA; sin ella, práctica,
-                        # contrarreloj y multijugador funcionan y la build es más rápida y sin fallos de la línea
-# texto de ui_track.json: "<desc de la salida> Bucle de N km (LOOP_DESC) con línea de IA y tráfico; además EXTRA_DESC..."
+TRAFFIC = False         # CSP traffic.json (CSP AI traffic) in each start
+AI_LINE = False         # AC AI line (fast_lane.ai): only to race against the AI; without it, practice,
+                        # time attack and multiplayer work and the build is faster and free of AI line failures
+# ui_track.json text: "<start desc> N km loop (LOOP_DESC) with AI line and traffic; also EXTRA_DESC..."
 LOOP_DESC = ""
-EXTRA_DESC = "las carreteras comarcales"
+EXTRA_DESC = "the local roads"
 
-# ------------------------------------------------------------------------------ ventana
-CRS = "{{CRS}}"            # UTM ETRS89: 25829 huso 29 (Galicia, oeste), 25830 huso 30, 25831 huso 31 (Cataluña, Baleares)
-WINDOW = dict(x0={{X0}}, y0={{Y0}}, w={{W}}, h={{H}})   # esquina SO y tamaño (m)
+# ------------------------------------------------------------------------------ window
+CRS = "{{CRS}}"            # UTM ETRS89: 25829 zone 29 (Galicia, west), 25830 zone 30, 25831 zone 31 (Catalonia, Balearics)
+WINDOW = dict(x0={{X0}}, y0={{Y0}}, w={{W}}, h={{H}})   # SW corner and size (m)
 
-# ------------------------------------------------------------------------------ modo pasillo (mapa lineal)
-# None = mapa de área. Mapa de una carretera concreta: detalle hasta 'detail' m de las vías, calidad media hasta
-# 'mid' m, fondo barato más allá (ortofoto a 'far_px' px/km, terreno a 40 m, sin árboles ni casas) y, si 'wall',
-# muro invisible a esa distancia. Ver tools/corridor.py.
+# ------------------------------------------------------------------------------ corridor mode (linear map)
+# None = area map. Map of one particular road: detail up to 'detail' m from the roads, medium quality up to
+# 'mid' m, cheap background beyond (orthophoto at 'far_px' px/km, terrain at 40 m, no trees or houses) and, if 'wall',
+# an invisible wall at that distance. See tools/corridor.py.
 CORRIDOR = {{CORRIDOR}}
-# tramo de una vía entre dos puntos (los extremos quedan como finales con explanada de giro):
-# nombre del trazo -> [(x, y) UTM inicio, (x, y) UTM fin]
+# stretch of a road between two points (the ends become map ends with a turning pad):
+# stroke name -> [(x, y) UTM start, (x, y) UTM end]
 SEGMENT = {}
-# anchos a mano sobre los medidos por tools/road_widths.py (widths.json): ancho fijo (m) entre dos puntos UTM de una
-# vía; width=None = el de la clase. P. ej. dict(road="M-501", frm=(x, y), to=(x, y), width=7.0)
+# hand-set widths over those measured by tools/road_widths.py (widths.json): fixed width (m) between two UTM points of a
+# road; width=None = the class's. E.g. dict(road="M-501", frm=(x, y), to=(x, y), width=7.0)
 WIDTH_OVERRIDES = []
-TURN_PAD = 6.0         # m que la explanada de giro de los finales sobresale de la calzada (la IA da la vuelta en ella)
+TURN_PAD = 6.0         # m the turning pad at the ends sticks out of the carriageway (the AI turns round on it)
 
-# ------------------------------------------------------------------------------ red vial (network.py)
-# ref de OSM -> nombre del trazo (se puede unir una ref a otra: "LR-124": "A-124"). Elegir con candidates_map.py.
-# regla A->B (network.py): donde la ruta pasa de una vía a otra en un cruce de OSM, muñón de la que sigue o curva
-# fundida según el giro; forzar por sitio con TRANSITIONS = [dict(at=(x, y) UTM, mode="stub"|"merge"|"none")]
+# ------------------------------------------------------------------------------ road network (network.py)
+# OSM ref -> stroke name (one ref can be joined to another: "LR-124": "A-124"). Choose with candidates_map.py.
+# A->B rule (network.py): where the route passes from one road to another at an OSM junction, a stub of the one
+# continuing or a merged curve depending on the turn; force per place with TRANSITIONS = [dict(at=(x, y) UTM, mode="stub"|"merge"|"none")]
 TRANSITION_AUTO = True
-# rotondas grandes (radio >= ROUNDABOUT_MIN_R) enteras en la red: no se funden con los cruces cercanos
+# whole large roundabouts (radius >= ROUNDABOUT_MIN_R) in the network: not merged with nearby junctions
 KEEP_ROUNDABOUTS = True
 INCLUDE = {}
-# vías sin código por id de OSM (nombre -> ids de way) y calles de pueblo que enlazan una vía con la principal
+# roads without a code by OSM id (name -> way ids) and town streets linking a road with the main one
 WAY_INCLUDE = {}
-# ids de way que no entran (p. ej. un sentido de un tramo desdoblado, para quedarse con una sola calzada)
+# way ids left out (e.g. one direction of a dual stretch, to keep a single carriageway)
 WAY_EXCLUDE = set()
-# vías que se cortan antes del borde: ref -> x local máxima
+# roads cut before the edge: ref -> maximum local x
 X_CUT = {}
-# caja en m locales a la que se recorta una vía: ref -> dict(x0=, x1=, y0=, y1=) (claves opcionales)
+# box in local m a road is trimmed to: ref -> dict(x0=, x1=, y0=, y1=) (optional keys)
 CUT = {}
 
-# limpieza de la red (network.py): cruces en triángulo de OSM -> un nudo (m), ramales sin salida de las vías de
-# WAY_INCLUDE, y restos tras un recorte CUT
+# network clean-up (network.py): OSM triangle junctions -> one node (m), dead-end branches of the
+# WAY_INCLUDE roads, and remains after a CUT trim
 TRIANGLE_MAX = 100.0
 PRUNE_WAY_SPURS = True
 PRUNE_CUT_STUBS = True
 
-# ------------------------------------------------------------------------------ marcas viales (markings.py)
-# (líneas de borde, línea central) por vía, mirando la ortofoto; vías no listadas: (True, True)
+# ------------------------------------------------------------------------------ road markings (markings.py)
+# (edge lines, centre line) per road, looking at the orthophoto; roads not listed: (True, True)
 MARKINGS = {}
-EDGE_RANGES = {}       # ref -> [(s desde, s hasta)] con líneas de borde solo en esos tramos
-CENTER_RANGES = {}     # ref -> [((x, y), (x, y))] UTM: línea central solo entre esos puntos
+EDGE_RANGES = {}       # ref -> [(s from, s to)] with edge lines only on those stretches
+CENTER_RANGES = {}     # ref -> [((x, y), (x, y))] UTM: centre line only between those points
 
-# ------------------------------------------------------------------------------ IA y salidas (layouts.py)
-# bucle de la línea de IA: [(vía, cruce de entrada UTM, cruce de salida UTM), ...] cerrado.
-# Mapa lineal: ida y vuelta por el tramo, [(vía, A, B), (vía, B, A)] con A y B los puntos de SEGMENT (la IA da la
-# media vuelta en las explanadas de los extremos)
+# ------------------------------------------------------------------------------ AI and starts (layouts.py)
+# AI line loop: [(road, entry junction UTM, exit junction UTM), ...] closed.
+# Linear map: out and back along the stretch, [(road, A, B), (road, B, A)] with A and B the SEGMENT points (the AI
+# makes the U-turn on the pads at the ends)
 LOOP = []
-# salidas: id -> dict(name, utm=centro del pueblo, road=vía de la travesía, toward=punto hacia el que miran, desc)
-# con finish=(x, y) UTM la salida es un tramo cronometrado de A a B (puertas AC_AB_START / AC_AB_FINISH; utm = salida)
+# starts: id -> dict(name, utm=town centre, road=road of the through-town stretch, toward=point they face, desc)
+# with finish=(x, y) UTM the start is a timed stretch from A to B (gates AC_AB_START / AC_AB_FINISH; utm = start)
 LAYOUTS = {}
-DEFAULT_LAYOUT = ""    # id de la salida que va en la raíz de la pista
+DEFAULT_LAYOUT = ""    # id of the start that goes at the root of the track
 
-# ------------------------------------------------------------------------------ vegetación
-# especie -> (modelo de Poly Haven en assets/sprites, tinte RGB, saturación, altura media m).
-# Modelos (assets/sprites): Poly Haven searsia_lucida, searsia_burchellii, island_tree_01, island_tree_02, tree_small_02,
-# pine_tree_01, fir_tree_01, fir_sapling_medium, shrub_02; procedurales (tools/proc_trees.py) proc_encina, proc_melojo,
+# ------------------------------------------------------------------------------ vegetation
+# species -> (Poly Haven model in assets/sprites, RGB tint, saturation, mean height m).
+# Models (assets/sprites): Poly Haven searsia_lucida, searsia_burchellii, island_tree_01, island_tree_02, tree_small_02,
+# pine_tree_01, fir_tree_01, fir_sapling_medium, shrub_02; procedural (tools/proc_trees.py) proc_encina, proc_melojo,
 # proc_castano, proc_haya, proc_chopo, proc_chopo_lombardo, proc_fresno, proc_olivo, proc_alerce, proc_mata.
-# Un 5.º elemento opcional (dict) cambia TREE_VARIATION para esa especie.
+# An optional 5th element (dict) changes TREE_VARIATION for that species.
 TREE_SPECIES = {
     "encina":  ("searsia_lucida", (0.78, 0.86, 0.70), 0.85, 7.0),
     "quejigo": ("island_tree_01", (1.25, 0.95, 0.55), 1.10, 10.0),
@@ -89,44 +89,44 @@ TREE_SPECIES = {
 }
 
 
-def tree_weights(z, umbria, smoothstep):
-    """Peso de cada especie según altitud z (m) y umbría (0 solana .. 1 ladera al norte). Ajustar a la zona."""
+def tree_weights(z, shade, smoothstep):
+    """Weight of each species by altitude z (m) and shade (0 sunny side .. 1 north-facing slope). Adjust to the area."""
     lowz = smoothstep((600 - z) / 60)
     return {
         "chopo":   lowz * 0.9,
-        "encina":  1.0 - umbria * 0.6,
-        "quejigo": 0.6 + umbria * 0.4,
+        "encina":  1.0 - shade * 0.6,
+        "quejigo": 0.6 + shade * 0.4,
         "pino":    (1 - lowz) * 0.5,
     }
 
 
-# variación por ejemplar (trees.py): tonos, las dos vistas del modelo, copa vista desde arriba, ancho y espejo.
-# None = un solo tono por sprite (el aspecto de los primeros mapas).
+# per-tree variation (trees.py): tones, the model's two views, canopy seen from above, width and mirroring.
+# None = a single tone per sprite (the look of the first maps).
 TREE_VARIATION = dict()
-# sombra de los árboles horneada en la textura del terreno (trees.py, después de terrain_tex.py); None = sin sombra
+# tree shadows baked into the terrain texture (trees.py, after terrain_tex.py); None = no shadow
 TREE_SHADOW = dict(strength=0.35, size=0.8)
-# estilo de las casas (building_styles.py): castilian, rioja, sierra, mediterranean, alpine, o dict(base=..., ...)
-# para cambiar acabados, colores o tipos; None = las 5 texturas de los primeros mapas
+# house style (building_styles.py): castilian, rioja, sierra, mediterranean, alpine, or dict(base=..., ...)
+# to change finishes, colours or types; None = the 5 textures of the first maps
 BUILDING_STYLE = "castilian"
 
-# viñedo (vineyards.py): None = sin viñedo; o dict(max_z=cota máxima, south_of=[(x, y) UTM...] o None)
+# vineyard (vineyards.py): None = no vineyard; or dict(max_z=maximum height, south_of=[(x, y) UTM...] or None)
 VINEYARDS = None
 
-# ------------------------------------------------------------------------------ carteles de región (region_signs.py)
-# Con REGION_SIGNS vacío se ponen solos en cada cruce de límite de país / comunidad / provincia (catálogo común
-# region_signs.CATALOG; límites de OSM en data/osm/boundaries.json). A mano: paneles propios (comarca...) en
-# REGION_PANELS, con imágenes en maps/<id>/signs/, y su colocación en REGION_SIGNS.
+# ------------------------------------------------------------------------------ region signs (region_signs.py)
+# With REGION_SIGNS empty they are placed automatically at each country / community / province boundary crossing
+# (common catalogue region_signs.CATALOG; OSM boundaries in data/osm/boundaries.json). By hand: own panels (district...)
+# in REGION_PANELS, with images in maps/<id>/signs/, and their placement in REGION_SIGNS.
 REGION_PANELS = {}
-REGION_SIGNS = []      # dict(road, at=(x, y) UTM del límite, toward=(x, y) UTM, panel, after=m tras el límite)
+REGION_SIGNS = []      # dict(road, at=(x, y) UTM of the boundary, toward=(x, y) UTM, panel, after=m past the boundary)
 
-# ------------------------------------------------------------------------------ carteles de dirección (direction_signs.py)
-# Poblaciones importantes que salen en los carteles además del pueblo siguiente, en la rama que es el camino más
-# corto hacia ellas (capital, puertos, cabeceras). Se eligen con el usuario tras network.py
-# (`python tools/direction_signs.py --candidates`); vacía si todos los pueblos son parecidos.
+# ------------------------------------------------------------------------------ direction signs (direction_signs.py)
+# Important places shown on the signs besides the next town, on the branch that is the shortest way
+# to them (capital, ports, main towns). Chosen with the user after network.py
+# (`python tools/direction_signs.py --candidates`); empty if all the towns are similar.
 DIRECTION_TOWNS = []
-# Carteles de puerto (pass_signs.py): automáticos en los puertos de OSM que son la cima de una vía; ajustes:
-# PASS_SIGNS = dict(climb=100, add=[dict(at=(x, y), name="Puerto de X", ele=1234)], remove=[(x, y)]) o None.
+# Pass signs (pass_signs.py): automatic at the OSM passes that are the summit of a road; adjustments:
+# PASS_SIGNS = dict(climb=100, add=[dict(at=(x, y), name="Puerto de X", ele=1234)], remove=[(x, y)]) or None.
 
-# ------------------------------------------------------------------------------ mapas para el usuario
-PASSES = {}            # vía -> nombre del puerto (mapa de referencia)
-CANDIDATES = dict(proposed={}, skip=set())   # candidates_map.py: ref -> (etiqueta, color); refs a ignorar
+# ------------------------------------------------------------------------------ maps for the user
+PASSES = {}            # road -> name of the pass (reference map)
+CANDIDATES = dict(proposed={}, skip=set())   # candidates_map.py: ref -> (label, colour); refs to ignore

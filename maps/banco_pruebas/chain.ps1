@@ -1,5 +1,5 @@
-# Cadena completa del banco de pruebas (desde la raíz de la worktree):
-#   powershell -File maps\banco_pruebas\chain.ps1 [paso inicial: synth|network|terrain|trees|build]
+# Whole chain of the test bench map (from the root of the copy):
+#   powershell -File maps\banco_pruebas\chain.ps1 [first step: synth|network|terrain|trees|build]
 param([string]$from = "synth")
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path "$PSScriptRoot\..\.."
@@ -20,6 +20,6 @@ foreach ($s in $steps) {
     Write-Output "=== $($s[0]) $(Get-Date -Format HH:mm:ss)"
     $args_ = @($s[1]) + $s[2..($s.Length)] + @("--map", "banco_pruebas") | Where-Object { $_ }
     & $py @args_
-    if ($LASTEXITCODE -ne 0) { Write-Output "FALLO en $($s[0])"; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Write-Output "FAILED in $($s[0])"; exit 1 }
 }
-Write-Output "=== fin $(Get-Date -Format HH:mm:ss)"
+Write-Output "=== end $(Get-Date -Format HH:mm:ss)"

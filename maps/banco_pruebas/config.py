@@ -1,11 +1,11 @@
-"""Banco de pruebas: mapa inventado de 2 x 2 km para probar deprisa la vegetación, los edificios y las demás capas
-visuales. Los datos no se descargan: los genera tools/synth_map.py (MDT llano con una loma, ortofoto pintada, OSM de
-vías, bosques y edificios). Cadena: synth_map, network, terrain_tex, trees, build_track --install.
+"""Test bench: invented 2 x 2 km map to quickly test the vegetation, the buildings and the other visual
+layers. The data are not downloaded: tools/synth_map.py generates them (flat DEM with a hill, painted orthophoto, OSM
+roads, forests and buildings). Chain: synth_map, network, terrain_tex, trees, build_track --install.
 
-Coordenadas UTM inventadas: x = 500000 + local, y = 4400000 + local.
+Invented UTM coordinates: x = 500000 + local, y = 4400000 + local.
 """
 
-# ------------------------------------------------------------------------------ identidad
+# ------------------------------------------------------------------------------ identity
 TRACK_ID = "banco_pruebas"
 TRACK_NAME = "Banco de pruebas (AssettoMapper)"
 TRACK_NAME_SHORT = "Banco de pruebas"
@@ -18,7 +18,7 @@ LOOP_DESC = ""
 EXTRA_DESC = ""
 DATA_CREDITS = "Mapa inventado (tools/synth_map.py)"
 
-# ------------------------------------------------------------------------------ ventana
+# ------------------------------------------------------------------------------ window
 CRS = "EPSG:25830"
 WINDOW = dict(x0=500000.0, y0=4400000.0, w=2000.0, h=2000.0)
 CORRIDOR = None
@@ -26,7 +26,7 @@ SEGMENT = {}
 WIDTH_OVERRIDES = []
 TURN_PAD = 6.0
 
-# ------------------------------------------------------------------------------ red vial
+# ------------------------------------------------------------------------------ road network
 INCLUDE = {"T-1": "T-1", "T-2": "T-2", "T-3": "T-3"}
 WAY_INCLUDE = {}
 WAY_EXCLUDE = set()
@@ -43,7 +43,7 @@ CENTER_RANGES = {}
 WATER = None
 VIEWPOINTS = None
 
-# ------------------------------------------------------------------------------ salidas
+# ------------------------------------------------------------------------------ starts
 LOOP = []
 LAYOUTS = {
     "pueblo": dict(name="Villaprueba", utm=(500780, 4401000), road="T-2", toward=(500830, 4401000),
@@ -53,12 +53,12 @@ LAYOUTS = {
 }
 DEFAULT_LAYOUT = "pueblo"
 
-# ------------------------------------------------------------------------------ vegetación
-# rodales de prueba: (especie, centro UTM, radio m). synth_map.py pinta copa oscura en ellos y tree_weights da a cada
-# punto la especie del rodal más cercano, para ver cada especie por separado junto a la carretera.
+# ------------------------------------------------------------------------------ vegetation
+# test stands: (species, UTM centre, radius m). synth_map.py paints dark canopy in them and tree_weights gives each
+# point the species of the nearest stand, to see each species separately next to the road.
 STANDS = [
     ("pino",     (500450, 4401550), 170),
-    ("abeto",    (501000, 4401400), 150),     # en la loma
+    ("abeto",    (501000, 4401400), 150),     # on the hill
     ("alerce",   (501450, 4401550), 150),
     ("encina",   (500500, 4400550), 170),
     ("melojo",   (501000, 4400560), 150),
@@ -70,7 +70,7 @@ STANDS = [
     ("enebro",   (500150, 4400330), 100),
     ("matorral", (501300, 4401250), 70),
 ]
-# antes (modelos y tintes de los primeros mapas), para comparar con build/ref/antes.kn5
+# before (models and tints of the first maps), to compare with build/ref/antes.kn5
 TREE_SPECIES_ANTES = {
     "pino":     ("pine_tree_01",   (0.95, 1.00, 0.92), 1.00, 14.0),
     "abeto":    ("pine_tree_01",   (0.78, 0.90, 0.82), 0.90, 20.0),
@@ -85,8 +85,8 @@ TREE_SPECIES_ANTES = {
     "enebro":   ("searsia_lucida", (0.70, 0.82, 0.68), 0.80, 3.5),
     "matorral": ("shrub_02",       (1.05, 1.00, 0.70), 0.90, 2.2),
 }
-# modelos nuevos: Poly Haven (fir_tree_01, fir_sapling_medium, searsia_burchellii) y procedurales (proc_*); los
-# caducifolios con un toque de otoño, como antes, pero más suave (los proc_* ya tienen color natural)
+# new models: Poly Haven (fir_tree_01, fir_sapling_medium, searsia_burchellii) and procedural (proc_*); the
+# deciduous ones with a touch of autumn, as before, but softer (the proc_* already have a natural colour)
 TREE_SPECIES = {
     "pino":     ("pine_tree_01",        (0.95, 1.00, 0.92), 1.00, 14.0),
     "abeto":    ("fir_sapling_medium",  (0.85, 0.95, 0.88), 0.95, 18.0),
@@ -106,8 +106,8 @@ TREE_COLORS = {"pino": "#1f4d2b", "abeto": "#2a5a40", "alerce": "#8a9a30", "enci
                "enebro": "#7a8a5a", "matorral": "#8a7a40"}
 
 
-def tree_weights(z, umbria, smoothstep, xy):
-    """Cada punto, la especie del rodal más cercano (sin mezcla), para comparar especies una a una."""
+def tree_weights(z, shade, smoothstep, xy):
+    """Each point gets the species of the nearest stand (no mixing), to compare species one by one."""
     import numpy as np
     x, y = (np.asarray(v, float) for v in xy)
     d = np.stack([np.hypot(x - cx, y - cy) / r for _, (cx, cy), r in STANDS], 1)
@@ -117,11 +117,11 @@ def tree_weights(z, umbria, smoothstep, xy):
 
 VINEYARDS = None
 BUILDINGS_SOURCE = "osm"
-BUILDING_STYLE = "castilian"           # estilo de las casas (tools/building_styles.py)
-TREE_VARIATION = dict()                 # variación por ejemplar (tonos, vistas, copa cenital, ancho, espejo)
-TREE_SHADOW = dict(strength=0.35, size=0.8)   # sombra de los árboles horneada en la textura del terreno
+BUILDING_STYLE = "castilian"           # house style (tools/building_styles.py)
+TREE_VARIATION = dict()                 # per-tree variation (tones, views, overhead canopy, width, mirroring)
+TREE_SHADOW = dict(strength=0.35, size=0.8)   # tree shadows baked into the terrain texture
 
-# cámaras de tools/kn5_preview.py (vistas previas en Blender): pos/look UTM, h/lh m sobre el terreno, fov grados
+# cameras of tools/kn5_preview.py (Blender previews): pos/look UTM, h/lh m above the terrain, fov degrees
 PREVIEW_VIEWS = {
     "calle":     dict(pos=(500770, 4400998), h=1.3, look=(500900, 4401000), lh=2.5, fov=65),
     "pueblo":    dict(pos=(500860, 4400880), h=55, look=(501010, 4401010), lh=0, fov=60),

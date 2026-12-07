@@ -12,7 +12,7 @@ province (`admin_level=6`, e.g. `ES-AV`). The code is the `ISO3166-2` / `ISO3166
 
 A map can add or replace entries without touching the code: put `<code>.json` and its images in `maps/<id>/signs/`.
 A file there wins over the one here with the same name. If an image is missing in both places, that sign is left
-out and the build log says so (`sin cartel por falta de escudo`); a code with no JSON is listed in the log too.
+out and the build log says so (`no sign for lack of a coat of arms`); a code with no JSON is listed in the log too.
 
 ## JSON format
 
