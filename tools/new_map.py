@@ -1,6 +1,6 @@
 """Creates a new map in maps/<id>/ from maps/_template/config.py.
 
-Usage:  .venv\Scripts\python.exe tools\new_map.py <id> --center <lat> <lon> --size <width_km> <height_km>
+Usage:  .venv\\Scripts\\python.exe tools\\new_map.py <id> --center <lat> <lon> --size <width_km> <height_km>
                                                 [--name "Name"] [--crs EPSG:258xx] [--activate]
   <id>      folder and AC track name (lower case, no spaces: e.g. picos_europa)
   --center  centre of the window in degrees (as Google Maps gives it: lat, lon)

@@ -1,6 +1,6 @@
 """Downloads the DEM of the window + 1 km margin, on a 5 m grid.
 
-Usage:  .venv\Scripts\python.exe tools\fetch_dem.py [--map <id>]   (old name: fetch_mdt05.py)
+Usage:  .venv\\Scripts\\python.exe tools\\fetch_dem.py [--map <id>]   (old name: fetch_mdt05.py)
 Output: maps/<id>/data/dem/mdt05.npy (row 0 = south) and mdt05_meta.json (x0, y0 = centre of the SW pixel);
         with sea, also sea.npy (True = sea, same grid).
 Source: DEM_SOURCE in the config ("ign" by default, "tinitaly", "swiss+tinitaly"); the sources are in

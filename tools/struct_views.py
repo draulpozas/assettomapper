@@ -1,6 +1,6 @@
 """3D views of each bridge and tunnel of the compiled track (to review without opening AC).
 
-Usage:  .venv\Scripts\python.exe tools\struct_views.py [--map <id>] [--only <n,n,...>]
+Usage:  .venv\\Scripts\\python.exe tools\\struct_views.py [--map <id>] [--only <n,n,...>]
 Reads the KN5 files of maps/<id>/build/track/<TRACK_ID>/ and the profiles of build/profiles.npz; draws the terrain,
 the carriageway and the meshes of structures.py around each structure in out/structures_3d/<n>_<kind>.png.
 """

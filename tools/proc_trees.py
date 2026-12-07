@@ -1,6 +1,6 @@
 """Procedural trees for the species that Poly Haven does not have (CC0 by construction: everything comes from this code).
 
-Usage:  .venv\Scripts\python.exe tools\proc_trees.py [species ...] [--variants 3] [--no-render]
+Usage:  .venv\\Scripts\\python.exe tools\\proc_trees.py [species ...] [--variants 3] [--no-render]
 Generates assets/procedural/<species>/v<k>.npz (trunk and branches, leaf cards), leaf.png and bark.png, builds
 assets/procedural/<species>.blend in Blender (tools/blender_proc_trees.py) and renders its sprites into assets/sprites
 (tools/blender_sprites.py) like the Poly Haven models: in TREE_SPECIES they are used by name (e.g. "proc_chopo").

@@ -1,6 +1,6 @@
 """Close-up views of the placed signs, rendered from the compiled KN5 (without opening AC).
 
-Usage:  .venv\Scripts\python.exe tools\sign_views.py [--map <id>] [--tag x] [--kinds curve_r,town,chev_l:it,...] [--mount wall,deck] [--n 1]
+Usage:  .venv\\Scripts\\python.exe tools\\sign_views.py [--map <id>] [--tag x] [--kinds curve_r,town,chev_l:it,...] [--mount wall,deck] [--n 1]
 Reads maps/<id>/out/signs.json (written by build_track.py), picks n signs of each kind and sets two cameras per
 sign: from the front (where the driver comes from) and obliquely from behind (back and post). Renders with
 kn5_preview.py and joins the views in maps/<id>/out/signs_3d[_<tag>].png.

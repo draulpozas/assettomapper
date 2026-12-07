@@ -1,6 +1,6 @@
 """Downloads the orthophoto (PNOA from IGN, CC-BY 4.0 scne.es, by default) in 1 km blocks of the window (+1 km margin).
 
-Usage:  .venv\Scripts\python.exe tools\fetch_ortho.py [--map <id>]   (old name: fetch_pnoa.py)
+Usage:  .venv\\Scripts\\python.exe tools\\fetch_ortho.py [--map <id>]   (old name: fetch_pnoa.py)
 Output: maps/<id>/data/pnoa/blk_<bx>_<by>.jpg   (bx, by in local km from the SW corner of the window)
 Inside the window: 2048 px (0.49 m/px). Outer ring: 512 px (1.95 m/px).
 Corridor mode (CORRIDOR in the config, see corridor.py): the resolution of each block depends on the distance to the

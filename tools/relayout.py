@@ -1,7 +1,7 @@
 """Regenerates only the layouts (grids, AI line, maps, UI, ext_config) without rebuilding the world KN5.
 
 Uses the profiles saved by build_track.py in maps/<id>/build/profiles.npz.
-Usage:  .venv\Scripts\python.exe tools\relayout.py [--map <id>] [--install]
+Usage:  .venv\\Scripts\\python.exe tools\\relayout.py [--map <id>] [--install]
 """
 from __future__ import annotations
 

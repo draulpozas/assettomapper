@@ -5,7 +5,7 @@ are grouped by name or, without a name, by connected stretches; those over 1 km 
 CANDIDATES["unnumbered"] = False in the config removes them. Roads without ref whose name is "Strada provinciale N"
 (Italy) count as SPN.
 
-Usage:  .venv\Scripts\python.exe tools\candidates_map.py [--map <id>]
+Usage:  .venv\\Scripts\\python.exe tools\\candidates_map.py [--map <id>]
 Output: maps/<id>/out/candidate_roads.png
 """
 from __future__ import annotations

@@ -1,7 +1,7 @@
 """Crossings of the map's roads with region (4), province (6) and district (7) boundaries, and a map to choose where
 to put region signs (REGION_SIGNS in maps/<id>/config.py).
 
-Usage:  .venv\Scripts\python.exe tools\border_map.py [--map <id>]
+Usage:  .venv\\Scripts\\python.exe tools\\border_map.py [--map <id>]
 Input: maps/<id>/data/osm/boundaries.json (fetch_osm.py), network.json
 Output: list of crossings (road, s, from -> to, UTM) and maps/<id>/out/border_signs.png with the crossings numbered
         and the signs already configured (arrow = direction in which the sign is seen).

@@ -9,7 +9,7 @@ HORIZON in the config a ring of HORIZON["km"] km further out is added, visual on
 Config (maps/<id>/config.py):
     HORIZON = dict(km=15, res=50.0, px=128)     # None (or absent) = no ring
 
-Usage:  .venv\Scripts\python.exe tools\horizon.py [--map <id>]     downloads MDT25 and the orthophoto of the ring
+Usage:  .venv\\Scripts\\python.exe tools\\horizon.py [--map <id>]     downloads MDT25 and the orthophoto of the ring
 Output: maps/<id>/data/dem/horizon.npy (row 0 = south) + horizon_meta.json, maps/<id>/data/pnoa/horizon/hz_<bx>_<by>.jpg
 Then: terrain_tex.py (textures hz_*_d.dds) and build_track.py (meshes HORIZON_*).
 """

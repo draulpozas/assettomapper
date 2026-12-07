@@ -1,6 +1,6 @@
 """Previews of the compiled track rendered in Blender (without opening AC), to compare before and after.
 
-Usage:  .venv\Scripts\python.exe tools\kn5_preview.py [--map <id>] [--tag before] [--only view,view] [--kn5 <file>] [--views <json>] [--blender <exe>]
+Usage:  .venv\\Scripts\\python.exe tools\\kn5_preview.py [--map <id>] [--tag before] [--only view,view] [--kn5 <file>] [--views <json>] [--blender <exe>]
 Reads the KN5 files of maps/<id>/build/track/<TRACK_ID>/, takes the visible meshes closer than RANGE m to each camera,
 converts their diffuse textures to PNG and launches tools/blender_preview.py (EEVEE). Output:
 maps/<id>/out/preview/<view>[_<tag>].png.

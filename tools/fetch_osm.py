@@ -1,6 +1,6 @@
 """Downloads from OpenStreetMap (Overpass) the data the toolkit uses for the window of the active map.
 
-Usage:  .venv\Scripts\python.exe tools\fetch_osm.py [--map <id>]
+Usage:  .venv\\Scripts\\python.exe tools\\fetch_osm.py [--map <id>]
 Output: maps/<id>/data/osm/osm.json        roads, rivers, land use, villages, peaks and passes (window + 3 km)
         maps/<id>/data/osm/boundaries.json region, province and district boundaries (full geometry)
         maps/<id>/data/osm/buildings.json  buildings, churches and residential areas (window + 300 m)
