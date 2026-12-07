@@ -1,7 +1,7 @@
 """Carteles de región: entrada a país / comunidad autónoma / provincia / comarca (y cualquier panel grande).
 
-Catálogo común (CATALOG, imágenes en signs/regions/): paneles de países, comunidades y provincias por su código
-ISO3166-2 de OSM. Con REGION_AUTO (por defecto, si el mapa no tiene REGION_SIGNS a mano) se pone un cartel en cada
+Catálogo común (CATALOG: signs/regions/<código>.json + imágenes; maps/<id>/signs/ con prioridad): paneles de
+países, comunidades y provincias por su código ISO3166-2 de OSM. Con REGION_AUTO (por defecto, si el mapa no tiene REGION_SIGNS a mano) se pone un cartel en cada
 cruce de una vía con un límite de nivel 4 (comunidad, cantón, región) o 6 (provincia) de data/osm/boundaries.json,
 en los dos sentidos, con el panel de lo que se entra: país si cambia el país; comunidad (+ su provincia si está en
 el catálogo) si cambia la comunidad; provincia sola si solo cambia la provincia. No se pone si el límite va pegado a
@@ -17,6 +17,9 @@ maps/<id>/out/region_signs.png y lista los carteles automáticos sobre network.j
 """
 from __future__ import annotations
 
+import json
+import re
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -31,26 +34,28 @@ MIN_RUN = getattr(_M.C, "REGION_MIN_RUN", 400.0)     # m: tramo mínimo dentro d
 
 # Catálogo común: código ISO3166-2 (OSM, admin_level 4 / 6) o de país -> panel. "row" = fila de panel verde (escudo
 # y nombre), que se junta con la de la provincia; un panel completo (style + size) va solo.
-CATALOG = {
-    "ES-MD": dict(row=dict(shield="escudo_madrid.png", top="COMUNIDAD DE", bottom="MADRID", big_bottom=True)),
-    "ES-CL": dict(row=dict(shield="escudo_castillayleon.png", top="COMUNIDAD DE", bottom="CASTILLA Y LEÓN",
-                           big_bottom=True)),
-    "ES-AV": dict(row=dict(shield="escudo_avila.png", top="PROVINCIA DE", bottom="ÁVILA", big_bottom=True)),
-    "ES-PV": dict(row=dict(shield="escudo_euskadi.png", top="EUSKADI", bottom="PAÍS VASCO")),
-    "ES-VI": dict(row=dict(shield="escudo_alava.png", top="ARABA", bottom="ÁLAVA")),
-    "ES-RI": dict(row=dict(shield="escudo_larioja.png", top="COMUNIDAD DE", bottom="LA RIOJA", big_bottom=True)),
-    "ES-NC": dict(style="red", size=(1.9, 1.45), shield="escudo_navarra.png", title="NAVARRA",
-                  subtitle="Comunidad Foral"),
-    # fronteras de país (países de la UE: círculo de estrellas; Suiza: bandera)
-    "ES": dict(style="eu", size=(1.5, 1.2), title="ESPAÑA"),
-    "PT": dict(style="eu", size=(1.5, 1.2), title="PORTUGAL"),
-    "FR": dict(style="eu", size=(1.5, 1.2), title="FRANCE"),
-    "IT": dict(style="eu", size=(1.5, 1.2), title="ITALIA"),
-    "AT": dict(style="eu", size=(1.5, 1.2), title="ÖSTERREICH"),
-    "DE": dict(style="eu", size=(1.5, 1.2), title="DEUTSCHLAND"),
-    "SI": dict(style="eu", size=(1.5, 1.2), title="SLOVENIJA"),
-    "CH": dict(style="ch", size=(2.0, 1.1), title="SUISSE", subtitle="SCHWEIZ · SVIZZERA · SVIZRA"),
-}
+# One JSON file per entry: signs/regions/<code>.json, and maps/<id>/signs/<code>.json (same name: the map's wins; a
+# new code adds an entry for that map). A "row" without "shield" uses <code>.png. See signs/regions/README.md.
+_CODE = re.compile(r"^[A-Z]{2}(-[A-Z0-9]{1,3})?$")
+
+
+def load_catalog(dirs=None):
+    """Catálogo {código: panel} leído de los .json de signs/regions/ y de maps/<id>/signs/ (este con prioridad)."""
+    cat = {}
+    for d in dirs or (CATALOG_DIR, SIGNS_DIR):
+        for f in sorted(d.glob("*.json")) if d.is_dir() else []:
+            if not _CODE.match(f.stem):
+                continue
+            spec = json.loads(f.read_text(encoding="utf-8"))
+            if "size" in spec:
+                spec["size"] = tuple(spec["size"])
+            if "row" in spec:
+                spec["row"].setdefault("shield", f.stem + ".png")
+            cat[f.stem] = spec
+    return cat
+
+
+CATALOG = load_catalog()
 WHITE = (245, 245, 240, 255)
 STYLE = {"green": (18, 104, 66, 255), "red": (200, 16, 40, 255), "brown": (110, 58, 30, 255),
          "eu": (0, 51, 153, 255), "ch": (245, 245, 240, 255)}
@@ -339,7 +344,7 @@ def auto_crossings(strokes, log=print):
                 key = parts[0] if len(parts) == 1 and parts[0] in CATALOG and "row" not in CATALOG[parts[0]]                     else "auto:" + "+".join(parts)
                 out.append(dict(st=st, e=int(e), dr=dr, panel=key, iso="+".join(parts)))
     if missing:
-        log("carteles de región: sin panel en el catálogo (region_signs.CATALOG) para " + ", ".join(sorted(missing)))
+        log("carteles de región: sin panel en el catálogo (signs/regions/<código>.json) para " + ", ".join(sorted(missing)))
     return out
 
 

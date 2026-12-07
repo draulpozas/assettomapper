@@ -42,7 +42,7 @@ class Pads:
         if not ON:
             return
         if not FILE.exists():
-            import fetch_osm as F
+            import providers.osm as F
             F.fetch('[out:json][timeout:120];(node["tourism"="viewpoint"]({b});way["tourism"="viewpoint"]({b});'
                     'node["amenity"="parking"]({b});way["amenity"="parking"]({b});way["highway"="rest_area"]({b});'
                     'node["highway"="rest_area"]({b}););out geom tags;'.format(b=F.bbox(200)), FILE)

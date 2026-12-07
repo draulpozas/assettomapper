@@ -1,4 +1,4 @@
-Coats of arms used by the common catalogue of region signs (tools/region_signs.py, CATALOG), from Wikimedia Commons.
+Coats of arms used by the common catalogue of region signs (signs/regions/<code>.json, tools/region_signs.py), from Wikimedia Commons.
 Both were released into the public domain by their author. Coats of arms are official insignia: their use may be
 restricted by law independently of copyright.
 

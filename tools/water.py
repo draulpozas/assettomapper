@@ -73,7 +73,7 @@ class Water:
         road = np.vstack([st.xy[st.keep] for st in strokes]); self.rhw = np.concatenate([st.hwv[st.keep] for st in strokes])
         self.rtree = cKDTree(road)
         if not DAMS.exists():
-            import fetch_osm as F
+            import providers.osm as F
             F.fetch('[out:json][timeout:120];(way["waterway"="dam"]({b});way["man_made"="dam"]({b});'
                     'way["waterway"~"^(river|stream)$"]({b}););out geom tags;'.format(b=F.bbox(1000)), DAMS)
         osm = json.loads(M.OSM.read_text(encoding="utf-8"))

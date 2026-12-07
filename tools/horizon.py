@@ -130,7 +130,7 @@ def fetch_dem():
 
 
 def fetch_ortho():
-    import fetch_pnoa
+    from providers import ortho
     from concurrent.futures import ThreadPoolExecutor
     PNOA.mkdir(parents=True, exist_ok=True)
     n = PX * CHUNK
@@ -141,7 +141,7 @@ def fetch_ortho():
         if f.exists() and f.stat().st_size > 2000:
             return "ya"
         x0, y0 = WIN["x0"] + bx0 * 1000, WIN["y0"] + by0 * 1000
-        data = get(fetch_pnoa.URL.format(x0=x0, y0=y0, x1=x0 + CHUNK * 1000, y1=y0 + CHUNK * 1000, n=n), tiff=False,
+        data = get(ortho.URL.format(x0=x0, y0=y0, x1=x0 + CHUNK * 1000, y1=y0 + CHUNK * 1000, n=n), tiff=False,
                    fatal=False)
         if data is None:                  # el WMS del IGN da 502 con las piezas grandes: en 2×2 trozos y se juntan
             from PIL import Image
@@ -150,7 +150,7 @@ def fetch_ortho():
             for j in range(2):
                 for i in range(2):
                     sx, sy = x0 + i * h, y0 + j * h
-                    part = get(fetch_pnoa.URL.format(x0=sx, y0=sy, x1=sx + h, y1=sy + h, n=m), tiff=False, tries=10)
+                    part = get(ortho.URL.format(x0=sx, y0=sy, x1=sx + h, y1=sy + h, n=m), tiff=False, tries=10)
                     img.paste(Image.open(io.BytesIO(part)).convert("RGB"), (i * m, (1 - j) * m))   # fila 0 = norte
             img.save(f.with_suffix(".part"), "JPEG", quality=90); f.with_suffix(".part").replace(f)
             return "nuevo (2×2)"
