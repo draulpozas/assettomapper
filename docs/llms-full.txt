@@ -772,6 +772,7 @@ These have no default. The template sets all of them.
 | Option | Default | What |
 |---|---|---|
 | `DATA_CREDITS` | `None` = from the sources | data credits appended to the track description and written at the foot of the reference map. `None`: "© OpenStreetMap contributors (ODbL)" plus the credits of `DEM_SOURCE`, `ORTHO` and the cadastre (`credit=` in your own `ORTHO` / `CATASTRO_SOURCE` entries). A text replaces it whole: always include "© OpenStreetMap contributors" (see [licensing.md](licensing.md)) |
+| `UI_LANG` | `"en"` | language of the sentences the build adds to the description in `ui_track.json` (km of road, AI loop, traffic, A→B stretch, asset credits): `"en"` or `"es"`. Use the language of your own texts (`desc` of the starts, `LOOP_DESC`, `EXTRA_DESC`) |
 
 ## Road network (`network.py`)
 

@@ -18,6 +18,9 @@ DATA_CREDITS = None
 TRAFFIC = False         # CSP traffic.json (CSP AI traffic) in each start
 AI_LINE = False         # AC AI line (fast_lane.ai): only to race against the AI; without it, practice,
                         # time attack and multiplayer work and the build is faster and free of AI line failures
+# language of the sentences the build adds to the description in ui_track.json ("en" or "es"): use the one of
+# the texts you write in this config (the desc of each start, LOOP_DESC, EXTRA_DESC)
+UI_LANG = "en"
 # ui_track.json text: "<start desc> N km loop (LOOP_DESC) with AI line and traffic; also EXTRA_DESC..."
 LOOP_DESC = ""
 EXTRA_DESC = "the local roads"

@@ -16,7 +16,7 @@ TRAFFIC = False
 AI_LINE = False
 LOOP_DESC = ""
 EXTRA_DESC = ""
-DATA_CREDITS = "Mapa inventado (tools/synth_map.py)"
+DATA_CREDITS = "Invented map (tools/synth_map.py)"
 
 # ------------------------------------------------------------------------------ window
 CRS = "EPSG:25830"
@@ -47,9 +47,9 @@ VIEWPOINTS = None
 LOOP = []
 LAYOUTS = {
     "pueblo": dict(name="Villaprueba", utm=(500780, 4401000), road="T-2", toward=(500830, 4401000),
-                   desc="Mapa de pruebas: pueblo, polígono y rodales de cada especie junto a una carretera en U."),
+                   desc="Test map: village, industrial estate and stands of each tree species by a U-shaped road."),
     "loma": dict(name="La Loma", utm=(501000, 4401250), road="T-3", toward=(501000, 4401300),
-                 desc="Subida a la loma: vista desde arriba de los rodales."),
+                 desc="Climb to the hill: view of the stands from above."),
 }
 DEFAULT_LAYOUT = "pueblo"
 
