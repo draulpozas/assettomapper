@@ -13,7 +13,7 @@ Linear map (corridor mode, one specific road):
   --route   points of the stretch (at least start and finish; add intermediate points if the road makes big
             bends): the window is the rectangle that encloses them plus --margin km (2 by default), in whole km,
             and the config comes with CORRIDOR enabled
-Then: fetch_osm, fetch_dem, fetch_ortho, candidates_map (choose roads), network... (see CLAUDE.md).
+Then: fetch_osm, fetch_dem, fetch_ortho, candidates_map (choose roads), network... (see docs/new-map.md).
 """
 from __future__ import annotations
 

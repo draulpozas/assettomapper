@@ -1,38 +1,38 @@
-# entorno y cachés
+# environment and caches
 .venv/
 __pycache__/
 *.pyc
 
-# mapas: solo la plantilla y el mapa de prueba van a git; los demás son de cada usuario
+# maps: only the template and the test map are in git; the others belong to each user
 maps/*
 !maps/_template/
 !maps/banco_pruebas/
 
-# ajustes de cada PC (rutas de AC y Blender): se copia de settings.example.json
+# settings of each PC (AC and Blender paths): copied from settings.example.json
 settings.json
 
-# por mapa: descargas, compilaciones e imágenes de diagnóstico (se regeneran; pesan GB)
+# per map: downloads, builds and diagnostic images (regenerated; several GB)
 maps/*/data/
 maps/*/build/
 maps/*/out/
 maps/*/_old/
 
-# compartido entre mapas: texturas CC0, modelos y sprites (descargados/renderizados)
+# shared by all maps: CC0 textures, models and sprites (downloaded or rendered)
 assets/
 starting_data/
 
-# fotos de referencia (de terceros) usadas para diseñar carteles
+# reference photos (third-party) used to design signs
 maps/*/signs/ref_*
 
-# logs de las cadenas lanzadas en segundo plano
+# logs of chains run in the background
 maps/*/*.log
 maps/*/*.log.out
 maps/*/*.log.err
 maps/*/*.err
 
-# mapa activo: estado local de cada copia de trabajo (usar --map <id> o ASSETTOMAPPER_MAP)
+# active map: local state of each working copy (use --map <id> or ASSETTOMAPPER_MAP)
 maps/active.txt
 
-# registro de builds (lo escribe tools/rebuild.ps1; estado local de cada PC)
+# build registry (written by tools/rebuild.ps1; local state of each PC)
 BUILDS.txt
 MAPAS_VERSIONES.txt

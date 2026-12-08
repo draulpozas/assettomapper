@@ -1,0 +1,135 @@
+# Data sources
+
+A map needs four kinds of data, all for the map's window in its UTM CRS:
+
+| Data | Script | Config option | Built-in sources |
+|---|---|---|---|
+| Roads, land use, places, boundaries, buildings | `fetch_osm.py` | `OVERPASS_URLS` | OpenStreetMap through the Overpass API (worldwide) |
+| Elevation (DEM) | `fetch_dem.py` | `DEM_SOURCE` | `"ign"` Spain, `"tinitaly"` Italy, `"swiss+tinitaly"` Switzerland + Italy |
+| Orthophoto | `fetch_ortho.py` | `ORTHO` | IGN PNOA (Spain, default); any WMS by URL; several WMS mixed by zone |
+| Buildings (optional) | `fetch_buildings.py` | `BUILDINGS_SOURCE`, `CATASTRO_SOURCE` | OSM (default); Spanish Catastro `"dgc"`, Álava `"araba"`, Navarra `"navarra"`; any INSPIRE buildings WFS |
+
+The code that talks to each service is in `tools/providers/` (`osm.py`, `dem.py`, `ortho.py`, `buildings.py`).
+Each provider writes the same files under `maps/<id>/data/`, so the rest of the pipeline does not depend on the
+source. The licence and attribution of each source are in [licensing.md](licensing.md).
+
+## OpenStreetMap (Overpass)
+
+`fetch_osm.py` makes three queries:
+
+- roads, rivers, land use, places, peaks and passes for the window + 3 km;
+- administrative boundaries with full geometry;
+- buildings for the window + 300 m.
+
+It saves the queries (`*.overpassql`) next to the JSON files, so they can be repeated by hand. The public servers
+are often saturated (HTTP 429/502/504): the script retries with growing pauses and alternates servers. To use other
+servers:
+
+```python
+OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+```
+
+Way ids in `WAY_INCLUDE` can change when OSM is downloaded again. Prefer `LINKS` / `ROUTE` with UTM points where
+possible.
+
+## Elevation (`DEM_SOURCE`)
+
+| Value | Source | Resolution | Notes |
+|---|---|---|---|
+| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; EPSG:25829/25830/25831 |
+| `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy, EPSG:32632; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
+| `"swiss+tinitaly"` | swissALTI3D (swisstopo, STAC) + TINITALY | 2 m / 10 m | blended over 200 m at the border; writes `data/dem/swiss_mask.npy` for `ORTHO` by zone |
+
+The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05_meta.json`. The horizon ring
+(`HORIZON`, `tools/horizon.py`) uses IGN MDT25 and only works with `DEM_SOURCE = "ign"`.
+
+A 5 m bare-earth model gives good road cuts. With a coarser or surface model (Copernicus GLO-30, which includes trees
+and buildings), road profiles are noisier: you need a source of your own, see below.
+
+## Orthophoto (`ORTHO`)
+
+The orthophoto is downloaded in 1 km blocks (`data/pnoa/blk_<bx>_<by>.jpg`). Blocks inside the window are 2048 px
+(about 0.5 m/px); the ring outside it is 512 px. In corridor mode the resolution drops with the distance to the
+roads.
+
+```python
+# default: IGN PNOA (Spain)
+ORTHO = None
+
+# any WMS that serves the map's CRS as JPEG (here: Regione Toscana, AGEA 2022)
+ORTHO = dict(url="https://www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc",
+             layer="rt_ofc.5k22.32bit", version="1.3.0")
+
+# two sources by zone: the first inside its zone, the second elsewhere, blended over ~30 m
+ORTHO = [dict(url="https://wms.geo.admin.ch/", layer="ch.swisstopo.swissimage", where="Valais/Wallis"),
+         dict(url="https://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/raster/ortofoto_colore_12.map",
+              layer="OI.ORTOIMMAGINI.2012.32", match=True)]
+```
+
+- `where`: the name of a boundary in `data/osm/boundaries.json`, or `"swiss"` (the swissALTI3D coverage).
+- `match=True`: that source's colours are matched to the other source's, measured on blocks along the border.
+- `DESHADOW = True` removes the relief shading baked into the photo, which helps on dark north slopes. Cast
+  shadows stay.
+
+Summer photos are graded to autumn by `terrain_tex.py` (`SEASON = "autumn"`, the default). `SEASON = "summer"` keeps
+them as they are.
+
+## Buildings
+
+By default the buildings come from OSM (`BUILDINGS_SOURCE = "osm"`). OSM coverage of villages varies a lot. In
+Spain, the cadastres give every building with its number of floors:
+
+```python
+BUILDINGS_SOURCE = "catastro"
+CATASTRO_SOURCE = "dgc"                 # Spanish Catastro (not in Álava, Bizkaia, Gipuzkoa, Navarra)
+CATASTRO_SOURCE = "araba"               # Álava (geo.araba.eus)
+CATASTRO_SOURCE = "navarra"             # Navarra (inspire.navarra.es)
+CATASTRO_SOURCE = dict(name="x", url="https://…/wfs", layer="BU:Building")   # any INSPIRE bu-core2d WFS in the map's CRS
+CATASTRO_SOURCE = ["araba", ("dgc", "La Rioja")]   # several; a (source, "OSM boundary") pair only where that boundary is
+CATASTRO_AREAS = [(x0, y0, x1, y1)]     # only these UTM boxes (e.g. one village); OSM elsewhere
+```
+
+Then run `fetch_buildings.py`. It takes about 30 minutes for a medium map and can resume. The Spanish Catastro
+blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cell lets you resume later.
+
+## Other countries
+
+1. **OSM** works as it is.
+2. **Elevation**: look for a national DEM (lidar, 1–5 m) served by WCS or as downloadable tiles. If there is none,
+   use Copernicus GLO-30 or EU-DEM.
+3. **Orthophoto**: most national mapping agencies have a WMS: Portugal DGT, France IGN Géoplateforme, Italy PCN,
+   Switzerland swisstopo. If it serves the map's CRS as JPEG, `ORTHO = dict(url=, layer=)` is enough. Check the
+   licence first.
+4. **Signs**: the built-in styles are `es`, `it` and `ch` ([regions-and-signs.md](regions-and-signs.md)).
+   Elsewhere, pick the closest one with `SIGN_STYLE`.
+
+## Adding a source
+
+### A DEM source
+
+Add a function to `tools/providers/dem.py` and register it in `SOURCES`:
+
+```python
+def _from_tiles(x0, y0, x1, y1):
+    """My national DEM: GeoTIFF tiles from a WCS, in the map CRS."""
+    grid = ...            # float32 array covering (x0, y0)-(x1, y1) at RES m, row 0 = NORTH
+    return grid, None, "My national DEM 2 m (licence X)"   # (grid, sea mask or None, label for mdt05_meta.json)
+
+SOURCES["mydem"] = _from_tiles
+```
+
+Then set `DEM_SOURCE = "mydem"` in the map's config. Use `ign()` in the same file as a model: it downloads a WCS in
+5 km tiles, with retries (`get()`), and returns the grid with row 0 = north.
+
+### An orthophoto source
+
+- A WMS needs no code: `ORTHO = dict(url=, layer=, version=)`.
+- Anything else (a tile server, local files) needs a new branch in `block(x0, y0, n)` in
+  `tools/providers/ortho.py`. It must return the JPEG bytes of the 1 km block whose SW corner is (x0, y0), at
+  n × n px, in the map CRS.
+
+### A buildings source
+
+- An INSPIRE bu-core2d WFS needs no code: `CATASTRO_SOURCE = dict(name=, url=, layer=)`.
+- Another format needs an entry in `KNOWN` in `tools/providers/buildings.py`, with its own parser. The parser
+  returns building parts as `{id, building, floors, use, rings[, height, year]}`.

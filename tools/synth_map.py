@@ -2,7 +2,7 @@
 to test vegetation, buildings and the other visual layers quickly without downloading anything.
 
 Usage:  .venv\\Scripts\\python.exe tools\\synth_map.py --map banco_pruebas
-Then the normal chain: network.py, terrain_tex.py, trees.py, build_track.py --install (see CLAUDE.md).
+Then the normal chain: network.py, terrain_tex.py, trees.py, build_track.py --install (see docs/quickstart.md).
 
 The scene (local coordinates, m from the SW corner; 2 x 2 km window):
 - road T-1 in a U (300..1700 m, open to the north), village crossing T-2 (y = 1000) through the village and T-3

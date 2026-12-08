@@ -1,0 +1,91 @@
+# Signs, sign styles and region signs
+
+All signs are placed automatically from the road geometry, the towns and the boundaries in OSM. The config only
+adjusts them. The signs are drawn into one texture atlas by `tools/sign_art.py`. Sign texts (town names, "Puerto
+de…", "centro abitato") are in the language of each country, as on real signs.
+
+## Styles per country
+
+| Style | Country | Look |
+|---|---|---|
+| `es` | Spain | town sign blue (S-500 white with black border for exits), curve chevrons, kilometre posts, direction signs in white/black with coloured road-code boxes |
+| `it` | Italy | black curve modules with white chevrons, "centro abitato" with rounded frame, blue direction signs |
+| `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
+
+`SIGN_STYLE = "auto"` (the default) takes the style of each point from the country of the OSM boundary that contains
+it, so a map across a border has two styles. A fixed style (`SIGN_STYLE = "it"`) applies to the whole map. Countries
+without a style of their own should use the closest one. To see every sign of the atlas, run
+`python tools/sign_art.py`; it writes `out/signs_atlas.png`.
+
+## What is placed automatically
+
+- **Town entry and exit**: per road, the stretch through each town is the union of its OSM `landuse=residential`
+  areas, with gaps under 500 m filled. The entry sign is on one side and the exit sign of the same town is on the
+  other side, at the same place.
+- **Dangerous curves**: computed from a legal speed profile. A warning goes where the approach speed is at least
+  20 km/h above the curve speed (≈ 5·√R km/h). Advisory speed plates go under curves of 60 km/h or less. A
+  "series of curves" sign with a length plate is used for groups of 3 or more curves. The maximum open-road speed is
+  90 km/h for es and it, and 80 km/h for ch (`SIGN_VMAX`); in towns it is 50 km/h.
+- **Chevron panels** on the outside of curves with a radius under 90 m.
+- **Direction signs** at junctions where the branches lead to towns: an advance sign with the junction drawn at its
+  real angles, and arrows at the junction. Each branch shows the next town plus the towns of `DIRECTION_TOWNS` for
+  which it is the shortest way. Choose them with `python tools/direction_signs.py --candidates`.
+- **Mountain passes**: name and altitude at the summit, one sign in each direction. They come from OSM
+  `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. Adjust with
+  `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.
+- **Roundabouts** (radius ≥ `ROUNDABOUT_MIN_R`): a roundabout warning, give-way and roundabout signs, and a painted
+  give-way line.
+- **Region signs** at border crossings (below).
+
+Signs never stand on asphalt. A sign that would is moved up to 20 m along the road, made smaller, or dropped. In
+tunnels and on bridges signs are hung from the wall or mounted on the parapet.
+
+The build log line `signs that stood on the carriageway, another sign or a tunnel / bridge: …` counts the moved, smaller and dropped signs.
+`out/signs.json` lists every sign with its mounting. `python tools/sign_views.py [--kinds curve_r,town] [--n 2]`
+renders each sign close up from the built track into `out/signs_3d.png`. This needs Blender.
+
+## Region signs
+
+A large sign where a road enters a country, a region (OSM `admin_level=4`) or a province (`admin_level=6`). It goes
+in both directions and shows the panel of the area being entered. It is placed only where the road stays at least
+`REGION_MIN_RUN` = 400 m inside the new area, so a border that runs along the road gives one sign, or none if the
+road comes back.
+
+`python tools/region_signs.py` lists the automatic signs of a map over its `network.json`, without a build.
+`python tools/border_map.py` draws `out/border_signs.png` with every crossing.
+
+### The catalogue
+
+The panels are in `signs/regions/`, one `<code>.json` per ISO 3166 code: the `ISO3166-2` or `ISO3166-1` tag of the
+OSM boundary, for example `ES-AV` or `IT`. The format is described in
+[signs/regions/README.md](../signs/regions/README.md). Two kinds of panel:
+
+- a green **row** with a coat of arms and two lines of text, stacked with the province row when both change;
+- a **complete panel** that stands alone: `style` is `red`, `brown`, `green`, `eu` (EU stars + country) or `ch`
+  (Swiss flag), with `size` in metres, a `title` and an optional `subtitle` and `shield`.
+
+The catalogue comes with entries for Spain, several Spanish regions and provinces, and some European countries
+(AT, CH, DE, ES, FR, IT, PT, SI). Only two coats of arms are included, Ávila and Álava, because their licence allows
+redistribution (see `signs/regions/ATTRIBUTION.txt`).
+
+### Adding a region or a coat of arms
+
+1. Create `signs/regions/<code>.json`, or `maps/<id>/signs/<code>.json` for one map only. A file in the map's folder
+   wins over the common one with the same name.
+2. Put the image next to it: `shield` in the JSON, by default `<code>.png`. Use a PNG with transparency, a few
+   hundred pixels high.
+3. Record the source and licence of the image in `ATTRIBUTION.txt`. Coats of arms are official insignia. Only add
+   images whose licence allows redistribution (public domain or a free licence), and remember that their use can be
+   restricted by law even then.
+
+Without the image the sign is left out, and the log says `region signs: no sign for lack of a coat of arms …`. A
+crossing whose code has no JSON is listed as `region signs: no panel in the catalogue …`. No code change is needed
+in either case.
+
+### Removing or placing region signs by hand
+
+- `REGION_SIGNS_REMOVE = [(x, y)]` removes automatic signs within 150 m of a point.
+- The map's own panels (a district, a wine route) are defined with `REGION_PANELS = {key: panel dict}`, using the same
+  format as the catalogue JSON, with images in `maps/<id>/signs/`. They are placed with
+  `REGION_SIGNS = [dict(road=, at=(x, y) of the border, toward=(x, y), panel=key, after=m)]`. A map with
+  `REGION_SIGNS` places only those signs, unless `REGION_AUTO = True`.

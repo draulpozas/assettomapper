@@ -1,0 +1,27 @@
+# AssettoMapper
+
+> Builds drivable Assetto Corsa tracks (Content Manager + Custom Shaders Patch) of real places from a real elevation
+> model, OpenStreetMap roads and an orthophoto. Each map is one folder `maps/<id>/` with a `config.py`. Python 3.13
+> scripts in `tools/` download the data, build the track and install it. Windows only.
+
+The whole documentation in one file: [docs/llms-full.txt](docs/llms-full.txt).
+
+## Docs
+
+- [README](README.md): what it is, requirements, install in short, first map
+- [Installation](docs/install.md): Python environment, settings.json, shared assets, updating
+- [Quickstart](docs/quickstart.md): build the invented test map banco_pruebas in one minute
+- [New map](docs/new-map.md): every step of a new map, area or single road (corridor mode), and what to check after each
+- [Config reference](docs/config-reference.md): every option of a map's config.py, with defaults and formats
+- [Pipeline](docs/pipeline.md): scripts in order, inputs, outputs, times, build log lines to read
+- [Troubleshooting](docs/troubleshooting.md): problems by symptom, exact log message → cause → what to change
+- [Data sources](docs/data-sources.md): elevation, orthophoto, OSM, buildings; how to add a source
+- [Signs and regions](docs/regions-and-signs.md): sign styles per country, automatic signs, region signs and coats of arms
+- [AC and CSP notes](docs/ac-csp-notes.md): how AC/CSP behave and the rules the code follows (KN5, physics, AI line, junctions)
+- [Licensing](docs/licensing.md): licences of code, assets and data; credits needed to share a map
+
+## Optional
+
+- [Region sign catalogue format](signs/regions/README.md)
+- [Map template](maps/_template/config.py): the starting config of every new map
+- [Test map config](maps/banco_pruebas/config.py): a small, complete example

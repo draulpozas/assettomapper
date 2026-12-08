@@ -1,0 +1,146 @@
+# Notes on Assetto Corsa and CSP
+
+How AC and Custom Shaders Patch behave with large generated tracks, and the rules the code follows because of it.
+Each point cost a debugging round. Read this before changing how meshes, layouts or the AI line are written.
+
+## Geometry and KN5
+
+- **Z points south.** KN5 X = east, Y = up, Z = −north. Using Z = north mirrors the world: junctions turn the wrong
+  way. A face is front-facing along cross(b − a, c − a). Dummy matrices are stored as rows: right, up, forward,
+  position.
+- **Large meshes disappear** depending on the camera position, because AC culls by bounding sphere. Visible meshes
+  must stay under ~800 m radius:
+  - road chunks of ~300 m;
+  - terrain blocks of at most 1 km;
+  - props merged per 250–500 m tile;
+  - one roundabout kerb mesh per roundabout.
+
+  The build refuses meshes above 800 m (`vertex data: FAILING …`). KN5 indices are 16-bit, so a mesh can have at
+  most 65 535 vertices.
+- **One zero-length normal blanks the whole scene.** This happens with double-sided faces that share vertices, or
+  with degenerate triangles. Back faces get their own vertices, `make_mesh` drops degenerate triangles, and the
+  build validates the vertex data before writing.
+- The origin is at the centre of the window, for float precision. ±15 km is fine.
+- Big worlds are split into several KN5 files by X bands. Each file has only its own materials and textures, and all
+  of them are listed in `models*.ini`.
+
+## Physics
+
+- **Never define `KEY=WALL` in `surfaces.ini`.** Kunos tracks never do. If the `1WALL_*` key is a defined surface,
+  AC treats it as drivable ground and cars pass through walls and guardrails.
+- Invisible collision meshes use `visible=True, renderable=False`, the Kunos convention. `visible=False` disables
+  them for physics, even though CSP still logs their surface type.
+- Walls need thickness: a closed prism. Two coincident faces back to back let cars through at some angles.
+- Physics surfaces are named by a digit prefix plus the key: `1ROAD_*`, `1GRASS_*`. `custom_shaders_patch.log` lists
+  every physics mesh as "Surface type for `NAME`". Use it to confirm what AC loaded.
+
+## Layouts and Content Manager
+
+- A track with several layouts needs a **default layout at the track root**: `data/`, `ai/`, `models.ini` and
+  `ui/ui_track.json`. Without it CM may launch layout "", which has no spawns, and AC crashes with
+  "CANNOT HAVE 0 CARS". `DEFAULT_LAYOUT` selects it.
+- Each other layout has `<layout>/data`, `<layout>/ai`, `models_<layout>.ini` and `ui/<layout>/`.
+- Covers go in `ui/<layout>/preview.png` (16:9, 1280 × 720).
+- **The CSP loading screen ignores `preview.png`.** It uses `extension/backgrounds/<track>_9NN.jpg` and
+  `<track>__<layout>_9NN.jpg`. If there are none, it shows the player's own screenshots of that track. `install()`
+  copies the covers there at 1920 × 1080 on every `--install`.
+- **Content Manager keeps the track's files locked while it shows them.** `install()` copies over the old folder
+  when it cannot delete it. It skips a locked file if it is identical; otherwise it stops and asks you to close CM
+  or AC.
+- Renaming a track folder loses CM's setups and lap times for it. The old folder has to be deleted by hand.
+
+## AI line (`fast_lane.ai`, version 7)
+
+- Format: int32 version = 7, count, lapTime, sampleCount; count × (x, y, z, length, id); int32 count;
+  count × 18 floats (speed, gas, brake, obsoleteLatG, radius, sideLeft, sideRight, camber, direction, normal xyz,
+  length, forward xyz, tag, grade). Nothing after that.
+- **Crash in `AISpline::calculateNormals`** (access violation reading 0x90). For each point, AC casts a vertical ray
+  from 2 m above the point. It casts two more rays from ±0.6 m to the sides (perpendicular to the previous segment in
+  plan), and reads their hit surface without checking it. If a side ray lands on anything that is not road
+  (`1GRASS` terrain or verge), or on nothing, AC crashes. `sideLeft`/`sideRight` are not used for these rays.
+  **So every AI point needs `1ROAD` asphalt under it and 0.6 m to each side.**
+- `layouts.fit_to_road` enforces this on every build and relayout:
+  - it moves uncovered points onto the asphalt, shifting them up to 3 m sideways until the centre and ±0.9 m are
+    over `1ROAD`;
+  - it smooths the resulting kinks only where the rays stay valid;
+  - it takes the exact mesh height and trims `sideLeft`/`sideRight` to the asphalt.
+
+  The build stops if any point still fails.
+- Keep the loop under about 30 000 points (≈ 120 km at 4 m spacing).
+- For debugging: the minidump inside `crash_*.report` (a zip) has the registers. In that function `rdi` is the point
+  index.
+
+## CSP
+
+- **Traffic mode ignores `fast_lane.ai`.** It needs `<layout>/data/traffic.json` in the format of the CSP Traffic
+  Planner (lanes, intersections, rules). The reference is `extension/lua/tools/csp-traffic-tool/src` in an AC
+  install with CSP.
+- `ext_config.ini` syntax that works:
+  - `[INCLUDE]` with `INCLUDE = common/conditions.ini`, not `[INCLUDE: …]`;
+  - numbered sections such as `[LIGHT_SERIES_0]` and `[MATERIAL_ADJUSTMENT_0]`;
+  - `CONDITION = NIGHT_SMOOTH` and `*_OFF` values.
+- GrassFX: `[GRASS_FX] GRASS_MATERIALS = <terrain materials>`. Cut faces and walls are kept out of it, so no grass
+  grows on them.
+- Water: lakes and sea use one `[Material_Water]` section listing all water materials. Two sections override each
+  other.
+
+## Terrain under and around roads
+
+- The terrain must stay under every road surface without digging a moat. It sits:
+  - 0.25 m under the asphalt;
+  - 0.08 m under a road edge without a verge;
+  - 0.08 m under the verge.
+
+  The profiles of all nearby roads are blended by distance in the gores. Each road's height ceiling applies only
+  within one grid cell of its edge, and also under fillets and turning pads. `clamp_under_roads` lowers any terrain
+  cell that pokes through a road vertex.
+- Hairpins and deep cuts: the terrain is blended per ~50 m piece of road, so one leg of a hairpin cannot hide the
+  other. The height ceiling reaches out to the cell diagonal.
+- Verges are trimmed to the free width, never removed whole. Where a verge must be removed near a junction it is
+  kept 4 cm lower instead (`1GRASS_verge_sunk_*`): hidden under the other asphalt, and visible at the tip of the
+  fillet, where there would otherwise be a gap.
+- Guardrails and edge posts are cut within 2 m of another road's asphalt or a junction fillet (`road_props.RoadSpace`).
+  Otherwise they cross other roads at junctions, Y forks and hairpins.
+
+## Junction surfaces
+
+`tools/junction_views.py --check` measures each junction on a 25 cm raster of the built KN5:
+
+- holes: m² without asphalt enclosed by asphalt;
+- asphalt steps;
+- ground steps.
+
+It writes `out/junctions_check.txt` and `out/junctions_check/<n>.png`. The rules that keep these small apply to every
+map and need no config:
+
+- A minor road ending short of, or past, the main road's axis is moved onto the axis (`network.snap_ends`).
+- The minor road's mesh goes `JUNCTION_OVERLAP` m under the main road, so no strip is left without asphalt.
+- Corner fillets are a triangulation of their outline. The height of each vertex is mixed from both road surfaces
+  (`_blend_z`), 1.2 cm under them. A fan with interpolated heights overlapped itself and sat up to 40 cm under the
+  asphalt.
+- Free fillet edges get a verge (`fillet_edges`). The contour of the asphalt union around each junction gets a verge
+  wherever there is no road or fillet verge (`apron_edges`, meshes `1GRASS_verge_apron_*`).
+- The outer edge of every verge is laid on the finished terrain (`drape_verge`).
+- Tight street corners from OSM (radius 1–4 m) are rounded to at least the class half-width + 1.5 m
+  (`round_corners`). Otherwise the inner side of the road mesh folds over itself.
+- Vertical profiles: the minor road is anchored to the main road's height along their whole overlap. A road that ends
+  on another is solved after it. A short link between two fixed points is solved again with a steeper grade, up to
+  20 %. Half of a roundabout ring is solved with both ends at the same height.
+- `surface_kinks` checks the final carriageway: the second difference every 2 m. It warns above 0.08 m and stops the
+  build above 0.25 m.
+
+## Structures and water
+
+- A false grade separation (two roads overlapping in plan, away from their junction) raised one road on an invented
+  bridge. A grade separation now needs OSM evidence (bridge, tunnel or layer) or at least 4 m of natural height
+  difference. Otherwise the log says `overlap at grade without a structure in OSM`.
+- Lakes: the water sheet follows the OSM outline. The terrain is carved under it and the shore band is lifted
+  slightly above the water, so there is no z-fighting. Lake terrain tiles are at most 5 m. No trees are placed in
+  lakes (dark water looks like canopy to the tree detector).
+- Sea (DEMs with no-data at sea): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.
+
+## Logs and screenshots
+
+- `Documents/Assetto Corsa/logs/`: `log.txt`, `custom_shaders_patch.log`, and `crash_*.report` (a zip with both,
+  plus a minidump).
+- Screenshots: `Documents/Assetto Corsa/screens/`.

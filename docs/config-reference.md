@@ -1,0 +1,166 @@
+# Config reference
+
+Each map has one `maps/<id>/config.py`, a plain Python file read by `tools/mapcfg.py`. A new map starts as a copy of
+`maps/_template/config.py`, which already has every required option and sensible values for the optional ones.
+`maps/banco_pruebas/config.py` is a small, complete example.
+
+Rules for all options:
+
+- **Positions are UTM coordinates in the map's CRS**, `(x, y)` in metres. Never use network node ids: they change
+  every time `network.py` runs. A few options use *local* metres from the SW corner of the window; they are marked.
+- **Roads are named by their stroke name**: the value given in `INCLUDE` (usually the OSM ref, such as `"M-604"`).
+- An optional option that is missing takes the default in the tables. `None` turns off a layer that is on by default.
+- Options renamed in a new version still work for one version, with a note in the log.
+  `tools\migrate_config.py --map <id>` rewrites them (see [install.md](install.md#updating)).
+
+## Required
+
+These have no default. The template sets all of them.
+
+| Option | Example | What |
+|---|---|---|
+| `TRACK_ID` | `"my_valley"` | folder of the track in `content/tracks/`; lower case, no spaces |
+| `TRACK_NAME` | `"My valley"` | name in Content Manager |
+| `TRACK_NAME_SHORT` | `"My valley"` | short name (CM, HUD) |
+| `COUNTRY`, `CITY` | `"Spain"`, `"Rascafría"` | `ui_track.json` fields; `CITY` also goes into the default credits |
+| `TAGS` | `["freeroam", "mountain"]` | CM tags |
+| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude) |
+| `WINDOW` | `dict(x0=430000, y0=4515000, w=10000, h=8000)` | SW corner and size in m (CRS units) |
+| `INCLUDE` | `{"M-604": "M-604"}` | OSM `ref` → stroke name. Two refs with the same name are joined into one road |
+| `MARKINGS` | `{"M-611": (False, True)}` | `(edge lines, centre line)` per road; roads not listed: `(True, True)` |
+| `LAYOUTS` | see [Game](#game-starts-ai-traffic) | start points |
+| `DEFAULT_LAYOUT` | `"village"` | the layout at the root of the track (CM needs one) |
+| `LOOP_DESC`, `EXTRA_DESC` | `""`, `"the local roads"` | pieces of the description text in `ui_track.json` |
+| `TREE_SPECIES`, `tree_weights()` | see [Vegetation](#vegetation-and-look) | tree species and where each grows |
+
+## Identity and credits
+
+| Option | Default | What |
+|---|---|---|
+| `DATA_CREDITS` | `"<CITY>, real terrain (IGN MDT05 + OSM). PNOA orthophoto courtesy of © Instituto Geográfico Nacional (CC-BY 4.0)"` | data credits appended to the track description. **Set it whenever the sources are not IGN/PNOA**, and always include "© OpenStreetMap contributors" (see [licensing.md](licensing.md)) |
+
+## Road network (`network.py`)
+
+| Option | Default | What |
+|---|---|---|
+| `WAY_INCLUDE` | `{}` | name → list of OSM way ids. Roads without a ref, and village streets that link a road to the main one. An entry can be `(id, (x, y), (x, y))` to keep only the stretch of that way between two UTM points |
+| `WAY_EXCLUDE` | `()` | way ids left out (e.g. one carriageway of a dual road) |
+| `X_CUT` | `{}` | ref → maximum local x: cut a road before the window edge |
+| `CUT` | `{}` | ref → `dict(x0=, x1=, y0=, y1=)` in local m (any of the keys): box the road is trimmed to |
+| `SEGMENT` | `{}` | stroke → `[(x, y) start, (x, y) waypoints…, (x, y) end]`: keep only that stretch. Cut ends become map ends with a turning pad; an end on a junction or at the real end of the road is not cut |
+| `ROUTE` | `None` | `dict(points=[(x, y)…], prefer=[refs], pad_end=True, pad_start=False, split_refs=False)`: find the path through OSM between the points, respecting one-way roads, preferring `prefer` refs and through-town streets. `split_refs=True`: one stroke per ref (needed when the route closes on itself) |
+| `LINKS` | `{}` | name → `[(x, y)…]` or `dict(points=[…], pad=True)`: links without a code in area maps; the shortest OSM path through the points is added with that name. `pad=True`: the last point is a road end with a turning pad |
+| `TRANSITION_AUTO` | `False` (template: `True`) | where the route passes from road A to road B at an OSM junction, draw a 40 m **stub** of the road that carries on (with a turning pad and barrier) or merge A and B into one **curve**, by the turn angle. Log: `transition A -> B (UTM …)` |
+| `TRANSITIONS` | `[]` | `[dict(at=(x, y), mode="stub"\|"merge"\|"none", len=m, radius=m)]`: force the transition within 40 m of a point |
+| `TRANSITION_STUB` | `40.0` | m of the stub |
+| `KEEP_ROUNDABOUTS` | `False` (template: `True`) | keep large OSM roundabouts as whole rings (not merged with nearby junctions) |
+| `ROUNDABOUT_MIN_R` | `18.0` | m: rings at least this big get a kerbed island, shrubs, signs and give-way markings (`roundabouts.py`); smaller ones become a plain junction |
+| `ROUNDABOUT_MARKS` | `True` | the island, signs and markings of the big roundabouts |
+| `TRIANGLE_MAX` | `0.0` (template: `100.0`) | m: OSM triangle junctions up to this size become one node |
+| `PRUNE_WAY_SPURS` | `False` (template: `True`) | drop dead-end branches of the `WAY_INCLUDE` roads |
+| `PRUNE_CUT_STUBS` | `False` (template: `True`) | drop the leftovers after a `CUT` trim |
+| `MIN_RADIUS` | `0.0` | m: smooth elbows tighter than this (street corners); 0 = no |
+| `TURN_PAD` | `6.0` | m the turning pad at a road end sticks out of the carriageway |
+| `GRADE_SEP_REMOVE` | `[]` | `[(x, y)]`: cancel an automatic grade separation (one road raised over another) near those points |
+| `SYNTH_ROADS`, `SYNTH_TERRAIN` | `None` | invented roads and smoothed terrain for test maps (`tools/synth_roads.py`) |
+
+## Corridor mode and background
+
+| Option | Default | What |
+|---|---|---|
+| `CORRIDOR` | `None` (area map) | `dict(detail=500, mid=1500, far_px=256, wall=None)`: full detail up to `detail` m from the roads, medium up to `mid` m, cheap background beyond (photo at `far_px` px/km, 40 m terrain, no trees or houses); `wall` = m of an invisible wall |
+| `HORIZON` | `None` | `dict(km=15, res=50.0, px=128)`: a ring of low-resolution relief and photo around the terrain, for views from passes. Run `tools\horizon.py` after `fetch_dem.py` |
+| `TREES_FAR` | `None` | `dict(dist=2000, dens=1/1000)`: sparse trees on far canopy up to `dist` m (otherwise trees stop ~650 m from the roads) |
+
+## Data sources
+
+See [data-sources.md](data-sources.md).
+
+| Option | Default | What |
+|---|---|---|
+| `DEM_SOURCE` | `"ign"` | `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"` |
+| `ORTHO` | `None` = IGN PNOA | `dict(url=, layer=, version=)` for any WMS; a list of them with `where=` / `match=True` to mix sources by zone |
+| `DESHADOW` | `False` | remove the relief shading baked into the orthophoto (dark north slopes) |
+| `OVERPASS_URLS` | `None` = built-in list | Overpass servers to use |
+| `BUILDINGS_SOURCE` | `"osm"` | `"catastro"` = building footprints from a cadastre (`fetch_buildings.py`) |
+| `CATASTRO_SOURCE` | `"dgc"` | `"dgc"`, `"araba"`, `"navarra"`, `dict(name=, url=, layer=)`, or a list; `(source, "OSM boundary name")` limits a source to that area |
+| `CATASTRO_AREAS` | `None` | `[(x0, y0, x1, y1)]` UTM boxes: cadastre only there, OSM elsewhere |
+| `CATASTRO_NEAR_ROADS` | `False` | with `CATASTRO_AREAS`, also the cells near the roads |
+| `BUILDINGS_MAX_DIST` | `200.0` | m from the roads within which cadastre buildings are downloaded and used; in corridor mode it also extends the houses beyond `detail` |
+| `SEA_DEPTH` | `dict(coast=1.0, slope=0.04, max=40.0)` | sea floor where the DEM has no data (TINITALY) |
+| `SEA_MARGIN` | `6000.0` | m of sea drawn beyond the window |
+| `SEA_PX` | `256` | px/km of orthophoto blocks that are all sea |
+
+## Carriageway: widths and markings
+
+| Option | Default | What |
+|---|---|---|
+| `ROAD_WIDTHS` | `True` | use `widths.json` (measured by `road_widths.py`); `False` = width of the road class |
+| `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
+| `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
+| `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
+| `CENTER_RANGES` | `{}` | ref → `[((x, y), (x, y))]`: centre line only between those points |
+
+## Structures, slopes and water (on by default)
+
+| Option | Default | What |
+|---|---|---|
+| `STRUCTURES` | `[]` | bridges and tunnels come from OSM tags. Entries: `dict(at=(x, y), kind="none")` removes one; `dict(at=, kind="viaduct", style="stone")` forces type/style; `dict(start=, end=, kind="tunnel")` adds one. `None` = no structures. Kinds: `culvert`, `bridge`, `viaduct`, `tunnel`, `open`, `gallery`, `cbridge` |
+| `BRIDGE_STYLE` | `"concrete"` | `"concrete"` or `"stone"` |
+| `SLOPES` | `{}` (on) | cut and fill faces with their own texture: `dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058")` or `None`. Old name: `TALUD` |
+| `WALLS` | `{}` (on) | retaining and supporting walls where the DEM is near-vertical by the road: `dict(auto=True, rise=3.0, min_len=20, style="stone", add=[dict(start=, end=, side="up"\|"down")], remove=[(x, y)])` or `None` |
+| `WATER` | `{}` (on) | lakes, rivers, streams and dams from OSM: `dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500)` or `None` |
+| `VIEWPOINTS` | `{}` (on) | drivable lay-bys on OSM car parks by the road: `dict(max_dist=25, min_area=30, max_area=2500, add=[[(x, y)…]], remove=[(x, y)])` or `None` |
+
+## Signs
+
+See [regions-and-signs.md](regions-and-signs.md).
+
+| Option | Default | What |
+|---|---|---|
+| `SIGN_STYLE` | `"auto"` | style per point from the country (OSM boundary); or one fixed style for the whole map: `"es"`, `"it"`, `"ch"` |
+| `SIGN_VMAX` | `None` | style → maximum legal speed (km/h) on open road, for the curve warnings (defaults: es/it 90, ch 80) |
+| `SIGN_ATLAS_MAXH` | `None` = 8192 | px: maximum height of the sign atlas |
+| `DIRECTION_TOWNS` | `None` | towns shown on direction signs besides the next town (choose with `direction_signs.py --candidates`) |
+| `PASSES` | `{}` | road → pass name (or `(name, (x, y))`), for the reference map; a pass listed here always gets a pass sign |
+| `PASS_SIGNS` | `dict()` (on) | `dict(climb=100, add=[dict(at=, name=, ele=)], remove=[(x, y)])` or `None` |
+| `REGION_AUTO` | on unless `REGION_SIGNS` is set | automatic region signs at every country / region / province border crossing |
+| `REGION_MIN_RUN` | `400.0` | m the road must stay inside the new region for a sign |
+| `REGION_SIGNS_REMOVE` | `None` | `[(x, y)]`: remove automatic region signs within 150 m |
+| `REGION_PANELS` | `{}` | the map's own panels (district, wine route…): key → panel dict (same format as the catalogue JSON) |
+| `REGION_SIGNS` | `[]` | placed by hand: `[dict(road=, at=(x, y), toward=(x, y), panel=key, after=m)]`; turns `REGION_AUTO` off |
+
+## Vegetation and look
+
+| Option | Default | What |
+|---|---|---|
+| `TREE_SPECIES` | *required* | species → `(sprite model, (r, g, b) tint, saturation, mean height m[, dict])`. Models are the folders in `assets/sprites/` (Poly Haven ones and `proc_*`). The optional dict changes `TREE_VARIATION` for that species |
+| `tree_weights(z, shade, smoothstep)` | *required* | function returning species → weight at altitude `z` (m) and `shade` (0 sunny side … 1 north-facing). It can take a `forest=` keyword argument |
+| `TREE_VARIATION` | `None` (template: `dict()`) | per-tree variation: `dict(tints=3, bright=0.12, hue=0.05, wh=0.15, mirror=True, top=True, paired=True, max_variants=4)` |
+| `TREE_SHADOW` | `None` (template: `dict(strength=0.35, size=0.8)`) | tree shadows baked into the terrain texture |
+| `TREE_ALPHA` | `"sharp"` | `"soft"` = the old averaged alpha of the tree atlas |
+| `TREE_COLORS` | `None` | species → colour on `out/trees_map.png` |
+| `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
+| `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
+| `VINEYARDS` | `None` | `dict(max_z=m, south_of=[(x, y)…] or None)`: vine rows detected in the photo, below `max_z` and south of a ridge line |
+| `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"`, `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures |
+| `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
+| `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
+| `GATE_NAME`, `GATE_NOTICE` | `""`, `("", "", "")` | text of the estate sign and its notice lines |
+
+## Game: starts, AI, traffic
+
+| Option | Default | What |
+|---|---|---|
+| `LAYOUTS` | *required* | id → `dict(name, utm=(x, y) village centre, road=through road, toward=(x, y) direction, desc)`. With `finish=(x, y)` (and optional `finish_toward`, `via=[(x, y)…]`) the layout is a timed run from A to B |
+| `AI_LINE` | `True` (template: `False`) | build the AC AI line (`fast_lane.ai`). Only needed to race the AI; it is the slowest and most fragile part of the build |
+| `LOOP` | `None` | AI loop: `[(road, (x, y) entry, (x, y) exit), …]` closed. Linear map: `[(road, A, B), (road, B, A)]`. Keep it under ~30 000 points (≈120 km) |
+| `TRAFFIC` | `True` (template: `False`) | CSP traffic (`traffic.json`) in every layout |
+
+## Tools and test maps
+
+| Option | Default | What |
+|---|---|---|
+| `CANDIDATES` | `None` | for `candidates_map.py`: `dict(proposed={ref: (label, colour)}, skip={refs}, unnumbered=True)` |
+| `PREVIEW_VIEWS` | `None` | cameras for `kn5_preview.py`: name → `dict(pos=(x, y), h=m, look=(x, y), lh=m, fov=deg)`; default one per layout |
+| `STANDS` | `[]` | test map only (`synth_map.py`): `[(species, (x, y), radius m)]` |

@@ -1,0 +1,89 @@
+# Troubleshooting by symptom
+
+Each entry gives the symptom or the exact log message, its usual cause, and what to change. Most fixes are one line
+in `maps/<id>/config.py` followed by re-running the steps in
+[new-map.md → What to re-run](new-map.md#what-to-re-run-after-a-change).
+
+**After every build**, whatever happened, check the lines in
+[pipeline.md → Build log lines](pipeline.md#build-log-lines-to-read-every-time).
+
+## Setup and running scripts
+
+| Message / symptom | Cause | What to do |
+|---|---|---|
+| `no active map: use --map <id> or write the id in maps/active.txt` | no map selected | add `--map <id>`, or run `new_map.py … --activate` |
+| `…config.py does not exist (create the map with tools/new_map.py)` | wrong id, or the map is in another workspace | check `maps/`; with `ASSETTOMAPPER_WORKSPACE` set, the maps are in `<workspace>\maps\` |
+| `missing …network.json: run tools/network.py --map <id>` | a step that needs the network ran before `network.py` | run `network.py` |
+| `ModuleNotFoundError: No module named 'numpy'` (or another module) | run with the system Python | always use `.venv\Scripts\python.exe` |
+| A `.ps1` script "cannot be loaded because running scripts is disabled" | PowerShell execution policy | run it as `powershell -ExecutionPolicy Bypass -File <script>` |
+| `note: config option TALUD is now SLOPES …`, `note: BUILDING_STYLE "castellano" …` | option names from an older version | `tools\migrate_config.py --map <id>` |
+| The PC stops responding during a build | the build uses every core at normal priority | run long steps with `tools\rebuild.ps1` (it runs them at BelowNormal priority), or lower the priority of `python.exe` in Task Manager |
+
+## Downloads
+
+| Message / symptom | Cause | What to do |
+|---|---|---|
+| `retry 1: HTTP Error 504` / `502` / `429` / timeout, from `fetch_osm.py` | the public Overpass servers are busy | it retries and switches servers by itself; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
+| `fetch_osm.py` does nothing new after changing the window | a file that already exists is not downloaded again | delete `data/osm/*.json` and run it again |
+| `WAY_INCLUDE` roads disappear after downloading OSM again | OSM way ids can change between downloads | find the new ids, or use `LINKS` / `ROUTE` with UTM points instead of ids |
+| `could not download the DEM`, `unknown DEM_SOURCE: …` | service down, or a typo in `DEM_SOURCE` | try again later; valid values are in [data-sources.md](data-sources.md) |
+| `N blocks not downloaded: run fetch_ortho.py again` | some orthophoto blocks failed | run `fetch_ortho.py` again: it only downloads what is missing |
+| Black, grey or wrong-coloured blocks in the orthophoto | the WMS returned an empty or error image for that block, or it does not serve the map's CRS | delete those `data/pnoa/blk_*.jpg` and run again; check `ORTHO` with one block in a browser |
+| `the cadastre does not respond (…)`; the Spanish Catastro returns HTTP 403 | the Catastro blocks clients for hours after many requests | wait (the per-cell cache resumes the download). Keep the area small with `CATASTRO_AREAS`, or stay with OSM buildings |
+| `CATASTRO_SOURCE: no boundary '…' in data/osm/boundaries.json` | the boundary name in a `(source, "name")` pair is wrong | use the exact OSM name, as listed by `tools\border_map.py` |
+| The Catastro returns no buildings in Álava, Bizkaia, Gipuzkoa or Navarra | these foral territories have their own cadastres | `CATASTRO_SOURCE = "araba"` or `"navarra"`; Bizkaia/Gipuzkoa have no built-in source |
+
+## Road network (`network.py`)
+
+| Message / symptom | Cause | What to do |
+|---|---|---|
+| A road you wanted is not in `out/network.png` | not in `INCLUDE`, or OSM has it without a `ref` | add its ref to `INCLUDE`, or its ways to `WAY_INCLUDE` |
+| A red square (map end) where the road should join another | the link is a village street that is not included, or a gap in OSM | add the street's ways to `WAY_INCLUDE` (or a `LINKS` entry). Gaps under ~120 m are closed automatically (`join in town`) |
+| The road goes straight through houses at a village | a dead-end street was joined to the real road | add `PRUNE_WAY_SPURS = True`; check the village links on the orthophoto |
+| `SEGMENT: X does not pass near (x, y)` | a SEGMENT point is more than a few metres from that road | take the point from the road in `out/network.png`, or from OSM |
+| `ROUTE: no path between (…) and (…)` | no drivable OSM path in that direction (one-way roads, a gap) | add a waypoint on the right road, or check the one-way tags in OSM |
+| The route goes the wrong way round a junction or detours through a motorway interchange | a waypoint on an interchange snaps to the opposite carriageway | move the waypoint away from the interchange |
+| `WARNING: X passes again where it already went` | the route overlaps itself (a loop that closes on itself) | `ROUTE = dict(…, pad_end=False, split_refs=True)` |
+| `transition A -> B (UTM …): …stub…` where a stub is not wanted (or the opposite) | the automatic A→B rule chose a stub or a merge | `TRANSITIONS = [dict(at=(x, y), mode="merge"\|"stub"\|"none")]` |
+| A road changes name after merging two refs, and its markings or AI loop break | a merged stroke takes the name of its longest ref | use the new name in `MARKINGS`, `LOOP`, `LAYOUTS`; use `CENTER_RANGES`/`EDGE_RANGES` for the old part's lines |
+
+## Build (`build_track.py`)
+
+| Message / symptom | Cause | What to do |
+|---|---|---|
+| `kink of X m in the carriageway (> 0.25 m): step or bump`, with the list `kink X m on REF at S m (UTM …)  <-- ERROR` | a step or bump in the final road surface, usually at a junction or a structure | look at that UTM point. Usual fixes: a wrong grade separation (`GRADE_SEP_REMOVE`), a road width that is too large at a junction (`WIDTH_OVERRIDES`), or a false structure (`STRUCTURES` with `kind="none"`) |
+| `grade separation: A over B (…)` where the roads really meet at the same level | two roads overlap in plan away from their junction (wide roads, a Y fork) | `GRADE_SEP_REMOVE = [(x, y)]` |
+| `overlap at grade without a structure in OSM: A / B (UTM …)` | two roads overlap without a junction and without a bridge in OSM | usually harmless; if a road should pass over, add the bridge with `STRUCTURES` |
+| `grade line X: does not reach both of its ends …`, `long join: X into Y …` | the road is too steep between two fixed points, so the profile was relaxed | check that place in the game; usually acceptable |
+| `   REF junction N: … <-- check` in the junction report | a step above 5 mm or a kink above 6 cm at that junction | `tools\junction_views.py --check`, then look at `out/junctions_3d/<n>.png` |
+| `validation: road points with terrain above: N` with N > a few | terrain covers the road (deep cuts, hairpins) | report it with the UTM points; check `out/junctions_check.txt` |
+| `vertex data: FAILING …` / `invalid vertices: the KN5 is not written` | NaN or broken geometry, usually from a degenerate road piece (very short stroke, overlapping roads) | find the road in the message; remove or fix it in the network (`WAY_EXCLUDE`, `SEGMENT`) |
+| `meshes outside the track's terrain …: the KN5 is not written` | something was placed outside the window (a wrong UTM point in the config) | check the coordinates of `STRUCTURES`, `WALLS`, `VIEWPOINTS`, `FENCES`, `GATES` |
+| `AI line with points without carriageway below: AC would close on loading it` (and `AI point i without asphalt: …`) | the AI loop crosses a gap or a tight junction corner | change `LOOP` (other entry or exit points), or set `AI_LINE = False` |
+| `AI line with N points: AC does not load more than ~32k` | the AI loop is too long | shorten `LOOP` (< ~120 km) |
+| `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and run `build_track.py --install` (or `relayout.py --install`) again |
+| `FAILED in build (code -1073741510 …)` in `rebuild.ps1` | the process was closed (the window was closed, Ctrl+C, log-off) | resume with `rebuild.ps1 <id> -From build` |
+| `MemoryError`, or the build is killed on a very large window (> ~500 km²) | the vineyard detection and building mask work on grids of the whole window | `VINEYARDS = None` if there are no vines on the route; use a smaller window or corridor mode |
+| `region signs: no panel in the catalogue (signs/regions/<code>.json) for …` | a border crossing whose region has no panel | add `signs/regions/<code>.json` (see [regions-and-signs.md](regions-and-signs.md)) or ignore it |
+| `region signs: no sign for lack of a coat of arms …` | the panel's image is missing | put the image in `maps/<id>/signs/` (only with a licence that allows it) |
+| `WARNING: atlas of 4096 x H: too many species/variants/tones` (trees) | too many species × variants for one atlas | fewer species, or `TREE_VARIATION = dict(tints=2, max_variants=3)` |
+| `HORIZON in the config but no orthophoto of the ring: run tools/horizon.py` | `HORIZON` set, but `horizon.py` has not been run | run `tools\horizon.py`, then `terrain_tex.py` |
+
+## In the game
+
+| Symptom | Cause | What to do |
+|---|---|---|
+| AC closes while loading the track | many possible causes | read `Documents\Assetto Corsa\logs\log.txt` and `custom_shaders_patch.log`; after a crash, `crash_*.report` is a zip with both. See [ac-csp-notes.md](ac-csp-notes.md) |
+| `CANNOT HAVE 0 CARS` | CM launched a layout without spawns (no default layout at the root) | set `DEFAULT_LAYOUT`; rebuild or `relayout.py --install` |
+| Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); `relayout.py --install` with the current code, or `AI_LINE = False` |
+| The loading screen shows an old screenshot | CSP uses the player's own screenshots of that track when the track has no backgrounds | add `maps/<id>/covers/<layout>.jpg` and reinstall |
+| The road is too wide or too narrow on a stretch | the width measured on the orthophoto is wrong (shoulders, tracks or shadows) | `WIDTH_OVERRIDES` for that stretch, or `WIDTH_CLAMP = (0.75, 1.15)` for the whole map |
+| Lines on a road that has none (or the opposite) | `MARKINGS` default is edge + centre lines | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
+| Trees on the road or in a lake | the road or water was added after `trees.py` ran | re-run `trees.py` (and `terrain_tex.py`) after network changes, then build |
+| Trees look too bright, the wrong colour, or semi-transparent in the distance | the species tint, or `TREE_ALPHA = "soft"` | adjust the tint in `TREE_SPECIES`; leave `TREE_ALPHA` unset |
+| A bridge or tunnel where there is none, or a missing one | OSM tags | `STRUCTURES` (`kind="none"`, force `kind=`, or add with `start=`/`end=`) |
+| A wall where the hillside is gentle, or a missing wall | the DEM sees (or misses) a near-vertical cut | `WALLS = dict(remove=[(x, y)])` or `add=[dict(start=, end=, side=)]` |
+| A sign or warning at the wrong place, or a sign missing | automatic placement from the road geometry | see [regions-and-signs.md](regions-and-signs.md); `tools\sign_views.py` shows each sign close up |
+| The car falls through a wall or guardrail | a surface named `WALL` in `surfaces.ini` (only in a hand-edited track) | do not define `KEY=WALL` in surfaces.ini (see [ac-csp-notes.md](ac-csp-notes.md)) |
+| Big objects disappear depending on where you look from | a mesh larger than ~800 m radius (bounding-sphere culling) | the build refuses such meshes; this only appears in hand-edited tracks |
+| Steps or holes between asphalt and grass at junctions | junction geometry | `tools\junction_views.py --check` lists them by junction; report the junction number and UTM point |
