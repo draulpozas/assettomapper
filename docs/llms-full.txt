@@ -479,8 +479,9 @@ Open the config and fill in the identity part:
 
 - `DEM_SOURCE` for the elevation;
 - `ORTHO` for the orthophoto;
-- `SIGN_STYLE`: set it explicitly (`"it"`, `"ch"`, or the closest style). The automatic style needs a country
-  boundary that crosses the window, and falls back to `"es"` without one (see step 2).
+- `SIGN_STYLE`: the automatic style (`"auto"`) takes the country from the OSM boundaries (Spain, Italy,
+  Switzerland). In another country, set `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the closest style; without it, the
+  signs use the Spanish style.
 
 The built-in elevation source for Spain (`"ign"`) only serves zones 29–31. For another zone, pass `--crs` only if the
 UTM zone of the longitude is not the one you want. The other DEM sources reproject to the map's CRS.
@@ -494,10 +495,10 @@ UTM zone of the longitude is not the one you want. The other DEM sources reproje
 
 - `fetch_osm.py` writes these files in `data/osm/`:
   - `osm.json`: roads, rivers, land use, places, peaks and passes, for the window + 3 km;
-  - `boundaries.json`: the administrative boundaries (regions, provinces, districts) **whose border passes through
-    the window**. They are used by the automatic sign style and the region signs. A window that lies entirely
-    inside one region gets `0 elements`. That is normal: there is no border to sign. But then the automatic sign
-    style has no country and uses `"es"`, so set `SIGN_STYLE` outside Spain;
+  - `boundaries.json`: the administrative boundaries (regions, provinces, districts) whose border passes through
+    the window, and those that contain its centre. They are used by the automatic sign style and the region signs.
+    A window that lies entirely inside one region gets only the containing ones: there is no border to sign, but
+    the sign style knows the country;
   - `buildings.json`: buildings, for the window + 300 m.
 
   The download takes 1–3 minutes when the public Overpass servers are quiet, and 10 or more when they are busy.
@@ -851,7 +852,8 @@ See [regions-and-signs.md](regions-and-signs.md).
 
 | Option | Default | What |
 |---|---|---|
-| `SIGN_STYLE` | `"auto"` | style per point from the country of the OSM boundaries crossing the window (none: `"es"`); or one fixed style for the whole map: `"es"`, `"it"`, `"ch"`. Set it outside Spain |
+| `SIGN_STYLE` | `"auto"` | style per point from the country of the OSM region boundary that contains it (`data/osm/boundaries.json`: the boundaries crossing the window and those containing its centre); or one fixed style for the whole map: `"es"`, `"it"`, `"ch"` |
+| `SIGN_STYLE_DEFAULT` | `None` = `"es"` | with `SIGN_STYLE = "auto"`, the style of the points with no region of a known country (a country without its own style, or no boundary found). Not set: those points take the style of the first point with a known country, or `"es"` when there is none. Only the country pieces change: direction signs, town entry and exit signs, km posts, curve chevrons, pass signs; the pictograms are common |
 | `SIGN_VMAX` | `None` | style → maximum legal speed (km/h) on open road, for the curve warnings (defaults: es/it 90, ch 80) |
 | `SIGN_ATLAS_MAXH` | `None` = 8192 | px: maximum height of the sign atlas |
 | `DIRECTION_TOWNS` | `None` | towns shown on direction signs besides the next town (choose with `direction_signs.py --candidates`) |
@@ -1054,7 +1056,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Message / symptom | Cause | What to do |
 |---|---|---|
 | `retry 1: HTTP Error 504` / `502` / `429` / timeout / `Expecting value: line 1 column 1 (char 0)` (empty answer), from `fetch_osm.py` | the public Overpass servers are busy | it retries and switches servers by itself; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
-| `boundaries.json: 0 elements` | no administrative border crosses the window (it lies inside one region) | normal: no region signs. Outside Spain set `SIGN_STYLE`, otherwise the signs fall back to the Spanish style |
+| `boundaries.json: 0 elements` | no administrative boundary crosses or contains the window (open sea, or OSM without admin boundaries there) | no region signs; the sign style uses `SIGN_STYLE_DEFAULT` |
+| `sign style: no country boundary found, using SIGN_STYLE_DEFAULT "es"` | `SIGN_STYLE = "auto"` and `boundaries.json` has no region of a country with a sign style (Spain, Italy, Switzerland), or was downloaded before the window-centre query existed | outside those countries, set `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the closest style; for an old download, delete `data/osm/boundaries.json` and run `fetch_osm.py` again |
 | `fetch_osm.py` does nothing new after changing the window | a file that already exists is not downloaded again | delete `data/osm/*.json` and run it again |
 | `WAY_INCLUDE` roads disappear after downloading OSM again | OSM way ids can change between downloads | find the new ids, or use `LINKS` / `ROUTE` with UTM points instead of ids |
 | `could not download the DEM`, `unknown DEM_SOURCE: …` | service down, or a typo in `DEM_SOURCE` | try again later; valid values are in [data-sources.md](data-sources.md) |
@@ -1144,13 +1147,14 @@ source. The licence and attribution of each source are in [licensing.md](licensi
 `fetch_osm.py` makes four queries:
 
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
-- the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window,
-  which in practice means a border crossing the window (a temporary file `boundaries_ids.json`);
+- the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window
+  (in practice, a border crossing the window) or that contain the centre of the window (a temporary file
+  `boundaries_ids.json`);
 - those boundaries with full geometry, written to `boundaries.json`;
 - buildings for the window + 300 m.
 
-A window entirely inside one region gets an empty `boundaries.json`. Then there are no region signs, and the
-automatic sign style falls back to `"es"`, so set `SIGN_STYLE` for maps outside Spain.
+A window entirely inside one region gets only the boundaries that contain it: there are no region signs (no border
+to sign), but the automatic sign style still knows the country.
 
 The script saves the queries (`*.overpassql`) next to the JSON files, so they can be repeated by hand. For the
 boundaries, the saved query is the second one, built from the ids. The public servers are often saturated: HTTP
@@ -1233,7 +1237,8 @@ blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cel
    Switzerland swisstopo. If it serves the map's CRS as JPEG, `ORTHO = dict(url=, layer=)` is enough. Check the
    licence first.
 4. **Signs**: the built-in styles are `es`, `it` and `ch` ([regions-and-signs.md](regions-and-signs.md)).
-   Elsewhere, pick the closest one with `SIGN_STYLE`.
+   Elsewhere, pick the closest one with `SIGN_STYLE` (whole map) or `SIGN_STYLE_DEFAULT` (points outside the
+   countries with a style).
 
 ## Adding a source
 
@@ -1286,10 +1291,12 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
 
 `SIGN_STYLE = "auto"` (the default) takes the style of each point from the country of the OSM boundary that contains
-it, so a map across a border has two styles. It only knows the boundaries whose border crosses the window
-(`data/osm/boundaries.json`). In a window inside one region there are none, and every point falls back to `"es"`.
-So **outside Spain, set the style explicitly**. A fixed style (`SIGN_STYLE = "it"`) applies to the whole map. Countries
-without a style of their own should use the closest one. To see every sign of the atlas, run
+it, so a map across a border has two styles. It knows the boundaries that cross the window or contain its centre
+(`data/osm/boundaries.json`). Points in a country without a style of its own (or with no boundary at all) use
+`SIGN_STYLE_DEFAULT`: set it to the closest style. Without it, they take the style of the other side of the border,
+or `"es"` when no point has a known country. A fixed style (`SIGN_STYLE = "it"`) applies to the
+whole map. When no boundary of a known country is found, the build log says
+`sign style: no country boundary found, using SIGN_STYLE_DEFAULT "es"`. To see every sign of the atlas, run
 `python tools/sign_art.py`; it writes `out/signs_atlas.png`.
 
 ## What is placed automatically

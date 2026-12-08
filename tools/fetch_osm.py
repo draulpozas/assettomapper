@@ -2,7 +2,8 @@
 
 Usage:  .venv\\Scripts\\python.exe tools\\fetch_osm.py [--map <id>]
 Output: maps/<id>/data/osm/osm.json        roads, rivers, land use, villages, peaks and passes (window + 3 km)
-        maps/<id>/data/osm/boundaries.json region, province and district boundaries (full geometry)
+        maps/<id>/data/osm/boundaries.json region, province and district boundaries crossing the window or
+                                           containing its centre (full geometry)
         maps/<id>/data/osm/buildings.json  buildings, churches and residential areas (window + 300 m)
         and the .overpassql queries used, to repeat them by hand if needed.
 The window comes from maps/<id>/config.py (WINDOW, CRS). A file that already exists is not downloaded again
@@ -43,15 +44,20 @@ out geom tags;
 
 
 def fetch_boundaries(out):
-    """Administrative boundaries (region 4, province 6, district 7) that touch the window, with full geometry
-    (the whole ring is needed to know on which side of the border each point is)."""
+    """Administrative boundaries (region 4, province 6, district 7) that touch the window or contain its centre,
+    with full geometry (the whole ring is needed to know on which side of the border each point is). The ones that
+    contain the centre give the country of a window that lies inside one region (automatic sign style)."""
     if out.exists():
         print(f"{out.name}: already there ({out.stat().st_size / 1e6:.1f} MB)")
         return
-    ids_q = f'[out:json][timeout:120];relation["boundary"="administrative"]["admin_level"~"^(4|6|7)$"]({bbox(500)});out ids tags;'
+    w = M.WIN
+    lon, lat = M.to_lonlat().transform(w["x0"] + w["w"] / 2, w["y0"] + w["h"] / 2)
+    sel = '["boundary"="administrative"]["admin_level"~"^(4|6|7)$"]'
+    ids_q = (f'[out:json][timeout:120];relation{sel}({bbox(500)})->.b;is_in({lat:.6f},{lon:.6f})->.a;'
+             f'rel(pivot.a){sel}->.c;(.b;.c;);out ids tags;')
     tmp = out.with_name("boundaries_ids.json")
     fetch(ids_q, tmp)
-    ids = [e["id"] for e in json.loads(tmp.read_text(encoding="utf-8"))["elements"]]
+    ids = sorted({e["id"] for e in json.loads(tmp.read_text(encoding="utf-8"))["elements"]})
     tmp.unlink(); tmp.with_suffix(".overpassql").unlink(missing_ok=True)
     fetch("[out:json][timeout:300];(" + "".join(f"rel({i});" for i in ids) + ");out geom;", out)
 

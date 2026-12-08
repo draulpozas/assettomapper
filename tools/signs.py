@@ -44,10 +44,19 @@ CURVE_ADV_MIN = 60.0        # m: minimum advance distance of a curve sign (40 in
 _ZONES = None
 
 
+def _default_style():
+    """Style for the points without a region of a known country (SIGN_STYLE_DEFAULT, default "es")."""
+    st = getattr(_M.C, "SIGN_STYLE_DEFAULT", None) or "es"
+    if st not in art.STYLES:
+        raise SystemExit(f"SIGN_STYLE_DEFAULT = {st!r}: unknown style (known: {', '.join(art.STYLES)})")
+    return st
+
+
 def style_at(xy):
     """Sign style (sign_art.STYLES) of each point (local). The config's SIGN_STYLE fixes it for the whole map;
     "auto" (default) uses the country of the OSM level 4 boundary containing the point (ISO3166-2 "ES-MD" -> es),
-    and where there is no boundary, that of the first point with a country (or "es")."""
+    and where there is no boundary, SIGN_STYLE_DEFAULT if the config sets it; if not, that of the first point with a
+    country (or "es")."""
     global _ZONES
     xy = np.atleast_2d(np.asarray(xy, float))
     forced = getattr(_M.C, "SIGN_STYLE", "auto")
@@ -62,6 +71,8 @@ def style_at(xy):
                 st = art.COUNTRY_STYLE.get(tg.get("ISO3166-2", "")[:2])
                 if lvl == 4 and st:
                     _ZONES.append((st, [MPath(r) for r in rings]))
+        if not _ZONES:
+            print(f'sign style: no country boundary found, using SIGN_STYLE_DEFAULT "{_default_style()}"')
     out = np.full(len(xy), None, object)
     for st, paths in _ZONES:
         ins = np.zeros(len(xy), bool)
@@ -69,7 +80,10 @@ def style_at(xy):
             ins ^= pth.contains_points(xy)
         out[ins & (out == None)] = st                                   # noqa: E711
     known = [v for v in out if v is not None]
-    out[out == None] = known[0] if known else (_ZONES[0][0] if _ZONES else "es")    # noqa: E711
+    if getattr(_M.C, "SIGN_STYLE_DEFAULT", None):                     # set: every point without a known region
+        out[out == None] = _default_style()                             # noqa: E711
+    else:                                                               # not set: the first known country, or "es"
+        out[out == None] = known[0] if known else (_ZONES[0][0] if _ZONES else _default_style())    # noqa: E711
     return out
 
 

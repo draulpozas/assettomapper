@@ -56,8 +56,9 @@ Open the config and fill in the identity part:
 
 - `DEM_SOURCE` for the elevation;
 - `ORTHO` for the orthophoto;
-- `SIGN_STYLE`: set it explicitly (`"it"`, `"ch"`, or the closest style). The automatic style needs a country
-  boundary that crosses the window, and falls back to `"es"` without one (see step 2).
+- `SIGN_STYLE`: the automatic style (`"auto"`) takes the country from the OSM boundaries (Spain, Italy,
+  Switzerland). In another country, set `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the closest style; without it, the
+  signs use the Spanish style.
 
 The built-in elevation source for Spain (`"ign"`) only serves zones 29–31. For another zone, pass `--crs` only if the
 UTM zone of the longitude is not the one you want. The other DEM sources reproject to the map's CRS.
@@ -71,10 +72,10 @@ UTM zone of the longitude is not the one you want. The other DEM sources reproje
 
 - `fetch_osm.py` writes these files in `data/osm/`:
   - `osm.json`: roads, rivers, land use, places, peaks and passes, for the window + 3 km;
-  - `boundaries.json`: the administrative boundaries (regions, provinces, districts) **whose border passes through
-    the window**. They are used by the automatic sign style and the region signs. A window that lies entirely
-    inside one region gets `0 elements`. That is normal: there is no border to sign. But then the automatic sign
-    style has no country and uses `"es"`, so set `SIGN_STYLE` outside Spain;
+  - `boundaries.json`: the administrative boundaries (regions, provinces, districts) whose border passes through
+    the window, and those that contain its centre. They are used by the automatic sign style and the region signs.
+    A window that lies entirely inside one region gets only the containing ones: there is no border to sign, but
+    the sign style knows the country;
   - `buildings.json`: buildings, for the window + 300 m.
 
   The download takes 1–3 minutes when the public Overpass servers are quiet, and 10 or more when they are busy.

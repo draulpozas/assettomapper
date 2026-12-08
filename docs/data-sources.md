@@ -18,13 +18,14 @@ source. The licence and attribution of each source are in [licensing.md](licensi
 `fetch_osm.py` makes four queries:
 
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
-- the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window,
-  which in practice means a border crossing the window (a temporary file `boundaries_ids.json`);
+- the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window
+  (in practice, a border crossing the window) or that contain the centre of the window (a temporary file
+  `boundaries_ids.json`);
 - those boundaries with full geometry, written to `boundaries.json`;
 - buildings for the window + 300 m.
 
-A window entirely inside one region gets an empty `boundaries.json`. Then there are no region signs, and the
-automatic sign style falls back to `"es"`, so set `SIGN_STYLE` for maps outside Spain.
+A window entirely inside one region gets only the boundaries that contain it: there are no region signs (no border
+to sign), but the automatic sign style still knows the country.
 
 The script saves the queries (`*.overpassql`) next to the JSON files, so they can be repeated by hand. For the
 boundaries, the saved query is the second one, built from the ids. The public servers are often saturated: HTTP
@@ -107,7 +108,8 @@ blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cel
    Switzerland swisstopo. If it serves the map's CRS as JPEG, `ORTHO = dict(url=, layer=)` is enough. Check the
    licence first.
 4. **Signs**: the built-in styles are `es`, `it` and `ch` ([regions-and-signs.md](regions-and-signs.md)).
-   Elsewhere, pick the closest one with `SIGN_STYLE`.
+   Elsewhere, pick the closest one with `SIGN_STYLE` (whole map) or `SIGN_STYLE_DEFAULT` (points outside the
+   countries with a style).
 
 ## Adding a source
 

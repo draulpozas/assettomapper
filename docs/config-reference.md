@@ -118,7 +118,8 @@ See [regions-and-signs.md](regions-and-signs.md).
 
 | Option | Default | What |
 |---|---|---|
-| `SIGN_STYLE` | `"auto"` | style per point from the country of the OSM boundaries crossing the window (none: `"es"`); or one fixed style for the whole map: `"es"`, `"it"`, `"ch"`. Set it outside Spain |
+| `SIGN_STYLE` | `"auto"` | style per point from the country of the OSM region boundary that contains it (`data/osm/boundaries.json`: the boundaries crossing the window and those containing its centre); or one fixed style for the whole map: `"es"`, `"it"`, `"ch"` |
+| `SIGN_STYLE_DEFAULT` | `None` = `"es"` | with `SIGN_STYLE = "auto"`, the style of the points with no region of a known country (a country without its own style, or no boundary found). Not set: those points take the style of the first point with a known country, or `"es"` when there is none. Only the country pieces change: direction signs, town entry and exit signs, km posts, curve chevrons, pass signs; the pictograms are common |
 | `SIGN_VMAX` | `None` | style → maximum legal speed (km/h) on open road, for the curve warnings (defaults: es/it 90, ch 80) |
 | `SIGN_ATLAS_MAXH` | `None` = 8192 | px: maximum height of the sign atlas |
 | `DIRECTION_TOWNS` | `None` | towns shown on direction signs besides the next town (choose with `direction_signs.py --candidates`) |
