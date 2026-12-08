@@ -297,6 +297,12 @@ def write():
     ]
     if MAPS_REPO is not None:
         out.append(f"maps: {MAPS_REPO}  (now {short('HEAD', cwd=MAPS_REPO)} {commit_date('HEAD', cwd=MAPS_REPO)})")
+    lock = WORKSPACE / "mapper.lock"
+    if WORKSPACE != HERE and lock.exists():
+        want = next((l.strip() for l in lock.read_text(encoding="utf-8").splitlines()
+                     if re.fullmatch(r"\s*[0-9a-f]{7,40}\s*", l)), "")
+        state = "the mapper is there" if want and git("rev-parse", "HEAD").startswith(want) else "the mapper is elsewhere"
+        out.append(f"mapper.lock: {label(want) if want and has(want) else want or '(empty)'}  ({state})")
     out += [
         "",
         "MAPPER VERSION = tag, or last master commit, of the mapper code of that build (\"old repo\": built when the",

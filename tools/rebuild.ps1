@@ -13,6 +13,10 @@
 #   -Force          go on even if there are branches with changes to this map that this copy does not have
 #   -Registry       without a map: only rewrite BUILDS.txt (root of the workspace) and exit
 #                   (-Registro, the old name, still works for one version)
+#   -Lock           without a map: write <workspace>\mapper.lock with the mapper's current commit and exit
+#
+# mapper.lock (optional, in the root of the workspace when the maps are apart): the mapper commit the maps expect.
+# If the mapper is at another commit, rebuild.ps1 warns (on screen and in the log) but does not stop.
 #
 # After the build it makes the reference map (maps/<map>/out/reference_map.png): relief, roads and villages.
 # If that step fails it only warns: the build is already done.
@@ -29,7 +33,8 @@ param(
     [switch]$NoInstall,
     [switch]$DryRun,
     [switch]$Force,
-    [Alias("Registro")][switch]$Registry
+    [Alias("Registro")][switch]$Registry,
+    [switch]$Lock
 )
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..").Path
@@ -45,8 +50,19 @@ if (-not (Test-Path $py)) {                 # worktree without its own .venv: th
 $env:PYTHONIOENCODING = "utf-8"
 function Update-Registry { & $py (Join-Path $root "tools\build_registry.py") 2>&1 | ForEach-Object { Write-Host "$_" } }
 if ($Registry) { Update-Registry; exit 0 }
-if (-not $Map) { Write-Host "Missing the map: rebuild.ps1 <map>  (or -Registry)" -ForegroundColor Red; exit 1 }
 if (-not (Test-Path $py)) { Write-Host "Python environment not found ($py)" -ForegroundColor Red; exit 1 }
+if ($Lock) {
+    $ws = @(& $py (Join-Path $root "tools\workspace.py"))[0].Trim()
+    if ($ws -eq $root) { Write-Host "No workspace apart from the mapper: mapper.lock is not needed" -ForegroundColor Yellow; exit 1 }
+    $c = (git rev-parse HEAD).Trim()
+    if (git status --porcelain -- tools) { Write-Host "Note: the mapper has uncommitted changes in tools/; the lock is its last commit" -ForegroundColor Yellow }
+    $text = "# Mapper commit these maps expect (tools\rebuild.ps1 -Lock writes it; rebuild.ps1 warns if the mapper is elsewhere)`n" +
+            "# $((git log -1 --format='%cs %s' $c))  [$((git describe --tags --always $c).Trim())]`n$c`n"
+    [System.IO.File]::WriteAllText((Join-Path $ws "mapper.lock"), $text, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "mapper.lock: $ws\mapper.lock = $c"
+    exit 0
+}
+if (-not $Map) { Write-Host "Missing the map: rebuild.ps1 <map>  (or -Registry, -Lock)" -ForegroundColor Red; exit 1 }
 $where = @(& $py (Join-Path $root "tools\workspace.py") $Map)
 if ($LASTEXITCODE -ne 0 -or $where.Count -lt 2) { Write-Host "Could not resolve the workspace (tools\workspace.py)" -ForegroundColor Red; exit 1 }
 $workspace = $where[0].Trim(); $mapDir = $where[1].Trim()
@@ -83,6 +99,29 @@ Write-Host "Mapper: $root  (branch $branch, $((git log -1 --format='%h %cs') ), 
 if (-not $sameRepo) {
     $mapsInfo = if ($mapsTop) { "branch $mbranch, $((git -C $mapsTop log -1 --format='%h %cs'))" } else { "not in git" }
     Write-Host "Maps:   $workspace  ($mapsInfo)"
+}
+# mapper.lock: the mapper commit the maps expect; another one only gives a warning
+$lockNote = ""
+$lockFile = Join-Path $workspace "mapper.lock"
+if (-not $sameRepo -and (Test-Path $lockFile)) {
+    $want = (Get-Content $lockFile | Where-Object { $_ -match "^\s*[0-9a-f]{7,40}\s*$" } | Select-Object -First 1)
+    $head = (git rev-parse HEAD).Trim()
+    if (-not $want) {
+        $lockNote = "WARNING: mapper.lock has no commit; write it with rebuild.ps1 -Lock"
+    } else {
+        $want = $want.Trim()
+        $lockAt = (git rev-parse --verify --quiet "$want^{commit}" 2>$null)
+        if (-not $lockAt) {
+            $lockNote = "WARNING: mapper.lock expects mapper commit $want, which this mapper copy does not have (git fetch?); it is at $($head.Substring(0, 7))"
+        } elseif ($lockAt.Trim() -ne $head) {
+            $lockAt = $lockAt.Trim()
+            $ahead = [int](git rev-list --count "$lockAt..HEAD"); $back = [int](git rev-list --count "HEAD..$lockAt")
+            $lockNote = "WARNING: mapper.lock expects mapper $((git describe --tags --always $lockAt).Trim()) ($((git log -1 --format='%cs' $lockAt))); " +
+                        "the mapper is at $((git describe --tags --always HEAD).Trim()) ($ahead commit(s) newer, $back older). " +
+                        "Building anyway; to accept this version: rebuild.ps1 -Lock"
+        }
+    }
+    if ($lockNote) { Write-Host $lockNote -ForegroundColor Yellow } else { Write-Host "mapper.lock: the mapper is at the expected commit" }
 }
 if ($pending.Count -gt 0) {
     Write-Host "There are branches with changes to this map that this copy does not have:" -ForegroundColor Yellow
@@ -152,6 +191,7 @@ if (-not $sameRepo) {
 }
 # tools/build_registry.py reads this header and the "=== end:" / "FAILED in" lines: keep their format in step with it
 Out-Log "=== $Map from $From, $(Get-Date -Format 'yyyy-MM-dd HH:mm')  ($root, branch $branch, commit $commit$dirty$mapsPart)"
+if ($lockNote) { $w.WriteLine($lockNote) }
 $t0 = Get-Date
 $ErrorActionPreference = "Continue"     # python writes warnings to stderr: they must not stop the chain
 foreach ($s in $run) {

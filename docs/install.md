@@ -96,6 +96,11 @@ workspace's git repository (if it is one) for changes to the map, and records bo
 in `<folder>\BUILDS.txt`: the mapper's (its tag, or commit) and the commit of the maps repository. To go back to the
 mapper version of an old build, check out that tag or commit in this repository.
 
+To pin the mapper version your maps expect, write `<folder>\mapper.lock` with
+`powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 -Lock` and commit it with the maps. When the mapper is at
+another commit, `rebuild.ps1` warns, on screen and in the log, and builds anyway. Run `-Lock` again to accept the new
+version.
+
 ## Updating
 
 ```powershell
