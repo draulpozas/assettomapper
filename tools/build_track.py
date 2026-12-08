@@ -33,6 +33,7 @@ import widthmap
 from meshutil import orient_up, strip_tris, tex_grass, tile_noise
 
 import mapcfg as M
+import providers
 
 ROOT = M.ROOT
 TRACK_ID = M.C.TRACK_ID
@@ -1897,14 +1898,13 @@ VIBRATION_LENGTH=0.6
 """
 
 
-# data credits (by default, those of the Spanish maps); DATA_CREDITS in the config replaces them
-CREDITS = getattr(M.C, "DATA_CREDITS", None) or (
-    f"{M.C.CITY}, real terrain (IGN MDT05 + OSM). PNOA orthophoto courtesy of © Instituto Geográfico Nacional (CC-BY 4.0)")
+# data credits: OpenStreetMap + the sources the config uses (providers.credits); DATA_CREDITS in the config replaces them
+CREDITS = providers.credits()
 
 
 def _ascii(s):
     import unicodedata
-    return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    return unicodedata.normalize("NFKD", s.replace("©", "(c)")).encode("ascii", "ignore").decode("ascii")
 
 
 def write_ext_config(terrain_mats):

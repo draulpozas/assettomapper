@@ -21,5 +21,29 @@ Common interface of a source:
     buildings   resolve(source) -> service; fetch_cell(service, x0, y0, epsg) -> list of building parts
                 [{id, building, floors, use, rings, ...}] of the 1 km cell with SW corner (x0, y0).
     osm         fetch(query, out) -> downloads an Overpass QL query into a JSON file (skipped if it exists).
-To add a source, add a function to the matching module and register it (SOURCES / KNOWN); see each module.
+To add a source, add a function to the matching module and register it (SOURCES / KNOWN); see each module, and give
+it its attribution (dem.CREDIT, credit= in ORTHO / KNOWN / CATASTRO_SOURCE).
+
+credits() is the default data attribution of the map (track description, reference map): OpenStreetMap plus the
+sources the config uses. DATA_CREDITS in the config replaces it whole.
 """
+from __future__ import annotations
+
+
+def credits(sep="; "):
+    """OpenStreetMap + DEM_SOURCE + ORTHO (+ CATASTRO_SOURCE when BUILDINGS_SOURCE = "catastro"), or DATA_CREDITS."""
+    import mapcfg as M
+    own = getattr(M.C, "DATA_CREDITS", None)
+    if own:
+        return own
+    from providers import dem, ortho, osm
+    dem_src = getattr(M.C, "DEM_SOURCE", "ign")
+    parts = [osm.CREDIT, dem.CREDIT.get(dem_src, f"Relief: {dem_src}"), ortho.credit()]
+    if getattr(M.C, "BUILDINGS_SOURCE", "osm") == "catastro":
+        from providers import buildings
+        src = getattr(M.C, "CATASTRO_SOURCE", "dgc")
+        for one in (src if isinstance(src, list) else [src]):       # a list of sources, or (source, boundary)
+            c = buildings.credit(one[0] if isinstance(one, tuple) else one)
+            if c not in parts:
+                parts.append(c)
+    return sep.join(parts)

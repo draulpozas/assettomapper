@@ -48,9 +48,9 @@ Open the config and fill in the identity part:
 
 - `TRACK_NAME`, `TRACK_NAME_SHORT`, `COUNTRY`, `CITY`, `TAGS`: what Content Manager shows. The template sets `CITY`
   to the map name: change it to the real town or area.
-- `DATA_CREDITS`: this line is not in the template, so add it. It holds the data credits that go into the track's
-  description. Include "© OpenStreetMap contributors"; the default text does not (see
-  [licensing.md](licensing.md)).
+- `DATA_CREDITS`: leave it `None` and the data credits of the track description are built from the sources the
+  config uses ("© OpenStreetMap contributors" + relief + orthophoto). Give your own `ORTHO` or `CATASTRO_SOURCE`
+  entries a `credit=`, or write the whole text here (see [licensing.md](licensing.md)).
 
 **Outside Spain**, choose the data sources now (see [data-sources.md](data-sources.md)):
 

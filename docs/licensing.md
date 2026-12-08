@@ -36,12 +36,18 @@ share a track** (a download, a mod site, a server), these are the obligations of
 | Cadastre of Álava, Navarra | CC BY 4.0 | Credit "© Diputación Foral de Álava" / "Gobierno de Navarra" |
 
 The installed track carries its credits in `ui/ui_track.json` (and in each layout's `ui/<layout>/ui_track.json`).
-This is the description that Content Manager shows: the map's description followed by `DATA_CREDITS`.
+This is the description that Content Manager shows: the map's description followed by the data credits. The same
+credits go at the foot of the reference map (`out/reference_map.png`).
 
-- **Without `DATA_CREDITS`**, the default text credits IGN MDT05, OSM and the PNOA orthophoto, but it says only "OSM",
-  not "© OpenStreetMap contributors" as the ODbL asks. Until the default is changed, set `DATA_CREDITS` on every
-  map you share. The template has no such line: add it.
-- **Set `DATA_CREDITS`** in any case for a source other than the default ones. Always include "© OpenStreetMap contributors". For example:
+- **By default** (`DATA_CREDITS = None`) the credits are built from the sources the config uses: "Roads, land use and
+  buildings © OpenStreetMap contributors (ODbL)", then the credit of the `DEM_SOURCE`, of the `ORTHO` source(s) and,
+  with `BUILDINGS_SOURCE = "catastro"`, of the cadastre(s). For example, with the defaults:
+  `Roads, land use and buildings © OpenStreetMap contributors (ODbL); Relief MDT05 © Instituto Geográfico Nacional
+  (CC BY 4.0); Orthophoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)`.
+- **An `ORTHO` or `CATASTRO_SOURCE` entry of your own** should carry its credit: `dict(url=, layer=, credit="Orthophoto
+  © Regione Toscana (CC BY 4.0)")`. Without it, the credit is the server's host name (orthophoto) or the `name`
+  (cadastre). A new DEM source needs an entry in `CREDIT` in `tools/providers/dem.py`.
+- **`DATA_CREDITS`** replaces the whole text. Always include "© OpenStreetMap contributors". For example:
 
 ```python
 DATA_CREDITS = ("Real terrain: TINITALY/01 (INGV, CC BY 4.0); orthophoto Regione Toscana (CC BY 4.0); "

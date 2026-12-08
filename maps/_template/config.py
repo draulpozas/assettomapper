@@ -12,6 +12,9 @@ TRACK_NAME_SHORT = "{{NAME}}"
 COUNTRY = "Spain"
 CITY = "{{NAME}}"
 TAGS = ["freeroam", "mountain", "open world", "spain", "traffic"]
+# data credits in the track description and the reference map. None = built from the sources used
+# ("© OpenStreetMap contributors" + DEM_SOURCE + ORTHO + cadastre); a text replaces them (keep the OSM credit)
+DATA_CREDITS = None
 TRAFFIC = False         # CSP traffic.json (CSP AI traffic) in each start
 AI_LINE = False         # AC AI line (fast_lane.ai): only to race against the AI; without it, practice,
                         # time attack and multiplayer work and the build is faster and free of AI line failures

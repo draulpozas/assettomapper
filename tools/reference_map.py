@@ -21,6 +21,7 @@ from scipy.ndimage import gaussian_filter, zoom
 
 import build_track as bt
 import layouts as lay
+import providers
 
 ROOT = bt.ROOT
 WIN = bt.WIN
@@ -309,8 +310,7 @@ def main():
         ax.legend(handles=leg, loc=where, fontsize=10, framealpha=0.9, ncol=2)
     fig.suptitle(f"{bt.TRACK_NAME} — drivable roads ({total:.0f} km)", fontsize=20, weight="bold", y=0.985)
     zone = bt.M.CRS.split(":")[1][-2:]
-    credit = getattr(bt.M.C, "DATA_CREDITS", None) or ("Relief IGN MDT05 · Roads and villages © OpenStreetMap · "
-                                                        "Vineyards detected on the PNOA orthophoto (© IGN)")
+    credit = providers.credits(" · ")
     fig.text(0.5, 0.012, f"{credit} · UTM coordinates {zone}N (km)", ha="center", fontsize=9, color="#555")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUT, dpi=130)

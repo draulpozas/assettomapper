@@ -13,6 +13,7 @@ import urllib.request
 import mapcfg as M
 
 # Overpass servers: the next one is tried on each retry (the main one often gives 502 / 504)
+CREDIT = "Roads, land use and buildings © OpenStreetMap contributors (ODbL)"      # required by the ODbL
 DEFAULT_URLS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
                 "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
 URLS = list(getattr(M.C, "OVERPASS_URLS", None) or DEFAULT_URLS)

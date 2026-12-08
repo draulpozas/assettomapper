@@ -65,7 +65,7 @@ ORTHO = None
 
 # any WMS that serves the map's CRS as JPEG (here: Regione Toscana, AGEA 2022)
 ORTHO = dict(url="https://www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc",
-             layer="rt_ofc.5k22.32bit", version="1.3.0")
+             layer="rt_ofc.5k22.32bit", version="1.3.0", credit="Orthophoto © Regione Toscana (CC BY 4.0)")
 
 # two sources by zone: the first inside its zone, the second elsewhere, blended over ~30 m
 ORTHO = [dict(url="https://wms.geo.admin.ch/", layer="ch.swisstopo.swissimage", where="Valais/Wallis"),
@@ -126,18 +126,19 @@ def _from_tiles(x0, y0, x1, y1):
 SOURCES["mydem"] = _from_tiles
 ```
 
-Then set `DEM_SOURCE = "mydem"` in the map's config. Use `ign()` in the same file as a model: it downloads a WCS in
+Then set `DEM_SOURCE = "mydem"` in the map's config, and add its attribution to `CREDIT` in the same file
+(`CREDIT["mydem"] = "Relief … © …"`): it goes into the default data credits. Use `ign()` in the same file as a model: it downloads a WCS in
 5 km tiles, with retries (`get()`), and returns the grid with row 0 = north.
 
 ### An orthophoto source
 
-- A WMS needs no code: `ORTHO = dict(url=, layer=, version=)`.
+- A WMS needs no code: `ORTHO = dict(url=, layer=, version=, credit=)`.
 - Anything else (a tile server, local files) needs a new branch in `block(x0, y0, n)` in
   `tools/providers/ortho.py`. It must return the JPEG bytes of the 1 km block whose SW corner is (x0, y0), at
   n × n px, in the map CRS.
 
 ### A buildings source
 
-- An INSPIRE bu-core2d WFS needs no code: `CATASTRO_SOURCE = dict(name=, url=, layer=)`.
+- An INSPIRE bu-core2d WFS needs no code: `CATASTRO_SOURCE = dict(name=, url=, layer=, credit=)`.
 - Another format needs an entry in `KNOWN` in `tools/providers/buildings.py`, with its own parser. The parser
   returns building parts as `{id, building, floors, use, rings[, height, year]}`.

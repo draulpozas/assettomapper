@@ -5,7 +5,7 @@ CATASTRO_SOURCE in config.py:
   "dgc"       Spanish Dirección General del Catastro (INSPIRE BU WFS, map CRS, zone 29/30/31 ETRS89); default.
   "araba"     foral cadastre of Álava (geo.araba.eus, CC BY 4.0; whole building with floors and height in m).
   "navarra"   Registro de la Riqueza Territorial de Navarra (inspire.navarra.es, CC BY 4.0; floors, height, use, year).
-  dict(name=, url=, layer="BU:Building")   any other INSPIRE WFS 2.0 buildings service (bu-core2d) that serves the map
+  dict(name=, url=, layer="BU:Building", credit=)   any other INSPIRE WFS 2.0 buildings service (bu-core2d) that serves the map
               CRS, without touching code.
 Interface: resolve(source) -> service (None = "dgc"); fetch_cell(service, x0, y0, epsg) -> building parts of the
 1 km cell with SW corner (x0, y0): [{id, building, floors, use, rings, [height, year]}]; pause(service) -> s to wait
@@ -37,10 +37,20 @@ def inspire_url(base):
 
 # known building services besides the national cadastre ("dgc"): name -> url, layer, parser, pause between cells
 KNOWN = {
-    "araba": dict(label="foral cadastre of Álava", url=ARABA_URL, layer="INSPIRE_BU:BU.Building", pause=0.3),
+    "araba": dict(label="foral cadastre of Álava", url=ARABA_URL, layer="INSPIRE_BU:BU.Building", pause=0.3,
+                  credit="Buildings © Diputación Foral de Álava (CC BY 4.0)"),
     "navarra": dict(label="foral cadastre of Navarre", url=inspire_url("https://inspire.navarra.es/services/BU/wfs"),
-                    layer="BU:Building", pause=0.3),
+                    layer="BU:Building", pause=0.3, credit="Buildings © Gobierno de Navarra (CC BY 4.0)"),
 }
+DGC_CREDIT = "Buildings © Dirección General del Catastro"
+
+
+def credit(source):
+    """Attribution of a CATASTRO_SOURCE source (name or dict with an optional credit=)."""
+    svc = resolve(source)
+    if svc is None:
+        return DGC_CREDIT
+    return svc.get("credit") or f"Buildings: {svc['label']}"
 
 
 def get(url, tries=6):
@@ -142,7 +152,8 @@ def resolve(source):
     """Service of a CATASTRO_SOURCE source (name or dict); None = national cadastre (dgc)."""
     if isinstance(source, dict):                    # INSPIRE service given in the config
         return dict(label=source.get("name", source["url"]), url=inspire_url(source["url"]),
-                    layer=source.get("layer", "BU:Building"), pause=source.get("pause", 0.5))
+                    layer=source.get("layer", "BU:Building"), pause=source.get("pause", 0.5),
+                    credit=source.get("credit"))
     if source == "dgc":
         return None
     if source in KNOWN:

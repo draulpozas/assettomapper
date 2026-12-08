@@ -1,7 +1,7 @@
 """Orthophoto sources (WMS). The mapper asks for 1 km blocks in the map CRS as JPEG.
 
 ORTHO in config.py (default: IGN PNOA):
-IGN PNOA, or ORTHO = dict(url=, layer=, version=) in the config (any WMS that serves the map CRS as JPEG; e.g. that
+IGN PNOA, or ORTHO = dict(url=, layer=, version=, credit=) in the config (any WMS that serves the map CRS as JPEG; e.g. that
 of Regione Toscana). With WMS 1.3.0 and a projected CRS the BBOX goes x, y.
 Several sources by zone: ORTHO = [dict(url=, layer=, where=...), dict(url=, layer=, match=True)] -> the first one
 inside its zone, the other one elsewhere, blended over ~30 m. where = name of a boundary in boundaries.json (e.g.
@@ -20,7 +20,8 @@ import mapcfg as _M
 _W = _M.WIN
 X0, Y0 = int(_W["x0"]), int(_W["y0"])
 NBX, NBY = int(-(-_W["w"] // 1000)), int(-(-_W["h"] // 1000))
-DEFAULT = dict(url="https://www.ign.es/wms-inspire/pnoa-ma", layer="OI.OrthoimageCoverage", version="1.3.0")
+DEFAULT = dict(url="https://www.ign.es/wms-inspire/pnoa-ma", layer="OI.OrthoimageCoverage", version="1.3.0",
+               credit="Orthophoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)")
 _O = getattr(_M.C, "ORTHO", None) or DEFAULT
 _OL = _O if isinstance(_O, (list, tuple)) else [_O]
 
@@ -32,6 +33,12 @@ def _url(o):
 
 
 URLS = [_url(o) for o in _OL]
+
+
+def credit():
+    """Attribution of the orthophoto source(s): credit= of each ORTHO entry, or the WMS host if it has none."""
+    import urllib.parse
+    return " and ".join(o.get("credit") or f"Orthophoto © {urllib.parse.urlparse(o['url']).netloc}" for o in _OL)
 URL = URLS[0]
 _MASK = None
 

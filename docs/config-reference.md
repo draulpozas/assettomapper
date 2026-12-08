@@ -22,7 +22,7 @@ These have no default. The template sets all of them.
 | `TRACK_ID` | `"my_valley"` | folder of the track in `content/tracks/`; lower case, no spaces |
 | `TRACK_NAME` | `"My valley"` | name in Content Manager |
 | `TRACK_NAME_SHORT` | `"My valley"` | short name (CM, HUD) |
-| `COUNTRY`, `CITY` | `"Spain"`, `"Rascafría"` | `ui_track.json` fields; `CITY` also goes into the default credits |
+| `COUNTRY`, `CITY` | `"Spain"`, `"Rascafría"` | `ui_track.json` fields |
 | `TAGS` | `["freeroam", "mountain"]` | CM tags |
 | `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude) |
 | `WINDOW` | `dict(x0=430000, y0=4515000, w=10000, h=8000)` | SW corner and size in m (CRS units) |
@@ -37,7 +37,7 @@ These have no default. The template sets all of them.
 
 | Option | Default | What |
 |---|---|---|
-| `DATA_CREDITS` | `"<CITY>, real terrain (IGN MDT05 + OSM). PNOA orthophoto courtesy of © Instituto Geográfico Nacional (CC-BY 4.0)"` | data credits appended to the track description. Not in the template: add it. Set it on every map you share (the default lacks "© OpenStreetMap contributors") and always when the sources are not IGN/PNOA (see [licensing.md](licensing.md)) |
+| `DATA_CREDITS` | `None` = from the sources | data credits appended to the track description and written at the foot of the reference map. `None`: "© OpenStreetMap contributors (ODbL)" plus the credits of `DEM_SOURCE`, `ORTHO` and the cadastre (`credit=` in your own `ORTHO` / `CATASTRO_SOURCE` entries). A text replaces it whole: always include "© OpenStreetMap contributors" (see [licensing.md](licensing.md)) |
 
 ## Road network (`network.py`)
 
@@ -79,11 +79,11 @@ See [data-sources.md](data-sources.md).
 | Option | Default | What |
 |---|---|---|
 | `DEM_SOURCE` | `"ign"` | `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"` |
-| `ORTHO` | `None` = IGN PNOA | `dict(url=, layer=, version=)` for any WMS; a list of them with `where=` / `match=True` to mix sources by zone |
+| `ORTHO` | `None` = IGN PNOA | `dict(url=, layer=, version=, credit=)` for any WMS (`credit`: its attribution in the data credits); a list of them with `where=` / `match=True` to mix sources by zone |
 | `DESHADOW` | `False` | remove the relief shading baked into the orthophoto (dark north slopes) |
 | `OVERPASS_URLS` | `None` = built-in list | Overpass servers to use |
 | `BUILDINGS_SOURCE` | `"osm"` | `"catastro"` = building footprints from a cadastre (`fetch_buildings.py`) |
-| `CATASTRO_SOURCE` | `"dgc"` | `"dgc"`, `"araba"`, `"navarra"`, `dict(name=, url=, layer=)`, or a list; `(source, "OSM boundary name")` limits a source to that area |
+| `CATASTRO_SOURCE` | `"dgc"` | `"dgc"`, `"araba"`, `"navarra"`, `dict(name=, url=, layer=, credit=)`, or a list; `(source, "OSM boundary name")` limits a source to that area |
 | `CATASTRO_AREAS` | `None` | `[(x0, y0, x1, y1)]` UTM boxes: cadastre only there, OSM elsewhere |
 | `CATASTRO_NEAR_ROADS` | `False` | with `CATASTRO_AREAS`, also the cells near the roads |
 | `BUILDINGS_MAX_DIST` | `200.0` | m from the roads within which cadastre buildings are downloaded and used; in corridor mode it also extends the houses beyond `detail` |

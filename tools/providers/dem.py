@@ -214,3 +214,7 @@ def src_swiss_tinitaly(x0, y0, x1, y1):
 
 
 SOURCES = {"ign": src_ign, "tinitaly": src_tinitaly, "swiss+tinitaly": src_swiss_tinitaly}
+# attribution of each source (track description and reference map; providers.credits)
+CREDIT = {"ign": "Relief MDT05 © Instituto Geográfico Nacional (CC BY 4.0)",
+          "tinitaly": "Relief TINITALY/01 © INGV (CC BY 4.0)",
+          "swiss+tinitaly": "Relief swissALTI3D © swisstopo and TINITALY/01 © INGV (CC BY 4.0)"}

@@ -471,9 +471,9 @@ Open the config and fill in the identity part:
 
 - `TRACK_NAME`, `TRACK_NAME_SHORT`, `COUNTRY`, `CITY`, `TAGS`: what Content Manager shows. The template sets `CITY`
   to the map name: change it to the real town or area.
-- `DATA_CREDITS`: this line is not in the template, so add it. It holds the data credits that go into the track's
-  description. Include "© OpenStreetMap contributors"; the default text does not (see
-  [licensing.md](licensing.md)).
+- `DATA_CREDITS`: leave it `None` and the data credits of the track description are built from the sources the
+  config uses ("© OpenStreetMap contributors" + relief + orthophoto). Give your own `ORTHO` or `CATASTRO_SOURCE`
+  entries a `credit=`, or write the whole text here (see [licensing.md](licensing.md)).
 
 **Outside Spain**, choose the data sources now (see [data-sources.md](data-sources.md)):
 
@@ -756,7 +756,7 @@ These have no default. The template sets all of them.
 | `TRACK_ID` | `"my_valley"` | folder of the track in `content/tracks/`; lower case, no spaces |
 | `TRACK_NAME` | `"My valley"` | name in Content Manager |
 | `TRACK_NAME_SHORT` | `"My valley"` | short name (CM, HUD) |
-| `COUNTRY`, `CITY` | `"Spain"`, `"Rascafría"` | `ui_track.json` fields; `CITY` also goes into the default credits |
+| `COUNTRY`, `CITY` | `"Spain"`, `"Rascafría"` | `ui_track.json` fields |
 | `TAGS` | `["freeroam", "mountain"]` | CM tags |
 | `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude) |
 | `WINDOW` | `dict(x0=430000, y0=4515000, w=10000, h=8000)` | SW corner and size in m (CRS units) |
@@ -771,7 +771,7 @@ These have no default. The template sets all of them.
 
 | Option | Default | What |
 |---|---|---|
-| `DATA_CREDITS` | `"<CITY>, real terrain (IGN MDT05 + OSM). PNOA orthophoto courtesy of © Instituto Geográfico Nacional (CC-BY 4.0)"` | data credits appended to the track description. Not in the template: add it. Set it on every map you share (the default lacks "© OpenStreetMap contributors") and always when the sources are not IGN/PNOA (see [licensing.md](licensing.md)) |
+| `DATA_CREDITS` | `None` = from the sources | data credits appended to the track description and written at the foot of the reference map. `None`: "© OpenStreetMap contributors (ODbL)" plus the credits of `DEM_SOURCE`, `ORTHO` and the cadastre (`credit=` in your own `ORTHO` / `CATASTRO_SOURCE` entries). A text replaces it whole: always include "© OpenStreetMap contributors" (see [licensing.md](licensing.md)) |
 
 ## Road network (`network.py`)
 
@@ -813,11 +813,11 @@ See [data-sources.md](data-sources.md).
 | Option | Default | What |
 |---|---|---|
 | `DEM_SOURCE` | `"ign"` | `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"` |
-| `ORTHO` | `None` = IGN PNOA | `dict(url=, layer=, version=)` for any WMS; a list of them with `where=` / `match=True` to mix sources by zone |
+| `ORTHO` | `None` = IGN PNOA | `dict(url=, layer=, version=, credit=)` for any WMS (`credit`: its attribution in the data credits); a list of them with `where=` / `match=True` to mix sources by zone |
 | `DESHADOW` | `False` | remove the relief shading baked into the orthophoto (dark north slopes) |
 | `OVERPASS_URLS` | `None` = built-in list | Overpass servers to use |
 | `BUILDINGS_SOURCE` | `"osm"` | `"catastro"` = building footprints from a cadastre (`fetch_buildings.py`) |
-| `CATASTRO_SOURCE` | `"dgc"` | `"dgc"`, `"araba"`, `"navarra"`, `dict(name=, url=, layer=)`, or a list; `(source, "OSM boundary name")` limits a source to that area |
+| `CATASTRO_SOURCE` | `"dgc"` | `"dgc"`, `"araba"`, `"navarra"`, `dict(name=, url=, layer=, credit=)`, or a list; `(source, "OSM boundary name")` limits a source to that area |
 | `CATASTRO_AREAS` | `None` | `[(x0, y0, x1, y1)]` UTM boxes: cadastre only there, OSM elsewhere |
 | `CATASTRO_NEAR_ROADS` | `False` | with `CATASTRO_AREAS`, also the cells near the roads |
 | `BUILDINGS_MAX_DIST` | `200.0` | m from the roads within which cadastre buildings are downloaded and used; in corridor mode it also extends the houses beyond `detail` |
@@ -1194,7 +1194,7 @@ ORTHO = None
 
 # any WMS that serves the map's CRS as JPEG (here: Regione Toscana, AGEA 2022)
 ORTHO = dict(url="https://www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc",
-             layer="rt_ofc.5k22.32bit", version="1.3.0")
+             layer="rt_ofc.5k22.32bit", version="1.3.0", credit="Orthophoto © Regione Toscana (CC BY 4.0)")
 
 # two sources by zone: the first inside its zone, the second elsewhere, blended over ~30 m
 ORTHO = [dict(url="https://wms.geo.admin.ch/", layer="ch.swisstopo.swissimage", where="Valais/Wallis"),
@@ -1255,19 +1255,20 @@ def _from_tiles(x0, y0, x1, y1):
 SOURCES["mydem"] = _from_tiles
 ```
 
-Then set `DEM_SOURCE = "mydem"` in the map's config. Use `ign()` in the same file as a model: it downloads a WCS in
+Then set `DEM_SOURCE = "mydem"` in the map's config, and add its attribution to `CREDIT` in the same file
+(`CREDIT["mydem"] = "Relief … © …"`): it goes into the default data credits. Use `ign()` in the same file as a model: it downloads a WCS in
 5 km tiles, with retries (`get()`), and returns the grid with row 0 = north.
 
 ### An orthophoto source
 
-- A WMS needs no code: `ORTHO = dict(url=, layer=, version=)`.
+- A WMS needs no code: `ORTHO = dict(url=, layer=, version=, credit=)`.
 - Anything else (a tile server, local files) needs a new branch in `block(x0, y0, n)` in
   `tools/providers/ortho.py`. It must return the JPEG bytes of the 1 km block whose SW corner is (x0, y0), at
   n × n px, in the map CRS.
 
 ### A buildings source
 
-- An INSPIRE bu-core2d WFS needs no code: `CATASTRO_SOURCE = dict(name=, url=, layer=)`.
+- An INSPIRE bu-core2d WFS needs no code: `CATASTRO_SOURCE = dict(name=, url=, layer=, credit=)`.
 - Another format needs an entry in `KNOWN` in `tools/providers/buildings.py`, with its own parser. The parser
   returns building parts as `{id, building, floors, use, rings[, height, year]}`.
 
@@ -1567,12 +1568,18 @@ share a track** (a download, a mod site, a server), these are the obligations of
 | Cadastre of Álava, Navarra | CC BY 4.0 | Credit "© Diputación Foral de Álava" / "Gobierno de Navarra" |
 
 The installed track carries its credits in `ui/ui_track.json` (and in each layout's `ui/<layout>/ui_track.json`).
-This is the description that Content Manager shows: the map's description followed by `DATA_CREDITS`.
+This is the description that Content Manager shows: the map's description followed by the data credits. The same
+credits go at the foot of the reference map (`out/reference_map.png`).
 
-- **Without `DATA_CREDITS`**, the default text credits IGN MDT05, OSM and the PNOA orthophoto, but it says only "OSM",
-  not "© OpenStreetMap contributors" as the ODbL asks. Until the default is changed, set `DATA_CREDITS` on every
-  map you share. The template has no such line: add it.
-- **Set `DATA_CREDITS`** in any case for a source other than the default ones. Always include "© OpenStreetMap contributors". For example:
+- **By default** (`DATA_CREDITS = None`) the credits are built from the sources the config uses: "Roads, land use and
+  buildings © OpenStreetMap contributors (ODbL)", then the credit of the `DEM_SOURCE`, of the `ORTHO` source(s) and,
+  with `BUILDINGS_SOURCE = "catastro"`, of the cadastre(s). For example, with the defaults:
+  `Roads, land use and buildings © OpenStreetMap contributors (ODbL); Relief MDT05 © Instituto Geográfico Nacional
+  (CC BY 4.0); Orthophoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)`.
+- **An `ORTHO` or `CATASTRO_SOURCE` entry of your own** should carry its credit: `dict(url=, layer=, credit="Orthophoto
+  © Regione Toscana (CC BY 4.0)")`. Without it, the credit is the server's host name (orthophoto) or the `name`
+  (cadastre). A new DEM source needs an entry in `CREDIT` in `tools/providers/dem.py`.
+- **`DATA_CREDITS`** replaces the whole text. Always include "© OpenStreetMap contributors". For example:
 
 ```python
 DATA_CREDITS = ("Real terrain: TINITALY/01 (INGV, CC BY 4.0); orthophoto Regione Toscana (CC BY 4.0); "
