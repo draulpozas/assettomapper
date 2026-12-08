@@ -24,12 +24,14 @@ rest and install the track into Assetto Corsa.
 
 [![CI](https://github.com/draulpozas/assettomapper/actions/workflows/ci.yml/badge.svg)](https://github.com/draulpozas/assettomapper/actions/workflows/ci.yml)
 
-<!-- Screenshots: the files below are added before the release (see CHANGELOG.md). -->
 ![A road built by AssettoMapper, driven in Assetto Corsa](docs/img/hero.jpg)
 
 | | |
 |---|---|
 | ![A village generated from OpenStreetMap](docs/img/village.jpg) | ![The track in Content Manager](docs/img/content-manager.jpg) |
+
+<sub>Screenshots of tracks built from real places in Spain. Terrain and orthophoto © Instituto Geográfico Nacional
+(CC BY 4.0); roads, land use and buildings © OpenStreetMap contributors (ODbL).</sub>
 
 ## Requirements
 
