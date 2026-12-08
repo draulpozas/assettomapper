@@ -42,7 +42,7 @@ window. `--size` is in km. The window is stored in metres, in the ETRS89 UTM zon
 (EPSG:258NN, e.g. 25830 for most of Spain), unless you pass `--crs`.
 
 `--activate` makes it the active map (`maps/active.txt`), so the commands below need no `--map`. After that,
-commands for another map need `--map <id>`. `maps\banco_pruebas\chain.ps1` always passes its own `--map`.
+commands for another map need `--map <id>`. `maps\testbed\chain.ps1` always passes its own `--map`.
 
 Open the config and fill in the identity part:
 

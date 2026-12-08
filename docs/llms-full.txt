@@ -58,14 +58,14 @@ copy settings.example.json settings.json      # then edit ac_root (your AC folde
 
 ## First map in two minutes
 
-`banco_pruebas` is an invented, flat 2 × 2 km test map. It needs no downloads:
+`testbed` is an invented, flat 2 × 2 km test map. It needs no downloads:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1
+powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 ```
 
 It generates the data, builds the track and installs it in AC. Then open Content Manager and drive
-"Banco de pruebas" (Spanish for "test bench"). See [docs/quickstart.md](docs/quickstart.md).
+"Testbed". See [docs/quickstart.md](docs/quickstart.md).
 
 ## A map of a real place
 
@@ -138,7 +138,7 @@ tools/              code shared by all maps (never data of a particular map)
 tools/providers/    data sources: osm, dem, ortho, buildings
 maps/active.txt     active map of this copy (not in git)
 maps/_template/     config.py for new maps (used by new_map.py)
-maps/banco_pruebas/ invented 2 x 2 km test map (in git)
+maps/testbed/ invented 2 x 2 km test map (in git)
 maps/<id>/          config.py (everything specific to the map), network.json, covers/, PLAN.md;
                     data/ (osm, dem, pnoa), build/, out/  -> not in git
 assets/             shared CC0 textures, tree sprites, optional models; not in git (tools/fetch_assets.py, assets.json)
@@ -156,7 +156,7 @@ settings.json       this PC: ac_root (AC folder), blender (optional); copy of se
   holds data of a particular map.** Anything new that is specific to a map goes into its `config.py`. If it is
   optional, read it with a default: `getattr(M.C, "NAME", default)`, and add it to
   [docs/config-reference.md](docs/config-reference.md).
-- Git tracks only the code, the template, `banco_pruebas`, the docs and the catalogue. Everything else is
+- Git tracks only the code, the template, `testbed`, the docs and the catalogue. Everything else is
   regenerated.
 
 ## Setup
@@ -174,9 +174,9 @@ Always run Python as `.venv\Scripts\python.exe`, from the repository root. Detai
 
 A full build of a real map takes 10–30 minutes and loads the whole PC.
 
-- **Test changes to `tools/` on `banco_pruebas`** (about 1 minute):
-  `powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1 [step]`. For visual changes, compare
-  `tools\kn5_preview.py --map banco_pruebas --tag before` with `--tag after` (needs Blender).
+- **Test changes to `tools/` on `testbed`** (about 1 minute):
+  `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1 [step]`. For visual changes, compare
+  `tools\kn5_preview.py --map testbed --tag before` with `--tag after` (needs Blender).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
 - **Check without a build whenever possible:**
@@ -225,7 +225,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `fetch_assets.py` | Shared assets from `assets.json` (CC0 textures, sprite pack, optional models), checked by SHA-256 and resumable. |
 | `horizon.py`, `corridor.py` | Horizon ring (`HORIZON`). Corridor mode (`CORRIDOR`): resolution by distance to the roads, corridor wall. |
 | `network.py` | OSM → strokes and junctions (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `ROUTE`, `LINKS`, cuts, clean-ups). Also the A→B transitions (stub or merged curve) and the roundabout rings. |
-| `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Invented data for `banco_pruebas`. |
+| `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Invented data for `testbed`. |
 | `road_widths.py`, `widthmap.py` | Asphalt width measured on the orthophoto → `widths.json`; half-width per centreline point (`Stroke.hwv`). |
 | `build_track.py` | Profiles, junctions (`zover`, fillets, verges), kink validation, terrain, meshes, validation, KN5 per sector, layouts, `install()`. `--check` stops after the profiles and the junction report. |
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
@@ -333,18 +333,18 @@ progress line per MB. It ends with `assets complete`.
 Build the test map (about 2 minutes; see [quickstart.md](quickstart.md)):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1
+powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 ```
 
-The last line should be `=== end <time>`. The track `banco_pruebas` then appears in Content Manager.
+The last line should be `=== end <time>`. The track `testbed` then appears in Content Manager.
 
 ## Optional: maps in another folder
 
 By default the maps live in `maps/` inside the repository, and git ignores every map except `_template` and
-`banco_pruebas`. To keep your maps somewhere else, for example in a repository of your own, add
+`testbed`. To keep your maps somewhere else, for example in a repository of your own, add
 `"workspace": "<folder>"` to `settings.json`, or set the environment variable `ASSETTOMAPPER_WORKSPACE=<folder>`
 (it wins over `settings.json`). The scripts then look for maps in `<folder>\maps\`, and `new_map.py` creates them
-there. The assets and the code are still the ones of this repository, and `banco_pruebas` is still found here.
+there. The assets and the code are still the ones of this repository, and `testbed` is still found here.
 
 With a workspace, `tools\rebuild.ps1` writes its log in `<folder>\maps\<id>\`, checks the branches of the
 workspace's git repository (if it is one) for changes to the map, and records both versions in the log header and
@@ -376,7 +376,7 @@ FILE: docs/quickstart.md
 
 # Quickstart: the test map in two minutes
 
-`maps/banco_pruebas/` is an invented 2 × 2 km map. It is flat, with a 35 m hill, three roads, one village with every
+`maps/testbed/` is an invented 2 × 2 km map. It is flat, with a 35 m hill, three roads, one village with every
 building type, and stands of 12 tree species. `tools/synth_map.py` generates all its data (elevation, orthophoto,
 OSM), so nothing is downloaded. It is the map for checking that the installation works and for testing changes to
 the code.
@@ -386,15 +386,15 @@ the code.
 From the root of the repository (after [install.md](install.md)):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1
+powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 ```
 
-The chain runs these steps, all with `--map banco_pruebas`:
+The chain runs these steps, all with `--map testbed`:
 
 | Step | Script | What it does |
 |---|---|---|
-| `synth` | `tools\synth_map.py` | invents the elevation model, orthophoto blocks, roads and buildings in `maps\banco_pruebas\data\` |
-| `network` | `tools\network.py` | road network → `maps\banco_pruebas\network.json` and `out\network.png` |
+| `synth` | `tools\synth_map.py` | invents the elevation model, orthophoto blocks, roads and buildings in `maps\testbed\data\` |
+| `network` | `tools\network.py` | road network → `maps\testbed\network.json` and `out\network.png` |
 | `terrain` | `tools\terrain_tex.py` | terrain textures from the orthophoto |
 | `trees` | `tools\trees.py` | tree positions and the sprite atlas |
 | `build` | `tools\build_track.py --install` | meshes, KN5 files, layouts; copies the track into AC |
@@ -404,10 +404,10 @@ It takes about 2 minutes; trees are the longest step. It prints `=== <step> <tim
 that step:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1 build
+powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1 build
 ```
 
-The chain always works on `banco_pruebas`, whatever the active map is. A good build log contains these lines (see
+The chain always works on `testbed`, whatever the active map is. A good build log contains these lines (see
 [pipeline.md](pipeline.md#build-log-lines-to-read-every-time)). A few road points with terrain above at 1–2 cm are
 fine:
 
@@ -415,16 +415,16 @@ fine:
 validation: road points with terrain above: 1; minimum clearance 0.02 m
 carriageway kinks: none > 0.08 m (2nd diff. every 2 m)
 vertex data: OK
-installed in <ac_root>\content\tracks\banco_pruebas
+installed in <ac_root>\content\tracks\testbed
 ```
 
 ## Drive it
 
-Open Content Manager → Drive → choose the track **Banco de pruebas**. It has two layouts:
+Open Content Manager → Drive → choose the track **Testbed**. It has two layouts:
 
-- **Banco de pruebas · Villaprueba**, in the village. This is the default layout, so it sits at the root of the
+- **Testbed · Villaprueba**, in the village. This is the default layout, so it sits at the root of the
   track folder.
-- **Banco de pruebas · La Loma**, on the hill.
+- **Testbed · La Loma**, on the hill.
 
 The texts are in Spanish because they come from the test map's config. Practice mode with any car works. The map has no AI line, so
 races against the AI are not available.
@@ -432,16 +432,16 @@ races against the AI are not available.
 ## Look at it without AC (optional, needs Blender)
 
 ```powershell
-.venv\Scripts\python.exe tools\kn5_preview.py --map banco_pruebas --tag before
+.venv\Scripts\python.exe tools\kn5_preview.py --map testbed --tag before
 ```
 
-This renders the cameras of `PREVIEW_VIEWS` in the config into `maps\banco_pruebas\out\preview\`. Change something,
+This renders the cameras of `PREVIEW_VIEWS` in the config into `maps\testbed\out\preview\`. Change something,
 rebuild, and render again with `--tag after` to compare. This is the normal way to test a visual change to the code.
 
 ## What next
 
 - A map of a real place: [new-map.md](new-map.md).
-- What each option of `config.py` does: [config-reference.md](config-reference.md). `maps/banco_pruebas/config.py`
+- What each option of `config.py` does: [config-reference.md](config-reference.md). `maps/testbed/config.py`
   is a small, complete example.
 
 
@@ -493,7 +493,7 @@ window. `--size` is in km. The window is stored in metres, in the ETRS89 UTM zon
 (EPSG:258NN, e.g. 25830 for most of Spain), unless you pass `--crs`.
 
 `--activate` makes it the active map (`maps/active.txt`), so the commands below need no `--map`. After that,
-commands for another map need `--map <id>`. `maps\banco_pruebas\chain.ps1` always passes its own `--map`.
+commands for another map need `--map <id>`. `maps\testbed\chain.ps1` always passes its own `--map`.
 
 Open the config and fill in the identity part:
 
@@ -764,7 +764,7 @@ FILE: docs/config-reference.md
 
 Each map has one `maps/<id>/config.py`, a plain Python file read by `tools/mapcfg.py`. A new map starts as a copy of
 `maps/_template/config.py`, which already has every required option and sensible values for the optional ones.
-`maps/banco_pruebas/config.py` is a small, complete example.
+`maps/testbed/config.py` is a small, complete example.
 
 Rules for all options:
 

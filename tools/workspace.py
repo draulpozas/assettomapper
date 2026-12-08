@@ -6,7 +6,7 @@ workspace is, in this order:
   2. "workspace" in settings.json (root of this repository);
   3. this repository.
 Maps are looked for in <workspace>/maps/<id>/; a map that is not there but is in this repository's maps/ (the
-template, banco_pruebas) is taken from here, so the test map keeps working with a workspace set.
+template, testbed) is taken from here, so the test map keeps working with a workspace set.
 
 Imports nothing of the map: mapcfg.py, new_map.py, migrate_config.py, rebuild.ps1 and build_registry.py use it.
 As a script it prints what rebuild.ps1 needs:

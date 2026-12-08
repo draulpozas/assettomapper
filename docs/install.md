@@ -77,18 +77,18 @@ progress line per MB. It ends with `assets complete`.
 Build the test map (about 2 minutes; see [quickstart.md](quickstart.md)):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1
+powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 ```
 
-The last line should be `=== end <time>`. The track `banco_pruebas` then appears in Content Manager.
+The last line should be `=== end <time>`. The track `testbed` then appears in Content Manager.
 
 ## Optional: maps in another folder
 
 By default the maps live in `maps/` inside the repository, and git ignores every map except `_template` and
-`banco_pruebas`. To keep your maps somewhere else, for example in a repository of your own, add
+`testbed`. To keep your maps somewhere else, for example in a repository of your own, add
 `"workspace": "<folder>"` to `settings.json`, or set the environment variable `ASSETTOMAPPER_WORKSPACE=<folder>`
 (it wins over `settings.json`). The scripts then look for maps in `<folder>\maps\`, and `new_map.py` creates them
-there. The assets and the code are still the ones of this repository, and `banco_pruebas` is still found here.
+there. The assets and the code are still the ones of this repository, and `testbed` is still found here.
 
 With a workspace, `tools\rebuild.ps1` writes its log in `<folder>\maps\<id>\`, checks the branches of the
 workspace's git repository (if it is one) for changes to the map, and records both versions in the log header and

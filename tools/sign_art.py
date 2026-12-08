@@ -647,7 +647,7 @@ def draw_atlas(keys, maxh=None):
 
 if __name__ == "__main__":                      # sample of all the styles in out/signs_atlas.png
     import sys
-    sys.argv += [] if "--map" in sys.argv else ["--map", "banco_pruebas"]
+    sys.argv += [] if "--map" in sys.argv else ["--map", "testbed"]
     import mapcfg as M
     keys = set()
     for st in STYLES:

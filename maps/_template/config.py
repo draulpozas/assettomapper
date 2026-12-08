@@ -2,7 +2,7 @@
 
 The modules in tools/ read it through tools/mapcfg.py (active map: --map <id> or maps/active.txt).
 Coordinates: UTM (CRS below), never node ids (they change when the network is regenerated).
-Small, complete example: maps/banco_pruebas/config.py.
+Small, complete example: maps/testbed/config.py.
 """
 
 # ------------------------------------------------------------------------------ identity

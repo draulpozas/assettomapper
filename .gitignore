@@ -6,7 +6,7 @@ __pycache__/
 # maps: only the template and the test map are in git; the others belong to each user
 maps/*
 !maps/_template/
-!maps/banco_pruebas/
+!maps/testbed/
 
 # settings of each PC (AC and Blender paths): copied from settings.example.json
 settings.json

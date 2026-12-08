@@ -6,9 +6,9 @@ Invented UTM coordinates: x = 500000 + local, y = 4400000 + local.
 """
 
 # ------------------------------------------------------------------------------ identity
-TRACK_ID = "banco_pruebas"
-TRACK_NAME = "Banco de pruebas (AssettoMapper)"
-TRACK_NAME_SHORT = "Banco de pruebas"
+TRACK_ID = "testbed"
+TRACK_NAME = "Testbed (AssettoMapper)"
+TRACK_NAME_SHORT = "Testbed"
 COUNTRY = "Spain"
 CITY = "Villaprueba"
 TAGS = ["freeroam", "test"]

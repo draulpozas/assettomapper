@@ -24,17 +24,17 @@ By contributing, you agree that your contribution is licensed under the GPL-3.0-
 
 1. **Fast checks, no build.** These are what the CI runs:
    ```powershell
-   .venv\Scripts\python.exe tools\synth_map.py --map banco_pruebas
-   .venv\Scripts\python.exe tools\network.py --map banco_pruebas
-   .venv\Scripts\python.exe tools\build_track.py --check --map banco_pruebas
+   .venv\Scripts\python.exe tools\synth_map.py --map testbed
+   .venv\Scripts\python.exe tools\network.py --map testbed
+   .venv\Scripts\python.exe tools\build_track.py --check --map testbed
    .venv\Scripts\python.exe tools\build_llms_txt.py --check
    ```
 2. **The test map** (about two minutes, installs into AC):
-   `powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1`. Drive it, and read the validation lines
+   `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1`. Drive it, and read the validation lines
    of the log ([docs/pipeline.md](docs/pipeline.md#build-log-lines-to-read-every-time)).
 3. **Before and after.** For a change that should not alter the result (a refactor, a rename), compare the outputs
    of the test map built with and without it: `network.json`, the log of `build_track.py --check` (profiles and
-   junction report) and the previews. With Blender, `tools\kn5_preview.py --map banco_pruebas --tag before`, then
+   junction report) and the previews. With Blender, `tools\kn5_preview.py --map testbed --tag before`, then
    `--tag after`, gives pictures to compare pixel by pixel. For a change that should alter the result, say in the
    pull request what changes and show it.
 4. **Roads, junctions, terrain and signs**: make a small test map of your own, with invented roads on real terrain

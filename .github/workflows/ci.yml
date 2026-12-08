@@ -21,10 +21,10 @@ jobs:
       - name: Compile all scripts
         run: python -m compileall -q tools
       - name: Test map - invented data
-        run: python tools\synth_map.py --map banco_pruebas
+        run: python tools\synth_map.py --map testbed
       - name: Test map - road network
-        run: python tools\network.py --map banco_pruebas
+        run: python tools\network.py --map testbed
       - name: Test map - profiles and junction report
-        run: python tools\build_track.py --check --map banco_pruebas
+        run: python tools\build_track.py --check --map testbed
       - name: Documentation up to date
         run: python tools\build_llms_txt.py --check

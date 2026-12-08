@@ -49,14 +49,14 @@ copy settings.example.json settings.json      # then edit ac_root (your AC folde
 
 ## First map in two minutes
 
-`banco_pruebas` is an invented, flat 2 × 2 km test map. It needs no downloads:
+`testbed` is an invented, flat 2 × 2 km test map. It needs no downloads:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1
+powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 ```
 
 It generates the data, builds the track and installs it in AC. Then open Content Manager and drive
-"Banco de pruebas" (Spanish for "test bench"). See [docs/quickstart.md](docs/quickstart.md).
+"Testbed". See [docs/quickstart.md](docs/quickstart.md).
 
 ## A map of a real place
 

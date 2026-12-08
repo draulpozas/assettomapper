@@ -13,7 +13,7 @@ First public version.
 
 ### Added
 - One folder per map (`maps/<id>/config.py`), a template (`maps/_template/`) and an invented 2 × 2 km test map
-  (`maps/banco_pruebas/`) that builds in about two minutes without downloads.
+  (`maps/testbed/`) that builds in about two minutes without downloads.
 - Maps of an area (`new_map.py --center --size`) or of a single road with a corridor (`--route`), with an optional
   horizon ring.
 - Data providers in `tools/providers/`: OpenStreetMap through Overpass (configurable servers); elevation from IGN

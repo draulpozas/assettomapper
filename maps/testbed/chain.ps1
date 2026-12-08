@@ -1,5 +1,5 @@
 # Whole chain of the test bench map (from the root of the copy):
-#   powershell -File maps\banco_pruebas\chain.ps1 [first step: synth|network|terrain|trees|build]
+#   powershell -File maps\testbed\chain.ps1 [first step: synth|network|terrain|trees|build]
 param([string]$from = "synth")
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path "$PSScriptRoot\..\.."
@@ -18,7 +18,7 @@ foreach ($s in $steps) {
     if ($s[0] -eq $from) { $on = $true }
     if (-not $on) { continue }
     Write-Output "=== $($s[0]) $(Get-Date -Format HH:mm:ss)"
-    $args_ = @($s[1]) + $s[2..($s.Length)] + @("--map", "banco_pruebas") | Where-Object { $_ }
+    $args_ = @($s[1]) + $s[2..($s.Length)] + @("--map", "testbed") | Where-Object { $_ }
     & $py @args_
     if ($LASTEXITCODE -ne 0) { Write-Output "FAILED in $($s[0])"; exit 1 }
 }

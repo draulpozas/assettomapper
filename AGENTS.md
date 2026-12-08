@@ -22,7 +22,7 @@ tools/              code shared by all maps (never data of a particular map)
 tools/providers/    data sources: osm, dem, ortho, buildings
 maps/active.txt     active map of this copy (not in git)
 maps/_template/     config.py for new maps (used by new_map.py)
-maps/banco_pruebas/ invented 2 x 2 km test map (in git)
+maps/testbed/ invented 2 x 2 km test map (in git)
 maps/<id>/          config.py (everything specific to the map), network.json, covers/, PLAN.md;
                     data/ (osm, dem, pnoa), build/, out/  -> not in git
 assets/             shared CC0 textures, tree sprites, optional models; not in git (tools/fetch_assets.py, assets.json)
@@ -40,7 +40,7 @@ settings.json       this PC: ac_root (AC folder), blender (optional); copy of se
   holds data of a particular map.** Anything new that is specific to a map goes into its `config.py`. If it is
   optional, read it with a default: `getattr(M.C, "NAME", default)`, and add it to
   [docs/config-reference.md](docs/config-reference.md).
-- Git tracks only the code, the template, `banco_pruebas`, the docs and the catalogue. Everything else is
+- Git tracks only the code, the template, `testbed`, the docs and the catalogue. Everything else is
   regenerated.
 
 ## Setup
@@ -58,9 +58,9 @@ Always run Python as `.venv\Scripts\python.exe`, from the repository root. Detai
 
 A full build of a real map takes 10–30 minutes and loads the whole PC.
 
-- **Test changes to `tools/` on `banco_pruebas`** (about 1 minute):
-  `powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1 [step]`. For visual changes, compare
-  `tools\kn5_preview.py --map banco_pruebas --tag before` with `--tag after` (needs Blender).
+- **Test changes to `tools/` on `testbed`** (about 1 minute):
+  `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1 [step]`. For visual changes, compare
+  `tools\kn5_preview.py --map testbed --tag before` with `--tag after` (needs Blender).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
 - **Check without a build whenever possible:**
@@ -109,7 +109,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `fetch_assets.py` | Shared assets from `assets.json` (CC0 textures, sprite pack, optional models), checked by SHA-256 and resumable. |
 | `horizon.py`, `corridor.py` | Horizon ring (`HORIZON`). Corridor mode (`CORRIDOR`): resolution by distance to the roads, corridor wall. |
 | `network.py` | OSM → strokes and junctions (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `ROUTE`, `LINKS`, cuts, clean-ups). Also the A→B transitions (stub or merged curve) and the roundabout rings. |
-| `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Invented data for `banco_pruebas`. |
+| `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Invented data for `testbed`. |
 | `road_widths.py`, `widthmap.py` | Asphalt width measured on the orthophoto → `widths.json`; half-width per centreline point (`Stroke.hwv`). |
 | `build_track.py` | Profiles, junctions (`zover`, fillets, verges), kink validation, terrain, meshes, validation, KN5 per sector, layouts, `install()`. `--check` stops after the profiles and the junction report. |
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |

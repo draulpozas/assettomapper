@@ -58,5 +58,5 @@ the code rules.
 ## Rules
 
 - Map data goes in `maps/<id>/config.py`, positions as UTM coordinates, never node ids. Never put map data in `tools/`.
-- Test changes to the code on `banco_pruebas`. Do not rebuild the user's other maps without asking.
+- Test changes to the code on `testbed`. Do not rebuild the user's other maps without asking.
 - Speak the user's language. Ask only real choices (place, look, roads, names); decide the rest.

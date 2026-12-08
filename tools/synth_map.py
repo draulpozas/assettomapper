@@ -1,7 +1,7 @@
 """Invented test map: generates data/ (DEM, orthophoto in blocks, OSM of roads and buildings) for a small, flat map
 to test vegetation, buildings and the other visual layers quickly without downloading anything.
 
-Usage:  .venv\\Scripts\\python.exe tools\\synth_map.py --map banco_pruebas
+Usage:  .venv\\Scripts\\python.exe tools\\synth_map.py --map testbed
 Then the normal chain: network.py, terrain_tex.py, trees.py, build_track.py --install (see docs/quickstart.md).
 
 The scene (local coordinates, m from the SW corner; 2 x 2 km window):

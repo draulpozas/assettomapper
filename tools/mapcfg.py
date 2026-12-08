@@ -12,7 +12,7 @@ What maps share is in assets/ (CC0 textures, Poly Haven models, tree sprites).
 Active map: argument --map <id>, or environment variable ASSETTOMAPPER_MAP, or maps/active.txt.
 Workspace: by default the maps are in maps/ of this repo; with the environment variable
 ASSETTOMAPPER_WORKSPACE=<folder>, or "workspace" in settings.json, those of <folder>/maps/ are used (assets/ is
-still this repo's; a map that is only in this repo's maps/, like banco_pruebas, is still found). See workspace.py.
+still this repo's; a map that is only in this repo's maps/, like testbed, is still found). See workspace.py.
 Settings of each PC: settings.json in the root (copy of settings.example.json; not in git):
     ac_root   AC installation (the environment variable AC_ROOT takes precedence)
     blender   Blender 4.2 executable (previews and sprites; optional)

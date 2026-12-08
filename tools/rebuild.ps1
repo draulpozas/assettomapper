@@ -3,7 +3,7 @@
 # Usage (from anywhere):
 #   powershell -ExecutionPolicy Bypass -File "<mapper folder>\tools\rebuild.ps1" <map> [options]
 #
-#   <map>           map id (folder in <workspace>\maps\), e.g. banco_pruebas. The workspace is
+#   <map>           map id (folder in <workspace>\maps\), e.g. testbed. The workspace is
 #                   ASSETTOMAPPER_WORKSPACE, or "workspace" in settings.json, or this repository (tools\workspace.py)
 #   -From <step>    start at another step: network, widths, terrain, trees, vines, build, refmap
 #                   (default trees, or terrain if the config has TREE_SHADOW; refmap = only the reference map)
