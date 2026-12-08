@@ -22,8 +22,7 @@ import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE = Path(os.environ["ASSETTOMAPPER_WORKSPACE"]).resolve() if os.environ.get("ASSETTOMAPPER_WORKSPACE") else ROOT
-MAPS = WORKSPACE / "maps"
+from workspace import MAPS, map_dir  # noqa: E402
 
 OPTIONS = {"TALUD": "SLOPES"}
 # option (top-level assignment) -> {old string value: new}
@@ -91,7 +90,7 @@ def _map_ids() -> list[str]:
 def main():
     dry = "--dry-run" in sys.argv
     for map_id in _map_ids():
-        cfg = MAPS / map_id / "config.py"
+        cfg = map_dir(map_id) / "config.py"
         if not cfg.exists():
             raise SystemExit(f"{cfg} does not exist")
         raw = cfg.read_bytes()

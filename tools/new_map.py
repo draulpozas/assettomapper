@@ -17,7 +17,6 @@ Then: fetch_osm, fetch_dem, fetch_ortho, candidates_map (choose roads), network.
 """
 from __future__ import annotations
 
-import os
 import re
 import sys
 from pathlib import Path
@@ -25,9 +24,9 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-# ASSETTOMAPPER_WORKSPACE=<folder>: the map is created in <folder>/maps/ (as in mapcfg.py); the template is this repo's
-WORKSPACE = Path(os.environ["ASSETTOMAPPER_WORKSPACE"]).resolve() if os.environ.get("ASSETTOMAPPER_WORKSPACE") else ROOT
-MAPS = WORKSPACE / "maps"
+# the map is created in <workspace>/maps/ (ASSETTOMAPPER_WORKSPACE or settings.json, as in mapcfg.py); the
+# template is this repo's
+from workspace import MAPS  # noqa: E402
 
 
 def arg(name, n):

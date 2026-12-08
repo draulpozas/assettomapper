@@ -51,6 +51,8 @@ notepad settings.json
   installed (`installed in …`).
 - `blender`: only needed for the optional Blender tools. Without Blender, delete the line or leave it as it is:
   nothing reads it unless you run those tools.
+- `workspace` (optional, not in the example): the folder that holds your `maps\`, when it is not this repository.
+  See [Optional: maps in another folder](#optional-maps-in-another-folder).
 
 `settings.json` is not tracked by git. Each PC keeps its own.
 
@@ -84,9 +86,15 @@ The last line should be `=== end <time>`. The track `banco_pruebas` then appears
 ## Optional: maps in another folder
 
 By default the maps live in `maps/` inside the repository, and git ignores every map except `_template` and
-`banco_pruebas`. To keep your maps somewhere else, for example in a repository of your own, set
-`ASSETTOMAPPER_WORKSPACE=<folder>`. The scripts then look for maps in `<folder>\maps\`, and `new_map.py` creates them
-there. The assets and the code are still the ones of this repository.
+`banco_pruebas`. To keep your maps somewhere else, for example in a repository of your own, add
+`"workspace": "<folder>"` to `settings.json`, or set the environment variable `ASSETTOMAPPER_WORKSPACE=<folder>`
+(it wins over `settings.json`). The scripts then look for maps in `<folder>\maps\`, and `new_map.py` creates them
+there. The assets and the code are still the ones of this repository, and `banco_pruebas` is still found here.
+
+With a workspace, `tools\rebuild.ps1` writes its log in `<folder>\maps\<id>\`, checks the branches of the
+workspace's git repository (if it is one) for changes to the map, and records both versions in the log header and
+in `<folder>\BUILDS.txt`: the mapper's (its tag, or commit) and the commit of the maps repository. To go back to the
+mapper version of an old build, check out that tag or commit in this repository.
 
 ## Updating
 

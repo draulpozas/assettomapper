@@ -33,7 +33,8 @@ settings.json       this PC: ac_root (AC folder), blender (optional); copy of se
 ```
 
 - Every script accepts `--map <id>`. Without it, the scripts use `ASSETTOMAPPER_MAP`, or else `maps/active.txt`.
-  With `ASSETTOMAPPER_WORKSPACE=<folder>`, maps live in `<folder>/maps/`.
+  With `ASSETTOMAPPER_WORKSPACE=<folder>` (or `"workspace"` in `settings.json`), maps live in `<folder>/maps/`
+  (`tools/workspace.py`).
 - `tools/mapcfg.py` resolves the active map and every path: `M.OSM`, `M.PNOA`, `M.DEM_NPY`, `M.BUILD`, `M.OUT`,
   `M.COVERS`, `M.TRACK_BUILD`, `M.AC_TRACKS`… It loads the config as `M.C`. **No module writes paths by hand or
   holds data of a particular map.** Anything new that is specific to a map goes into its `config.py`. If it is

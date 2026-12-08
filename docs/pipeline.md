@@ -48,7 +48,9 @@ starts at `terrain` if the config has `TREE_SHADOW`.
   script warns and stops.
 
 It runs at BelowNormal priority, so the PC stays usable, and stops at the first failure. It writes
-`maps/<id>/rebuild_<date>.log` and records the build in `BUILDS.txt` (`-Registry` only refreshes that file).
+`maps/<id>/rebuild_<date>.log` and records the build in `BUILDS.txt` (`-Registry` only refreshes that file). With
+the maps in another folder (`workspace`, see [install.md](install.md#optional-maps-in-another-folder)), the log and
+`BUILDS.txt` go to that folder, and both the mapper version and the maps commit are recorded.
 
 For a chain of your own, run each step with BelowNormal priority, append to a log, and stop at the first non-zero
 exit code. After a failure, fix the cause and resume from the failed step: the outputs of the earlier steps are on

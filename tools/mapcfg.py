@@ -11,10 +11,12 @@ What maps share is in assets/ (CC0 textures, Poly Haven models, tree sprites).
 
 Active map: argument --map <id>, or environment variable ASSETTOMAPPER_MAP, or maps/active.txt.
 Workspace: by default the maps are in maps/ of this repo; with the environment variable
-ASSETTOMAPPER_WORKSPACE=<folder> those of <folder>/maps/ are used (assets/ is still this repo's).
+ASSETTOMAPPER_WORKSPACE=<folder>, or "workspace" in settings.json, those of <folder>/maps/ are used (assets/ is
+still this repo's; a map that is only in this repo's maps/, like banco_pruebas, is still found). See workspace.py.
 Settings of each PC: settings.json in the root (copy of settings.example.json; not in git):
     ac_root   AC installation (the environment variable AC_ROOT takes precedence)
     blender   Blender 4.2 executable (previews and sprites; optional)
+    workspace folder that holds maps/ (optional; the environment variable ASSETTOMAPPER_WORKSPACE takes precedence)
 """
 from __future__ import annotations
 
@@ -24,9 +26,7 @@ import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE = Path(os.environ["ASSETTOMAPPER_WORKSPACE"]).resolve() if os.environ.get("ASSETTOMAPPER_WORKSPACE") else ROOT
-MAPS = WORKSPACE / "maps"
+from workspace import ROOT, WORKSPACE, MAPS, map_dir, settings as _read_settings
 ASSETS = ROOT / "assets"
 CC0 = ASSETS / "cc0"                 # ambientCG textures
 POLYHAVEN = ASSETS / "polyhaven"     # tree models
@@ -49,7 +49,7 @@ def _map_id() -> str:
 
 
 MAP_ID = _map_id()
-DIR = MAPS / MAP_ID
+DIR = map_dir(MAP_ID)
 if not (DIR / "config.py").exists():
     raise SystemExit(f"{DIR / 'config.py'} does not exist (create the map with tools/new_map.py)")
 _spec = importlib.util.spec_from_file_location(f"map_{MAP_ID}", DIR / "config.py")
@@ -85,7 +85,7 @@ WIN = dict(C.WINDOW)
 CRS = C.CRS
 
 # settings of this PC (settings.json): AC and Blender installation
-_settings = json.loads((ROOT / "settings.json").read_text(encoding="utf-8")) if (ROOT / "settings.json").exists() else {}
+_settings = _read_settings()
 AC_ROOT = Path(os.environ.get("AC_ROOT", _settings.get("ac_root", r"C:\Program Files (x86)\Steam\steamapps\common\assettocorsa")))
 BLENDER = _settings.get("blender", r"C:\Program Files\Blender Foundation\Blender 4.2\blender.exe")
 AC_TRACKS = AC_ROOT / "content" / "tracks"

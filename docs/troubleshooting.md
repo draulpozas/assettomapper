@@ -12,7 +12,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Message / symptom | Cause | What to do |
 |---|---|---|
 | `no active map: use --map <id> or write the id in maps/active.txt` | no map selected | add `--map <id>`, or run `new_map.py … --activate` |
-| `…config.py does not exist (create the map with tools/new_map.py)` | wrong id, or the map is in another workspace | check `maps/`; with `ASSETTOMAPPER_WORKSPACE` set, the maps are in `<workspace>\maps\` |
+| `…config.py does not exist (create the map with tools/new_map.py)` | wrong id, or the map is in another workspace | check `maps/`; with a workspace (`ASSETTOMAPPER_WORKSPACE` or `"workspace"` in `settings.json`), the maps are in `<workspace>\maps\` |
 | `missing …network.json: run tools/network.py --map <id>` | a step that needs the network ran before `network.py` | run `network.py` |
 | `ModuleNotFoundError: No module named 'numpy'` (or another module) | run with the system Python | always use `.venv\Scripts\python.exe` |
 | A `.ps1` script "cannot be loaded because running scripts is disabled" | PowerShell execution policy | run it as `powershell -ExecutionPolicy Bypass -File <script>` |

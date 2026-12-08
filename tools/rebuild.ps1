@@ -3,20 +3,22 @@
 # Usage (from anywhere):
 #   powershell -ExecutionPolicy Bypass -File "<mapper folder>\tools\rebuild.ps1" <map> [options]
 #
-#   <map>           map id (folder in maps/), e.g. banco_pruebas
+#   <map>           map id (folder in <workspace>\maps\), e.g. banco_pruebas. The workspace is
+#                   ASSETTOMAPPER_WORKSPACE, or "workspace" in settings.json, or this repository (tools\workspace.py)
 #   -From <step>    start at another step: network, widths, terrain, trees, vines, build, refmap
 #                   (default trees, or terrain if the config has TREE_SHADOW; refmap = only the reference map)
 #   -Full           whole chain from network (network changes: TRANSITION_AUTO, INCLUDE, SEGMENT...)
 #   -NoInstall      build without copying to AC
 #   -DryRun         only say what it would do (branch check and steps), without running anything
 #   -Force          go on even if there are branches with changes to this map that this copy does not have
-#   -Registry       without a map: only rewrite BUILDS.txt (root of the main copy) and exit
+#   -Registry       without a map: only rewrite BUILDS.txt (root of the workspace) and exit
 #                   (-Registro, the old name, still works for one version)
 #
 # After the build it makes the reference map (maps/<map>/out/reference_map.png): relief, roads and villages.
 # If that step fails it only warns: the build is already done.
 #
-# At the end (successful or not) it rewrites BUILDS.txt: which master version the last build of each map used.
+# At the end (successful or not) it rewrites BUILDS.txt: which mapper version (and maps commit, when the maps are
+# in a repository of their own) the last build of each map used.
 #
 # Runs at BelowNormal priority, stops at the first failure and leaves the log in maps/<map>/rebuild_<date>.log.
 # After a failure, go on from that step with -From <step>.
@@ -44,26 +46,44 @@ $env:PYTHONIOENCODING = "utf-8"
 function Update-Registry { & $py (Join-Path $root "tools\build_registry.py") 2>&1 | ForEach-Object { Write-Host "$_" } }
 if ($Registry) { Update-Registry; exit 0 }
 if (-not $Map) { Write-Host "Missing the map: rebuild.ps1 <map>  (or -Registry)" -ForegroundColor Red; exit 1 }
-$mapDir = Join-Path $root "maps\$Map"
-if (-not (Test-Path (Join-Path $mapDir "config.py"))) { Write-Host "maps\$Map\config.py does not exist" -ForegroundColor Red; exit 1 }
 if (-not (Test-Path $py)) { Write-Host "Python environment not found ($py)" -ForegroundColor Red; exit 1 }
+$where = @(& $py (Join-Path $root "tools\workspace.py") $Map)
+if ($LASTEXITCODE -ne 0 -or $where.Count -lt 2) { Write-Host "Could not resolve the workspace (tools\workspace.py)" -ForegroundColor Red; exit 1 }
+$workspace = $where[0].Trim(); $mapDir = $where[1].Trim()
+if (-not (Test-Path (Join-Path $mapDir "config.py"))) { Write-Host "$mapDir\config.py does not exist" -ForegroundColor Red; exit 1 }
 if (-not (Test-Path (Join-Path $mapDir "data"))) {
-    Write-Host "maps\$Map has no downloaded data (data\) in this copy: $root" -ForegroundColor Red; exit 1
+    Write-Host "$mapDir has no downloaded data (data\)" -ForegroundColor Red; exit 1
 }
 
-# --- 1. branches with changes to this map (config, network, widths...) that this copy does not have
-$branch = (git rev-parse --abbrev-ref HEAD).Trim()
-$pending = @()
-foreach ($b in (git for-each-ref --format="%(refname:short)" refs/heads)) {
-    $b = $b.Trim()
-    if ($b -eq $branch) { continue }
-    git diff --quiet "HEAD...$b" -- "maps/$Map"           # what the branch changes in the map since it forked
-    if ($LASTEXITCODE -eq 0) { continue }
-    $n = [int](git rev-list --count --no-merges "HEAD..$b" -- "maps/$Map")
-    $files = (git diff --name-only "HEAD...$b" -- "maps/$Map" | ForEach-Object { $_ -replace "^maps/$Map/", "" }) -join ", "
-    $pending += "  $b : $n commit(s); changes $files"
+# git repository that holds the map (the mapper's, or the maps' own one) and the map's path inside it
+$mapsTop = $null; $mapRel = "maps/$Map"
+$t = git -C $mapDir rev-parse --show-toplevel 2>$null
+if ($LASTEXITCODE -eq 0 -and $t) {
+    $mapsTop = (Resolve-Path $t.Trim()).Path
+    $mapRel = (git -C $mapDir rev-parse --show-prefix).Trim().TrimEnd("/")
 }
-Write-Host "Copy: $root  (branch $branch, $((git log -1 --format='%h %cs') ))"
+$sameRepo = $mapsTop -and ($mapsTop -eq $root)
+
+# --- 1. branches with changes to this map (config, network, widths...) that this copy does not have
+$pending = @()
+if ($mapsTop) {
+    $mbranch = (git -C $mapsTop rev-parse --abbrev-ref HEAD).Trim()
+    foreach ($b in (git -C $mapsTop for-each-ref --format="%(refname:short)" refs/heads)) {
+        $b = $b.Trim()
+        if ($b -eq $mbranch) { continue }
+        git -C $mapsTop diff --quiet "HEAD...$b" -- "$mapRel"     # what the branch changes in the map since it forked
+        if ($LASTEXITCODE -eq 0) { continue }
+        $n = [int](git -C $mapsTop rev-list --count --no-merges "HEAD..$b" -- "$mapRel")
+        $files = (git -C $mapsTop diff --name-only "HEAD...$b" -- "$mapRel" | ForEach-Object { $_ -replace "^$mapRel/", "" }) -join ", "
+        $pending += "  $b : $n commit(s); changes $files"
+    }
+}
+$branch = (git rev-parse --abbrev-ref HEAD).Trim()
+Write-Host "Mapper: $root  (branch $branch, $((git log -1 --format='%h %cs') ), version $((git describe --tags --always).Trim()))"
+if (-not $sameRepo) {
+    $mapsInfo = if ($mapsTop) { "branch $mbranch, $((git -C $mapsTop log -1 --format='%h %cs'))" } else { "not in git" }
+    Write-Host "Maps:   $workspace  ($mapsInfo)"
+}
 if ($pending.Count -gt 0) {
     Write-Host "There are branches with changes to this map that this copy does not have:" -ForegroundColor Yellow
     $pending | ForEach-Object { Write-Host $_ -ForegroundColor Yellow }
@@ -75,6 +95,7 @@ if ($pending.Count -gt 0) {
 
 # --- 2. which steps to run, from the map's config
 $env:ASSETTOMAPPER_MAP = $Map
+$env:ASSETTOMAPPER_WORKSPACE = $workspace          # the same workspace for every step, whatever settings.json says later
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
 $probe = "import sys; sys.argv=['x']; sys.path.insert(0, 'tools'); import mapcfg as M; " +
@@ -116,9 +137,21 @@ function Out-Log($text, $color = "") {
     $w.WriteLine($text)
 }
 $commit = (git rev-parse HEAD).Trim()
-$dirty = if (git status --porcelain -- tools "maps/$Map") { " +uncommitted changes" } else { "" }
+$watch = @("tools"); if ($sameRepo) { $watch += $mapRel }
+$dirty = if (git status --porcelain -- @watch) { " +uncommitted changes" } else { "" }
+# maps in a repository of their own (or in no repository): their commit goes after the mapper's
+$mapsPart = ""
+if (-not $sameRepo) {
+    if ($mapsTop) {
+        $mcommit = (git -C $mapsTop rev-parse HEAD).Trim()
+        $mdirty = if (git -C $mapsTop status --porcelain -- "$mapRel") { " +uncommitted changes" } else { "" }
+        $mapsPart = "; maps $mapsTop, branch $mbranch, commit $mcommit$mdirty"
+    } else {
+        $mapsPart = "; maps $workspace, not in git"
+    }
+}
 # tools/build_registry.py reads this header and the "=== end:" / "FAILED in" lines: keep their format in step with it
-Out-Log "=== $Map from $From, $(Get-Date -Format 'yyyy-MM-dd HH:mm')  ($root, branch $branch, commit $commit$dirty)"
+Out-Log "=== $Map from $From, $(Get-Date -Format 'yyyy-MM-dd HH:mm')  ($root, branch $branch, commit $commit$dirty$mapsPart)"
 $t0 = Get-Date
 $ErrorActionPreference = "Continue"     # python writes warnings to stderr: they must not stop the chain
 foreach ($s in $run) {
