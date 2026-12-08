@@ -34,12 +34,14 @@ cd AssettoMapper
 py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 copy settings.example.json settings.json      # then edit ac_root (your AC folder)
-.venv\Scripts\python.exe tools\fetch_assets.py
+.venv\Scripts\python.exe tools\fetch_assets.py --pack sprites=<path to assettomapper-sprites.zip>
 ```
 
-The details, including the tree sprite pack, are in [docs/install.md](docs/install.md).
+Until the first release is published, the tree sprite pack has no download URL, so `fetch_assets.py` needs the zip
+passed with `--pack`. Without it, the script downloads the textures and then stops with
+`problems: pack 'sprites' has no url yet`. The details are in [docs/install.md](docs/install.md).
 
-## First map in one minute
+## First map in two minutes
 
 `banco_pruebas` is an invented, flat 2 × 2 km test map. It needs no downloads:
 
@@ -48,7 +50,7 @@ powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1
 ```
 
 It generates the data, builds the track and installs it in AC. Then open Content Manager and drive
-"Banco de pruebas (AssettoMapper)" (Spanish for "test bench"). See [docs/quickstart.md](docs/quickstart.md).
+"Banco de pruebas" (Spanish for "test bench"). See [docs/quickstart.md](docs/quickstart.md).
 
 ## A map of a real place
 
@@ -76,7 +78,7 @@ the game.
 | [docs/regions-and-signs.md](docs/regions-and-signs.md) | Sign styles per country, region signs and coats of arms |
 | [docs/ac-csp-notes.md](docs/ac-csp-notes.md) | How AC and CSP behave, and the rules the code follows because of it |
 | [docs/licensing.md](docs/licensing.md) | Licences of the code, assets and data; what to credit when you share a map |
-| [AGENTS.md](AGENTS.md) | Instructions for AI coding agents working on this repository |
+| [AGENTS.md](AGENTS.md) | Instructions for AI coding agents working on this repository *(to be added)* |
 
 ## Licence
 

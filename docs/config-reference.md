@@ -37,7 +37,7 @@ These have no default. The template sets all of them.
 
 | Option | Default | What |
 |---|---|---|
-| `DATA_CREDITS` | `"<CITY>, real terrain (IGN MDT05 + OSM). PNOA orthophoto courtesy of © Instituto Geográfico Nacional (CC-BY 4.0)"` | data credits appended to the track description. **Set it whenever the sources are not IGN/PNOA**, and always include "© OpenStreetMap contributors" (see [licensing.md](licensing.md)) |
+| `DATA_CREDITS` | `"<CITY>, real terrain (IGN MDT05 + OSM). PNOA orthophoto courtesy of © Instituto Geográfico Nacional (CC-BY 4.0)"` | data credits appended to the track description. Not in the template: add it. Set it on every map you share (the default lacks "© OpenStreetMap contributors") and always when the sources are not IGN/PNOA (see [licensing.md](licensing.md)) |
 
 ## Road network (`network.py`)
 
@@ -118,7 +118,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 
 | Option | Default | What |
 |---|---|---|
-| `SIGN_STYLE` | `"auto"` | style per point from the country (OSM boundary); or one fixed style for the whole map: `"es"`, `"it"`, `"ch"` |
+| `SIGN_STYLE` | `"auto"` | style per point from the country of the OSM boundaries crossing the window (none: `"es"`); or one fixed style for the whole map: `"es"`, `"it"`, `"ch"`. Set it outside Spain |
 | `SIGN_VMAX` | `None` | style → maximum legal speed (km/h) on open road, for the curve warnings (defaults: es/it 90, ch 80) |
 | `SIGN_ATLAS_MAXH` | `None` = 8192 | px: maximum height of the sign atlas |
 | `DIRECTION_TOWNS` | `None` | towns shown on direction signs besides the next town (choose with `direction_signs.py --candidates`) |

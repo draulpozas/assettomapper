@@ -28,21 +28,39 @@ Choose a window that closes at least one loop of interesting road, for example a
 Keep the main villages a few hundred metres inside the edges. Centre coordinates can be copied from Google Maps
 (lat, lon).
 
+Check the window on a map **before** downloading anything. The centre point you pick is easy to place a few km from
+where you meant, and you only find out after `fetch_osm.py` and `candidates_map.py`, when the window turns out to
+hold one road and no village. One way to check: draw the rectangle on openstreetmap.org. `--size 10 8` means 10 km
+east–west and 8 km north–south, centred on the point.
+
 ```powershell
 .venv\Scripts\python.exe tools\new_map.py my_valley --center 40.85 -4.05 --size 10 8 --name "My valley" --activate
 ```
 
-This creates `maps/my_valley/config.py` from `maps/_template/config.py`. The window is in metres, in the UTM zone of
-the longitude: ETRS89 / EPSG:258xx, or pass `--crs`. Open the config and fill in the identity part:
+This creates `maps/my_valley/config.py` from `maps/_template/config.py`. It prints the CRS and the SW corner of the
+window. `--size` is in km. The window is stored in metres, in the ETRS89 UTM zone of the longitude
+(EPSG:258NN, e.g. 25830 for most of Spain), unless you pass `--crs`.
 
-- `TRACK_NAME`, `TRACK_NAME_SHORT`, `COUNTRY`, `CITY`, `TAGS`: what Content Manager shows.
-- `DATA_CREDITS`: the data credits that go into the track's description. See [licensing.md](licensing.md).
+`--activate` makes it the active map (`maps/active.txt`), so the commands below need no `--map`. After that,
+commands for another map need `--map <id>`. `maps\banco_pruebas\chain.ps1` always passes its own `--map`.
+
+Open the config and fill in the identity part:
+
+- `TRACK_NAME`, `TRACK_NAME_SHORT`, `COUNTRY`, `CITY`, `TAGS`: what Content Manager shows. The template sets `CITY`
+  to the map name: change it to the real town or area.
+- `DATA_CREDITS`: this line is not in the template, so add it. It holds the data credits that go into the track's
+  description. Include "© OpenStreetMap contributors"; the default text does not (see
+  [licensing.md](licensing.md)).
 
 **Outside Spain**, choose the data sources now (see [data-sources.md](data-sources.md)):
 
 - `DEM_SOURCE` for the elevation;
 - `ORTHO` for the orthophoto;
-- `SIGN_STYLE` if the automatic style per country is not wanted.
+- `SIGN_STYLE`: set it explicitly (`"it"`, `"ch"`, or the closest style). The automatic style needs a country
+  boundary that crosses the window, and falls back to `"es"` without one (see step 2).
+
+The built-in elevation source for Spain (`"ign"`) only serves zones 29–31. For another zone, pass `--crs` only if the
+UTM zone of the longitude is not the one you want. The other DEM sources reproject to the map's CRS.
 
 ## 2. Download OSM and the elevation model
 
@@ -51,14 +69,20 @@ the longitude: ETRS89 / EPSG:258xx, or pass `--crs`. Open the config and fill in
 .venv\Scripts\python.exe tools\fetch_dem.py
 ```
 
-- `fetch_osm.py` (1–3 minutes) writes these files in `data/osm/`:
+- `fetch_osm.py` writes these files in `data/osm/`:
   - `osm.json`: roads, rivers, land use, places, peaks and passes, for the window + 3 km;
-  - `boundaries.json`: administrative boundaries, used by the sign styles and the region signs;
+  - `boundaries.json`: the administrative boundaries (regions, provinces, districts) **whose border passes through
+    the window**. They are used by the automatic sign style and the region signs. A window that lies entirely
+    inside one region gets `0 elements`. That is normal: there is no border to sign. But then the automatic sign
+    style has no country and uses `"es"`, so set `SIGN_STYLE` outside Spain;
   - `buildings.json`: buildings, for the window + 300 m.
 
-  The public Overpass servers are often busy. The script retries and switches servers, so a slow download is
-  normal. A file that already exists is not downloaded again: delete it to refresh it.
-- `fetch_dem.py` (about 2 minutes) writes `data/dem/mdt05.npy`: a 5 m grid for the window + 1 km.
+  The download takes 1–3 minutes when the public Overpass servers are quiet, and 10 or more when they are busy.
+  The script retries and switches servers: lines such as `retry 1: HTTP Error 504` or
+  `retry 2: Expecting value: line 1 column 1 (char 0)` (an empty answer) are normal. A file that already exists is
+  not downloaded again. Running it again only fetches what is missing; delete a file to refresh it.
+- `fetch_dem.py` writes `data/dem/mdt05.npy`, a 5 m grid for the window + 1 km. It takes seconds for a small map and
+  a few minutes for a large one.
 
 ## 3. Choose the roads
 
@@ -66,16 +90,34 @@ the longitude: ETRS89 / EPSG:258xx, or pass `--crs`. Open the config and fill in
 .venv\Scripts\python.exe tools\candidates_map.py
 ```
 
-This draws `out/candidate_roads.png`: every road of the window that has a code (`ref`), with its length and colour.
-Choose the ones you want and write them into `INCLUDE` in the config. `INCLUDE` maps an OSM ref to the road name
-used in the map:
+This prints the list of roads of the window that have a code (`ref`), with their length (e.g. `M-604 4.5 km`), and
+draws them on the relief in `out/candidate_roads.png`. The picture's legend:
+
+- "Already on the map": roads already in `INCLUDE`;
+- coloured dashed lines: the candidates;
+- green, "Paved roads without a code (links)": roads that could serve as links (see `WAY_INCLUDE` and `LINKS`
+  below).
+
+`CANDIDATES` in the config can label proposals and hide roads you have ruled out (see the config reference).
+
+Choose the roads you want and write them into `INCLUDE` in the config. `INCLUDE` maps each OSM ref to take to the
+road name used in the map:
 
 ```python
-INCLUDE = {"M-604": "M-604", "M-611": "M-611", "LR-124": "A-124"}   # the last one joins LR-124 to A-124
+INCLUDE = {"M-604": "M-604", "M-611": "M-611"}
+INCLUDE = {"A-124": "A-124", "LR-124": "A-124"}   # takes both refs and joins them into one road called A-124
 ```
 
-Roads without a ref, and the village streets that link a road to the main one, go in `WAY_INCLUDE` as OSM way ids.
-You can find these ids on openstreetmap.org with the "Query features" tool. Other options:
+Only the refs that are keys are taken: to join LR-124 to A-124, A-124 must also be a key.
+
+Roads without a ref, and the village streets that link a road to the main one, can be added in two ways:
+
+- `LINKS = {"name": [(x, y), (x, y)]}`: UTM points along the way. `network.py` finds the OSM path through them.
+  This is the preferred way, because it survives a new OSM download.
+- `WAY_INCLUDE = {"name": [way ids]}`: OSM way ids, which you can find on openstreetmap.org with the "Query
+  features" tool. Way ids can change when OSM is downloaded again.
+
+Other options:
 
 - `WAY_EXCLUDE`: leave out ways, for example one carriageway of a dual road;
 - `X_CUT` / `CUT`: cut a road before the map edge;
@@ -87,15 +129,18 @@ Then build the network:
 .venv\Scripts\python.exe tools\network.py
 ```
 
-It writes `maps/<id>/network.json` and `out/network.png`, and prints one line per road (stroke) with its class,
-length and ends, then `total N km, M nodes`. In the picture:
+It writes `maps/<id>/network.json` and `out/network.png`. It prints one line per road (stroke): an index, the name,
+the class, the length and its two ends. An end is a junction number, `mapend` (a map end) or `None` (the real end
+of the road). The last line is `total N km, M nodes`, where nodes are the junctions and road ends of the network
+graph. In the picture each road is labelled `index:name`, and:
 
 - every junction you intended must be a **black dot**;
 - **red squares** are map ends: they get a turning pad with a barrier, and should only appear where you meant a
   road to end;
 - a road that is missing is usually missing from `INCLUDE`, or has no ref in OSM: add it to `WAY_INCLUDE`.
 
-The log also lists what the network clean-up did. Read these lines:
+The log also lists what the network clean-up did, if it did anything. A simple network may print none of these
+lines. Read them when they appear:
 
 - `stub removed`, `dead-end branch removed`: short dead-end branches that were dropped;
 - `join in town`: a gap closed between two roads;
@@ -112,7 +157,8 @@ important towns for the direction signs, if any:
 
 This lists the towns with their population and on how many junction branches each would appear. Put 0–3 of them in
 `DIRECTION_TOWNS`, for example the capital, a port or the town at the far end of the map. Leave the list empty if
-all the towns are alike.
+all the towns are alike. This step is optional. Direction signs only go at junctions with three or more branches
+leading to towns, so a network without such junctions prints `0 junctions with signs` and an empty list.
 
 ## 4. Orthophoto and road widths
 
@@ -173,13 +219,22 @@ Run all three again after any change to the network or the window: they avoid th
 ```
 
 This takes 10–30 minutes, depending on the size and the number of roads. It is best run at low priority in the
-background, so the PC keeps responding. `tools\rebuild.ps1 <id>` does that for you. It runs trees → build →
-install → reference map, writes a log in `maps/<id>/rebuild_<date>.log`, and can resume with `-From <step>`.
-`-DryRun` only shows what it would do. The track goes to `<ac_root>/content/tracks/<TRACK_ID>/`.
+background, so the PC keeps responding. `tools\rebuild.ps1 <id>` does that for you. It runs these steps:
+
+- terrain textures, only when the config has `TREE_SHADOW` (new maps do), because tree shadows are baked into
+  them;
+- trees;
+- vineyards;
+- build and install;
+- reference map.
+
+It writes a log in `maps/<id>/rebuild_<date>.log` and can resume with `-From <step>`. `-DryRun` only shows what it
+would do. `-Force` goes on even when another git branch has changes to this map. The full list of options is in
+[pipeline.md](pipeline.md#running-a-long-chain). The track goes to `<ac_root>/content/tracks/<TRACK_ID>/`.
 
 Before driving, read the validation lines of the log (see [pipeline.md](pipeline.md#build-log-lines-to-read-every-time)):
 
-- `validation: road points with terrain above: 0`;
+- `validation: road points with terrain above: 0`, or a few at 1–2 cm inside junctions;
 - `vertex data: OK`;
 - `carriageway kinks: none > 0.08 m`, or a list of `kink X m on REF …`. The build stops above 0.25 m;
 - the summary lines of the optional layers: `structures:`, `walls:`, `region signs:`, `direction signs:`, `passes:`.
@@ -214,7 +269,7 @@ for the CSP loading screen.
 |---|---|
 | `WINDOW` | everything, from `fetch_osm.py` (delete `data/`) |
 | roads (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `TRANSITIONS`…) | `network.py`, `road_widths.py`, `terrain_tex.py`, `trees.py`, `vineyards.py`, build (`rebuild.ps1 <id> -Full`) |
-| widths, markings, structures, walls, signs, buildings, species | build only (`rebuild.ps1 <id> -From build`) |
+| widths, markings, structures, walls, signs, buildings | build only (`rebuild.ps1 <id> -From build`) |
 | tree species or weights | `trees.py` + build (`rebuild.ps1 <id>`) |
 | start points, AI loop, traffic | `relayout.py --install` |
 

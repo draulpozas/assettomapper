@@ -15,15 +15,21 @@ source. The licence and attribution of each source are in [licensing.md](licensi
 
 ## OpenStreetMap (Overpass)
 
-`fetch_osm.py` makes three queries:
+`fetch_osm.py` makes four queries:
 
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
-- administrative boundaries with full geometry;
+- the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window,
+  which in practice means a border crossing the window (a temporary file `boundaries_ids.json`);
+- those boundaries with full geometry, written to `boundaries.json`;
 - buildings for the window + 300 m.
 
-It saves the queries (`*.overpassql`) next to the JSON files, so they can be repeated by hand. The public servers
-are often saturated (HTTP 429/502/504): the script retries with growing pauses and alternates servers. To use other
-servers:
+A window entirely inside one region gets an empty `boundaries.json`. Then there are no region signs, and the
+automatic sign style falls back to `"es"`, so set `SIGN_STYLE` for maps outside Spain.
+
+The script saves the queries (`*.overpassql`) next to the JSON files, so they can be repeated by hand. For the
+boundaries, the saved query is the second one, built from the ids. The public servers are often saturated: HTTP
+429/502/504, or an empty answer (`Expecting value: line 1 column 1 (char 0)`). The script retries with growing
+pauses and alternates servers. To use other servers:
 
 ```python
 OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
@@ -37,7 +43,7 @@ possible.
 | Value | Source | Resolution | Notes |
 |---|---|---|---|
 | `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; EPSG:25829/25830/25831 |
-| `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy, EPSG:32632; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
+| `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy; served in EPSG:32632 and reprojected to the map's CRS; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
 | `"swiss+tinitaly"` | swissALTI3D (swisstopo, STAC) + TINITALY | 2 m / 10 m | blended over 200 m at the border; writes `data/dem/swiss_mask.npy` for `ORTHO` by zone |
 
 The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05_meta.json`. The horizon ring

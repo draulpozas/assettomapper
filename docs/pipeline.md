@@ -17,9 +17,9 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 
 | # | Script | Produces | Time | Re-run when |
 |---|---|---|---|---|
-| 0 | `new_map.py <id> --center lat lon --size w h` (or `--route …`) | `config.py` from `maps/_template/` | s | new map |
-| 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m) | 1–3 min | window change (delete the files) |
-| 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | 2 min | window change |
+| 0 | `new_map.py <id> --center lat lon --size w_km h_km` (or `--route …`) | `config.py` from `maps/_template/` | s | new map |
+| 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
+| 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
 | 2b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change |
 | 3 | `network.py` | `network.json`, `out/network.png` | s | roads or window |
 | 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks) | 15–40 min | window change; corridor maps: after `network.py` |
@@ -44,6 +44,8 @@ starts at `terrain` if the config has `TREE_SHADOW`.
 - `-From <step>`: start at `network`, `widths`, `terrain`, `trees`, `vines`, `build` or `refmap`.
 - `-NoInstall`: build without copying the track into AC.
 - `-DryRun`: only show what it would do.
+- `-Force`: go on even if another git branch has changes to this map that this copy does not have. Without it, the
+  script warns and stops.
 
 It runs at BelowNormal priority, so the PC stays usable, and stops at the first failure. It writes
 `maps/<id>/rebuild_<date>.log` and records the build in `BUILDS.txt` (`-Registry` only refreshes that file).
@@ -85,7 +87,7 @@ disk.
 | Line | Expected |
 |---|---|
 | `validation: road points with terrain above: N; minimum clearance …` | 0, or a few at 1–2 cm inside junctions |
-| `step on leaving the asphalt without a verge: median …, p95 …` | median ≲ 0.3 m |
+| `step on leaving the asphalt without a verge: median …, p95 …` | median ≲ 0.3 m. Only printed when some road edge has no verge |
 | `vertex data: OK` | otherwise the KN5 is not written |
 | `carriageway kinks: none > 0.08 m (…)`, or `kink X m on REF at S m (UTM …)` | the build stops above 0.25 m (`<-- ERROR`) |
 | junction report: `REF junction N: … <-- check` | look at flagged junctions with `junction_views.py --check` |

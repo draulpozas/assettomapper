@@ -13,7 +13,9 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
 
 `SIGN_STYLE = "auto"` (the default) takes the style of each point from the country of the OSM boundary that contains
-it, so a map across a border has two styles. A fixed style (`SIGN_STYLE = "it"`) applies to the whole map. Countries
+it, so a map across a border has two styles. It only knows the boundaries whose border crosses the window
+(`data/osm/boundaries.json`). In a window inside one region there are none, and every point falls back to `"es"`.
+So **outside Spain, set the style explicitly**. A fixed style (`SIGN_STYLE = "it"`) applies to the whole map. Countries
 without a style of their own should use the closest one. To see every sign of the atlas, run
 `python tools/sign_art.py`; it writes `out/signs_atlas.png`.
 

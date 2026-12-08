@@ -43,12 +43,14 @@ cd AssettoMapper
 py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 copy settings.example.json settings.json      # then edit ac_root (your AC folder)
-.venv\Scripts\python.exe tools\fetch_assets.py
+.venv\Scripts\python.exe tools\fetch_assets.py --pack sprites=<path to assettomapper-sprites.zip>
 ```
 
-The details, including the tree sprite pack, are in [docs/install.md](docs/install.md).
+Until the first release is published, the tree sprite pack has no download URL, so `fetch_assets.py` needs the zip
+passed with `--pack`. Without it, the script downloads the textures and then stops with
+`problems: pack 'sprites' has no url yet`. The details are in [docs/install.md](docs/install.md).
 
-## First map in one minute
+## First map in two minutes
 
 `banco_pruebas` is an invented, flat 2 × 2 km test map. It needs no downloads:
 
@@ -57,7 +59,7 @@ powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1
 ```
 
 It generates the data, builds the track and installs it in AC. Then open Content Manager and drive
-"Banco de pruebas (AssettoMapper)" (Spanish for "test bench"). See [docs/quickstart.md](docs/quickstart.md).
+"Banco de pruebas" (Spanish for "test bench"). See [docs/quickstart.md](docs/quickstart.md).
 
 ## A map of a real place
 
@@ -85,7 +87,7 @@ the game.
 | [docs/regions-and-signs.md](docs/regions-and-signs.md) | Sign styles per country, region signs and coats of arms |
 | [docs/ac-csp-notes.md](docs/ac-csp-notes.md) | How AC and CSP behave, and the rules the code follows because of it |
 | [docs/licensing.md](docs/licensing.md) | Licences of the code, assets and data; what to credit when you share a map |
-| [AGENTS.md](AGENTS.md) | Instructions for AI coding agents working on this repository |
+| [AGENTS.md](AGENTS.md) | Instructions for AI coding agents working on this repository *(to be added)* |
 
 ## Licence
 
@@ -111,7 +113,7 @@ FILE: docs/install.md
 | git | To clone the repository (or download it as a zip). |
 | Blender 4.2 *(optional)* | Only for `tools\render_sprites.ps1` (new tree models) and `tools\kn5_preview.py` (pictures of a built track without opening AC). |
 
-Disk space: about 400 MB for the shared assets, plus 2–10 GB per real map. The downloaded data, the build files and
+Disk space: about 300 MB for the shared assets, plus 2–10 GB per real map. The downloaded data, the build files and
 the installed track are the largest parts.
 
 ## 2. Clone and create the Python environment
@@ -125,6 +127,9 @@ py -3.13 -m venv .venv
 
 Always run the scripts with `.venv\Scripts\python.exe`, from the root of the repository. They find the maps and
 assets relative to that folder.
+
+If you download the repository as a zip instead of cloning it, everything works except the build registry of
+`tools\rebuild.ps1` (`BUILDS.txt`), which reads the git history. The rebuild itself still runs.
 
 ## 3. Settings of this PC
 
@@ -142,27 +147,34 @@ notepad settings.json
 
 - `ac_root`: the AC folder. Tracks are installed into `<ac_root>/content/tracks/<TRACK_ID>/`. The environment
   variable `AC_ROOT` overrides it, which is useful to install into a test folder.
-- `blender`: only needed for the optional Blender tools.
+- `content/tracks` inside `ac_root` is created if it is missing. Nothing checks `ac_root` before the first
+  `--install`: if the path is wrong, the track is copied to the wrong place. Check where the build log says it was
+  installed (`installed in …`).
+- `blender`: only needed for the optional Blender tools. Without Blender, delete the line or leave it as it is:
+  nothing reads it unless you run those tools.
 
 `settings.json` is not tracked by git. Each PC keeps its own.
 
 ## 4. Shared assets
 
 ```powershell
-.venv\Scripts\python.exe tools\fetch_assets.py
+.venv\Scripts\python.exe tools\fetch_assets.py --pack sprites=<path to assettomapper-sprites.zip>
 ```
 
-This downloads the CC0 textures listed in `assets.json` (ambientCG) into `assets/cc0/` and the tree sprite pack into
-`assets/sprites/`. It checks every file by its SHA-256 and can resume an interrupted download.
+This downloads the CC0 textures listed in `assets.json` (ambientCG) into `assets/cc0/` and installs the tree sprite
+pack into `assets/sprites/`. It checks every file by its SHA-256, can resume an interrupted download, and prints one
+progress line per MB. It ends with `assets complete`.
 
-- Until the first release is published, the sprite pack has no download URL. If you were given the zip, install
-  it with `tools\fetch_assets.py --pack sprites=<path to assettomapper-sprites.zip>`.
+- **Until the first release is published, the sprite pack has no download URL.** You need the zip you were given,
+  and the one command above gets the textures as well. Without `--pack`, the script downloads the textures and then
+  stops with `problems: pack 'sprites' has no url yet in assets.json` (exit code 1). After the release, the plain
+  `tools\fetch_assets.py` is enough.
 - `--check` only verifies what is already there.
 - `--procedural` and `--models` download the source tree models. You only need them to re-render sprites.
 
 ## 5. Check the installation
 
-Build the test map (about 1 minute; see [quickstart.md](quickstart.md)):
+Build the test map (about 2 minutes; see [quickstart.md](quickstart.md)):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1
@@ -195,7 +207,7 @@ version, with a note in the log.
 FILE: docs/quickstart.md
 ====================================================================================================
 
-# Quickstart: the test map in one minute
+# Quickstart: the test map in two minutes
 
 `maps/banco_pruebas/` is an invented 2 × 2 km map. It is flat, with a 35 m hill, three roads, one village with every
 building type, and stands of 12 tree species. `tools/synth_map.py` generates all its data (elevation, orthophoto,
@@ -220,17 +232,34 @@ The chain runs these steps, all with `--map banco_pruebas`:
 | `trees` | `tools\trees.py` | tree positions and the sprite atlas |
 | `build` | `tools\build_track.py --install` | meshes, KN5 files, layouts; copies the track into AC |
 
-It prints `=== <step> <time>` before each step and `=== end <time>` at the end. If a step fails it prints
-`FAILED in <step>` and stops. Fix the cause and resume from that step:
+It takes about 2 minutes; trees are the longest step. It prints `=== <step> <time>` before each step and
+`=== end <time>` at the end. If a step fails it prints `FAILED in <step>` and stops. Fix the cause and resume from
+that step:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1 build
 ```
 
+The chain always works on `banco_pruebas`, whatever the active map is. A good build log contains these lines (see
+[pipeline.md](pipeline.md#build-log-lines-to-read-every-time)). A few road points with terrain above at 1–2 cm are
+fine:
+
+```
+validation: road points with terrain above: 1; minimum clearance 0.02 m
+carriageway kinks: none > 0.08 m (2nd diff. every 2 m)
+vertex data: OK
+installed in <ac_root>\content\tracks\banco_pruebas
+```
+
 ## Drive it
 
-Open Content Manager → Drive → choose the track **Banco de pruebas (AssettoMapper)**. It has two layouts:
-`pueblo` (in the village) and `loma` (on the hill). Practice mode with any car works. The map has no AI line, so
+Open Content Manager → Drive → choose the track **Banco de pruebas**. It has two layouts:
+
+- **Banco de pruebas · Villaprueba**, in the village. This is the default layout, so it sits at the root of the
+  track folder.
+- **Banco de pruebas · La Loma**, on the hill.
+
+The texts are in Spanish because they come from the test map's config. Practice mode with any car works. The map has no AI line, so
 races against the AI are not available.
 
 ## Look at it without AC (optional, needs Blender)
@@ -283,21 +312,39 @@ Choose a window that closes at least one loop of interesting road, for example a
 Keep the main villages a few hundred metres inside the edges. Centre coordinates can be copied from Google Maps
 (lat, lon).
 
+Check the window on a map **before** downloading anything. The centre point you pick is easy to place a few km from
+where you meant, and you only find out after `fetch_osm.py` and `candidates_map.py`, when the window turns out to
+hold one road and no village. One way to check: draw the rectangle on openstreetmap.org. `--size 10 8` means 10 km
+east–west and 8 km north–south, centred on the point.
+
 ```powershell
 .venv\Scripts\python.exe tools\new_map.py my_valley --center 40.85 -4.05 --size 10 8 --name "My valley" --activate
 ```
 
-This creates `maps/my_valley/config.py` from `maps/_template/config.py`. The window is in metres, in the UTM zone of
-the longitude: ETRS89 / EPSG:258xx, or pass `--crs`. Open the config and fill in the identity part:
+This creates `maps/my_valley/config.py` from `maps/_template/config.py`. It prints the CRS and the SW corner of the
+window. `--size` is in km. The window is stored in metres, in the ETRS89 UTM zone of the longitude
+(EPSG:258NN, e.g. 25830 for most of Spain), unless you pass `--crs`.
 
-- `TRACK_NAME`, `TRACK_NAME_SHORT`, `COUNTRY`, `CITY`, `TAGS`: what Content Manager shows.
-- `DATA_CREDITS`: the data credits that go into the track's description. See [licensing.md](licensing.md).
+`--activate` makes it the active map (`maps/active.txt`), so the commands below need no `--map`. After that,
+commands for another map need `--map <id>`. `maps\banco_pruebas\chain.ps1` always passes its own `--map`.
+
+Open the config and fill in the identity part:
+
+- `TRACK_NAME`, `TRACK_NAME_SHORT`, `COUNTRY`, `CITY`, `TAGS`: what Content Manager shows. The template sets `CITY`
+  to the map name: change it to the real town or area.
+- `DATA_CREDITS`: this line is not in the template, so add it. It holds the data credits that go into the track's
+  description. Include "© OpenStreetMap contributors"; the default text does not (see
+  [licensing.md](licensing.md)).
 
 **Outside Spain**, choose the data sources now (see [data-sources.md](data-sources.md)):
 
 - `DEM_SOURCE` for the elevation;
 - `ORTHO` for the orthophoto;
-- `SIGN_STYLE` if the automatic style per country is not wanted.
+- `SIGN_STYLE`: set it explicitly (`"it"`, `"ch"`, or the closest style). The automatic style needs a country
+  boundary that crosses the window, and falls back to `"es"` without one (see step 2).
+
+The built-in elevation source for Spain (`"ign"`) only serves zones 29–31. For another zone, pass `--crs` only if the
+UTM zone of the longitude is not the one you want. The other DEM sources reproject to the map's CRS.
 
 ## 2. Download OSM and the elevation model
 
@@ -306,14 +353,20 @@ the longitude: ETRS89 / EPSG:258xx, or pass `--crs`. Open the config and fill in
 .venv\Scripts\python.exe tools\fetch_dem.py
 ```
 
-- `fetch_osm.py` (1–3 minutes) writes these files in `data/osm/`:
+- `fetch_osm.py` writes these files in `data/osm/`:
   - `osm.json`: roads, rivers, land use, places, peaks and passes, for the window + 3 km;
-  - `boundaries.json`: administrative boundaries, used by the sign styles and the region signs;
+  - `boundaries.json`: the administrative boundaries (regions, provinces, districts) **whose border passes through
+    the window**. They are used by the automatic sign style and the region signs. A window that lies entirely
+    inside one region gets `0 elements`. That is normal: there is no border to sign. But then the automatic sign
+    style has no country and uses `"es"`, so set `SIGN_STYLE` outside Spain;
   - `buildings.json`: buildings, for the window + 300 m.
 
-  The public Overpass servers are often busy. The script retries and switches servers, so a slow download is
-  normal. A file that already exists is not downloaded again: delete it to refresh it.
-- `fetch_dem.py` (about 2 minutes) writes `data/dem/mdt05.npy`: a 5 m grid for the window + 1 km.
+  The download takes 1–3 minutes when the public Overpass servers are quiet, and 10 or more when they are busy.
+  The script retries and switches servers: lines such as `retry 1: HTTP Error 504` or
+  `retry 2: Expecting value: line 1 column 1 (char 0)` (an empty answer) are normal. A file that already exists is
+  not downloaded again. Running it again only fetches what is missing; delete a file to refresh it.
+- `fetch_dem.py` writes `data/dem/mdt05.npy`, a 5 m grid for the window + 1 km. It takes seconds for a small map and
+  a few minutes for a large one.
 
 ## 3. Choose the roads
 
@@ -321,16 +374,34 @@ the longitude: ETRS89 / EPSG:258xx, or pass `--crs`. Open the config and fill in
 .venv\Scripts\python.exe tools\candidates_map.py
 ```
 
-This draws `out/candidate_roads.png`: every road of the window that has a code (`ref`), with its length and colour.
-Choose the ones you want and write them into `INCLUDE` in the config. `INCLUDE` maps an OSM ref to the road name
-used in the map:
+This prints the list of roads of the window that have a code (`ref`), with their length (e.g. `M-604 4.5 km`), and
+draws them on the relief in `out/candidate_roads.png`. The picture's legend:
+
+- "Already on the map": roads already in `INCLUDE`;
+- coloured dashed lines: the candidates;
+- green, "Paved roads without a code (links)": roads that could serve as links (see `WAY_INCLUDE` and `LINKS`
+  below).
+
+`CANDIDATES` in the config can label proposals and hide roads you have ruled out (see the config reference).
+
+Choose the roads you want and write them into `INCLUDE` in the config. `INCLUDE` maps each OSM ref to take to the
+road name used in the map:
 
 ```python
-INCLUDE = {"M-604": "M-604", "M-611": "M-611", "LR-124": "A-124"}   # the last one joins LR-124 to A-124
+INCLUDE = {"M-604": "M-604", "M-611": "M-611"}
+INCLUDE = {"A-124": "A-124", "LR-124": "A-124"}   # takes both refs and joins them into one road called A-124
 ```
 
-Roads without a ref, and the village streets that link a road to the main one, go in `WAY_INCLUDE` as OSM way ids.
-You can find these ids on openstreetmap.org with the "Query features" tool. Other options:
+Only the refs that are keys are taken: to join LR-124 to A-124, A-124 must also be a key.
+
+Roads without a ref, and the village streets that link a road to the main one, can be added in two ways:
+
+- `LINKS = {"name": [(x, y), (x, y)]}`: UTM points along the way. `network.py` finds the OSM path through them.
+  This is the preferred way, because it survives a new OSM download.
+- `WAY_INCLUDE = {"name": [way ids]}`: OSM way ids, which you can find on openstreetmap.org with the "Query
+  features" tool. Way ids can change when OSM is downloaded again.
+
+Other options:
 
 - `WAY_EXCLUDE`: leave out ways, for example one carriageway of a dual road;
 - `X_CUT` / `CUT`: cut a road before the map edge;
@@ -342,15 +413,18 @@ Then build the network:
 .venv\Scripts\python.exe tools\network.py
 ```
 
-It writes `maps/<id>/network.json` and `out/network.png`, and prints one line per road (stroke) with its class,
-length and ends, then `total N km, M nodes`. In the picture:
+It writes `maps/<id>/network.json` and `out/network.png`. It prints one line per road (stroke): an index, the name,
+the class, the length and its two ends. An end is a junction number, `mapend` (a map end) or `None` (the real end
+of the road). The last line is `total N km, M nodes`, where nodes are the junctions and road ends of the network
+graph. In the picture each road is labelled `index:name`, and:
 
 - every junction you intended must be a **black dot**;
 - **red squares** are map ends: they get a turning pad with a barrier, and should only appear where you meant a
   road to end;
 - a road that is missing is usually missing from `INCLUDE`, or has no ref in OSM: add it to `WAY_INCLUDE`.
 
-The log also lists what the network clean-up did. Read these lines:
+The log also lists what the network clean-up did, if it did anything. A simple network may print none of these
+lines. Read them when they appear:
 
 - `stub removed`, `dead-end branch removed`: short dead-end branches that were dropped;
 - `join in town`: a gap closed between two roads;
@@ -367,7 +441,8 @@ important towns for the direction signs, if any:
 
 This lists the towns with their population and on how many junction branches each would appear. Put 0–3 of them in
 `DIRECTION_TOWNS`, for example the capital, a port or the town at the far end of the map. Leave the list empty if
-all the towns are alike.
+all the towns are alike. This step is optional. Direction signs only go at junctions with three or more branches
+leading to towns, so a network without such junctions prints `0 junctions with signs` and an empty list.
 
 ## 4. Orthophoto and road widths
 
@@ -428,13 +503,22 @@ Run all three again after any change to the network or the window: they avoid th
 ```
 
 This takes 10–30 minutes, depending on the size and the number of roads. It is best run at low priority in the
-background, so the PC keeps responding. `tools\rebuild.ps1 <id>` does that for you. It runs trees → build →
-install → reference map, writes a log in `maps/<id>/rebuild_<date>.log`, and can resume with `-From <step>`.
-`-DryRun` only shows what it would do. The track goes to `<ac_root>/content/tracks/<TRACK_ID>/`.
+background, so the PC keeps responding. `tools\rebuild.ps1 <id>` does that for you. It runs these steps:
+
+- terrain textures, only when the config has `TREE_SHADOW` (new maps do), because tree shadows are baked into
+  them;
+- trees;
+- vineyards;
+- build and install;
+- reference map.
+
+It writes a log in `maps/<id>/rebuild_<date>.log` and can resume with `-From <step>`. `-DryRun` only shows what it
+would do. `-Force` goes on even when another git branch has changes to this map. The full list of options is in
+[pipeline.md](pipeline.md#running-a-long-chain). The track goes to `<ac_root>/content/tracks/<TRACK_ID>/`.
 
 Before driving, read the validation lines of the log (see [pipeline.md](pipeline.md#build-log-lines-to-read-every-time)):
 
-- `validation: road points with terrain above: 0`;
+- `validation: road points with terrain above: 0`, or a few at 1–2 cm inside junctions;
 - `vertex data: OK`;
 - `carriageway kinks: none > 0.08 m`, or a list of `kink X m on REF …`. The build stops above 0.25 m;
 - the summary lines of the optional layers: `structures:`, `walls:`, `region signs:`, `direction signs:`, `passes:`.
@@ -469,7 +553,7 @@ for the CSP loading screen.
 |---|---|
 | `WINDOW` | everything, from `fetch_osm.py` (delete `data/`) |
 | roads (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `TRANSITIONS`…) | `network.py`, `road_widths.py`, `terrain_tex.py`, `trees.py`, `vineyards.py`, build (`rebuild.ps1 <id> -Full`) |
-| widths, markings, structures, walls, signs, buildings, species | build only (`rebuild.ps1 <id> -From build`) |
+| widths, markings, structures, walls, signs, buildings | build only (`rebuild.ps1 <id> -From build`) |
 | tree species or weights | `trees.py` + build (`rebuild.ps1 <id>`) |
 | start points, AI loop, traffic | `relayout.py --install` |
 
@@ -547,7 +631,7 @@ These have no default. The template sets all of them.
 
 | Option | Default | What |
 |---|---|---|
-| `DATA_CREDITS` | `"<CITY>, real terrain (IGN MDT05 + OSM). PNOA orthophoto courtesy of © Instituto Geográfico Nacional (CC-BY 4.0)"` | data credits appended to the track description. **Set it whenever the sources are not IGN/PNOA**, and always include "© OpenStreetMap contributors" (see [licensing.md](licensing.md)) |
+| `DATA_CREDITS` | `"<CITY>, real terrain (IGN MDT05 + OSM). PNOA orthophoto courtesy of © Instituto Geográfico Nacional (CC-BY 4.0)"` | data credits appended to the track description. Not in the template: add it. Set it on every map you share (the default lacks "© OpenStreetMap contributors") and always when the sources are not IGN/PNOA (see [licensing.md](licensing.md)) |
 
 ## Road network (`network.py`)
 
@@ -628,7 +712,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 
 | Option | Default | What |
 |---|---|---|
-| `SIGN_STYLE` | `"auto"` | style per point from the country (OSM boundary); or one fixed style for the whole map: `"es"`, `"it"`, `"ch"` |
+| `SIGN_STYLE` | `"auto"` | style per point from the country of the OSM boundaries crossing the window (none: `"es"`); or one fixed style for the whole map: `"es"`, `"it"`, `"ch"`. Set it outside Spain |
 | `SIGN_VMAX` | `None` | style → maximum legal speed (km/h) on open road, for the curve warnings (defaults: es/it 90, ch 80) |
 | `SIGN_ATLAS_MAXH` | `None` = 8192 | px: maximum height of the sign atlas |
 | `DIRECTION_TOWNS` | `None` | towns shown on direction signs besides the next town (choose with `direction_signs.py --candidates`) |
@@ -699,9 +783,9 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 
 | # | Script | Produces | Time | Re-run when |
 |---|---|---|---|---|
-| 0 | `new_map.py <id> --center lat lon --size w h` (or `--route …`) | `config.py` from `maps/_template/` | s | new map |
-| 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m) | 1–3 min | window change (delete the files) |
-| 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | 2 min | window change |
+| 0 | `new_map.py <id> --center lat lon --size w_km h_km` (or `--route …`) | `config.py` from `maps/_template/` | s | new map |
+| 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
+| 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
 | 2b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change |
 | 3 | `network.py` | `network.json`, `out/network.png` | s | roads or window |
 | 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks) | 15–40 min | window change; corridor maps: after `network.py` |
@@ -726,6 +810,8 @@ starts at `terrain` if the config has `TREE_SHADOW`.
 - `-From <step>`: start at `network`, `widths`, `terrain`, `trees`, `vines`, `build` or `refmap`.
 - `-NoInstall`: build without copying the track into AC.
 - `-DryRun`: only show what it would do.
+- `-Force`: go on even if another git branch has changes to this map that this copy does not have. Without it, the
+  script warns and stops.
 
 It runs at BelowNormal priority, so the PC stays usable, and stops at the first failure. It writes
 `maps/<id>/rebuild_<date>.log` and records the build in `BUILDS.txt` (`-Registry` only refreshes that file).
@@ -767,7 +853,7 @@ disk.
 | Line | Expected |
 |---|---|
 | `validation: road points with terrain above: N; minimum clearance …` | 0, or a few at 1–2 cm inside junctions |
-| `step on leaving the asphalt without a verge: median …, p95 …` | median ≲ 0.3 m |
+| `step on leaving the asphalt without a verge: median …, p95 …` | median ≲ 0.3 m. Only printed when some road edge has no verge |
 | `vertex data: OK` | otherwise the KN5 is not written |
 | `carriageway kinks: none > 0.08 m (…)`, or `kink X m on REF at S m (UTM …)` | the build stops above 0.25 m (`<-- ERROR`) |
 | junction report: `REF junction N: … <-- check` | look at flagged junctions with `junction_views.py --check` |
@@ -828,7 +914,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 
 | Message / symptom | Cause | What to do |
 |---|---|---|
-| `retry 1: HTTP Error 504` / `502` / `429` / timeout, from `fetch_osm.py` | the public Overpass servers are busy | it retries and switches servers by itself; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
+| `retry 1: HTTP Error 504` / `502` / `429` / timeout / `Expecting value: line 1 column 1 (char 0)` (empty answer), from `fetch_osm.py` | the public Overpass servers are busy | it retries and switches servers by itself; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
+| `boundaries.json: 0 elements` | no administrative border crosses the window (it lies inside one region) | normal: no region signs. Outside Spain set `SIGN_STYLE`, otherwise the signs fall back to the Spanish style |
 | `fetch_osm.py` does nothing new after changing the window | a file that already exists is not downloaded again | delete `data/osm/*.json` and run it again |
 | `WAY_INCLUDE` roads disappear after downloading OSM again | OSM way ids can change between downloads | find the new ids, or use `LINKS` / `ROUTE` with UTM points instead of ids |
 | `could not download the DEM`, `unknown DEM_SOURCE: …` | service down, or a typo in `DEM_SOURCE` | try again later; valid values are in [data-sources.md](data-sources.md) |
@@ -915,15 +1002,21 @@ source. The licence and attribution of each source are in [licensing.md](licensi
 
 ## OpenStreetMap (Overpass)
 
-`fetch_osm.py` makes three queries:
+`fetch_osm.py` makes four queries:
 
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
-- administrative boundaries with full geometry;
+- the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window,
+  which in practice means a border crossing the window (a temporary file `boundaries_ids.json`);
+- those boundaries with full geometry, written to `boundaries.json`;
 - buildings for the window + 300 m.
 
-It saves the queries (`*.overpassql`) next to the JSON files, so they can be repeated by hand. The public servers
-are often saturated (HTTP 429/502/504): the script retries with growing pauses and alternates servers. To use other
-servers:
+A window entirely inside one region gets an empty `boundaries.json`. Then there are no region signs, and the
+automatic sign style falls back to `"es"`, so set `SIGN_STYLE` for maps outside Spain.
+
+The script saves the queries (`*.overpassql`) next to the JSON files, so they can be repeated by hand. For the
+boundaries, the saved query is the second one, built from the ids. The public servers are often saturated: HTTP
+429/502/504, or an empty answer (`Expecting value: line 1 column 1 (char 0)`). The script retries with growing
+pauses and alternates servers. To use other servers:
 
 ```python
 OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
@@ -937,7 +1030,7 @@ possible.
 | Value | Source | Resolution | Notes |
 |---|---|---|---|
 | `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; EPSG:25829/25830/25831 |
-| `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy, EPSG:32632; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
+| `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy; served in EPSG:32632 and reprojected to the map's CRS; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
 | `"swiss+tinitaly"` | swissALTI3D (swisstopo, STAC) + TINITALY | 2 m / 10 m | blended over 200 m at the border; writes `data/dem/swiss_mask.npy` for `ORTHO` by zone |
 
 The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05_meta.json`. The horizon ring
@@ -1054,7 +1147,9 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
 
 `SIGN_STYLE = "auto"` (the default) takes the style of each point from the country of the OSM boundary that contains
-it, so a map across a border has two styles. A fixed style (`SIGN_STYLE = "it"`) applies to the whole map. Countries
+it, so a map across a border has two styles. It only knows the boundaries whose border crosses the window
+(`data/osm/boundaries.json`). In a window inside one region there are none, and every point falls back to `"es"`.
+So **outside Spain, set the style explicitly**. A fixed style (`SIGN_STYLE = "it"`) applies to the whole map. Countries
 without a style of their own should use the closest one. To see every sign of the atlas, run
 `python tools/sign_art.py`; it writes `out/signs_atlas.png`.
 
@@ -1328,9 +1423,10 @@ share a track** (a download, a mod site, a server), these are the obligations of
 The installed track carries its credits in `ui/ui_track.json` (and in each layout's `ui/<layout>/ui_track.json`).
 This is the description that Content Manager shows: the map's description followed by `DATA_CREDITS`.
 
-- **Without `DATA_CREDITS`**, the default text credits IGN MDT05, OSM (without the © line) and the PNOA orthophoto.
-  That is right for a Spanish map with the default sources.
-- **Set `DATA_CREDITS`** for any other source. Always include "© OpenStreetMap contributors". For example:
+- **Without `DATA_CREDITS`**, the default text credits IGN MDT05, OSM and the PNOA orthophoto, but it says only "OSM",
+  not "© OpenStreetMap contributors" as the ODbL asks. Until the default is changed, set `DATA_CREDITS` on every
+  map you share. The template has no such line: add it.
+- **Set `DATA_CREDITS`** in any case for a source other than the default ones. Always include "© OpenStreetMap contributors". For example:
 
 ```python
 DATA_CREDITS = ("Real terrain: TINITALY/01 (INGV, CC BY 4.0); orthophoto Regione Toscana (CC BY 4.0); "

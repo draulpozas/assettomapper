@@ -12,7 +12,7 @@
 | git | To clone the repository (or download it as a zip). |
 | Blender 4.2 *(optional)* | Only for `tools\render_sprites.ps1` (new tree models) and `tools\kn5_preview.py` (pictures of a built track without opening AC). |
 
-Disk space: about 400 MB for the shared assets, plus 2–10 GB per real map. The downloaded data, the build files and
+Disk space: about 300 MB for the shared assets, plus 2–10 GB per real map. The downloaded data, the build files and
 the installed track are the largest parts.
 
 ## 2. Clone and create the Python environment
@@ -26,6 +26,9 @@ py -3.13 -m venv .venv
 
 Always run the scripts with `.venv\Scripts\python.exe`, from the root of the repository. They find the maps and
 assets relative to that folder.
+
+If you download the repository as a zip instead of cloning it, everything works except the build registry of
+`tools\rebuild.ps1` (`BUILDS.txt`), which reads the git history. The rebuild itself still runs.
 
 ## 3. Settings of this PC
 
@@ -43,27 +46,34 @@ notepad settings.json
 
 - `ac_root`: the AC folder. Tracks are installed into `<ac_root>/content/tracks/<TRACK_ID>/`. The environment
   variable `AC_ROOT` overrides it, which is useful to install into a test folder.
-- `blender`: only needed for the optional Blender tools.
+- `content/tracks` inside `ac_root` is created if it is missing. Nothing checks `ac_root` before the first
+  `--install`: if the path is wrong, the track is copied to the wrong place. Check where the build log says it was
+  installed (`installed in …`).
+- `blender`: only needed for the optional Blender tools. Without Blender, delete the line or leave it as it is:
+  nothing reads it unless you run those tools.
 
 `settings.json` is not tracked by git. Each PC keeps its own.
 
 ## 4. Shared assets
 
 ```powershell
-.venv\Scripts\python.exe tools\fetch_assets.py
+.venv\Scripts\python.exe tools\fetch_assets.py --pack sprites=<path to assettomapper-sprites.zip>
 ```
 
-This downloads the CC0 textures listed in `assets.json` (ambientCG) into `assets/cc0/` and the tree sprite pack into
-`assets/sprites/`. It checks every file by its SHA-256 and can resume an interrupted download.
+This downloads the CC0 textures listed in `assets.json` (ambientCG) into `assets/cc0/` and installs the tree sprite
+pack into `assets/sprites/`. It checks every file by its SHA-256, can resume an interrupted download, and prints one
+progress line per MB. It ends with `assets complete`.
 
-- Until the first release is published, the sprite pack has no download URL. If you were given the zip, install
-  it with `tools\fetch_assets.py --pack sprites=<path to assettomapper-sprites.zip>`.
+- **Until the first release is published, the sprite pack has no download URL.** You need the zip you were given,
+  and the one command above gets the textures as well. Without `--pack`, the script downloads the textures and then
+  stops with `problems: pack 'sprites' has no url yet in assets.json` (exit code 1). After the release, the plain
+  `tools\fetch_assets.py` is enough.
 - `--check` only verifies what is already there.
 - `--procedural` and `--models` download the source tree models. You only need them to re-render sprites.
 
 ## 5. Check the installation
 
-Build the test map (about 1 minute; see [quickstart.md](quickstart.md)):
+Build the test map (about 2 minutes; see [quickstart.md](quickstart.md)):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File maps\banco_pruebas\chain.ps1

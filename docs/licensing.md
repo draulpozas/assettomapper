@@ -38,9 +38,10 @@ share a track** (a download, a mod site, a server), these are the obligations of
 The installed track carries its credits in `ui/ui_track.json` (and in each layout's `ui/<layout>/ui_track.json`).
 This is the description that Content Manager shows: the map's description followed by `DATA_CREDITS`.
 
-- **Without `DATA_CREDITS`**, the default text credits IGN MDT05, OSM (without the © line) and the PNOA orthophoto.
-  That is right for a Spanish map with the default sources.
-- **Set `DATA_CREDITS`** for any other source. Always include "© OpenStreetMap contributors". For example:
+- **Without `DATA_CREDITS`**, the default text credits IGN MDT05, OSM and the PNOA orthophoto, but it says only "OSM",
+  not "© OpenStreetMap contributors" as the ODbL asks. Until the default is changed, set `DATA_CREDITS` on every
+  map you share. The template has no such line: add it.
+- **Set `DATA_CREDITS`** in any case for a source other than the default ones. Always include "© OpenStreetMap contributors". For example:
 
 ```python
 DATA_CREDITS = ("Real terrain: TINITALY/01 (INGV, CC BY 4.0); orthophoto Regione Toscana (CC BY 4.0); "

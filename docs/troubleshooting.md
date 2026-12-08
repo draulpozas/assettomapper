@@ -23,7 +23,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 
 | Message / symptom | Cause | What to do |
 |---|---|---|
-| `retry 1: HTTP Error 504` / `502` / `429` / timeout, from `fetch_osm.py` | the public Overpass servers are busy | it retries and switches servers by itself; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
+| `retry 1: HTTP Error 504` / `502` / `429` / timeout / `Expecting value: line 1 column 1 (char 0)` (empty answer), from `fetch_osm.py` | the public Overpass servers are busy | it retries and switches servers by itself; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
+| `boundaries.json: 0 elements` | no administrative border crosses the window (it lies inside one region) | normal: no region signs. Outside Spain set `SIGN_STYLE`, otherwise the signs fall back to the Spanish style |
 | `fetch_osm.py` does nothing new after changing the window | a file that already exists is not downloaded again | delete `data/osm/*.json` and run it again |
 | `WAY_INCLUDE` roads disappear after downloading OSM again | OSM way ids can change between downloads | find the new ids, or use `LINKS` / `ROUTE` with UTM points instead of ids |
 | `could not download the DEM`, `unknown DEM_SOURCE: …` | service down, or a typo in `DEM_SOURCE` | try again later; valid values are in [data-sources.md](data-sources.md) |
