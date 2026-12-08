@@ -49,7 +49,7 @@ settings.json       this PC: ac_root (AC folder), blender (optional); copy of se
 py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 copy settings.example.json settings.json       # set ac_root
-.venv\Scripts\python.exe tools\fetch_assets.py # until the first release: --pack sprites=<zip>
+.venv\Scripts\python.exe tools\fetch_assets.py # or, with a local zip: --pack sprites=<zip>
 ```
 
 Always run Python as `.venv\Scripts\python.exe`, from the repository root. Details: [docs/install.md](docs/install.md).

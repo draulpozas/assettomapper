@@ -13,7 +13,14 @@ ground texture (an aerial orthophoto). Then it generates the rest:
 You choose a window on the map, a list of roads and a few options in one `config.py` per map. The scripts do the
 rest and install the track into Assetto Corsa.
 
-> Screenshots: *to be added before the first release.*
+[![CI](https://github.com/draulpozas/assettomapper/actions/workflows/ci.yml/badge.svg)](https://github.com/draulpozas/assettomapper/actions/workflows/ci.yml)
+
+<!-- Screenshots: the files below are added before the release (see CHANGELOG.md). -->
+![A road built by AssettoMapper, driven in Assetto Corsa](docs/img/hero.jpg)
+
+| | |
+|---|---|
+| ![A village generated from OpenStreetMap](docs/img/village.jpg) | ![The track in Content Manager](docs/img/content-manager.jpg) |
 
 ## Requirements
 
@@ -29,17 +36,16 @@ rest and install the track into Assetto Corsa.
 ## Install
 
 ```powershell
-git clone <repository url> AssettoMapper
+git clone https://github.com/draulpozas/assettomapper.git AssettoMapper
 cd AssettoMapper
 py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 copy settings.example.json settings.json      # then edit ac_root (your AC folder)
-.venv\Scripts\python.exe tools\fetch_assets.py --pack sprites=<path to assettomapper-sprites.zip>
+.venv\Scripts\python.exe tools\fetch_assets.py
 ```
 
-Until the first release is published, the tree sprite pack has no download URL, so `fetch_assets.py` needs the zip
-passed with `--pack`. Without it, the script downloads the textures and then stops with
-`problems: pack 'sprites' has no url yet`. The details are in [docs/install.md](docs/install.md).
+`fetch_assets.py` downloads the CC0 textures and the tree sprite pack (about 300 MB, from the
+[release](https://github.com/draulpozas/assettomapper/releases)). The details are in [docs/install.md](docs/install.md).
 
 ## First map in two minutes
 
@@ -78,9 +84,18 @@ the game.
 | [docs/regions-and-signs.md](docs/regions-and-signs.md) | Sign styles per country, region signs and coats of arms |
 | [docs/ac-csp-notes.md](docs/ac-csp-notes.md) | How AC and CSP behave, and the rules the code follows because of it |
 | [docs/licensing.md](docs/licensing.md) | Licences of the code, assets and data; what to credit when you share a map |
-| [AGENTS.md](AGENTS.md) | Instructions for AI coding agents working on this repository *(to be added)* |
+| [AGENTS.md](AGENTS.md) | Instructions for AI coding agents working on this repository |
 
 ## Licence
 
-The licence of the code is still to be decided (it will be in `LICENSE`). The third-party assets and data have
-their own licences: see [docs/licensing.md](docs/licensing.md).
+Copyright © 2026 draulpozas.
+
+AssettoMapper is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version (GPL-3.0-or-later). It is distributed in the hope that it will be useful, but without any warranty. See
+[LICENSE](LICENSE).
+
+The GPL applies to the code of this repository. A track you build is output of the program: what you must credit
+when you share one comes from the data, textures and font it contains (see [docs/licensing.md](docs/licensing.md)).
+
+Changes: [CHANGELOG.md](CHANGELOG.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).

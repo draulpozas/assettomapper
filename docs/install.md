@@ -18,7 +18,7 @@ the installed track are the largest parts.
 ## 2. Clone and create the Python environment
 
 ```powershell
-git clone <repository url> AssettoMapper
+git clone https://github.com/draulpozas/assettomapper.git AssettoMapper
 cd AssettoMapper
 py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -59,17 +59,16 @@ notepad settings.json
 ## 4. Shared assets
 
 ```powershell
-.venv\Scripts\python.exe tools\fetch_assets.py --pack sprites=<path to assettomapper-sprites.zip>
+.venv\Scripts\python.exe tools\fetch_assets.py
 ```
 
 This downloads the CC0 textures listed in `assets.json` (ambientCG) into `assets/cc0/` and installs the tree sprite
 pack into `assets/sprites/`. It checks every file by its SHA-256, can resume an interrupted download, and prints one
 progress line per MB. It ends with `assets complete`.
 
-- **Until the first release is published, the sprite pack has no download URL.** You need the zip you were given,
-  and the one command above gets the textures as well. Without `--pack`, the script downloads the textures and then
-  stops with `problems: pack 'sprites' has no url yet in assets.json` (exit code 1). After the release, the plain
-  `tools\fetch_assets.py` is enough.
+- The sprite pack (`assettomapper-sprites.zip`, about 260 MB) is attached to the GitHub release of the version
+  named in `assets.json`. If you already have the zip (or the download is blocked), install it from the file:
+  `tools\fetch_assets.py --pack sprites=<path to assettomapper-sprites.zip>`. The SHA-256 is checked either way.
 - `--check` only verifies what is already there.
 - `--procedural` and `--models` download the source tree models. You only need them to re-render sprites.
 

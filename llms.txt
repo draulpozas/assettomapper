@@ -25,3 +25,5 @@ The whole documentation in one file: [docs/llms-full.txt](docs/llms-full.txt).
 - [Region sign catalogue format](signs/regions/README.md)
 - [Map template](maps/_template/config.py): the starting config of every new map
 - [Test map config](maps/banco_pruebas/config.py): a small, complete example
+- [Contributing](CONTRIBUTING.md): rules and how to test a change
+- [Changelog](CHANGELOG.md): changes per version

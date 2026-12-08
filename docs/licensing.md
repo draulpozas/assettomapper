@@ -4,7 +4,7 @@
 
 | Part | Licence | Notes |
 |---|---|---|
-| Code (`tools/`), docs, template and test map | *to be decided before the first release* | will be in `LICENSE` |
+| Code (`tools/`), docs, template and test map | [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) | `LICENSE`. Copyright © 2026 draulpozas |
 | `fonts/LiberationSans-Bold.ttf` | SIL Open Font License 1.1 | `fonts/LICENSE-LiberationSans.txt`. The letters of signs and markings |
 | `signs/regions/*.json` | same as the code | panel definitions |
 | `signs/regions/escudo_avila.png`, `escudo_alava.png` | public domain | Wikimedia Commons, see `signs/regions/ATTRIBUTION.txt`. Coats of arms are official insignia: their use may be restricted by law regardless of copyright |
