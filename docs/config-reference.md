@@ -24,8 +24,8 @@ These have no default. The template sets all of them.
 | `TRACK_NAME_SHORT` | `"My valley"` | short name (CM, HUD) |
 | `COUNTRY`, `CITY` | `"Spain"`, `"Rascafría"` | `ui_track.json` fields |
 | `TAGS` | `["freeroam", "mountain"]` | CM tags |
-| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude) |
-| `WINDOW` | `dict(x0=430000, y0=4515000, w=10000, h=8000)` | SW corner and size in m (CRS units) |
+| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude, and EPSG:25830 for all of Spain, the only zone of the IGN elevation service) |
+| `WINDOW` | `dict(x0=430000, y0=4515000, w=10000, h=8000)` | SW corner and size in m (CRS units). All four **in whole km** (multiples of 1000): `new_map.py` makes them so; keep it when editing by hand, or the build stops with `meshes outside the track's terrain` |
 | `INCLUDE` | `{"M-604": "M-604"}` | OSM `ref` → stroke name. Two refs with the same name are joined into one road |
 | `MARKINGS` | `{"M-611": (False, True)}` | `(edge lines, centre line)` per road; roads not listed: `(True, True)` |
 | `LAYOUTS` | see [Game](#game-starts-ai-traffic) | start points |
@@ -49,7 +49,7 @@ These have no default. The template sets all of them.
 | `X_CUT` | `{}` | ref → maximum local x: cut a road before the window edge |
 | `CUT` | `{}` | ref → `dict(x0=, x1=, y0=, y1=)` in local m (any of the keys): box the road is trimmed to |
 | `SEGMENT` | `{}` | stroke → `[(x, y) start, (x, y) waypoints…, (x, y) end]`: keep only that stretch. Cut ends become map ends with a turning pad; an end on a junction or at the real end of the road is not cut |
-| `ROUTE` | `None` | `dict(points=[(x, y)…], prefer=[refs], pad_end=True, pad_start=False, split_refs=False)`: find the path through OSM between the points, respecting one-way roads, preferring `prefer` refs and through-town streets. `split_refs=True`: one stroke per ref (needed when the route closes on itself) |
+| `ROUTE` | `None` | `dict(points=[(x, y)…], prefer=[refs], pad_end=True, pad_start=False, split_refs=False)`: find the path through OSM between the points, respecting one-way roads, preferring `prefer` refs and through-town streets. `split_refs=True`: one stroke per ref (needed when the route closes on itself) The stretches take the name of their OSM `ref` (or of the `prefer` ref being followed); one without a `ref` is called `ruta`: run `network.py` to see the names, they are the `road` of `LAYOUTS` and `LOOP`. Put the points on the road, not beside it: a point off the route causes the warning `passes again where it already went`. Example: [new-map.md](new-map.md#example-a-corridor-map-with-route-and-a-timed-layout) |
 | `LINKS` | `{}` | name → `[(x, y)…]` or `dict(points=[…], pad=True)`: links without a code in area maps; the shortest OSM path through the points is added with that name. `pad=True`: the last point is a road end with a turning pad |
 | `TRANSITION_AUTO` | `False` (template: `True`) | where the route passes from road A to road B at an OSM junction, draw a 40 m **stub** of the road that carries on (with a turning pad and barrier) or merge A and B into one **curve**, by the turn angle. Log: `transition A -> B (UTM …)` |
 | `TRANSITIONS` | `[]` | `[dict(at=(x, y), mode="stub"\|"merge"\|"none", len=m, radius=m)]`: force the transition within 40 m of a point |
@@ -154,7 +154,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 
 | Option | Default | What |
 |---|---|---|
-| `LAYOUTS` | *required* | id → `dict(name, utm=(x, y) village centre, road=through road, toward=(x, y) direction, desc)`. With `finish=(x, y)` (and optional `finish_toward`, `via=[(x, y)…]`) the layout is a timed run from A to B |
+| `LAYOUTS` | *required* | id → `dict(name, utm=(x, y) village centre, road=through road, toward=(x, y) direction, desc)`. With `finish=(x, y)` (and optional `finish_toward`, `via=[(x, y)…]`) the layout is a timed run from A to B At least one is required: `build_track.py` stops if `LAYOUTS` is empty |
 | `AI_LINE` | `True` (template: `False`) | build the AC AI line (`fast_lane.ai`). Only needed to race the AI; it is the slowest and most fragile part of the build |
 | `LOOP` | `None` | AI loop: `[(road, (x, y) entry, (x, y) exit), …]` closed. Linear map: `[(road, A, B), (road, B, A)]`. Keep it under ~30 000 points (≈120 km) |
 | `TRAFFIC` | `True` (template: `False`) | CSP traffic (`traffic.json`) in every layout |

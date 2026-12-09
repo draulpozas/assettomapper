@@ -37,6 +37,10 @@ First public version.
   SHA-256.
 - Documentation in `docs/`, `AGENTS.md` for AI coding agents, `llms.txt` and the generated `docs/llms-full.txt`.
 - Continuous integration: compile, test map network and profiles, documentation up to date.
+- `rebuild.ps1 -From osm`: the whole chain of a new map, from the downloads to the reference map.
+- `new_map.py` uses EPSG:25830 in Spain (the only zone of the IGN elevation service) and puts the window on whole km;
+  `build_track.py` stops if `LAYOUTS` is empty; `fetch_osm.py` ends with an error if the boundaries are not downloaded;
+  `reference_map.py` says to run `build_track.py` first when there are no profiles.
 
 ### Release assets
 - `assettomapper-sprites.zip`: tree sprites, required (installed by `tools/fetch_assets.py`).

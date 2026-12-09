@@ -47,8 +47,14 @@ notepad settings.json
 - `ac_root`: the AC folder. Tracks are installed into `<ac_root>/content/tracks/<TRACK_ID>/`. The environment
   variable `AC_ROOT` overrides it, which is useful to install into a test folder.
 - `content/tracks` inside `ac_root` is created if it is missing. Nothing checks `ac_root` before the first
-  `--install`: if the path is wrong, the track is copied to the wrong place. Check where the build log says it was
-  installed (`installed in …`).
+  `--install`: if the path is wrong, the track is copied to the wrong place and you only find out in Content Manager.
+  Check it now: the folder must contain `acs.exe`.
+
+  ```powershell
+  Test-Path "<ac_root>\acs.exe"        # must print True
+  ```
+
+  After an install, the build log says where it went (`installed in …`): it must be inside your AC folder.
 - `blender`: only needed for the optional Blender tools. Without Blender, delete the line or leave it as it is:
   nothing reads it unless you run those tools.
 - `workspace` (optional, not in the example): the folder that holds your `maps\`, when it is not this repository.

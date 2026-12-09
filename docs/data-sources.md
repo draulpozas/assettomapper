@@ -43,7 +43,7 @@ possible.
 
 | Value | Source | Resolution | Notes |
 |---|---|---|---|
-| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; EPSG:25829/25830/25831 |
+| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; **only EPSG:25830** (zone 30), also for Catalonia, the Balearic Islands and Galicia. With 25829 or 25831 the service answers 404 (checked on 2026-12-09). See [the CRS in Spain](new-map.md#the-crs-in-spain) |
 | `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy; served in EPSG:32632 and reprojected to the map's CRS; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
 | `"swiss+tinitaly"` | swissALTI3D (swisstopo, STAC) + TINITALY | 2 m / 10 m | blended over 200 m at the border; writes `data/dem/swiss_mask.npy` for `ORTHO` by zone |
 

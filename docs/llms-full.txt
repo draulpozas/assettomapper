@@ -305,8 +305,14 @@ notepad settings.json
 - `ac_root`: the AC folder. Tracks are installed into `<ac_root>/content/tracks/<TRACK_ID>/`. The environment
   variable `AC_ROOT` overrides it, which is useful to install into a test folder.
 - `content/tracks` inside `ac_root` is created if it is missing. Nothing checks `ac_root` before the first
-  `--install`: if the path is wrong, the track is copied to the wrong place. Check where the build log says it was
-  installed (`installed in …`).
+  `--install`: if the path is wrong, the track is copied to the wrong place and you only find out in Content Manager.
+  Check it now: the folder must contain `acs.exe`.
+
+  ```powershell
+  Test-Path "<ac_root>\acs.exe"        # must print True
+  ```
+
+  After an install, the build log says where it went (`installed in …`): it must be inside your AC folder.
 - `blender`: only needed for the optional Blender tools. Without Blender, delete the line or leave it as it is:
   nothing reads it unless you run those tools.
 - `workspace` (optional, not in the example): the folder that holds your `maps\`, when it is not this repository.
@@ -492,7 +498,12 @@ east–west and 8 km north–south, centred on the point.
 
 This creates `maps/my_valley/config.py` from `maps/_template/config.py`. It prints the CRS and the SW corner of the
 window. `--size` is in km. The window is stored in metres, in the ETRS89 UTM zone of the longitude
-(EPSG:258NN, e.g. 25830 for most of Spain), unless you pass `--crs`.
+(EPSG:258NN), unless you pass `--crs`. **In Spain the default is always EPSG:25830**, see
+[the CRS in Spain](#the-crs-in-spain).
+
+The window is always in **whole km**: `new_map.py` rounds `--size` to whole km and puts the SW corner on a whole km.
+Keep it that way if you edit `WINDOW` by hand (`x0`, `y0`, `w` and `h` all multiples of 1000). Otherwise the build
+stops with `meshes outside the track's terrain … WALL_perimeter`.
 
 `--activate` makes it the active map (`maps/active.txt`), so the commands below need no `--map`. After that,
 commands for another map need `--map <id>`. `maps\testbed\chain.ps1` always passes its own `--map`.
@@ -513,8 +524,46 @@ Open the config and fill in the identity part:
   Switzerland). In another country, set `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the closest style; without it, the
   signs use the Spanish style.
 
-The built-in elevation source for Spain (`"ign"`) only serves zones 29–31. For another zone, pass `--crs` only if the
-UTM zone of the longitude is not the one you want. The other DEM sources reproject to the map's CRS.
+### The CRS in Spain
+
+The IGN elevation service (`DEM_SOURCE = "ign"`) only serves **EPSG:25830** (UTM zone 30), checked on 2026-12-09:
+with 25829 or 25831, `fetch_dem.py` fails with HTTP 404. So `new_map.py` uses 25830 for any point in Spain, also in
+Catalonia, the Balearic Islands and Galicia, and says so. In those regions the map's grid is a little off the
+local UTM zone: at 3.3° E (Cap de Creus) the scale is about 0.3 % off and the grid is turned about 4°. For driving
+this makes no difference. Coordinates such as x = 1 014 000 (more than 1 000 000 m east) work. If you pass
+`--crs EPSG:25829` or `25831` in Spain, `new_map.py` warns that the elevation download will fail. The other DEM
+sources reproject to the map's CRS.
+
+### Adapt the template to the region
+
+The template is made for inland Spain (Castilian houses, holm oak and pine). Before the first build, decide each of
+these for your region and write it in the config. Each option is described in
+[config-reference.md](config-reference.md); `None` turns an optional feature off.
+
+| Decide | Option | What it does | Default |
+|---|---|---|---|
+| Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"` or `"alpine"`: walls, roofs, colours. The template uses `"castilian"`: change it on the coast or in the mountains | template: castilian |
+| Species | `TREE_SPECIES`, `tree_weights()` | which trees grow at each altitude and slope aspect. Replace the inland species (holm oak, oak, poplar) with those of your region | template |
+| Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | autumn |
+| Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |
+| Bridges and tunnels | `STRUCTURES` | from OSM tags; entries add, remove or force one | on |
+| Cuts and retaining walls | `SLOPES`, `WALLS` | rock and earth faces where the slope is near vertical | on |
+| Water | `WATER` | lakes, rivers, streams, dams | on |
+| Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall | on |
+| Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain only) | off |
+| Distant forest | `TREES_FAR` | sparse trees up to about 2 km, so far slopes are not bare | off |
+| Corridor background | `CORRIDOR["mid"]` | corridor maps: a large value keeps the whole window at medium quality | small |
+| Relief shadows | `DESHADOW` | removes shading baked into the orthophoto (dark north slopes) | off |
+| Roundabouts | `ROUNDABOUT_MIN_R` | kerbed island, shrubs and signs on OSM roundabouts of at least this radius (m) | 18 |
+| Fences and estates | `FENCES`, `GATES`, `TREE_ROWS` | fences, estate gates, rows of trees | off |
+| Own region panels | `REGION_PANELS`, `REGION_SIGNS` | entry signs of country, region and province are automatic; set these only for panels of your own | automatic |
+| Sign style | `SIGN_STYLE`, `SIGN_STYLE_DEFAULT` | `"auto"` takes it from the boundaries | auto |
+| Transitions | `TRANSITION_AUTO`, `TRANSITIONS` | how the route turns from one road to another at a junction | on |
+| AI | `AI_LINE`, `LOOP` | an AI line to race against (needs a drivable loop; slower build) | off |
+| Traffic | `TRAFFIC` | CSP traffic on each layout | off |
+
+The sea and the vineyards need no choice: the sea is added when the elevation model has it, and the vineyards are
+detected in the photo only if you set `VINEYARDS`. Check `maps/_template/config.py` for the current defaults.
 
 ## 2. Download OSM and the elevation model
 
@@ -535,10 +584,17 @@ UTM zone of the longitude is not the one you want. The other DEM sources reproje
   The script retries and switches servers: lines such as `retry 1: HTTP Error 504` or
   `retry 2: Expecting value: line 1 column 1 (char 0)` (an empty answer) are normal. A file that already exists is
   not downloaded again. Running it again only fetches what is missing; delete a file to refresh it.
+  The boundaries come last, and they are needed (sign style, region signs): if their download fails after 8 tries, the
+  script ends with an error, `boundaries.json NOT downloaded`. `osm.json` and `buildings.json` are already
+  saved, so run `fetch_osm.py` again, as many times as needed. The 502 and 504 errors of Overpass are normal and can
+  last minutes.
 - `fetch_dem.py` writes `data/dem/mdt05.npy`, a 5 m grid for the window + 1 km. It takes seconds for a small map and
   a few minutes for a large one.
 
 ## 3. Choose the roads
+
+`candidates_map.py` and `network.py` need the elevation model: run `fetch_dem.py` first (step 2). Without it they fail
+with a `FileNotFoundError` for `data\dem\mdt05_meta.json` (or `data\osm\osm.json`, if `fetch_osm.py` has not run).
 
 ```powershell
 .venv\Scripts\python.exe tools\candidates_map.py
@@ -622,7 +678,8 @@ leading to towns, so a network without such junctions prints `0 junctions with s
 ```
 
 - `fetch_ortho.py` downloads 1 km blocks into `data/pnoa/`. It takes 15–40 minutes for a 10 × 10 km map, and can
-  resume.
+  resume. It retries the blocks that fail (3 more rounds, a minute apart) and, if some are still missing, ends with
+  `N blocks not downloaded: run fetch_ortho.py again`. Running it again only downloads what is missing.
 - `road_widths.py` measures the asphalt width on the orthophoto every ~500 m and writes `widths.json`, plus
   `out/widths.png` to check it. If a road comes out too wide or too narrow, fix that stretch with
   `WIDTH_OVERRIDES` (kept when you measure again) or limit all measurements with `WIDTH_CLAMP`.
@@ -633,7 +690,9 @@ code decides where the centre line is continuous (no overtaking) from the sight 
 
 ## 5. Start points
 
-In `LAYOUTS`, one entry per start. Put starts inside villages, so there is a reason to drive through them:
+In `LAYOUTS`, one entry per start. **At least one is required**: with `LAYOUTS = {}`, `build_track.py` stops with an
+error (without a layout, the installed track has no `models.ini`, `data/` or `ui/`, and Assetto Corsa does not load
+it). Put starts inside villages, so there is a reason to drive through them:
 
 ```python
 LAYOUTS = {
@@ -681,6 +740,9 @@ background, so the PC keeps responding. `tools\rebuild.ps1 <id>` does that for y
 - vineyards;
 - build and install;
 - reference map.
+
+For a new map, `rebuild.ps1 <id> -From osm` runs the whole chain, from the downloads to the reference map (see
+[pipeline.md](pipeline.md#the-whole-chain-of-a-new-map)); it takes hours, mostly the orthophoto.
 
 It writes a log in `maps/<id>/rebuild_<date>.log` and can resume with `-From <step>`. `-DryRun` only shows what it
 would do. `-Force` goes on even when another git branch has changes to this map. The full list of options is in
@@ -750,12 +812,47 @@ Differences from an area map:
 - For a long route over several roads, use `ROUTE = dict(points=[...], prefer=[refs])`. `network.py` then finds the
   path through OSM and respects one-way roads. Do not put waypoints on motorway junctions: they snap to the opposite
   carriageway. A route that comes back through one of its own points needs `pad_end=False, split_refs=True`.
+- A corridor map needs at least one layout in `LAYOUTS` (the build stops without it). For one stretch from A to B:
+  `utm` = A, `road` = the name of the road, `toward` = the point the cars face, `finish` = B. See the example below.
+- With `ROUTE`, the road gets the name of its `ref` in OSM, or the `ref` in `prefer`; a stretch without a `ref` is
+  called `ruta`. Run `network.py` to see the names it printed (`0 ruta … ends=[…]`) and use them in `LAYOUTS` and
+  `LOOP`.
 - Run `network.py` **before** `fetch_ortho.py`: the photo resolution depends on the distance to the roads.
 - If the road climbs a pass, add a background: `CORRIDOR["mid"]` large,
   `HORIZON = dict(km=15, res=50, px=128)` (then run `tools\horizon.py`) and
   `TREES_FAR = dict(dist=2000, dens=1/1000)`.
 - A timed run: `finish=(x, y)` in the layout (and `finish_toward`). With `AI_LINE`, use
   `LOOP = [(road, A, B), (road, B, A)]`: the AI turns round on the pads at the ends.
+
+### Example: a corridor map with ROUTE and a timed layout
+
+`new_map.py` printed `points of the stretch in UTM`: A = (1006215, 4712546) is the start and B = (1011551, 4696182) the
+finish, in the map's CRS. In `config.py`:
+
+```python
+ROUTE = dict(points=[(1006215, 4712546),     # A
+                     (1015200, 4707300),     # a point ON the road at a doubtful fork
+                     (1020051, 4704628),     # a point ON the road after the fork
+                     (1011551, 4696182)],    # B
+             prefer=["C-260", "GI-614"])     # the refs the road follows
+LAYOUTS = {
+    "a_to_b": dict(name="A to B", utm=(1006215, 4712546), road="C-260", toward=(1006300, 4712500),
+                   finish=(1011551, 4696182), desc="Timed stretch from A to B."),
+}
+DEFAULT_LAYOUT = "a_to_b"
+```
+
+Run `network.py` and read the first lines: the road's name (`C-260`, or `ruta` where no `prefer` ref applies) must be
+the `road` of the layout.
+
+- **How many waypoints:** the fewest that fix the path: A, B, and one point on the road at each fork where OSM offers
+  a shorter or different way (a bypass, a motorway, a parallel road). Over 150 km, 5–10 points is typical. Put every
+  point exactly **on** the road you want (copy it from `out/network.png` or from OSM), never beside it or at a motorway
+  junction.
+- **`WARNING: X passes again where it already went`**: a waypoint sits off the route, so the path leaves the road to
+  reach it and comes back. Find the UTM point the warning prints in `out/network.png`, then move that waypoint onto the
+  road or delete it. If the route really
+  crosses itself, use `pad_end=False, split_refs=True`.
 
 
 ====================================================================================================
@@ -788,8 +885,8 @@ These have no default. The template sets all of them.
 | `TRACK_NAME_SHORT` | `"My valley"` | short name (CM, HUD) |
 | `COUNTRY`, `CITY` | `"Spain"`, `"Rascafría"` | `ui_track.json` fields |
 | `TAGS` | `["freeroam", "mountain"]` | CM tags |
-| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude) |
-| `WINDOW` | `dict(x0=430000, y0=4515000, w=10000, h=8000)` | SW corner and size in m (CRS units) |
+| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude, and EPSG:25830 for all of Spain, the only zone of the IGN elevation service) |
+| `WINDOW` | `dict(x0=430000, y0=4515000, w=10000, h=8000)` | SW corner and size in m (CRS units). All four **in whole km** (multiples of 1000): `new_map.py` makes them so; keep it when editing by hand, or the build stops with `meshes outside the track's terrain` |
 | `INCLUDE` | `{"M-604": "M-604"}` | OSM `ref` → stroke name. Two refs with the same name are joined into one road |
 | `MARKINGS` | `{"M-611": (False, True)}` | `(edge lines, centre line)` per road; roads not listed: `(True, True)` |
 | `LAYOUTS` | see [Game](#game-starts-ai-traffic) | start points |
@@ -813,7 +910,7 @@ These have no default. The template sets all of them.
 | `X_CUT` | `{}` | ref → maximum local x: cut a road before the window edge |
 | `CUT` | `{}` | ref → `dict(x0=, x1=, y0=, y1=)` in local m (any of the keys): box the road is trimmed to |
 | `SEGMENT` | `{}` | stroke → `[(x, y) start, (x, y) waypoints…, (x, y) end]`: keep only that stretch. Cut ends become map ends with a turning pad; an end on a junction or at the real end of the road is not cut |
-| `ROUTE` | `None` | `dict(points=[(x, y)…], prefer=[refs], pad_end=True, pad_start=False, split_refs=False)`: find the path through OSM between the points, respecting one-way roads, preferring `prefer` refs and through-town streets. `split_refs=True`: one stroke per ref (needed when the route closes on itself) |
+| `ROUTE` | `None` | `dict(points=[(x, y)…], prefer=[refs], pad_end=True, pad_start=False, split_refs=False)`: find the path through OSM between the points, respecting one-way roads, preferring `prefer` refs and through-town streets. `split_refs=True`: one stroke per ref (needed when the route closes on itself) The stretches take the name of their OSM `ref` (or of the `prefer` ref being followed); one without a `ref` is called `ruta`: run `network.py` to see the names, they are the `road` of `LAYOUTS` and `LOOP`. Put the points on the road, not beside it: a point off the route causes the warning `passes again where it already went`. Example: [new-map.md](new-map.md#example-a-corridor-map-with-route-and-a-timed-layout) |
 | `LINKS` | `{}` | name → `[(x, y)…]` or `dict(points=[…], pad=True)`: links without a code in area maps; the shortest OSM path through the points is added with that name. `pad=True`: the last point is a road end with a turning pad |
 | `TRANSITION_AUTO` | `False` (template: `True`) | where the route passes from road A to road B at an OSM junction, draw a 40 m **stub** of the road that carries on (with a turning pad and barrier) or merge A and B into one **curve**, by the turn angle. Log: `transition A -> B (UTM …)` |
 | `TRANSITIONS` | `[]` | `[dict(at=(x, y), mode="stub"\|"merge"\|"none", len=m, radius=m)]`: force the transition within 40 m of a point |
@@ -918,7 +1015,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 
 | Option | Default | What |
 |---|---|---|
-| `LAYOUTS` | *required* | id → `dict(name, utm=(x, y) village centre, road=through road, toward=(x, y) direction, desc)`. With `finish=(x, y)` (and optional `finish_toward`, `via=[(x, y)…]`) the layout is a timed run from A to B |
+| `LAYOUTS` | *required* | id → `dict(name, utm=(x, y) village centre, road=through road, toward=(x, y) direction, desc)`. With `finish=(x, y)` (and optional `finish_toward`, `via=[(x, y)…]`) the layout is a timed run from A to B At least one is required: `build_track.py` stops if `LAYOUTS` is empty |
 | `AI_LINE` | `True` (template: `False`) | build the AC AI line (`fast_lane.ai`). Only needed to race the AI; it is the slowest and most fragile part of the build |
 | `LOOP` | `None` | AI loop: `[(road, (x, y) entry, (x, y) exit), …]` closed. Linear map: `[(road, A, B), (road, B, A)]`. Keep it under ~30 000 points (≈120 km) |
 | `TRAFFIC` | `True` (template: `False`) | CSP traffic (`traffic.json`) in every layout |
@@ -951,6 +1048,8 @@ Paths below are inside `maps/<id>/`.
 
 ## Steps
 
+`network.py` and `candidates_map.py` read the elevation model: run `fetch_osm.py` and `fetch_dem.py` before them.
+
 Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC with 16 GB of RAM.
 
 | # | Script | Produces | Time | Re-run when |
@@ -959,8 +1058,8 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
 | 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
 | 2b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change |
-| 3 | `network.py` | `network.json`, `out/network.png` | s | roads or window |
-| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks) | 15–40 min | window change; corridor maps: after `network.py` |
+| 3 | `network.py` *(needs 1 and 2)* | `network.json`, `out/network.png` | s | roads or window |
+| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 3 more rounds) | 15–40 min | window change; corridor maps: after `network.py` |
 | 4b | `fetch_buildings.py` *(only with `BUILDINGS_SOURCE = "catastro"`)* | `data/catastro/buildings.json` | ~30 min | window change |
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
 | 6 | `terrain_tex.py` | `build/tex/blk_*_{d,m}.dds` and detail textures | ~10 min | network or window |
@@ -973,13 +1072,36 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 `--install` copies the track into `<ac_root>/content/tracks/<TRACK_ID>/` and the covers into CSP's loading-screen
 backgrounds. See [install.md](install.md) for `ac_root`.
 
+### The whole chain of a new map
+
+For the first build of a map, once `config.py` has its roads (`INCLUDE`, or `ROUTE`/`SEGMENT`) and at least one layout:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 <id> -From osm
+```
+
+It runs, in order: `fetch_osm.py` → `fetch_dem.py` → `horizon.py` (only with `HORIZON`) → `network.py` →
+`fetch_ortho.py` → `fetch_buildings.py` (only with the cadastre) → `road_widths.py` → `terrain_tex.py` → `trees.py` →
+`vineyards.py` (only with `VINEYARDS`) → `build_track.py --install` → `reference_map.py`. It stops at the first failure;
+resume with `-From <step>` (the downloads that were done are kept, and the ones that failed only fetch what is missing).
+For an area map you normally run the first steps by hand and choose the roads in between (see
+[new-map.md](new-map.md)), then `rebuild.ps1 <id> -From ortho`. Corridor maps can go straight through, because
+`ROUTE` and `SEGMENT` already choose the roads.
+
+**Time of a corridor map**, measured once: 24 km of road in a window of 18 × 14 km took about 2 hours from `-From osm`
+to the reference map, almost all of it `fetch_ortho.py`. As a rule of thumb, count ~0.5 min per km² of window for the
+downloads and textures of a corridor map, plus the build (about as many minutes as km of road, with 10 as the minimum).
+Area maps take longer per km², because all the window is at full resolution: the table above has their times.
+
 ### Running a long chain
 
 `tools\rebuild.ps1 <id>` runs the usual rebuild chain: trees → vineyards → build + install → reference map. It
 starts at `terrain` if the config has `TREE_SHADOW`.
 
-- `-Full`: start at `network`.
-- `-From <step>`: start at `network`, `widths`, `terrain`, `trees`, `vines`, `build` or `refmap`.
+- `-Full`: start at `network` (no downloads).
+- `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `terrain`, `trees`,
+  `vines`, `build` or `refmap`. With `osm`, `dem` or `horizon` the chain includes the orthophoto (and the cadastre
+  with `BUILDINGS_SOURCE = "catastro"`); `horizon` and `vines` only run if the config uses them.
 - `-NoInstall`: build without copying the track into AC.
 - `-DryRun`: only show what it would do.
 - `-Force`: go on even if another git branch has changes to this map that this copy does not have. Without it, the
@@ -1037,6 +1159,19 @@ disk.
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
 
+## After `--install`: check the installed folder
+
+The validation lines are not enough: they say the geometry is right, not that the track was installed whole. Open
+`<ac_root>\content\tracks\<TRACK_ID>\` and check:
+
+- the sector KN5 files and `extension\`;
+- `ui\` with `ui_track.json` and `preview.png`;
+- `models.ini` and `data\` in the root, which come from the default layout;
+- for each other layout, a `models_<layout>.ini` in the root and a `<layout>\` folder with its own `data\` and `ui\`.
+
+If only the KN5 files and `extension\` are there, `LAYOUTS` is empty (the build refuses that now) or the install was
+cut short: read the end of the log. Then open Content Manager and see that the track appears with its layouts.
+
 ## Review tools that read the built track
 
 | Tool | Output | Needs |
@@ -1090,11 +1225,12 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Message / symptom | Cause | What to do |
 |---|---|---|
 | `retry 1: HTTP Error 504` / `502` / `429` / timeout / `Expecting value: line 1 column 1 (char 0)` (empty answer), from `fetch_osm.py` | the public Overpass servers are busy | it retries and switches servers by itself; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
-| `boundaries.json: 0 elements` | no administrative boundary crosses or contains the window (open sea, or OSM without admin boundaries there) | no region signs; the sign style uses `SIGN_STYLE_DEFAULT` |
+| `boundaries.json NOT downloaded: …` (the script ends with an error) | the Overpass servers kept failing (502/504 can last minutes) for the boundaries, the last of the three downloads; or they answered with no boundary at all (without their area database) | `osm.json` and `buildings.json` are saved: run `fetch_osm.py` again until it ends without that message. If the window really has no boundary (open sea), write `{"elements": []}` into `data/osm/boundaries.json` yourself: there will be no region signs, and the sign style uses `SIGN_STYLE_DEFAULT` |
 | `sign style: no country boundary found, using SIGN_STYLE_DEFAULT "es"` | `SIGN_STYLE = "auto"` and `boundaries.json` has no region of a country with a sign style (Spain, Italy, Switzerland), or was downloaded before the window-centre query existed | outside those countries, set `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the closest style; for an old download, delete `data/osm/boundaries.json` and run `fetch_osm.py` again |
 | `fetch_osm.py` does nothing new after changing the window | a file that already exists is not downloaded again | delete `data/osm/*.json` and run it again |
 | `WAY_INCLUDE` roads disappear after downloading OSM again | OSM way ids can change between downloads | find the new ids, or use `LINKS` / `ROUTE` with UTM points instead of ids |
 | `could not download the DEM`, `unknown DEM_SOURCE: …` | service down, or a typo in `DEM_SOURCE` | try again later; valid values are in [data-sources.md](data-sources.md) |
+| `fetch_dem.py` fails with HTTP 404 in Spain | the map's CRS is EPSG:25829 or 25831: the IGN service only serves EPSG:25830 | set `CRS = "EPSG:25830"` and recompute `WINDOW` in whole km, or create the map again (`new_map.py` uses 25830 in Spain). See [the CRS in Spain](new-map.md#the-crs-in-spain) |
 | `N blocks not downloaded: run fetch_ortho.py again` | some orthophoto blocks failed | run `fetch_ortho.py` again: it only downloads what is missing |
 | Black, grey or wrong-coloured blocks in the orthophoto | the WMS returned an empty or error image for that block, or it does not serve the map's CRS | delete those `data/pnoa/blk_*.jpg` and run again; check `ORTHO` with one block in a browser |
 | `the cadastre does not respond (…)`; the Spanish Catastro returns HTTP 403 | the Catastro blocks clients for hours after many requests | wait (the per-cell cache resumes the download). Keep the area small with `CATASTRO_AREAS`, or stay with OSM buildings |
@@ -1126,7 +1262,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `   REF junction N: … <-- check` in the junction report | a step above 5 mm or a kink above 6 cm at that junction | `tools\junction_views.py --check`, then look at `out/junctions_3d/<n>.png` |
 | `validation: road points with terrain above: N` with N > a few | terrain covers the road (deep cuts, hairpins) | report it with the UTM points; check `out/junctions_check.txt` |
 | `vertex data: FAILING …` / `invalid vertices: the KN5 is not written` | NaN or broken geometry, usually from a degenerate road piece (very short stroke, overlapping roads) | find the road in the message; remove or fix it in the network (`WAY_EXCLUDE`, `SEGMENT`) |
-| `meshes outside the track's terrain …: the KN5 is not written` | something was placed outside the window (a wrong UTM point in the config) | check the coordinates of `STRUCTURES`, `WALLS`, `VIEWPOINTS`, `FENCES`, `GATES` |
+| `meshes outside the track's terrain …: the KN5 is not written` (e.g. `WALL_perimeter`) | something was placed outside the window: a wrong UTM point in the config, or a `WINDOW` whose `x0`, `y0`, `w` or `h` is not in whole km (`new_map.py` makes them whole; a hand-edited or old window may not) | make the four values multiples of 1000 (m) and download again if the window changed; otherwise check the coordinates of `STRUCTURES`, `WALLS`, `VIEWPOINTS`, `FENCES`, `GATES` |
+| `LAYOUTS in the config is empty: …` (the build stops at the start) | no start point defined | add at least one entry to `LAYOUTS` and set `DEFAULT_LAYOUT` ([new-map.md](new-map.md#5-start-points)) |
 | `AI line with points without carriageway below: AC would close on loading it` (and `AI point i without asphalt: …`) | the AI loop crosses a gap or a tight junction corner | change `LOOP` (other entry or exit points), or set `AI_LINE = False` |
 | `AI line with N points: AC does not load more than ~32k` | the AI loop is too long | shorten `LOOP` (< ~120 km) |
 | `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and run `build_track.py --install` (or `relayout.py --install`) again |
@@ -1141,6 +1278,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 
 | Symptom | Cause | What to do |
 |---|---|---|
+| The track does not appear in Content Manager, or its folder in `content\tracks\<TRACK_ID>\` has only the KN5 files and `extension\` | the track was installed without layouts: `LAYOUTS` was empty in an older version, which installed no `models.ini`, `data\` or `ui\`; or the install was cut short; or `ac_root` points to another AC folder | check the folder as described in [pipeline.md](pipeline.md#after---install-check-the-installed-folder); define a layout and build again; check `ac_root` in `settings.json` |
 | AC closes while loading the track | many possible causes | read `Documents\Assetto Corsa\logs\log.txt` and `custom_shaders_patch.log`; after a crash, `crash_*.report` is a zip with both. See [ac-csp-notes.md](ac-csp-notes.md) |
 | `CANNOT HAVE 0 CARS` | CM launched a layout without spawns (no default layout at the root) | set `DEFAULT_LAYOUT`; rebuild or `relayout.py --install` |
 | Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); `relayout.py --install` with the current code, or `AI_LINE = False` |
@@ -1206,7 +1344,7 @@ possible.
 
 | Value | Source | Resolution | Notes |
 |---|---|---|---|
-| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; EPSG:25829/25830/25831 |
+| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; **only EPSG:25830** (zone 30), also for Catalonia, the Balearic Islands and Galicia. With 25829 or 25831 the service answers 404 (checked on 2026-12-09). See [the CRS in Spain](new-map.md#the-crs-in-spain) |
 | `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy; served in EPSG:32632 and reprojected to the map's CRS; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
 | `"swiss+tinitaly"` | swissALTI3D (swisstopo, STAC) + TINITALY | 2 m / 10 m | blended over 200 m at the border; writes `data/dem/swiss_mask.npy` for `ORTHO` by zone |
 

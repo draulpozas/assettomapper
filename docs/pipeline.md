@@ -13,6 +13,8 @@ Paths below are inside `maps/<id>/`.
 
 ## Steps
 
+`network.py` and `candidates_map.py` read the elevation model: run `fetch_osm.py` and `fetch_dem.py` before them.
+
 Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC with 16 GB of RAM.
 
 | # | Script | Produces | Time | Re-run when |
@@ -21,8 +23,8 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
 | 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
 | 2b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change |
-| 3 | `network.py` | `network.json`, `out/network.png` | s | roads or window |
-| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks) | 15–40 min | window change; corridor maps: after `network.py` |
+| 3 | `network.py` *(needs 1 and 2)* | `network.json`, `out/network.png` | s | roads or window |
+| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 3 more rounds) | 15–40 min | window change; corridor maps: after `network.py` |
 | 4b | `fetch_buildings.py` *(only with `BUILDINGS_SOURCE = "catastro"`)* | `data/catastro/buildings.json` | ~30 min | window change |
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
 | 6 | `terrain_tex.py` | `build/tex/blk_*_{d,m}.dds` and detail textures | ~10 min | network or window |
@@ -35,13 +37,36 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 `--install` copies the track into `<ac_root>/content/tracks/<TRACK_ID>/` and the covers into CSP's loading-screen
 backgrounds. See [install.md](install.md) for `ac_root`.
 
+### The whole chain of a new map
+
+For the first build of a map, once `config.py` has its roads (`INCLUDE`, or `ROUTE`/`SEGMENT`) and at least one layout:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 <id> -From osm
+```
+
+It runs, in order: `fetch_osm.py` → `fetch_dem.py` → `horizon.py` (only with `HORIZON`) → `network.py` →
+`fetch_ortho.py` → `fetch_buildings.py` (only with the cadastre) → `road_widths.py` → `terrain_tex.py` → `trees.py` →
+`vineyards.py` (only with `VINEYARDS`) → `build_track.py --install` → `reference_map.py`. It stops at the first failure;
+resume with `-From <step>` (the downloads that were done are kept, and the ones that failed only fetch what is missing).
+For an area map you normally run the first steps by hand and choose the roads in between (see
+[new-map.md](new-map.md)), then `rebuild.ps1 <id> -From ortho`. Corridor maps can go straight through, because
+`ROUTE` and `SEGMENT` already choose the roads.
+
+**Time of a corridor map**, measured once: 24 km of road in a window of 18 × 14 km took about 2 hours from `-From osm`
+to the reference map, almost all of it `fetch_ortho.py`. As a rule of thumb, count ~0.5 min per km² of window for the
+downloads and textures of a corridor map, plus the build (about as many minutes as km of road, with 10 as the minimum).
+Area maps take longer per km², because all the window is at full resolution: the table above has their times.
+
 ### Running a long chain
 
 `tools\rebuild.ps1 <id>` runs the usual rebuild chain: trees → vineyards → build + install → reference map. It
 starts at `terrain` if the config has `TREE_SHADOW`.
 
-- `-Full`: start at `network`.
-- `-From <step>`: start at `network`, `widths`, `terrain`, `trees`, `vines`, `build` or `refmap`.
+- `-Full`: start at `network` (no downloads).
+- `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `terrain`, `trees`,
+  `vines`, `build` or `refmap`. With `osm`, `dem` or `horizon` the chain includes the orthophoto (and the cadastre
+  with `BUILDINGS_SOURCE = "catastro"`); `horizon` and `vines` only run if the config uses them.
 - `-NoInstall`: build without copying the track into AC.
 - `-DryRun`: only show what it would do.
 - `-Force`: go on even if another git branch has changes to this map that this copy does not have. Without it, the
@@ -98,6 +123,19 @@ disk.
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
+
+## After `--install`: check the installed folder
+
+The validation lines are not enough: they say the geometry is right, not that the track was installed whole. Open
+`<ac_root>\content\tracks\<TRACK_ID>\` and check:
+
+- the sector KN5 files and `extension\`;
+- `ui\` with `ui_track.json` and `preview.png`;
+- `models.ini` and `data\` in the root, which come from the default layout;
+- for each other layout, a `models_<layout>.ini` in the root and a `<layout>\` folder with its own `data\` and `ui\`.
+
+If only the KN5 files and `extension\` are there, `LAYOUTS` is empty (the build refuses that now) or the install was
+cut short: read the end of the log. Then open Content Manager and see that the track appears with its layouts.
 
 ## Review tools that read the built track
 
