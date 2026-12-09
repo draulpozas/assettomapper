@@ -5,9 +5,13 @@
 #
 #   <map>           map id (folder in <workspace>\maps\), e.g. testbed. The workspace is
 #                   ASSETTOMAPPER_WORKSPACE, or "workspace" in settings.json, or this repository (tools\workspace.py)
-#   -From <step>    start at another step: network, widths, terrain, trees, vines, build, refmap
-#                   (default trees, or terrain if the config has TREE_SHADOW; refmap = only the reference map)
-#   -Full           whole chain from network (network changes: TRANSITION_AUTO, INCLUDE, SEGMENT...)
+#   -From <step>    start at another step: osm, dem, horizon, network, ortho, widths, terrain, trees, vines, build,
+#                   refmap (default trees, or terrain if the config has TREE_SHADOW; refmap = only the reference map).
+#                   -From osm is the whole chain of a new map: downloads (OSM, elevation, horizon ring, orthophoto,
+#                   cadastre) -> network -> widths -> textures -> trees -> build -> reference map. horizon, the
+#                   cadastre and vines only run if the config uses them. The orthophoto and cadastre downloads only
+#                   run when starting at osm, dem, horizon, ortho or buildings.
+#   -Full           whole chain from network (network changes: TRANSITION_AUTO, INCLUDE, SEGMENT...); no downloads
 #   -NoInstall      build without copying to AC
 #   -DryRun         only say what it would do (branch check and steps), without running anything
 #   -Force          go on even if there are branches with changes to this map that this copy does not have
@@ -28,7 +32,7 @@
 # After a failure, go on from that step with -From <step>.
 param(
     [Parameter(Position = 0)][string]$Map = "",
-    [ValidateSet("network", "widths", "terrain", "trees", "vines", "build", "refmap")][string]$From = "",
+    [ValidateSet("osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap")][string]$From = "",
     [switch]$Full,
     [switch]$NoInstall,
     [switch]$DryRun,
@@ -138,14 +142,19 @@ $env:ASSETTOMAPPER_WORKSPACE = $workspace          # the same workspace for ever
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
 $probe = "import sys; sys.argv=['x']; sys.path.insert(0, 'tools'); import mapcfg as M; " +
-         "g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(g('VINEYARDS')))"
+         "g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(g('VINEYARDS')), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'))"
 $flags = (& $py -c $probe).Trim().Split(" ")
 if ($LASTEXITCODE -ne 0) { Write-Host "Could not read the config of $Map" -ForegroundColor Red; exit 1 }
-$shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"
+$shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"
 
 $build = @("tools\build_track.py"); if (-not $NoInstall) { $build += "--install" }
 $steps = @(
+    @{ id = "osm";     args = @("tools\fetch_osm.py") },
+    @{ id = "dem";     args = @("tools\fetch_dem.py") },
+    @{ id = "horizon"; args = @("tools\horizon.py"); skip = (-not $horizon) },
     @{ id = "network"; args = @("tools\network.py") },
+    @{ id = "ortho";   args = @("tools\fetch_ortho.py") },
+    @{ id = "buildings"; args = @("tools\fetch_buildings.py"); skip = (-not $catastro) },
     @{ id = "widths";  args = @("tools\road_widths.py") },
     @{ id = "terrain"; args = @("tools\terrain_tex.py") },
     @{ id = "trees";   args = @("tools\trees.py") },
@@ -159,6 +168,8 @@ $run = @(); $on = $false
 foreach ($s in $steps) {
     if ($s.id -eq $From) { $on = $true }
     if (-not $on -or $s.skip) { continue }
+    # the orthophoto and cadastre downloads are only part of the chain that starts at the downloads (they take long)
+    if (@("ortho", "buildings") -contains $s.id -and @("osm", "dem", "horizon", "ortho", "buildings") -notcontains $From) { continue }
     if ($s.id -eq "vines" -and @("network", "widths", "terrain") -notcontains $From) { continue }
     $run += $s
 }

@@ -59,13 +59,21 @@ def fetch_boundaries(out):
     fetch(ids_q, tmp)
     ids = sorted({e["id"] for e in json.loads(tmp.read_text(encoding="utf-8"))["elements"]})
     tmp.unlink(); tmp.with_suffix(".overpassql").unlink(missing_ok=True)
+    if not ids:
+        raise SystemExit("no administrative boundaries found around the window: Overpass probably answered without its "
+                         "area database. Repeat fetch_osm.py (it keeps what it already downloaded). If the window really "
+                         f"has none (open sea), write {{\"elements\": []}} into {out}")
     fetch("[out:json][timeout:300];(" + "".join(f"rel({i});" for i in ids) + ");out geom;", out)
 
 
 def main():
     fetch(MAIN.format(b=bbox(3000)), M.OSM_REAL)
     fetch(BUILDINGS.format(b=bbox(300)), M.OSM_BUILDINGS)
-    fetch_boundaries(M.DATA / "osm" / "boundaries.json")
+    try:
+        fetch_boundaries(M.DATA / "osm" / "boundaries.json")
+    except SystemExit as e:                  # the boundaries are needed (sign style, region signs): do not go on without
+        raise SystemExit(f"boundaries.json NOT downloaded: {e}\nosm.json and buildings.json are done; Overpass often "
+                         "answers 502/504 for minutes. Run fetch_osm.py again until it ends without this message.")
 
 
 if __name__ == "__main__":

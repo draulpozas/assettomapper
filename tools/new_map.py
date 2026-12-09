@@ -4,8 +4,11 @@ Usage:  .venv\\Scripts\\python.exe tools\\new_map.py <id> --center <lat> <lon> -
                                                 [--name "Name"] [--crs EPSG:258xx] [--activate]
   <id>      folder and AC track name (lower case, no spaces: e.g. picos_europa)
   --center  centre of the window in degrees (as Google Maps gives it: lat, lon)
-  --size    size of the window in km (e.g. 27 x 13)
-  --crs     by default the ETRS89 UTM zone that matches the longitude (25829 / 25830 / 25831)
+  --size    size of the window in km (e.g. 27 x 13); rounded to whole km, and the window starts on a whole km
+            (the build needs that)
+  --crs     by default the ETRS89 UTM zone that matches the longitude (25829 / 25830 / 25831), except in Spain:
+            there EPSG:25830, the only zone the IGN elevation service (DEM_SOURCE "ign") serves. Eastern or
+            western parts of Spain then get a slightly rotated and scaled grid (a few tenths of a percent), which is fine
   --activate  makes it the active map in maps/active.txt
 
 Linear map (corridor mode, one specific road):
@@ -65,22 +68,29 @@ def main():
         lat, lon = float(c[0]), float(c[1])
         w, h = float(s[0]) * 1000, float(s[1]) * 1000
     crs = (arg("--crs", 1) or [None])[0]
+    in_spain = -9.6 <= lon <= 4.5 and 35.8 <= lat <= 44.0        # mainland, Balearic Islands (not the Canary Islands)
     if crs is None:
         zone = int((lon + 180) // 6) + 1
         crs = f"EPSG:258{zone:02d}"
+        if in_spain and crs != "EPSG:25830":
+            print(f"Spain: using EPSG:25830 instead of {crs}, the only zone the IGN elevation service serves")
+            crs = "EPSG:25830"
+    elif in_spain and crs in ("EPSG:25829", "EPSG:25831"):
+        print(f"WARNING: the IGN elevation service (DEM_SOURCE 'ign') only serves EPSG:25830: "
+              f"fetch_dem.py will fail with {crs}. Use EPSG:25830, or another DEM_SOURCE.")
     from pyproj import Transformer
     tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
     if route is not None:
         margin = float((arg("--margin", 1) or [2.0])[0]) * 1000
         xs, ys = tr.transform(route[:, 1], route[:, 0])
-        bx0, by0 = min(xs) - margin, min(ys) - margin
-        w = float(np.ceil((max(xs) + margin - bx0) / 1000) * 1000)
-        h = float(np.ceil((max(ys) + margin - by0) / 1000) * 1000)
-        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-        x0, y0 = round(cx - w / 2), round(cy - h / 2)
+        x0 = float(np.floor((min(xs) - margin) / 1000) * 1000)           # whole km: the build needs it
+        y0 = float(np.floor((min(ys) - margin) / 1000) * 1000)
+        w = float(np.ceil((max(xs) + margin - x0) / 1000) * 1000)
+        h = float(np.ceil((max(ys) + margin - y0) / 1000) * 1000)
     else:
         x, y = tr.transform(lon, lat)
-        x0, y0 = round(x - w / 2), round(y - h / 2)
+        w, h = max(1000.0, round(w / 1000) * 1000), max(1000.0, round(h / 1000) * 1000)
+        x0, y0 = float(round((x - w / 2) / 1000) * 1000), float(round((y - h / 2) / 1000) * 1000)
     name = (arg("--name", 1) or [mid.replace("_", " ").title()])[0]
     t = (ROOT / "maps" / "_template" / "config.py").read_text(encoding="utf-8")
     for k, v in {"ID": mid, "NAME": name, "CRS": crs, "X0": f"{x0:.1f}", "Y0": f"{y0:.1f}",

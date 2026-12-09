@@ -2329,6 +2329,10 @@ def junction_views(strokes, fillets, out):
 
 # ------------------------------------------------------------------------------ main
 def main():
+    if not getattr(M.C, "LAYOUTS", None):
+        raise SystemExit("LAYOUTS in the config is empty: the track would be installed without models.ini, data/ and ui/, "
+                         "and Assetto Corsa would not load it. Define at least one layout (see docs/new-map.md, "
+                         "'Layouts').")
     rng = np.random.default_rng(7)
     sample, ext = load_dem()
     global EXT_EXTRA, WATER_MATS

@@ -26,8 +26,8 @@ LOOP_DESC = ""
 EXTRA_DESC = "the local roads"
 
 # ------------------------------------------------------------------------------ window
-CRS = "{{CRS}}"            # UTM ETRS89: 25829 zone 29 (Galicia, west), 25830 zone 30, 25831 zone 31 (Catalonia, Balearics)
-WINDOW = dict(x0={{X0}}, y0={{Y0}}, w={{W}}, h={{H}})   # SW corner and size (m)
+CRS = "{{CRS}}"            # UTM ETRS89. Spain: always EPSG:25830, the only zone the IGN elevation service serves
+WINDOW = dict(x0={{X0}}, y0={{Y0}}, w={{W}}, h={{H}})   # SW corner and size (m); all four in WHOLE km (the build needs it)
 
 # ------------------------------------------------------------------------------ corridor mode (linear map)
 # None = area map. Map of one particular road: detail up to 'detail' m from the roads, medium quality up to

@@ -37,6 +37,9 @@ def loc(lon, lat):
 
 
 def strokes_with_profiles():
+    if not (bt.M.BUILD / "profiles.npz").exists():
+        raise SystemExit(f"{bt.M.BUILD / 'profiles.npz'} does not exist: run build_track.py first "
+                         "(the reference map is drawn from the profiles it saves)")
     prof = np.load(bt.M.BUILD / "profiles.npz")
     out = []
     for d in bt.NET["strokes"]:
