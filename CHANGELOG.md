@@ -18,6 +18,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - Docs: the time of the test map chain (about 2 minutes), and that installing it replaces
   `content\tracks\testbed`; pip's red notice in Windows PowerShell 5.1; the repeated HTTP 502 of the IGN WMS in
   `horizon.py`; `BUILDING_STYLE = "mediterranean"` is Tuscan, not the Spanish coast.
+- `rebuild.ps1` skipped `vineyards.py` (with `VINEYARDS`) when started with `-From osm`, `dem`, `horizon`, `ortho`,
+  `buildings` or `vines`, so a new map built with `-From osm` had no vineyards.
 
 ### Changed
 - New building style `"whitewashed"` (white render, blue or green shutters, many flat roofs) for the Spanish coast.

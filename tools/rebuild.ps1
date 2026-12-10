@@ -170,7 +170,7 @@ foreach ($s in $steps) {
     if (-not $on -or $s.skip) { continue }
     # the orthophoto and cadastre downloads are only part of the chain that starts at the downloads (they take long)
     if (@("ortho", "buildings") -contains $s.id -and @("osm", "dem", "horizon", "ortho", "buildings") -notcontains $From) { continue }
-    if ($s.id -eq "vines" -and @("network", "widths", "terrain") -notcontains $From) { continue }
+    if ($s.id -eq "vines" -and @("trees", "build", "refmap") -contains $From) { continue }
     $run += $s
 }
 Write-Host ("Steps: " + (($run | ForEach-Object { $_.id }) -join " -> ") + $(if (-not ($run | Where-Object { $_.id -eq 'build' })) { "" } elseif ($NoInstall) { "  (not installed)" } else { "  + install in AC" }))
