@@ -1,13 +1,15 @@
 """Viewpoints and lay-bys: flat areas next to the road where in reality you can stop.
 
 They come from OSM (data/osm/viewpoints.json: tourism=viewpoint, amenity=parking, highway=rest_area; downloaded if
-missing): the car parks of 30 to 2500 m² right next to a road at ground level. Each one is a drivable flat area (the
+missing): the car parks right next to a road at ground level, of 30 to 2500 m² inside built-up areas and up to
+5000 m² outside them or with a tourism=viewpoint nearby (built-up: in landuse=residential, near a place node or
+among 8 or more building footprints). Each one is a drivable flat area (the
 OSM shape joined to the edge of the carriageway) at the height of the edge, with the terrain levelled below it and a
 short slope around it, and a 0.6 m stone low wall on the edges that do not face the road where the terrain drops.
 Along those stretches there is no guardrail or edge wall on that side, and no trees inside.
 
-Config (optional): VIEWPOINTS = dict(max_dist=25, min_area=30, max_area=2500, add=[[(x, y), ...]], remove=[(x, y)])
-or VIEWPOINTS = None. add: UTM polygons of lay-bys that OSM does not have.
+Config (optional): VIEWPOINTS = dict(max_dist=25, min_area=30, max_area=2500, max_area_open=5000,
+add=[[(x, y), ...]], remove=[(x, y)]) or VIEWPOINTS = None. add: UTM polygons of lay-bys that OSM does not have.
 """
 from __future__ import annotations
 
@@ -24,7 +26,11 @@ ON = _V is not None
 _V = _V or {}
 MAX_DIST = float(_V.get("max_dist", 25.0))
 MIN_AREA = float(_V.get("min_area", 30.0))
-MAX_AREA = float(_V.get("max_area", 2500.0))
+MAX_AREA = float(_V.get("max_area", 2500.0))                  # inside built-up areas: bigger is a square or a shop's
+MAX_AREA_OPEN = max(MAX_AREA, float(_V.get("max_area_open", 5000.0)))   # open road or scenic stop
+VIEW_NEAR = 150.0    # m from a tourism=viewpoint: the larger limit even in a built-up area
+PLACE_R = dict(town=400.0, village=250.0, hamlet=120.0)   # m round a place node that count as built-up
+HOUSES, HOUSES_R = 8, 100.0                                # footprints within that distance of the car park
 FILE = M.DATA / "osm" / "viewpoints.json"
 X0, Y0 = float(M.WIN["x0"]), float(M.WIN["y0"])
 SLOPE = 8.0          # m of terrain transition around the flat area
@@ -33,6 +39,46 @@ WALL_H = 0.6
 
 def _area(g):
     return 0.5 * abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1]))
+
+
+def _json(path):
+    if path.exists() and path.read_bytes()[:1] == b"{":
+        return json.loads(path.read_text(encoding="utf-8"))["elements"]
+    return []
+
+
+class Surroundings:
+    """What there is around a car park: built-up areas and viewpoints (local m)."""
+    def __init__(self, viewpoint_elements):
+        T = M.to_utm()
+        def loc(g):
+            x, y = T.transform([p["lon"] for p in g], [p["lat"] for p in g])
+            return np.column_stack([x, y]) - [X0, Y0]
+        res, houses, places, seen = [], [], [], set()
+        for e in _json(M.OSM_BUILDINGS) + _json(M.OSM):
+            tg = e.get("tags", {})
+            if e["type"] == "node" and tg.get("place") in PLACE_R:
+                places.append((loc([e])[0], PLACE_R[tg["place"]]))
+            if e["type"] != "way" or "geometry" not in e or e["id"] in seen:
+                continue
+            seen.add(e["id"])
+            if tg.get("landuse") == "residential":
+                res.append(MPath(loc(e["geometry"])))
+            elif tg.get("building") not in (None, "no", "ruins"):
+                houses.append(loc(e["geometry"]).mean(0))
+        views = [loc(e.get("geometry") or [e]).mean(0) for e in viewpoint_elements
+                 if e.get("tags", {}).get("tourism") == "viewpoint" and (e["type"] == "node" or "geometry" in e)]
+        self.res, self.places = res, places
+        self.houses = cKDTree(houses) if houses else None
+        self.views = np.array(views).reshape(-1, 2)
+
+    def max_area(self, g):
+        """Size limit of the car park with outline g."""
+        c = g.mean(0)
+        if len(self.views) and np.linalg.norm(self.views[:, None] - g[None], axis=2).min() <= VIEW_NEAR:
+            return MAX_AREA_OPEN
+        built = any(p.contains_point(c) for p in self.res) or             any(np.linalg.norm(c - q) < r for q, r in self.places) or             (self.houses is not None and len(self.houses.query_ball_point(c, HOUSES_R)) >= HOUSES)
+        return MAX_AREA if built else MAX_AREA_OPEN
 
 
 class Pads:
@@ -49,12 +95,19 @@ class Pads:
         polys = []
         if FILE.exists():
             T = M.to_utm()
-            for e in json.loads(FILE.read_text(encoding="utf-8"))["elements"]:
+            elements = json.loads(FILE.read_text(encoding="utf-8"))["elements"]
+            around = None                              # only read if some car park is over max_area
+            for e in elements:
                 if e.get("type") != "way" or "geometry" not in e:
                     continue
                 g = np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - [X0, Y0]
-                if len(g) >= 4 and MIN_AREA <= _area(g) <= MAX_AREA:
-                    polys.append((g, e.get("tags", {})))
+                if len(g) < 4 or not MIN_AREA <= _area(g) <= MAX_AREA_OPEN:
+                    continue
+                if _area(g) > MAX_AREA:
+                    around = around or Surroundings(elements)
+                    if _area(g) > around.max_area(g):
+                        continue
+                polys.append((g, e.get("tags", {})))
         for ring in _V.get("add", []):
             g = np.asarray(ring, float) - [X0, Y0]
             polys.append((np.vstack([g, g[:1]]), {"name": "viewpoint"}))
