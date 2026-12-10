@@ -83,7 +83,7 @@ these for your region and write it in the config. Each option is described in
 
 | Decide | Option | What it does | Default |
 |---|---|---|---|
-| Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish Mediterranean and southern coast: white render, blue or green shutters) or `"alpine"`. The template uses `"castilian"`. No style fits every coast: change colours with `dict(base="whitewashed", walls=…)`, see [config-reference.md](config-reference.md) | template: castilian |
+| Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish Mediterranean and southern coast: white render, blue or green shutters) or `"alpine"`. The template uses `"castilian"`. No style fits every coast: change colours with `dict(base="whitewashed", walls=…)`, see [config-reference.md](config-reference.md) | template: castilian |
 | Species | `TREE_SPECIES`, `tree_weights()` | which trees grow at each altitude and slope aspect. Replace the inland species (holm oak, oak, poplar) with those of your region | template |
 | Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | autumn |
 | Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |

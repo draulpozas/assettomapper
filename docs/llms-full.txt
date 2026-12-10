@@ -552,7 +552,7 @@ these for your region and write it in the config. Each option is described in
 
 | Decide | Option | What it does | Default |
 |---|---|---|---|
-| Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish Mediterranean and southern coast: white render, blue or green shutters) or `"alpine"`. The template uses `"castilian"`. No style fits every coast: change colours with `dict(base="whitewashed", walls=…)`, see [config-reference.md](config-reference.md) | template: castilian |
+| Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish Mediterranean and southern coast: white render, blue or green shutters) or `"alpine"`. The template uses `"castilian"`. No style fits every coast: change colours with `dict(base="whitewashed", walls=…)`, see [config-reference.md](config-reference.md) | template: castilian |
 | Species | `TREE_SPECIES`, `tree_weights()` | which trees grow at each altitude and slope aspect. Replace the inland species (holm oak, oak, poplar) with those of your region | template |
 | Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | autumn |
 | Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |
@@ -1017,7 +1017,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
 | `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` | `dict(max_z=m, south_of=[(x, y)…] or None)`: vine rows detected in the photo, below `max_z` and south of a ridge line |
-| `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish coast: white render, many flat roofs), `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures |
+| `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish coast: white render, many flat roofs), `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures |
 | `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
 | `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
 | `GATE_NAME`, `GATE_NOTICE` | `""`, `("", "", "")` | text of the estate sign and its notice lines |

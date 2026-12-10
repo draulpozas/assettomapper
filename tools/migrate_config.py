@@ -5,7 +5,9 @@ Usage:  .venv\\Scripts\\python.exe tools\\migrate_config.py [--map <id> | --all]
 Renames (the old names still work for one version, with a note in the log):
   TALUD                                       -> SLOPES
   BUILDING_STYLE "castellano" / "riojano" /   -> "castilian" / "rioja" /
-                 "mediterraneo" / "alpino"       "mediterranean" / "alpine" (also as base= of a dict)
+                 "alpino"                        "alpine" (also as base= of a dict)
+  BUILDING_STYLE "mediterranean" /            -> "tuscan" (also as base= of a dict)
+                 "mediterraneo"
   BRIDGE_STYLE, STRUCTURES and WALLS styles   -> "piedra" -> "stone", "hormigon" -> "concrete"
 
 Only those names and values change: comments, layout and everything else stay as they are. The old file is kept
@@ -27,7 +29,8 @@ from workspace import MAPS, map_dir  # noqa: E402
 OPTIONS = {"TALUD": "SLOPES"}
 # option (top-level assignment) -> {old string value: new}
 VALUES = {
-    "BUILDING_STYLE": {"castellano": "castilian", "riojano": "rioja", "mediterraneo": "mediterranean", "alpino": "alpine"},
+    "BUILDING_STYLE": {"castellano": "castilian", "riojano": "rioja", "mediterraneo": "tuscan", "alpino": "alpine",
+                       "mediterranean": "tuscan"},
     "BRIDGE_STYLE": {"piedra": "stone", "hormigon": "concrete"},
     "STRUCTURES": {"piedra": "stone", "hormigon": "concrete"},
     "WALLS": {"piedra": "stone", "hormigon": "concrete"},

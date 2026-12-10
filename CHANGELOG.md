@@ -7,6 +7,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Changed
+- The building style `"mediterranean"` is now `"tuscan"`, which is what it is (ochre render, green shutters). It
+  looks the same. The old name and `"mediterraneo"` still work for one version, with a note in the log, and
+  `tools/migrate_config.py` rewrites them.
+
 ## [0.1.1] - 2026-12-10
 
 ### Fixed
