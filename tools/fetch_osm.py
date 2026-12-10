@@ -4,7 +4,7 @@ Usage:  .venv\\Scripts\\python.exe tools\\fetch_osm.py [--map <id>]
 Output: maps/<id>/data/osm/osm.json        roads, rivers, land use, villages, peaks and passes (window + 3 km)
         maps/<id>/data/osm/boundaries.json region, province and district boundaries crossing the window or
                                            containing its centre (full geometry)
-        maps/<id>/data/osm/buildings.json  buildings, churches and residential areas (window + 300 m)
+        maps/<id>/data/osm/buildings.json  buildings, churches, lighthouses and residential areas (window + 300 m)
         and the .overpassql queries used, to repeat them by hand if needed.
 The window comes from maps/<id>/config.py (WINDOW, CRS). A file that already exists is not downloaded again
 (delete it to update it: the way ids of WAY_INCLUDE can change between downloads).
@@ -37,6 +37,8 @@ BUILDINGS = """[out:json][timeout:240];
   relation["building"]({b});
   node["amenity"="place_of_worship"]({b});
   way["amenity"="place_of_worship"]({b});
+  node["man_made"="lighthouse"]({b});
+  way["man_made"="lighthouse"]({b});
   way["landuse"="residential"]({b});
 );
 out geom tags;

@@ -1,7 +1,8 @@
 """Villages: stone and rendered houses with Spanish clay-tile roofs over the OSM building footprints,
-and churches with towers.
+churches with towers and lighthouses.
 
-Data: data/osm/buildings.json (Overpass, building=* and place_of_worship in the window), or the Catastro.
+Data: data/osm/buildings.json (Overpass, building=*, place_of_worship and man_made=lighthouse in the window),
+or the Catastro.
 Roofs: gabled on rectangular footprints (or hipped), and elsewhere an envelope of roof planes by
 convex parts (Hertel-Mehlhorn decomposition). Walls with collision.
 Used by tools/build_track.py (village_meshes, textures).
@@ -62,6 +63,73 @@ def load_buildings():
     return out, np.array(worship).reshape(-1, 2)
 
 
+def load_lighthouses():
+    """[dict(xy, tags, ring or None)] in local m from OSM man_made=lighthouse (node or way). A node and a way of the
+    same lighthouse are one."""
+    if not (OSM_B.exists() and OSM_B.read_bytes()[:1] == b"{"):
+        return []
+    tr = _M.to_utm()
+    found = []
+    for e in json.loads(OSM_B.read_text(encoding="utf-8"))["elements"]:
+        tg = e.get("tags", {})
+        if not building_styles.is_lighthouse(tg) or tg.get("building") in ("ruins", "construction"):
+            continue
+        g = e.get("geometry") or ([e] if e["type"] == "node" else [])
+        if not g:
+            continue
+        x, y = tr.transform([q["lon"] for q in g], [q["lat"] for q in g])
+        p = np.column_stack([np.array(x) - WIN["x0"], np.array(y) - WIN["y0"]])
+        ring = p[:-1] if len(p) >= 4 and np.allclose(p[0], p[-1]) else None
+        found.append(dict(xy=p.mean(0) if ring is None else ring.mean(0), tags=tg, ring=ring))
+    out = []
+    for lh in sorted(found, key=lambda q: q["ring"] is None):        # ways first: they have the position of the tower
+        same = next((o for o in out if np.linalg.norm(o["xy"] - lh["xy"]) < 25.0), None)
+        if same:
+            same["tags"] = {**lh["tags"], **same["tags"]}
+        else:
+            out.append(lh)
+    return out
+
+
+def _lighthouse_size(tags):
+    """(total height, radius of the base) of the invented tower."""
+    try:
+        h = float(str(tags["height"]).replace("m", "").strip())
+    except (KeyError, ValueError):
+        h = 15.0
+    h = float(np.clip(h, 7.0, 80.0))
+    return h, float(np.clip(0.17 * h, 1.8, 4.5))
+
+
+def _seg_dist(q, poly):
+    """Distance from the point q to the outline of the polygon."""
+    a = poly; e = np.roll(poly, -1, 0) - a
+    t = np.clip(((q - a) * e).sum(1) / np.maximum((e * e).sum(1), 1e-9), 0, 1)
+    return float(np.linalg.norm(a + t[:, None] * e - q, axis=1).min())
+
+
+def lighthouse_tags(poly, tg, lighthouses):
+    """Tags of a footprint next to a lighthouse: a small one under it is the tower itself (man_made=lighthouse, not
+    built as a house); the others that touch it are the keeper's house, with 1 storey unless OSM / Catastro say."""
+    from matplotlib.path import Path as MPath
+    for lh in lighthouses:
+        q = lh["xy"]
+        if np.linalg.norm(poly - q, axis=1).min() > 200:
+            continue
+        r = _lighthouse_size(lh["tags"])[1]
+        inside = MPath(np.vstack([poly, poly[:1]])).contains_point(q)
+        touches = inside or _seg_dist(q, poly) < r + 1.0 or             (lh["ring"] is not None and min(_seg_dist(v, poly) for v in lh["ring"]) < 1.0)
+        if not touches:
+            continue
+        if inside and abs(area2(poly)) <= max(120.0, np.pi * r * r * 1.5):
+            return dict(tg, man_made="lighthouse")
+        out = {k: v for k, v in tg.items() if k != "man_made"}
+        out.update({"lighthouse_house": "yes", "building": "house"})
+        out.setdefault("building:levels", "1")
+        return out
+    return tg
+
+
 def footprint_mask(margin=1.5, res=1.0):
     """Function (x, y) local -> True inside a building footprint (+ margin m): to remove the trees that
     fall inside houses (the orthophoto canopy knows nothing about roofs)."""
@@ -75,6 +143,10 @@ def footprint_mask(margin=1.5, res=1.0):
         c = poly.mean(0); d = poly - c
         grow = poly + d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-6) * margin
         dr.polygon([(x / res, (WIN["h"] - y) / res) for x, y in grow], fill=1)
+    for lh in load_lighthouses():
+        r = _lighthouse_size(lh["tags"])[1] + 1.0 + margin
+        x, y = lh["xy"]
+        dr.ellipse([((x - r) / res, (WIN["h"] - y - r) / res), ((x + r) / res, (WIN["h"] - y + r) / res)], fill=1)
     mask = np.asarray(im, bool)
     def f(x, y):
         c = (np.asarray(x) / res).astype(int); r = ((WIN["h"] - np.asarray(y)) / res).astype(int)
@@ -377,6 +449,8 @@ class Roof:
 
 def kind(tg, area):
     b = tg.get("building", "yes")
+    if tg.get("lighthouse_house"):
+        return "house"
     if b in ("church", "chapel", "cathedral") or tg.get("amenity") == "place_of_worship":
         return "church"
     try:                                               # 3+ storeys (catastro): block of flats even if large
@@ -660,6 +734,112 @@ def tower(poly, floor, base, eave, rng):
     return res
 
 
+# lighthouse materials (flat colours): walls "lh_*" have collision, "roof_lh" (the dome) is only visual
+_LH_COLOURS = {"white": (0.93, 0.93, 0.90), "red": (0.68, 0.13, 0.10), "black": (0.10, 0.10, 0.10),
+               "grey": (0.55, 0.55, 0.54), "gray": (0.55, 0.55, 0.54), "green": (0.16, 0.38, 0.22),
+               "blue": (0.15, 0.28, 0.55), "yellow": (0.90, 0.72, 0.15), "orange": (0.88, 0.45, 0.10),
+               "brown": (0.45, 0.28, 0.18)}
+
+
+def _lh_colours(tags):
+    """Colour names of the tower (lighthouse:colour or colour, e.g. "red;white" or "#c00000"); white if not tagged."""
+    out = []
+    for c in str(tags.get("lighthouse:colour") or tags.get("colour") or "").lower().replace("/", ";").replace(
+            ",", ";").split(";"):
+        c = c.strip()
+        if c in _LH_COLOURS or (len(c) == 7 and c[0] == "#" and all(h in "0123456789abcdef" for h in c[1:])):
+            out.append(c.lstrip("#"))
+    return out or ["white"]
+
+
+def _lh_texture(name):
+    rng = np.random.default_rng(sum(map(ord, name)))
+    key = name.split("_", 1)[1] if name != "roof_lh" else "dome"
+    col = {"glass": (0.22, 0.30, 0.36), "metal": (0.13, 0.13, 0.14), "dome": (0.20, 0.21, 0.23)}.get(key) \
+        or _LH_COLOURS.get(key) or tuple(int(key[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    size = 256
+    n = gaussian_filter(rng.random((size, size)).astype(np.float32), 6, mode="wrap")
+    img = np.ones((size, size, 3), np.float32) * np.array(col, np.float32) * (0.94 + 0.12 * (n - n.min()) / np.ptp(n))[..., None]
+    if key == "glass":                                   # glazing bars of the lantern
+        img[:, ::64] = img[:, 1::64] = img[:, 2::64] = 0.12
+        img[::128] = img[1::128] = img[2::128] = 0.12
+    return (np.clip(img, 0, 1) * 255).astype(np.uint8)
+
+
+def _lh_quad(mat, pts, out):
+    """Quad (a, b, c, d around) facing `out` (x, y, z)."""
+    P = np.array(pts, float)
+    tris = np.array([[0, 1, 2], [0, 2, 3]])
+    n = np.cross(P[1] - P[0], P[2] - P[0]) + np.cross(P[2] - P[0], P[3] - P[0])
+    if n @ np.asarray(out, float) < 0:
+        tris = tris[:, [0, 2, 1]]
+    uv = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], float)
+    return (mat, P, uv, tris)
+
+
+def _lh_ring(mat, c, r0, z0, r1, z1, n=16, up=1.0):
+    """Side of a frustum (radius r0 at z0, r1 at z1) as n flat faces; with z0 == z1, a flat ring facing `up`."""
+    res = []
+    for i in range(n):
+        a0, a1 = 2 * np.pi * i / n, 2 * np.pi * (i + 1) / n
+        d0, d1 = np.array((np.cos(a0), np.sin(a0))), np.array((np.cos(a1), np.sin(a1)))
+        am = (a0 + a1) / 2
+        out = (np.cos(am), np.sin(am), (r0 - r1) / max(z1 - z0, 1e-6)) if z1 > z0 else (0, 0, up)
+        res.append(_lh_quad(mat, [np.r_[c + r0 * d0, z0], np.r_[c + r0 * d1, z0],
+                                  np.r_[c + r1 * d1, z1], np.r_[c + r1 * d0, z1]], out))
+    return res
+
+
+def lighthouse(c, tags, zfun):
+    """Invented lighthouse at c: three tapering bodies with cornices (white, one colour, or bands of the two tagged),
+    a balcony with a railing and a glazed lantern with a dome."""
+    h, r = _lighthouse_size(tags)
+    a = np.linspace(0, 2 * np.pi, 12, endpoint=False)
+    zs = zfun(c[0] + r * np.cos(a), c[1] + r * np.sin(a))
+    if not np.isfinite(zs).all():
+        return []
+    floor = float(np.median(zs)); base = float(zs.min()) - 0.6
+    cols = [f"lh_{k}" for k in _lh_colours(tags)]
+    top = floor + h - 3.2                              # balcony: the lantern takes the last 3.2 m
+    res, tier = [], (top - floor) / 3
+    bands = 2 if len(cols) > 1 else 1
+    radii = [(1.00, 0.93), (0.86, 0.80), (0.73, 0.68)]
+    for i, (k0, k1) in enumerate(radii):
+        z0, z1 = floor + i * tier, floor + (i + 1) * tier
+        for j in range(bands):
+            f0, f1 = j / bands, (j + 1) / bands
+            res += _lh_ring(cols[(i * bands + j) % len(cols)], c, r * (k0 + (k1 - k0) * f0),
+                            z0 + (z1 - z0) * f0 if i or j else base, r * (k0 + (k1 - k0) * f1), z0 + (z1 - z0) * f1)
+        if i < 2:                                      # cornice between bodies
+            rc, rn = r * k1 + 0.18, r * radii[i + 1][0]
+            res += _lh_ring("lh_white", c, r * k1, z1, rc, z1, up=-1) + _lh_ring("lh_white", c, rc, z1 - 0.01, rc, z1 + 0.18)
+            res += _lh_ring("lh_white", c, rc, z1 + 0.18, rn, z1 + 0.18)
+    rt = r * radii[-1][1]
+    rb = rt + 0.8
+    res += _lh_ring("lh_metal", c, rt, top, rb, top, up=-1) + _lh_ring("lh_metal", c, rb, top, rb, top + 0.2)
+    res += _lh_ring("lh_metal", c, rb, top + 0.2, 0.02, top + 0.2)
+    deck, rr = top + 0.2, rb - 0.08
+    for i in range(16):                                # railing posts
+        ang = 2 * np.pi * i / 16
+        res += _lh_ring("lh_metal", c + rr * np.array((np.cos(ang), np.sin(ang))), 0.03, deck, 0.03, deck + 1.0, n=4)
+    res += _lh_ring("lh_metal", c, rr, deck + 0.95, rr, deck + 1.03)
+    res += _lh_ring("lh_metal", c, rr - 0.05, deck + 0.95, rr - 0.05, deck + 1.03)
+    res += _lh_ring("lh_metal", c, rr - 0.05, deck + 1.03, rr, deck + 1.03)
+    rl = max(rt * 0.72, 0.9)
+    res += _lh_ring("lh_white", c, rl + 0.1, deck, rl + 0.1, deck + 0.4) + _lh_ring("lh_white", c, rl + 0.1, deck + 0.4, rl, deck + 0.4)
+    res += _lh_ring("lh_glass", c, rl, deck + 0.4, rl, deck + 2.1, n=12)
+    z = deck + 2.1
+    res += _lh_ring("lh_metal", c, rl, z, rl + 0.25, z, n=12, up=-1) + _lh_ring("lh_metal", c, rl + 0.25, z, rl + 0.25, z + 0.12, n=12)
+    for r0, z0, r1, z1 in ((rl + 0.25, 0.12, rl * 0.78, 0.55), (rl * 0.78, 0.55, rl * 0.35, 0.85), (rl * 0.35, 0.85, 0.08, 0.95)):
+        res += _lh_ring("roof_lh", c, r0, z + z0, r1, z + z1, n=12)
+    res += _lh_ring("lh_metal", c, 0.08, z + 0.95, 0.03, z + 1.5, n=6)
+    # door at the foot (south side)
+    y = -(r * 0.995 + 0.03)
+    res.append(_lh_quad("lh_metal", [np.r_[c + (-0.5, y), floor], np.r_[c + (0.5, y), floor],
+                                     np.r_[c + (0.5, y), floor + 2.1], np.r_[c + (-0.5, y), floor + 2.1]], (0, -1, 0)))
+    return res
+
+
 def village_meshes(zfun, road_xy, road_hw):
     """List of (material, unconverted KN5 pos (x east, y north, z), uv, tris) grouped by tile."""
     from scipy.spatial import cKDTree
@@ -667,6 +847,7 @@ def village_meshes(zfun, road_xy, road_hw):
     rng = np.random.default_rng(7)
     tree = cKDTree(road_xy)
     parts, dropped, nb = [], 0, 0
+    lighthouses = load_lighthouses()
     if STYLE is not None:                              # detached houses: no other within 3 m
         vid = np.concatenate([np.full(len(p_), i) for i, (p_, _) in enumerate(blds)]) if blds else np.zeros(0, int)
         vtree = cKDTree(np.vstack([p_ for p_, _ in blds])) if blds else None
@@ -684,6 +865,10 @@ def village_meshes(zfun, road_xy, road_hw):
         if (d < road_hw[ii] + 1.2).any():
             dropped += 1
             continue
+        if lighthouses:
+            tg = lighthouse_tags(p, tg, lighthouses)
+            if building_styles.is_lighthouse(tg):          # the tower is built below, in its place
+                continue
         if len(worship) and tg.get("building") not in ("church", "chapel"):
             from matplotlib.path import Path as MPath
             if MPath(p).contains_points(worship).any() and abs(area2(p)) > 80:
@@ -697,7 +882,23 @@ def village_meshes(zfun, road_xy, road_hw):
             nb += 1
         except Exception:
             continue
-    return parts, nb, dropped
+    nl = 0
+    for lh in lighthouses:
+        c = lh["xy"]
+        if not (-50 <= c[0] <= WIN["w"] + 50 and -50 <= c[1] <= WIN["h"] + 50):
+            continue
+        d, i = tree.query(c)
+        if corridor.ON and d > max(corridor.DETAIL, float(getattr(_M.C, "BUILDINGS_MAX_DIST", 0))):
+            continue
+        if d < road_hw[i] + _lighthouse_size(lh["tags"])[1]:
+            dropped += 1
+            continue
+        got = lighthouse(c, lh["tags"], zfun)
+        parts += got
+        nl += bool(got)
+    if nl:
+        print(f"lighthouses: {nl}")
+    return parts, nb + nl, dropped
 
 
 # ------------------------------------------------------------------------------ textures
@@ -801,12 +1002,13 @@ def tex_roof(seed=3, size=512):
 
 def textures(used=None):
     """dict name -> uint8 RGB image (with BUILDING_STYLE, only those of the materials in `used`)."""
+    extra = {n: _lh_texture(n) for n in sorted(used or ()) if n == "roof_lh" or n.startswith("lh_")}
     if STYLE is not None:
-        return building_styles.textures(STYLE, used)
+        return {**building_styles.textures(STYLE, used), **extra}
     to8 = lambda a: (np.clip(a, 0, 1) * 255).astype(np.uint8)
     return {"stone": to8(tex_stone(True)), "plaster": to8(tex_plaster(True)),
             "stone_plain": to8(tex_stone(False, seed=4)), "plaster_plain": to8(tex_plaster(False, seed=5)),
-            "roof": to8(tex_roof())}
+            "roof": to8(tex_roof()), **extra}
 
 
 if __name__ == "__main__":

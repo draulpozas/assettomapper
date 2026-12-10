@@ -191,8 +191,17 @@ def style(cfg):
     return s
 
 
+def is_lighthouse(tg):
+    return tg.get("man_made") == "lighthouse"
+
+
 def kind_of(tg, area, isolated):
-    """Building type from the tags (OSM or Catastro) and the footprint."""
+    """Building type from the tags (OSM or Catastro) and the footprint. "lighthouse" has no finishes in the
+    styles: villages.lighthouse() builds the same invented tower in all of them."""
+    if is_lighthouse(tg):
+        return "lighthouse"
+    if tg.get("lighthouse_house"):                     # keeper's house, whatever its size
+        return "house"
     b = tg.get("building", "yes")
     try:
         lv = float(str(tg.get("building:levels", "0")).split(";")[0])
