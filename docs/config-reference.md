@@ -111,7 +111,7 @@ See [data-sources.md](data-sources.md).
 | `SLOPES` | `{}` (on) | cut and fill faces with their own texture: `dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058")` or `None`. Old name: `TALUD` |
 | `WALLS` | `{}` (on) | retaining and supporting walls where the DEM is near-vertical by the road: `dict(auto=True, rise=3.0, min_len=20, style="stone", add=[dict(start=, end=, side="up"\|"down")], remove=[(x, y)])` or `None` |
 | `WATER` | `{}` (on) | lakes, rivers, streams and dams from OSM: `dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500)` or `None` |
-| `VIEWPOINTS` | `{}` (on) | drivable lay-bys on OSM car parks by the road: `dict(max_dist=25, min_area=30, max_area=2500, add=[[(x, y)…]], remove=[(x, y)])` or `None` |
+| `VIEWPOINTS` | `{}` (on) | drivable lay-bys on OSM car parks by the road: `dict(max_dist=25, min_area=30, max_area=2500, max_area_open=5000, add=[[(x, y)…]], remove=[(x, y)])` or `None`. Car parks of `min_area` to `max_area` m² everywhere; up to `max_area_open` m² outside built-up areas (not in `landuse=residential`, not near a place node, fewer than 8 buildings within 100 m) or with a `tourism=viewpoint` within 150 m |
 
 ## Signs
 
@@ -146,7 +146,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
 | `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` | `dict(max_z=m, south_of=[(x, y)…] or None)`: vine rows detected in the photo, below `max_z` and south of a ridge line |
-| `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish coast: white render, many flat roofs), `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures |
+| `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish coast: white render, many flat roofs), `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures. Lighthouses (OSM `man_made=lighthouse`) get an invented tower in every style: `height` tag or 15 m, white or the `lighthouse:colour` / `colour` tag (two colours = bands), and the buildings touching it have 1 storey unless tagged. Data downloaded before 0.1.2: delete `data/osm/buildings.json` and run `fetch_osm.py` again |
 | `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
 | `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
 | `GATE_NAME`, `GATE_NOTICE` | `""`, `("", "", "")` | text of the estate sign and its notice lines |

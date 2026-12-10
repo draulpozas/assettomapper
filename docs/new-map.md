@@ -90,7 +90,8 @@ these for your region and write it in the config. Each option is described in
 | Bridges and tunnels | `STRUCTURES` | from OSM tags; entries add, remove or force one | on |
 | Cuts and retaining walls | `SLOPES`, `WALLS` | rock and earth faces where the slope is near vertical | on |
 | Water | `WATER` | lakes, rivers, streams, dams | on |
-| Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall | on |
+| Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall, on the car parks by the road: up to `max_area` (2500 m²) in built-up areas, up to `max_area_open` (5000 m²) outside them or by a viewpoint | on |
+| Lighthouses | — | OSM `man_made=lighthouse` becomes an invented tower with a lantern, next to a 1-storey keeper's house. Set `height` and `colour` in OpenStreetMap if the real one differs much from 15 m and white | on |
 | Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain only) | off |
 | Tree detection | `CANOPY` | `"dry"` for summer Mediterranean photos where the trees look brown rather than green (olive groves, cork oaks, maquis): otherwise the hills come out almost bare. Look at `out/trees_map.png` | `"green"` |
 | Distant forest | `TREES_FAR` | sparse trees up to about 2 km, so far slopes are not bare | off |

@@ -7,15 +7,24 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-10
+
 ### Added
+- Lighthouses: OSM `man_made=lighthouse` becomes an invented tapering tower with a balcony and a glazed lantern
+  (`height` tag or 15 m; white, or the colour tags), and the buildings touching it are 1 storey. **Existing maps:**
+  delete `data/osm/buildings.json`, run `fetch_osm.py` again and rebuild.
+- `VIEWPOINTS = dict(max_area_open=5000)`: size limit of the car parks outside built-up areas or near a viewpoint.
 - `CANOPY = "dry"`: tree detection for summer Mediterranean orthophotos, where olives, cork oaks, pines and maquis
   look dark olive-brown and the default test (green and dark) finds almost none of them. It looks for dark blobs of any
   hue except blue and grey, at least ~3 m across. Off by default: maps without it build the same trees.
 
 ### Changed
+- Car parks of 2500 to 5000 m² outside built-up areas or near a viewpoint are now lay-bys, so rebuilding an existing
+  map can add flat areas (`max_area_open=0` keeps the old behaviour).
 - The building style `"mediterranean"` is now `"tuscan"`, which is what it is (ochre render, green shutters). It
   looks the same. The old name and `"mediterraneo"` still work for one version, with a note in the log, and
   `tools/migrate_config.py` rewrites them.
+- The release assets are still those of 0.1.0.
 
 ## [0.1.1] - 2026-12-10
 
@@ -77,6 +86,7 @@ First public version.
 - `assettomapper-sprites.zip`: tree sprites, required (installed by `tools/fetch_assets.py`).
 - `assettomapper-procedural.zip`: procedural tree models, optional (only to re-render sprites).
 
-[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/draulpozas/assettomapper/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/draulpozas/assettomapper/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/draulpozas/assettomapper/releases/tag/v0.1.0
