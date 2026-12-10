@@ -91,8 +91,16 @@ def load_lighthouses():
     return out
 
 
+def _minor_light(tags):
+    """A harbour light or beacon: tagged as minor and without a height."""
+    return "height" not in tags and (tags.get("seamark:type") == "light_minor"
+                                     or tags.get("lighthouse") in ("minor", "light_minor"))
+
+
 def _lighthouse_size(tags):
     """(total height, radius of the base) of the invented tower."""
+    if _minor_light(tags):
+        return 5.0, 0.7
     try:
         h = float(str(tags["height"]).replace("m", "").strip())
     except (KeyError, ValueError):
@@ -110,7 +118,8 @@ def _seg_dist(q, poly):
 
 def lighthouse_tags(poly, tg, lighthouses):
     """Tags of a footprint next to a lighthouse: a small one under it is the tower itself (man_made=lighthouse, not
-    built as a house); the others that touch it are the keeper's house, with 1 storey unless OSM / Catastro say."""
+    built as a house); the others that touch it are the keeper's house, with 1 storey unless OSM / Catastro say.
+    Minor lights have no keeper's house."""
     from matplotlib.path import Path as MPath
     for lh in lighthouses:
         q = lh["xy"]
@@ -123,6 +132,10 @@ def lighthouse_tags(poly, tg, lighthouses):
             continue
         if inside and abs(area2(poly)) <= max(120.0, np.pi * r * r * 1.5):
             return dict(tg, man_made="lighthouse")
+        if _minor_light(lh["tags"]):
+            if building_styles.is_lighthouse(tg):         # a big building tagged as a minor light: a normal building
+                tg = {k: v for k, v in tg.items() if k != "man_made"}
+            continue
         out = {k: v for k, v in tg.items() if k != "man_made"}
         out.update({"lighthouse_house": "yes", "building": "house"})
         out.setdefault("building:levels", "1")
@@ -800,6 +813,8 @@ def lighthouse(c, tags, zfun):
         return []
     floor = float(np.median(zs)); base = float(zs.min()) - 0.6
     cols = [f"lh_{k}" for k in _lh_colours(tags)]
+    if _minor_light(tags):
+        return _minor_tower(c, r, floor, base, cols)
     top = floor + h - 3.2                              # balcony: the lantern takes the last 3.2 m
     res, tier = [], (top - floor) / 3
     bands = 2 if len(cols) > 1 else 1
@@ -837,6 +852,23 @@ def lighthouse(c, tags, zfun):
     y = -(r * 0.995 + 0.03)
     res.append(_lh_quad("lh_metal", [np.r_[c + (-0.5, y), floor], np.r_[c + (0.5, y), floor],
                                      np.r_[c + (0.5, y), floor + 2.1], np.r_[c + (-0.5, y), floor + 2.1]], (0, -1, 0)))
+    return res
+
+
+def _minor_tower(c, r, floor, base, cols):
+    """Harbour light of about 5 m: a single body (bands if two colours), a small deck, a lantern and its dome."""
+    res, top = [], floor + 3.7
+    bands = 3 if len(cols) > 1 else 1
+    for j in range(bands):
+        f0, f1 = j / bands, (j + 1) / bands
+        res += _lh_ring(cols[j % len(cols)], c, r * (1 - 0.2 * f0), floor + 3.7 * f0 if j else base,
+                        r * (1 - 0.2 * f1), floor + 3.7 * f1, n=12)
+    rd = r * 0.8 + 0.2
+    res += _lh_ring("lh_metal", c, r * 0.8, top, rd, top, n=12, up=-1) + _lh_ring("lh_metal", c, rd, top, rd, top + 0.1, n=12)
+    res += _lh_ring("lh_metal", c, rd, top + 0.1, 0.02, top + 0.1, n=12)
+    res += _lh_ring("lh_glass", c, 0.38, top + 0.1, 0.38, top + 0.8, n=8)
+    res += _lh_ring("lh_metal", c, 0.38, top + 0.8, 0.5, top + 0.8, n=8, up=-1)
+    res += _lh_ring("roof_lh", c, 0.5, top + 0.8, 0.3, top + 1.1, n=8) + _lh_ring("roof_lh", c, 0.3, top + 1.1, 0.03, top + 1.3, n=8)
     return res
 
 

@@ -13,6 +13,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - Lighthouses: OSM `man_made=lighthouse` becomes an invented tapering tower with a balcony and a glazed lantern
   (`height` tag or 15 m; white, or the colour tags), and the buildings touching it are 1 storey. **Existing maps:**
   delete `data/osm/buildings.json`, run `fetch_osm.py` again and rebuild.
+- Minor lights (`seamark:type=light_minor` or `lighthouse=minor` / `light_minor`) without `height` are a small 5 m
+  tower with a lantern, without a keeper's house.
 - `VIEWPOINTS = dict(max_area_open=5000)`: size limit of the car parks outside built-up areas or near a viewpoint.
 - `CANOPY = "dry"`: tree detection for summer Mediterranean orthophotos, where olives, cork oaks, pines and maquis
   look dark olive-brown and the default test (green and dark) finds almost none of them. It looks for dark blobs of any
