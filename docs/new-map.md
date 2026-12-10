@@ -92,6 +92,7 @@ these for your region and write it in the config. Each option is described in
 | Water | `WATER` | lakes, rivers, streams, dams | on |
 | Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall | on |
 | Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain only) | off |
+| Tree detection | `CANOPY` | `"dry"` for summer Mediterranean photos where the trees look brown rather than green (olive groves, cork oaks, maquis): otherwise the hills come out almost bare. Look at `out/trees_map.png` | `"green"` |
 | Distant forest | `TREES_FAR` | sparse trees up to about 2 km, so far slopes are not bare | off |
 | Corridor background | `CORRIDOR["mid"]` | corridor maps: a large value keeps the whole window at medium quality | small |
 | Relief shadows | `DESHADOW` | removes shading baked into the orthophoto (dark north slopes) | off |
@@ -262,7 +263,7 @@ only to race against the AI (see the config reference).
 | Script | Time | Check in `out/` |
 |---|---|---|
 | `terrain_tex.py` | ~10 min | `build/tex/preview_*.png`: the photo graded to autumn (`SEASON = "summer"` keeps it as it is), with the roads erased |
-| `trees.py` | ~5 min | `trees_map.png`: tree density and species. Species, tints and heights are set in `TREE_SPECIES` and `tree_weights()` in the config |
+| `trees.py` | ~5 min | `trees_map.png`: tree density and species. Species, tints and heights are set in `TREE_SPECIES` and `tree_weights()` in the config. Bare hills where the photo shows brown trees and scrub: `CANOPY = "dry"` |
 | `vineyards.py` | ~10 min | `vines_map.png`. Vine rows are detected in the photo. Set `VINEYARDS = dict(max_z=…)` only where there are vineyards along the roads |
 
 Run all three again after any change to the network or the window: they avoid the roads.

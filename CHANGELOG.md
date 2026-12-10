@@ -7,6 +7,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- `CANOPY = "dry"`: tree detection for summer Mediterranean orthophotos, where olives, cork oaks, pines and maquis
+  look dark olive-brown and the default test (green and dark) finds almost none of them. It looks for dark blobs of any
+  hue except blue and grey, at least ~3 m across. Off by default: maps without it build the same trees.
+
 ### Changed
 - The building style `"mediterranean"` is now `"tuscan"`, which is what it is (ochre render, green shutters). It
   looks the same. The old name and `"mediterraneo"` still work for one version, with a note in the log, and

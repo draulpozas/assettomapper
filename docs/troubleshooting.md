@@ -86,6 +86,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | The loading screen shows an old screenshot | CSP uses the player's own screenshots of that track when the track has no backgrounds | add `maps/<id>/covers/<layout>.jpg` and reinstall |
 | The road is too wide or too narrow on a stretch | the width measured on the orthophoto is wrong (shoulders, tracks or shadows) | `WIDTH_OVERRIDES` for that stretch, or `WIDTH_CLAMP = (0.75, 1.15)` for the whole map |
 | Lines on a road that has none (or the opposite) | `MARKINGS` default is edge + centre lines | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
+| Hills almost bare of trees, though the photo shows olive groves, cork oaks or scrub | a summer photo where the trees look brown, not green: the default tree test needs green | `CANOPY = "dry"` in the config, re-run `trees.py` and look at `out/trees_map.png` |
 | Trees on the road or in a lake | the road or water was added after `trees.py` ran | re-run `trees.py` (and `terrain_tex.py`) after network changes, then build |
 | Trees look too bright, the wrong colour, or semi-transparent in the distance | the species tint, or `TREE_ALPHA = "soft"` | adjust the tint in `TREE_SPECIES`; leave `TREE_ALPHA` unset |
 | A bridge or tunnel where there is none, or a missing one | OSM tags | `STRUCTURES` (`kind="none"`, force `kind=`, or add with `start=`/`end=`) |

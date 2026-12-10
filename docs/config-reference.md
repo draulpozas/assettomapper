@@ -140,6 +140,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `tree_weights(z, shade, smoothstep)` | *required* | function returning species → weight at altitude `z` (m) and `shade` (0 sunny side … 1 north-facing). It can take a `forest=` keyword argument |
 | `TREE_VARIATION` | `None` (template: `dict()`) | per-tree variation: `dict(tints=3, bright=0.12, hue=0.05, wh=0.15, mirror=True, top=True, paired=True, max_variants=4)` |
 | `TREE_SHADOW` | `None` (template: `dict(strength=0.35, size=0.8)`) | tree shadows baked into the terrain texture |
+| `CANOPY` | `"green"` | how `trees.py` finds tree canopy in the orthophoto. `"green"`: green and dark pixels. `"dry"`: also dark blobs of any hue except blue and grey, at least ~3 m across, for summer Mediterranean photos where olives, cork oaks, pines and maquis look dark olive-brown (green < red) and `"green"` finds almost nothing. `"dry"` never finds less than `"green"`; it takes ~1 s more per photo block. Check `out/trees_map.png` after `trees.py` |
 | `TREE_ALPHA` | `"sharp"` | `"soft"` = the old averaged alpha of the tree atlas |
 | `TREE_COLORS` | `None` | species → colour on `out/trees_map.png` |
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |

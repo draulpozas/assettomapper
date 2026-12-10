@@ -291,12 +291,60 @@ def load_dem():
 
 def canopy(bx, by, m=500):
     """Canopy probability per pixel (2 m) from the block's orthophoto."""
-    im = np.asarray(Image.open(PNOA / f"blk_{bx}_{by}.jpg").convert("RGB").resize((m, m), Image.BOX)).astype(np.float32) / 255
+    src = Image.open(PNOA / f"blk_{bx}_{by}.jpg").convert("RGB")
+    im = np.asarray(src.resize((m, m), Image.BOX)).astype(np.float32) / 255
     r, g, b = im[..., 0], im[..., 1], im[..., 2]
     v = im.max(-1); s = (v - im.min(-1)) / (v + 1e-6)
     veg = smoothstep((g - r + 0.005) / 0.035) * smoothstep((s - 0.08) / 0.1)
     dark = smoothstep((0.42 - v) / 0.15)
-    return np.clip(veg * dark * 1.6, 0, 1)
+    green = np.clip(veg * dark * 1.6, 0, 1)
+    if CANOPY != "dry":
+        return green
+    return np.maximum(green, canopy_dry(src, m))
+
+
+# canopy detector for dry summer photos (config CANOPY = "dry"): olives, cork oaks, pines and maquis that the photo
+# shows dark olive-brown (green < red), where the green test above finds almost nothing. A crown is a pixel that is
+# dark in absolute terms (dense canopy) or a dark blob against its ~12 m surroundings (single crowns: a grey closing,
+# so a bright road or track next to darker ground does not make that ground a crown); of any hue except blue
+# (water: by hue, or bluish and smooth) and neutral grey (asphalt, shadows on pavement); and at least ~3 m across
+# (thin cracks and shadow lines out). The default green test is kept on top (max), so "dry" never finds less.
+CANOPY = getattr(_M.C, "CANOPY", "green")
+if CANOPY not in ("green", "dry"):
+    raise SystemExit(f'CANOPY = {CANOPY!r}: use "green" (default) or "dry"')
+
+
+def _disk(r):
+    y, x = np.mgrid[-r:r + 1, -r:r + 1]
+    return x * x + y * y <= r * r
+
+
+def canopy_dry(src, m=500):
+    """Dry-photo canopy probability (m x m, block of 1 km) from the block's photo src (PIL), worked at <= 1 m/px."""
+    from scipy.ndimage import binary_opening, grey_closing, uniform_filter
+    n = min(src.size[0], 1000)
+    px = 1000.0 / n                                                    # m per pixel
+    im = np.asarray(src.resize((n, n), Image.BOX)).astype(np.float32) / 255
+    im = gaussian_filter(im, (0.8 / px, 0.8 / px, 0))                 # JPEG noise
+    r, g, b = im[..., 0], im[..., 1], im[..., 2]
+    L = im.mean(-1)
+    blue = (2 * b - r - g) / (L + 0.05)
+    w = max(3, int(round(5 / px)) | 1)
+    mu = uniform_filter(L, w)
+    smooth = smoothstep((0.022 - np.sqrt(np.maximum(uniform_filter(L * L, w) - mu * mu, 0))) / 0.012)
+    water = np.maximum(smoothstep((blue - 0.65) / 0.15), smoothstep((blue - 0.15) / 0.2) * smooth)
+    chroma = np.maximum(np.maximum(r - b, g - r), g - b) / (L + 0.05)
+    col = np.maximum(smoothstep((chroma - 0.05) / 0.10), smoothstep((0.13 - L) / 0.04))   # near black: hue unreliable
+    col = col * (1 - water) * smoothstep((0.5 - (r - g) / (L + 0.05)) / 0.15)            # not water, not red roofs
+    dense = smoothstep((0.31 - L) / 0.08)
+    clo = grey_closing(L, footprint=_disk(max(1, int(round(6 / px)))))
+    blob = smoothstep(((clo - L) / (clo + 1e-3) - 0.25) / 0.15) * smoothstep((0.40 - L) / 0.08)
+    cov = np.maximum(dense, blob) * col
+    if px <= 1.0:                                                      # size: patches at least ~3 m across
+        core = binary_opening(cov > 0.4, structure=_disk(1))
+        cov = cov * binary_dilation(core, structure=_disk(1))
+    out = Image.fromarray(cov.astype(np.float32)).resize((m, m), Image.BOX if n >= m else Image.BILINEAR)
+    return np.asarray(out, np.float32)
 
 
 def place(sample):
