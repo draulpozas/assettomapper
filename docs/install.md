@@ -24,6 +24,10 @@ py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+In Windows PowerShell 5.1, pip's notice `A new release of pip is available` can appear in red as a
+`NativeCommandError`, even though the installation worked. It is only a notice: if the lines above it end with
+`Successfully installed …`, go on.
+
 Always run the scripts with `.venv\Scripts\python.exe`, from the root of the repository. They find the maps and
 assets relative to that folder.
 
@@ -80,7 +84,8 @@ progress line per MB. It ends with `assets complete`.
 
 ## 5. Check the installation
 
-Build the test map (about 2 minutes; see [quickstart.md](quickstart.md)):
+Build the test map (about 2 minutes; see [quickstart.md](quickstart.md)). It installs the track into AC and
+replaces `content\tracks\testbed` without asking: if you already have a track with that folder name, move it first.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1

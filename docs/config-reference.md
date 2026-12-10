@@ -88,7 +88,7 @@ See [data-sources.md](data-sources.md).
 | `CATASTRO_AREAS` | `None` | `[(x0, y0, x1, y1)]` UTM boxes: cadastre only there, OSM elsewhere |
 | `CATASTRO_NEAR_ROADS` | `False` | with `CATASTRO_AREAS`, also the cells near the roads |
 | `BUILDINGS_MAX_DIST` | `200.0` | m from the roads within which cadastre buildings are downloaded and used; in corridor mode it also extends the houses beyond `detail` |
-| `SEA_DEPTH` | `dict(coast=1.0, slope=0.04, max=40.0)` | sea floor where the DEM has no data (TINITALY) |
+| `SEA_DEPTH` | `dict(coast=1.0, slope=0.04, max=40.0)` | generated sea floor (IGN and TINITALY): depth at the coast (m), descent per m from the coast, maximum depth |
 | `SEA_MARGIN` | `6000.0` | m of sea drawn beyond the window |
 | `SEA_PX` | `256` | px/km of orthophoto blocks that are all sea |
 
@@ -145,7 +145,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
 | `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` | `dict(max_z=m, south_of=[(x, y)…] or None)`: vine rows detected in the photo, below `max_z` and south of a ridge line |
-| `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"`, `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures |
+| `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish coast: white render, many flat roofs), `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures |
 | `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
 | `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
 | `GATE_NAME`, `GATE_NOTICE` | `""`, `("", "", "")` | text of the estate sign and its notice lines |

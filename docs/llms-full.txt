@@ -66,7 +66,7 @@ copy settings.example.json settings.json      # then edit ac_root (your AC folde
 powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 ```
 
-It generates the data, builds the track and installs it in AC. Then open Content Manager and drive
+It generates the data, builds the track and installs it in AC (replacing `content\tracks\testbed`, if there is one). Then open Content Manager and drive
 "Testbed". See [docs/quickstart.md](docs/quickstart.md).
 
 ## A map of a real place
@@ -176,7 +176,7 @@ Always run Python as `.venv\Scripts\python.exe`, from the repository root. Detai
 
 A full build of a real map takes 10–30 minutes and loads the whole PC.
 
-- **Test changes to `tools/` on `testbed`** (about 1 minute):
+- **Test changes to `tools/` on `testbed`** (about 2 minutes; it replaces `content\tracks\testbed` in AC):
   `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1 [step]`. For visual changes, compare
   `tools\kn5_preview.py --map testbed --tag before` with `--tag after` (needs Blender).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
@@ -282,6 +282,10 @@ py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+In Windows PowerShell 5.1, pip's notice `A new release of pip is available` can appear in red as a
+`NativeCommandError`, even though the installation worked. It is only a notice: if the lines above it end with
+`Successfully installed …`, go on.
+
 Always run the scripts with `.venv\Scripts\python.exe`, from the root of the repository. They find the maps and
 assets relative to that folder.
 
@@ -338,7 +342,8 @@ progress line per MB. It ends with `assets complete`.
 
 ## 5. Check the installation
 
-Build the test map (about 2 minutes; see [quickstart.md](quickstart.md)):
+Build the test map (about 2 minutes; see [quickstart.md](quickstart.md)). It installs the track into AC and
+replaces `content\tracks\testbed` without asking: if you already have a track with that folder name, move it first.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
@@ -396,6 +401,9 @@ From the root of the repository (after [install.md](install.md)):
 ```powershell
 powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 ```
+
+The last step installs the track into AC and replaces `content\tracks\testbed` without asking: if you already have a
+track with that folder name, move it first.
 
 The chain runs these steps, all with `--map testbed`:
 
@@ -542,7 +550,7 @@ these for your region and write it in the config. Each option is described in
 
 | Decide | Option | What it does | Default |
 |---|---|---|---|
-| Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"` or `"alpine"`: walls, roofs, colours. The template uses `"castilian"`: change it on the coast or in the mountains | template: castilian |
+| Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish Mediterranean and southern coast: white render, blue or green shutters) or `"alpine"`. The template uses `"castilian"`. No style fits every coast: change colours with `dict(base="whitewashed", walls=…)`, see [config-reference.md](config-reference.md) | template: castilian |
 | Species | `TREE_SPECIES`, `tree_weights()` | which trees grow at each altitude and slope aspect. Replace the inland species (holm oak, oak, poplar) with those of your region | template |
 | Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | autumn |
 | Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |
@@ -562,8 +570,9 @@ these for your region and write it in the config. Each option is described in
 | AI | `AI_LINE`, `LOOP` | an AI line to race against (needs a drivable loop; slower build) | off |
 | Traffic | `TRAFFIC` | CSP traffic on each layout | off |
 
-The sea and the vineyards need no choice: the sea is added when the elevation model has it, and the vineyards are
-detected in the photo only if you set `VINEYARDS`. Check `maps/_template/config.py` for the current defaults.
+The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
+`"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
+are detected in the photo only if you set `VINEYARDS`. Check `maps/_template/config.py` for the current defaults.
 
 ## 2. Download OSM and the elevation model
 
@@ -949,7 +958,7 @@ See [data-sources.md](data-sources.md).
 | `CATASTRO_AREAS` | `None` | `[(x0, y0, x1, y1)]` UTM boxes: cadastre only there, OSM elsewhere |
 | `CATASTRO_NEAR_ROADS` | `False` | with `CATASTRO_AREAS`, also the cells near the roads |
 | `BUILDINGS_MAX_DIST` | `200.0` | m from the roads within which cadastre buildings are downloaded and used; in corridor mode it also extends the houses beyond `detail` |
-| `SEA_DEPTH` | `dict(coast=1.0, slope=0.04, max=40.0)` | sea floor where the DEM has no data (TINITALY) |
+| `SEA_DEPTH` | `dict(coast=1.0, slope=0.04, max=40.0)` | generated sea floor (IGN and TINITALY): depth at the coast (m), descent per m from the coast, maximum depth |
 | `SEA_MARGIN` | `6000.0` | m of sea drawn beyond the window |
 | `SEA_PX` | `256` | px/km of orthophoto blocks that are all sea |
 
@@ -1006,7 +1015,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
 | `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` | `dict(max_z=m, south_of=[(x, y)…] or None)`: vine rows detected in the photo, below `max_z` and south of a ridge line |
-| `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"`, `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures |
+| `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish coast: white render, many flat roofs), `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures |
 | `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
 | `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
 | `GATE_NAME`, `GATE_NOTICE` | `""`, `("", "", "")` | text of the estate sign and its notice lines |
@@ -1225,6 +1234,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Message / symptom | Cause | What to do |
 |---|---|---|
 | `retry 1: HTTP Error 504` / `502` / `429` / timeout / `Expecting value: line 1 column 1 (char 0)` (empty answer), from `fetch_osm.py` | the public Overpass servers are busy | it retries and switches servers by itself; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
+| `retry: HTTP Error 502: Bad Gateway`, repeated, from `horizon.py`; it may end with `could not download https://www.ign.es/…` | the IGN orthophoto WMS fails for a while with the big pieces of the ring (the script already retries them in 4 parts) | run `horizon.py` again: the pieces already downloaded are kept, and the second run usually works. With `rebuild.ps1`, go on with `-From horizon` |
+| A coastal map has no sea, and trees grow on the water | the elevation model was downloaded with AssettoMapper 0.1.0 (IGN) | download it again and rebuild: [the sea](data-sources.md#the-sea) |
 | `boundaries.json NOT downloaded: …` (the script ends with an error) | the Overpass servers kept failing (502/504 can last minutes) for the boundaries, the last of the three downloads; or they answered with no boundary at all (without their area database) | `osm.json` and `buildings.json` are saved: run `fetch_osm.py` again until it ends without that message. If the window really has no boundary (open sea), write `{"elements": []}` into `data/osm/boundaries.json` yourself: there will be no region signs, and the sign style uses `SIGN_STYLE_DEFAULT` |
 | `sign style: no country boundary found, using SIGN_STYLE_DEFAULT "es"` | `SIGN_STYLE = "auto"` and `boundaries.json` has no region of a country with a sign style (Spain, Italy, Switzerland), or was downloaded before the window-centre query existed | outside those countries, set `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the closest style; for an old download, delete `data/osm/boundaries.json` and run `fetch_osm.py` again |
 | `fetch_osm.py` does nothing new after changing the window | a file that already exists is not downloaded again | delete `data/osm/*.json` and run it again |
@@ -1344,12 +1355,36 @@ possible.
 
 | Value | Source | Resolution | Notes |
 |---|---|---|---|
-| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; **only EPSG:25830** (zone 30), also for Catalonia, the Balearic Islands and Galicia. With 25829 or 25831 the service answers 404 (checked on 2026-12-09). See [the CRS in Spain](new-map.md#the-crs-in-spain) |
+| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; **only EPSG:25830** (zone 30), also for Catalonia, the Balearic Islands and Galicia. With 25829 or 25831 the service answers 404 (checked on 2026-12-09). See [the CRS in Spain](new-map.md#the-crs-in-spain). The sea comes as 0.0: see [the sea](#the-sea) |
 | `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy; served in EPSG:32632 and reprojected to the map's CRS; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
 | `"swiss+tinitaly"` | swissALTI3D (swisstopo, STAC) + TINITALY | 2 m / 10 m | blended over 200 m at the border; writes `data/dem/swiss_mask.npy` for `ORTHO` by zone |
 
 The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05_meta.json`. The horizon ring
 (`HORIZON`, `tools/horizon.py`) uses IGN MDT25 and only works with `DEM_SOURCE = "ign"`.
+
+### The sea
+
+With `"ign"` and `"tinitaly"`, `fetch_dem.py` turns the sea into a generated floor (`SEA_DEPTH`) and writes
+`data/dem/sea.npy`; the build adds the water surface, and no trees are planted on it.
+
+IGN MDT05 has no "no data" value: it gives exactly 0.0 at sea **and** outside Spain. They are told apart by the shore:
+at a coast the land next to the 0.0 pixels is a few metres high, at a land border it is as high as the terrain. So
+the sea is the 0.0 area that has a low shore (20 m or less) and reaches the edge of the downloaded grid; a 0 m patch
+inland stays land, and so does the land of Portugal or France where the border is high. Where a border runs through
+low ground (the lower Miño or Guadiana, Gibraltar), check the sea in `out/reference_map.png`.
+
+A coastal map made with AssettoMapper 0.1.0 and the IGN model has no sea. To add it, download the elevation model
+again (no need to delete anything) and rebuild from the textures:
+
+```powershell
+.venv\Scripts\python.exe tools\fetch_dem.py --map <id>
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 <id> -From terrain
+```
+
+That runs `terrain_tex.py`, `trees.py`, `vineyards.py` (with `VINEYARDS`) and the build.
 
 A 5 m bare-earth model gives good road cuts. With a coarser or surface model (Copernicus GLO-30, which includes trees
 and buildings), road profiles are noisier: you need a source of your own, see below.
@@ -1689,7 +1724,7 @@ map and need no config:
 - Lakes: the water sheet follows the OSM outline. The terrain is carved under it and the shore band is lifted
   slightly above the water, so there is no z-fighting. Lake terrain tiles are at most 5 m. No trees are placed in
   lakes (dark water looks like canopy to the tree detector).
-- Sea (DEMs with no-data at sea): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.
+- Sea (see [data-sources.md](data-sources.md#the-sea)): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.
 
 ## Logs and screenshots
 

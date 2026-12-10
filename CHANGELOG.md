@@ -7,6 +7,23 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-10
+
+### Fixed
+- The sea was never detected with the IGN elevation model (`DEM_SOURCE = "ign"`): coastal maps had no water, and
+  trees grew on the sea. `fetch_dem.py` now takes as sea the 0.0 area with a low shore that reaches the edge of the
+  grid (the IGN also gives 0.0 outside Spain, where it stays land) and gives it a generated floor (`SEA_DEPTH`).
+  **Coastal maps made with 0.1.0:** run `fetch_dem.py` again and rebuild with `tools\rebuild.ps1 <id> -From terrain`
+  ([the sea](docs/data-sources.md#the-sea)).
+- Docs: the time of the test map chain (about 2 minutes), and that installing it replaces
+  `content\tracks\testbed`; pip's red notice in Windows PowerShell 5.1; the repeated HTTP 502 of the IGN WMS in
+  `horizon.py`; `BUILDING_STYLE = "mediterranean"` is Tuscan, not the Spanish coast.
+
+### Changed
+- New building style `"whitewashed"` (white render, blue or green shutters, many flat roofs) for the Spanish coast.
+  The other styles do not change.
+- The release assets are still those of 0.1.0.
+
 ## [0.1.0] - 2026-12-08
 
 First public version.
@@ -46,5 +63,6 @@ First public version.
 - `assettomapper-sprites.zip`: tree sprites, required (installed by `tools/fetch_assets.py`).
 - `assettomapper-procedural.zip`: procedural tree models, optional (only to re-render sprites).
 
-[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/draulpozas/assettomapper/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/draulpozas/assettomapper/releases/tag/v0.1.0

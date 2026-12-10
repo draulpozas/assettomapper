@@ -137,7 +137,7 @@ map and need no config:
 - Lakes: the water sheet follows the OSM outline. The terrain is carved under it and the shore band is lifted
   slightly above the water, so there is no z-fighting. Lake terrain tiles are at most 5 m. No trees are placed in
   lakes (dark water looks like canopy to the tree detector).
-- Sea (DEMs with no-data at sea): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.
+- Sea (see [data-sources.md](data-sources.md#the-sea)): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.
 
 ## Logs and screenshots
 

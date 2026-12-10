@@ -57,7 +57,7 @@ copy settings.example.json settings.json      # then edit ac_root (your AC folde
 powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 ```
 
-It generates the data, builds the track and installs it in AC. Then open Content Manager and drive
+It generates the data, builds the track and installs it in AC (replacing `content\tracks\testbed`, if there is one). Then open Content Manager and drive
 "Testbed". See [docs/quickstart.md](docs/quickstart.md).
 
 ## A map of a real place

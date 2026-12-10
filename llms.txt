@@ -10,7 +10,7 @@ The whole documentation in one file: [docs/llms-full.txt](docs/llms-full.txt).
 
 - [README](README.md): what it is, requirements, install in short, first map
 - [Installation](docs/install.md): Python environment, settings.json, shared assets, updating
-- [Quickstart](docs/quickstart.md): build the invented test map testbed in one minute
+- [Quickstart](docs/quickstart.md): build the invented test map testbed in two minutes
 - [New map](docs/new-map.md): every step of a new map, area or single road (corridor mode), and what to check after each
 - [Config reference](docs/config-reference.md): every option of a map's config.py, with defaults and formats
 - [Pipeline](docs/pipeline.md): scripts in order, inputs, outputs, times, build log lines to read

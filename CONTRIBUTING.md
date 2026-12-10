@@ -29,7 +29,7 @@ By contributing, you agree that your contribution is licensed under the GPL-3.0-
    .venv\Scripts\python.exe tools\build_track.py --check --map testbed
    .venv\Scripts\python.exe tools\build_llms_txt.py --check
    ```
-2. **The test map** (about two minutes, installs into AC):
+2. **The test map** (about two minutes; installs into AC, replacing `content\tracks\testbed`):
    `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1`. Drive it, and read the validation lines
    of the log ([docs/pipeline.md](docs/pipeline.md#build-log-lines-to-read-every-time)).
 3. **Before and after.** For a change that should not alter the result (a refactor, a rename), compare the outputs

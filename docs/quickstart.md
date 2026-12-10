@@ -13,6 +13,9 @@ From the root of the repository (after [install.md](install.md)):
 powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 ```
 
+The last step installs the track into AC and replaces `content\tracks\testbed` without asking: if you already have a
+track with that folder name, move it first.
+
 The chain runs these steps, all with `--map testbed`:
 
 | Step | Script | What it does |

@@ -83,7 +83,7 @@ these for your region and write it in the config. Each option is described in
 
 | Decide | Option | What it does | Default |
 |---|---|---|---|
-| Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"` or `"alpine"`: walls, roofs, colours. The template uses `"castilian"`: change it on the coast or in the mountains | template: castilian |
+| Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"mediterranean"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish Mediterranean and southern coast: white render, blue or green shutters) or `"alpine"`. The template uses `"castilian"`. No style fits every coast: change colours with `dict(base="whitewashed", walls=…)`, see [config-reference.md](config-reference.md) | template: castilian |
 | Species | `TREE_SPECIES`, `tree_weights()` | which trees grow at each altitude and slope aspect. Replace the inland species (holm oak, oak, poplar) with those of your region | template |
 | Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | autumn |
 | Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |
@@ -103,8 +103,9 @@ these for your region and write it in the config. Each option is described in
 | AI | `AI_LINE`, `LOOP` | an AI line to race against (needs a drivable loop; slower build) | off |
 | Traffic | `TRAFFIC` | CSP traffic on each layout | off |
 
-The sea and the vineyards need no choice: the sea is added when the elevation model has it, and the vineyards are
-detected in the photo only if you set `VINEYARDS`. Check `maps/_template/config.py` for the current defaults.
+The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
+`"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
+are detected in the photo only if you set `VINEYARDS`. Check `maps/_template/config.py` for the current defaults.
 
 ## 2. Download OSM and the elevation model
 

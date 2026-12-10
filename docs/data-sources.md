@@ -43,12 +43,36 @@ possible.
 
 | Value | Source | Resolution | Notes |
 |---|---|---|---|
-| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; **only EPSG:25830** (zone 30), also for Catalonia, the Balearic Islands and Galicia. With 25829 or 25831 the service answers 404 (checked on 2026-12-09). See [the CRS in Spain](new-map.md#the-crs-in-spain) |
+| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; **only EPSG:25830** (zone 30), also for Catalonia, the Balearic Islands and Galicia. With 25829 or 25831 the service answers 404 (checked on 2026-12-09). See [the CRS in Spain](new-map.md#the-crs-in-spain). The sea comes as 0.0: see [the sea](#the-sea) |
 | `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy; served in EPSG:32632 and reprojected to the map's CRS; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
 | `"swiss+tinitaly"` | swissALTI3D (swisstopo, STAC) + TINITALY | 2 m / 10 m | blended over 200 m at the border; writes `data/dem/swiss_mask.npy` for `ORTHO` by zone |
 
 The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05_meta.json`. The horizon ring
 (`HORIZON`, `tools/horizon.py`) uses IGN MDT25 and only works with `DEM_SOURCE = "ign"`.
+
+### The sea
+
+With `"ign"` and `"tinitaly"`, `fetch_dem.py` turns the sea into a generated floor (`SEA_DEPTH`) and writes
+`data/dem/sea.npy`; the build adds the water surface, and no trees are planted on it.
+
+IGN MDT05 has no "no data" value: it gives exactly 0.0 at sea **and** outside Spain. They are told apart by the shore:
+at a coast the land next to the 0.0 pixels is a few metres high, at a land border it is as high as the terrain. So
+the sea is the 0.0 area that has a low shore (20 m or less) and reaches the edge of the downloaded grid; a 0 m patch
+inland stays land, and so does the land of Portugal or France where the border is high. Where a border runs through
+low ground (the lower Miño or Guadiana, Gibraltar), check the sea in `out/reference_map.png`.
+
+A coastal map made with AssettoMapper 0.1.0 and the IGN model has no sea. To add it, download the elevation model
+again (no need to delete anything) and rebuild from the textures:
+
+```powershell
+.venv\Scripts\python.exe tools\fetch_dem.py --map <id>
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 <id> -From terrain
+```
+
+That runs `terrain_tex.py`, `trees.py`, `vineyards.py` (with `VINEYARDS`) and the build.
 
 A 5 m bare-earth model gives good road cuts. With a coarser or surface model (Copernicus GLO-30, which includes trees
 and buildings), road profiles are noisier: you need a source of your own, see below.

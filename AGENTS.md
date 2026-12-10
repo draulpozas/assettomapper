@@ -58,7 +58,7 @@ Always run Python as `.venv\Scripts\python.exe`, from the repository root. Detai
 
 A full build of a real map takes 10–30 minutes and loads the whole PC.
 
-- **Test changes to `tools/` on `testbed`** (about 1 minute):
+- **Test changes to `tools/` on `testbed`** (about 2 minutes; it replaces `content\tracks\testbed` in AC):
   `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1 [step]`. For visual changes, compare
   `tools\kn5_preview.py --map testbed --tag before` with `--tag after` (needs Blender).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
