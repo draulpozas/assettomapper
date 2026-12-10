@@ -38,10 +38,21 @@ INSTALLED = ("installed in AC", "instalado en AC")
 
 
 def git(*args, cwd=HERE, check=True) -> str:
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+    try:
+        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+    except FileNotFoundError:                    # git is not installed
+        if check:
+            raise
+        return ""
     if check and r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()}")
     return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def versioned() -> bool:
+    """False for a zip download (or no git, or no master branch): there are no mapper versions to record."""
+    return bool(git("rev-parse", "--verify", "--quiet", "master", check=False)) and not git("rev-parse", "--show-prefix",
+                                                                                          check=False)
 
 
 def main_root(cwd=HERE) -> Path | None:
@@ -218,6 +229,9 @@ def estimate(mapid: str, cps, ac_dir: Path | None, tid: str | None):
 
 
 def write():
+    if not versioned():
+        print("registry (BUILDS.txt) not written: the mapper is not a git repository with a master branch")
+        return
     root = WORKSPACE if WORKSPACE != HERE else (main_root() or HERE)
     if MAPS_REPO is not None:
         root = MAPS_REPO

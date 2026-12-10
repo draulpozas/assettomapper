@@ -20,6 +20,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   `horizon.py`; `BUILDING_STYLE = "mediterranean"` is Tuscan, not the Spanish coast.
 - `rebuild.ps1` skipped `vineyards.py` (with `VINEYARDS`) when started with `-From osm`, `dem`, `horizon`, `ortho`,
   `buildings` or `vines`, so a new map built with `-From osm` had no vineyards.
+- `rebuild.ps1` stopped with an error with the repository downloaded as a zip, or with maps in a folder without git.
+  Git is now optional: without it, the log says what is left out (versions, `BUILDS.txt`, `mapper.lock`).
 
 ### Changed
 - New building style `"whitewashed"` (white render, blue or green shutters, many flat roofs) for the Spanish coast.

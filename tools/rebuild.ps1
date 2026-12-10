@@ -28,6 +28,9 @@
 # At the end (successful or not) it rewrites BUILDS.txt: which mapper version (and maps commit, when the maps are
 # in a repository of their own) the last build of each map used.
 #
+# Git is optional. With the mapper from a zip download, or maps in a folder without git, the build is the same: what
+# needs git (versions in the log, BUILDS.txt, mapper.lock, the check of other branches) is left out, and the log says so.
+#
 # Runs at BelowNormal priority, stops at the first failure and leaves the log in maps/<map>/rebuild_<date>.log.
 # After a failure, go on from that step with -From <step>.
 param(
@@ -52,10 +55,21 @@ if (-not (Test-Path $py)) {                 # worktree without its own .venv: th
     }
 }
 $env:PYTHONIOENCODING = "utf-8"
+# output of git in $dir, or $null if git is missing or fails there; its errors never stop the script
+$hasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
+function Get-Git([string]$dir, [string[]]$gitArgs) {
+    if (-not $hasGit) { return $null }
+    $ErrorActionPreference = "Continue"
+    $out = & git -C $dir @gitArgs 2>$null
+    if ($LASTEXITCODE -eq 0) { $out }
+}
+# the mapper's folder must be the top of its repository: a zip unpacked inside someone else's repository is not one
+$mapperGit = [bool](Get-Git $root @("rev-parse", "--verify", "--quiet", "HEAD")) -and -not (Get-Git $root @("rev-parse", "--show-prefix"))
 function Update-Registry { & $py (Join-Path $root "tools\build_registry.py") 2>&1 | ForEach-Object { Write-Host "$_" } }
 if ($Registry) { Update-Registry; exit 0 }
 if (-not (Test-Path $py)) { Write-Host "Python environment not found ($py)" -ForegroundColor Red; exit 1 }
 if ($Lock) {
+    if (-not $mapperGit) { Write-Host "mapper.lock needs the mapper to be a git repository (git clone, not a zip download)" -ForegroundColor Red; exit 1 }
     $ws = @(& $py (Join-Path $root "tools\workspace.py"))[0].Trim()
     if ($ws -eq $root) { Write-Host "No workspace apart from the mapper: mapper.lock is not needed" -ForegroundColor Yellow; exit 1 }
     $c = (git rev-parse HEAD).Trim()
@@ -77,10 +91,9 @@ if (-not (Test-Path (Join-Path $mapDir "data"))) {
 
 # git repository that holds the map (the mapper's, or the maps' own one) and the map's path inside it
 $mapsTop = $null; $mapRel = "maps/$Map"
-$t = git -C $mapDir rev-parse --show-toplevel 2>$null
-if ($LASTEXITCODE -eq 0 -and $t) {
-    $mapsTop = (Resolve-Path $t.Trim()).Path
-    $mapRel = (git -C $mapDir rev-parse --show-prefix).Trim().TrimEnd("/")
+if (Get-Git $mapDir @("rev-parse", "--verify", "--quiet", "HEAD")) {      # in a repository with at least one commit
+    $mapsTop = (Resolve-Path (Get-Git $mapDir @("rev-parse", "--show-toplevel")).Trim()).Path
+    $mapRel = ([string](Get-Git $mapDir @("rev-parse", "--show-prefix"))).Trim().TrimEnd("/")
 }
 $sameRepo = $mapsTop -and ($mapsTop -eq $root)
 
@@ -98,8 +111,13 @@ if ($mapsTop) {
         $pending += "  $b : $n commit(s); changes $files"
     }
 }
-$branch = (git rev-parse --abbrev-ref HEAD).Trim()
-Write-Host "Mapper: $root  (branch $branch, $((git log -1 --format='%h %cs') ), version $((git describe --tags --always).Trim()))"
+if ($mapperGit) {
+    $branch = (git rev-parse --abbrev-ref HEAD).Trim()
+    Write-Host "Mapper: $root  (branch $branch, $((git log -1 --format='%h %cs') ), version $((git describe --tags --always).Trim()))"
+} else {
+    $branch = "-"
+    Write-Host "Mapper: $root"
+}
 if (-not $sameRepo) {
     $mapsInfo = if ($mapsTop) { "branch $mbranch, $((git -C $mapsTop log -1 --format='%h %cs'))" } else { "not in git" }
     Write-Host "Maps:   $workspace  ($mapsInfo)"
@@ -107,7 +125,10 @@ if (-not $sameRepo) {
 # mapper.lock: the mapper commit the maps expect; another one only gives a warning
 $lockNote = ""
 $lockFile = Join-Path $workspace "mapper.lock"
-if (-not $sameRepo -and (Test-Path $lockFile)) {
+if (-not $sameRepo -and (Test-Path $lockFile) -and -not $mapperGit) {
+    $lockNote = "WARNING: mapper.lock cannot be checked: the mapper is not a git repository"
+    Write-Host $lockNote -ForegroundColor Yellow
+} elseif (-not $sameRepo -and (Test-Path $lockFile)) {
     $want = (Get-Content $lockFile | Where-Object { $_ -match "^\s*[0-9a-f]{7,40}\s*$" } | Select-Object -First 1)
     $head = (git rev-parse HEAD).Trim()
     if (-not $want) {
@@ -127,6 +148,12 @@ if (-not $sameRepo -and (Test-Path $lockFile)) {
     }
     if ($lockNote) { Write-Host $lockNote -ForegroundColor Yellow } else { Write-Host "mapper.lock: the mapper is at the expected commit" }
 }
+# what is left out without git (on screen, and in the log after its header)
+$gitNotes = @()
+$why = if ($hasGit) { "is not in a git repository" } else { "cannot be read: git is not installed" }
+if (-not $mapperGit) { $gitNotes += "note: the mapper $why; no mapper version in this log and no BUILDS.txt" }
+if (-not $mapsTop) { $gitNotes += "note: the map folder $why; no maps commit and no check of other branches" }
+$gitNotes | ForEach-Object { Write-Host $_ -ForegroundColor Yellow }
 if ($pending.Count -gt 0) {
     Write-Host "There are branches with changes to this map that this copy does not have:" -ForegroundColor Yellow
     $pending | ForEach-Object { Write-Host $_ -ForegroundColor Yellow }
@@ -186,9 +213,12 @@ function Out-Log($text, $color = "") {
     if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text }
     $w.WriteLine($text)
 }
-$commit = (git rev-parse HEAD).Trim()
-$watch = @("tools"); if ($sameRepo) { $watch += $mapRel }
-$dirty = if (git status --porcelain -- @watch) { " +uncommitted changes" } else { "" }
+$commitPart = ""
+if ($mapperGit) {
+    $watch = @("tools"); if ($sameRepo) { $watch += $mapRel }
+    $dirty = if (git status --porcelain -- @watch) { " +uncommitted changes" } else { "" }
+    $commitPart = ", commit $((git rev-parse HEAD).Trim())$dirty"
+}
 # maps in a repository of their own (or in no repository): their commit goes after the mapper's
 $mapsPart = ""
 if (-not $sameRepo) {
@@ -201,7 +231,8 @@ if (-not $sameRepo) {
     }
 }
 # tools/build_registry.py reads this header and the "=== end:" / "FAILED in" lines: keep their format in step with it
-Out-Log "=== $Map from $From, $(Get-Date -Format 'yyyy-MM-dd HH:mm')  ($root, branch $branch, commit $commit$dirty$mapsPart)"
+Out-Log "=== $Map from $From, $(Get-Date -Format 'yyyy-MM-dd HH:mm')  ($root, branch $branch$commitPart$mapsPart)"
+$gitNotes | ForEach-Object { $w.WriteLine($_) }
 if ($lockNote) { $w.WriteLine($lockNote) }
 $t0 = Get-Date
 $ErrorActionPreference = "Continue"     # python writes warnings to stderr: they must not stop the chain

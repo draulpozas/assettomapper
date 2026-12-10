@@ -31,8 +31,10 @@ In Windows PowerShell 5.1, pip's notice `A new release of pip is available` can 
 Always run the scripts with `.venv\Scripts\python.exe`, from the root of the repository. They find the maps and
 assets relative to that folder.
 
-If you download the repository as a zip instead of cloning it, everything works except the build registry of
-`tools\rebuild.ps1` (`BUILDS.txt`), which reads the git history. The rebuild itself still runs.
+Git is optional. If you download the repository as a zip instead of cloning it (or keep your maps in a folder
+without git), the scripts and `tools\rebuild.ps1` work the same, without what reads the git history: the mapper
+version in the build log, the build registry (`BUILDS.txt`), `mapper.lock` and the warning about other branches. The
+log says what was left out.
 
 ## 3. Settings of this PC
 
