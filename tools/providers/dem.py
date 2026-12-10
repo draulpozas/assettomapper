@@ -1,7 +1,9 @@
 """Elevation (DEM) sources. Each one returns the grid of the box (x0, y0, x1, y1) in the map CRS at RES m.
 
 DEM_SOURCE in config.py picks the entry of SOURCES (default "ign"):
-  "ign"             IGN MDT05 (WCS ElevacionEPSG_5, bare ground, 5 m; EPSG 25829/25830/25831).
+  "ign"             IGN MDT05 (WCS ElevacionEPSG_5, bare ground, 5 m; EPSG 25830). The WCS gives 0.0 both at sea
+                    and outside Spain: ign_sea() tells them apart by the height of the shore, and the sea gets the
+                    same generated floor as below.
   "tinitaly"        TINITALY 1.1 by INGV (Italy, 10 m, WCS in EPSG:32632, CC BY 4.0), resampled to 5 m with a cubic
                     spline. The sea has no data: those pixels become sea floor (SEA_DEPTH in the config: depth at
                     the coast, slope and maximum) instead of being filled with the neighbour.
@@ -198,8 +200,42 @@ def sea_floor(out):
     return sea
 
 
+# a shore pixel (land touching 0.0) higher than SHORE_MAX m, with no lower one within SHORE_REACH m, is not a coast
+SHORE_MAX, SHORE_REACH = 20.0, 100.0
+
+
+def ign_sea(h):
+    """Sea mask of an IGN grid. The WCS gives exactly 0.0 at sea, but also outside Spain (no nodata value). At a
+    coast the land next to those pixels is low (about 1 m; only single pixels on cliffs are higher); at a land border
+    it is as high as the terrain. A 0.0 pixel is sea if its nearest shore is a coast and its area reaches the edge of
+    the grid (a 0 m patch inland stays land)."""
+    from scipy.ndimage import binary_dilation, distance_transform_edt, label
+    zero = h == 0.0
+    if not zero.any():
+        return zero
+    shore = ~zero & binary_dilation(zero)
+    if shore.any():
+        border = shore
+        low = shore & (h <= SHORE_MAX)
+        if low.any():
+            border = shore & (distance_transform_edt(~low) * RES > SHORE_REACH)
+        if border.any():                                # drop the 0.0 pixels whose nearest shore is a land border
+            idx = distance_transform_edt(~shore, return_distances=False, return_indices=True)
+            zero &= ~border[tuple(idx)]
+    lab, _ = label(zero)
+    edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    return np.isin(lab, edge[edge > 0])
+
+
 def src_ign(x0, y0, x1, y1):
-    return ign(x0, y0, x1, y1), None, f"IGN MDT05 (WCS {COVERAGE}), bare ground"
+    out = ign(x0, y0, x1, y1)
+    source = f"IGN MDT05 (WCS {COVERAGE}), bare ground"
+    sea = ign_sea(out)
+    if not sea.any():
+        return out, None, source
+    out[sea] = np.nan
+    sea_floor(out)
+    return out, sea, source + "; sea = generated floor"
 
 
 def src_tinitaly(x0, y0, x1, y1):
