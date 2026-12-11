@@ -168,6 +168,8 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False):
             if not fwd_only:
                 adj[ks[i + 1]].append((ks[i], w, e["id"], i + 1, i))
     keys = list(adj); P = np.array(keys)
+    if not keys:
+        raise SystemExit(f"{name or 'ROUTE'}: no drivable roads in {OSM.name}: run fetch_osm.py first, or the window has none")
     pref_keys = np.array([k for k in keys if any(geo[wid][1].get("ref") in prefer for _, _, wid, _, _ in adj[k])])
 
     def snap(u):
@@ -574,6 +576,8 @@ def cluster_nodes(edges):
         for side in (0, 1):
             if e["ends"][side] != "mapend":
                 ends.append((ei, side, e["pts"][0 if side == 0 else -1]))
+    if not ends:                                   # every road crosses the window from edge to edge
+        return [], edges
     pts = np.array([p for *_, p in ends])
     label = -np.ones(len(ends), int)
     nid = 0
@@ -1056,6 +1060,13 @@ def main():
     edges = clip_edges(build_graph(ways))
     if SEGMENT:
         edges = apply_segments(edges)
+    if not edges:
+        raise SystemExit("no roads left in the window: " + (
+            "none are selected. Set ROUTE, INCLUDE, WAY_INCLUDE, LINKS or SYNTH_ROADS in config.py "
+            "(choose them with candidates_map.py; the GUI's road selection comes later)"
+            if not (ROUTE or INCLUDE or WAY_INCLUDE or LINKS) else
+            "the selected roads are not in osm.json, or are outside the window or were cut away "
+            "(check the refs of INCLUDE, SEGMENT, CUT, X_CUT; run fetch_osm.py if osm.json is missing roads)"))
     nodes, edges = cluster_nodes(edges)
     edges = prune_stubs(edges)
     edges = transitions(nodes, edges)

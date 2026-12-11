@@ -12,6 +12,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   a corridor map), create a map, edit the options of its `config.py` in a form and save them (only the changed plain
   values are rewritten, comments and code stay as they are), and run the downloads, `network.py`,
   `build_track.py --check` and `rebuild.ps1` with the log on screen. See [docs/gui.md](docs/gui.md).
+- GUI corridor maps are created with `ROUTE = dict(points=[(x, y), …])` (the A→B points in UTM), so `network.py` finds the
+  road. `network.py` stops with a clear message when the config selects no roads (instead of a traceback in
+  `cluster_nodes`), and the GUI warns in the log before running a step on such a config.
 - `fetch_osm.py`: each Overpass retry says the server, the reason (HTTP code, empty answer, or the start of a non-JSON
   reply such as «banned») and the wait; a server that answers banned / 403 is not used again in that download; when the
   retries run out the message says nothing was lost and to run it again later.

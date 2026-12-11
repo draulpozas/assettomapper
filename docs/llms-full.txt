@@ -893,7 +893,10 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
 1. On the map, press **Rectangle** and drag, or press **A → B** and click the points of a road (at least two).
    - Rectangle: the window snaps to whole km in the UTM zone of the place (EPSG:25830 for all of Spain, as
      `new_map.py` does). The orange polygon is the real window; the text above the map gives its size.
-   - A → B: corridor map (`CORRIDOR`); the window is the box around the points plus the margin.
+   - A → B: corridor map (`CORRIDOR`); the window is the box around the points plus the margin, and the points are
+     written as `ROUTE = dict(points=[(x, y), …])` (UTM, to the metre). `network.py` follows OSM roads through them,
+     so click on the road; a point is snapped to the nearest road node. Add more points where the road makes a big
+     bend or where there are two possible ways.
 2. Type an id (lower case, digits, `_`) and a name, and press **Create map**. It runs `new_map.py` and, for a
    rectangle, writes the exact window you drew.
 

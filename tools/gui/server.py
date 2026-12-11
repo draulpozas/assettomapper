@@ -197,6 +197,11 @@ def new_map(body: dict) -> dict:
         raise ConfigError((r.stdout + r.stderr).strip() or "new_map.py failed")
     if win["mode"] == "area":      # new_map.py centres the window; use exactly the drawn one
         save_map(mid, {"WINDOW": dict(x0=win["x0"], y0=win["y0"], w=win["w"], h=win["h"]), "CRS": win["crs"]})
+    else:                          # corridor map: the A→B points are the ROUTE (new_map.py only used them for the window)
+        from pyproj import Transformer
+        tr = Transformer.from_crs("EPSG:4326", win["crs"], always_xy=True)
+        xy = [tr.transform(lon, lat) for lat, lon in body["points"]]
+        configio.save(need_map(mid) / "config.py", {"ROUTE": dict(points=[(round(x), round(y)) for x, y in xy])})
     return dict(id=mid, log=r.stdout.strip())
 
 
@@ -221,6 +226,11 @@ class Job:
 
 JOBS: dict[str, Job] = {}
 JOBS_LOCK = threading.Lock()
+
+
+def has_roads(mid: str) -> bool:
+    ns = configio.load(need_map(mid) / "config.py")[1]
+    return any(ns.get(k) for k in ("ROUTE", "INCLUDE", "WAY_INCLUDE", "LINKS", "SYNTH_ROADS"))
 
 
 def start_job(mid: str, body: dict) -> dict:
@@ -250,6 +260,9 @@ def start_job(mid: str, body: dict) -> dict:
         jid = secrets.token_hex(4)
         title = f"{action} {mid}"
         JOBS[jid] = Job(jid, title, cmd, ROOT)
+        if action in ("network", "check", "dryrun", "generate") and not has_roads(mid):
+            JOBS[jid].lines.append("WARNING: this config selects no roads (ROUTE, INCLUDE, WAY_INCLUDE, LINKS and SYNTH_ROADS are "
+                                   "all empty): network.py will stop. Add them in the form (INCLUDE / ROUTE).")
         JOBS[jid].lines.append("> " + " ".join(os.path.basename(c) if i == 0 else c for i, c in enumerate(cmd)))
     return dict(job=jid)
 
