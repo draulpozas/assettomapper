@@ -12,6 +12,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   a corridor map), create a map, edit the options of its `config.py` in a form and save them (only the changed plain
   values are rewritten, comments and code stay as they are), and run the downloads, `network.py`,
   `build_track.py --check` and `rebuild.ps1` with the log on screen. See [docs/gui.md](docs/gui.md).
+- `fetch_osm.py`: each Overpass retry says the server, the reason (HTTP code, empty answer, or the start of a non-JSON
+  reply such as «banned») and the wait; a server that answers banned / 403 is not used again in that download; when the
+  retries run out the message says nothing was lost and to run it again later.
 
 ## [0.1.2] - 2026-12-10
 
