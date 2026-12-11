@@ -7,6 +7,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- Local web GUI (`tools\gui.ps1`, code in `tools/gui/`): draw the window as a rectangle in whole km (or an A→B stretch for
+  a corridor map), create a map, edit the options of its `config.py` in a form and save them (only the changed plain
+  values are rewritten, comments and code stay as they are), and run the downloads, `network.py`,
+  `build_track.py --check` and `rebuild.ps1` with the log on screen. See [docs/gui.md](docs/gui.md).
+
 ## [0.1.2] - 2026-12-10
 
 ### Added

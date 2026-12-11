@@ -1,0 +1,266 @@
+"""Options of config.py shown in the form: group, type, default and help (after docs/config-reference.md).
+
+Kinds:
+  bool, int, num, str          plain values
+  choice                       one of `choices` (None = the empty entry)
+  strlist                      list of text
+  literal                      any plain Python value, edited as text (tuples, nested dicts…)
+  dict                         dict(...) with known `fields`; `nullable`: None turns the layer off;
+                               `auto`: the string "auto" is also a valid value (VINEYARDS)
+Options that are not here are listed under "Other" as literals. Code (tree_weights) is never shown as editable.
+"""
+from __future__ import annotations
+
+from configio import ConfigError, fmt, safe_eval
+
+GROUPS = ["Identity and credits", "Window", "Road network", "Corridor mode and background", "Data sources",
+          "Carriageway: widths and markings", "Structures, slopes and water", "Signs", "Vegetation and look",
+          "Game: starts, AI, traffic", "Tools", "Other"]
+
+
+def O(name, group, kind, default=None, help="", **kw):
+    return dict(name=name, group=group, kind=kind, default=default, help=help, **kw)
+
+
+def F(key, type_, default=None, choices=None):
+    return dict(key=key, type=type_, default=default, choices=choices)
+
+
+_G = GROUPS
+SCHEMA = [
+    # identity
+    O("TRACK_ID", _G[0], "str", "", "Folder of the track in AC's content/tracks. Fixed when the map is created", locked=True),
+    O("TRACK_NAME", _G[0], "str", "", "Name in Content Manager"),
+    O("TRACK_NAME_SHORT", _G[0], "str", "", "Short name (CM, HUD)"),
+    O("COUNTRY", _G[0], "str", "", "ui_track.json country"),
+    O("CITY", _G[0], "str", "", "ui_track.json city: the real town or area"),
+    O("TAGS", _G[0], "strlist", [], "CM tags, comma separated"),
+    O("DATA_CREDITS", _G[0], "literal", None, "None = built from the sources. A text replaces it whole (keep the OpenStreetMap credit)"),
+    O("UI_LANG", _G[0], "choice", "en", "Language of the sentences the build adds to the description", choices=["en", "es"]),
+    O("LOOP_DESC", _G[0], "str", "", "Description of the AI loop"),
+    O("EXTRA_DESC", _G[0], "str", "", "Description of the other roads"),
+    # window
+    O("CRS", _G[1], "str", "", "Projected CRS of the map (UTM). Set by the map", locked=True),
+    O("WINDOW", _G[1], "dict", {}, "SW corner and size in m, whole km. Set by the map: draw a new rectangle",
+      fields=[F("x0", "num"), F("y0", "num"), F("w", "num"), F("h", "num")], locked=True),
+    # road network
+    O("INCLUDE", _G[2], "literal", {}, "OSM ref -> stroke name"),
+    O("WAY_INCLUDE", _G[2], "literal", {}, "name -> list of OSM way ids (roads without a ref, village streets)"),
+    O("WAY_EXCLUDE", _G[2], "literal", (), "way ids left out"),
+    O("X_CUT", _G[2], "literal", {}, "ref -> maximum local x"),
+    O("CUT", _G[2], "literal", {}, "ref -> dict(x0=, x1=, y0=, y1=) in local m"),
+    O("SEGMENT", _G[2], "literal", {}, "stroke -> [(x, y) start, waypoints…, (x, y) end]"),
+    O("ROUTE", _G[2], "literal", None, "dict(points=[(x, y)…], prefer=[refs], pad_end=True, …): path through OSM"),
+    O("LINKS", _G[2], "literal", {}, "name -> points: links without a code"),
+    O("TRANSITION_AUTO", _G[2], "bool", False, "Stub or merged curve where the route passes from road A to road B"),
+    O("TRANSITIONS", _G[2], "literal", [], "[dict(at=(x, y), mode='stub'|'merge'|'none')]"),
+    O("TRANSITION_STUB", _G[2], "num", 40.0, "m of the stub"),
+    O("KEEP_ROUNDABOUTS", _G[2], "bool", False, "Keep large OSM roundabouts as whole rings"),
+    O("ROUNDABOUT_MIN_R", _G[2], "num", 18.0, "m: rings at least this big get an island, shrubs and signs"),
+    O("ROUNDABOUT_MARKS", _G[2], "bool", True, "Island, signs and markings of big roundabouts"),
+    O("TRIANGLE_MAX", _G[2], "num", 0.0, "m: OSM triangle junctions up to this size become one node"),
+    O("PRUNE_WAY_SPURS", _G[2], "bool", False, "Drop dead-end branches of the WAY_INCLUDE roads"),
+    O("PRUNE_CUT_STUBS", _G[2], "bool", False, "Drop the leftovers after a CUT trim"),
+    O("MIN_RADIUS", _G[2], "num", 0.0, "m: smooth elbows tighter than this; 0 = no"),
+    O("TURN_PAD", _G[2], "num", 6.0, "m the turning pad at a road end sticks out"),
+    O("GRADE_SEP_REMOVE", _G[2], "literal", [], "[(x, y)]: cancel an automatic grade separation"),
+    # corridor and background
+    O("CORRIDOR", _G[3], "dict", None, "Single-road map: full detail near the roads, cheap background beyond. Off = area map",
+      nullable=True, fields=[F("detail", "num", 500.0), F("mid", "num", 1500.0), F("far_px", "int", 256), F("wall", "lit", None)]),
+    O("HORIZON", _G[3], "dict", None, "Ring of low-resolution relief and photo around the terrain (run tools/horizon.py)",
+      nullable=True, fields=[F("km", "num", 15.0), F("res", "num", 50.0), F("px", "int", 128)]),
+    O("TREES_FAR", _G[3], "dict", None, "Sparse trees on far canopy",
+      nullable=True, fields=[F("dist", "num", 2000.0), F("dens", "num", 0.001)]),
+    # data sources
+    O("DEM_SOURCE", _G[4], "choice", "ign", "Elevation source", choices=["ign", "tinitaly", "swiss+tinitaly"]),
+    O("ORTHO", _G[4], "literal", None, "None = IGN PNOA; dict(url=, layer=, version=, credit=) for any WMS"),
+    O("DESHADOW", _G[4], "bool", False, "Remove the relief shading baked into the orthophoto"),
+    O("OVERPASS_URLS", _G[4], "literal", None, "Overpass servers to use"),
+    O("BUILDINGS_SOURCE", _G[4], "choice", "osm", "Building footprints", choices=["osm", "catastro"]),
+    O("CATASTRO_SOURCE", _G[4], "literal", "dgc", "'dgc', 'araba', 'navarra', dict(...) or a list"),
+    O("CATASTRO_AREAS", _G[4], "literal", None, "[(x0, y0, x1, y1)] UTM boxes: cadastre only there"),
+    O("CATASTRO_NEAR_ROADS", _G[4], "bool", False, "With CATASTRO_AREAS, also the cells near the roads"),
+    O("BUILDINGS_MAX_DIST", _G[4], "num", 200.0, "m from the roads within which cadastre buildings are used"),
+    O("SEA_DEPTH", _G[4], "dict", {}, "Generated sea floor", fields=[F("coast", "num", 1.0), F("slope", "num", 0.04), F("max", "num", 40.0)]),
+    O("SEA_MARGIN", _G[4], "num", 6000.0, "m of sea drawn beyond the window"),
+    O("SEA_PX", _G[4], "int", 256, "px/km of photo blocks that are all sea"),
+    # carriageway
+    O("ROAD_WIDTHS", _G[5], "bool", True, "Use widths.json measured on the orthophoto"),
+    O("WIDTH_OVERRIDES", _G[5], "literal", [], "[dict(road=, frm=(x, y), to=(x, y), width=m or None)]"),
+    O("WIDTH_CLAMP", _G[5], "literal", None, "(min, max) factor of the class width, e.g. (0.75, 1.15)"),
+    O("MARKINGS", _G[5], "literal", {}, "road -> (edge lines, centre line); roads not listed: (True, True)"),
+    O("EDGE_RANGES", _G[5], "literal", {}, "ref -> [(s_from, s_to)]: edge lines only there"),
+    O("CENTER_RANGES", _G[5], "literal", {}, "ref -> [((x, y), (x, y))]: centre line only there"),
+    # structures
+    O("STRUCTURES", _G[6], "literal", [], "Bridges and tunnels come from OSM; entries add, remove or force one. None = no structures"),
+    O("BRIDGE_STYLE", _G[6], "choice", "concrete", "Bridge style", choices=["concrete", "stone"]),
+    O("SLOPES", _G[6], "dict", {}, "Cut and fill faces. Off = none", nullable=True,
+      fields=[F("slope", "num", 1.1), F("rock", "num", 1.6), F("reach", "num", 40.0), F("moved", "num", 1.0),
+              F("earth", "str", "Ground109"), F("rock_tex", "str", "Rock058")]),
+    O("WALLS", _G[6], "dict", {}, "Retaining walls where the DEM is near-vertical. Off = none", nullable=True,
+      fields=[F("auto", "bool", True), F("rise", "num", 3.0), F("min_len", "num", 20.0),
+              F("style", "choice", "stone", ["stone", "concrete"])]),
+    O("WATER", _G[6], "dict", {}, "Lakes, rivers, streams, dams from OSM. Off = none", nullable=True,
+      fields=[F("lakes", "bool", True), F("rivers", "bool", True), F("stream_reach", "num", 400.0), F("min_lake", "num", 1500.0)]),
+    O("VIEWPOINTS", _G[6], "dict", {}, "Drivable lay-bys on OSM car parks. Off = none", nullable=True,
+      fields=[F("max_dist", "num", 25.0), F("min_area", "num", 30.0), F("max_area", "num", 2500.0), F("max_area_open", "num", 5000.0)]),
+    # signs
+    O("SIGN_STYLE", _G[7], "choice", "auto", "'auto': from the country of the OSM boundaries", choices=["auto", "es", "it", "ch"]),
+    O("SIGN_STYLE_DEFAULT", _G[7], "choice", None, "With 'auto': style of points in an unknown country (empty = es)", choices=[None, "es", "it", "ch"]),
+    O("SIGN_VMAX", _G[7], "literal", None, "style -> maximum legal speed (km/h)"),
+    O("SIGN_ATLAS_MAXH", _G[7], "literal", None, "px: maximum height of the sign atlas (None = 8192)"),
+    O("DIRECTION_TOWNS", _G[7], "literal", None, "Towns on direction signs besides the next one"),
+    O("PASSES", _G[7], "literal", {}, "road -> pass name"),
+    O("PASS_SIGNS", _G[7], "dict", {}, "Pass signs. Off = none", nullable=True, fields=[F("climb", "num", 100.0)]),
+    O("REGION_MIN_RUN", _G[7], "num", 400.0, "m the road must stay inside the new region for a sign"),
+    O("REGION_SIGNS_REMOVE", _G[7], "literal", None, "[(x, y)]: remove automatic region signs within 150 m"),
+    O("REGION_PANELS", _G[7], "literal", {}, "The map's own panels"),
+    O("REGION_SIGNS", _G[7], "literal", [], "Region signs placed by hand (turns the automatic ones off)"),
+    # vegetation
+    O("TREE_SPECIES", _G[8], "literal", {}, "species -> (sprite model, (r, g, b) tint, saturation, mean height m[, dict]). "
+      "tree_weights() is code: edit it in config.py"),
+    O("TREE_VARIATION", _G[8], "dict", None, "Per-tree variation. Off = one tone per sprite", nullable=True,
+      fields=[F("tints", "int", 3), F("bright", "num", 0.12), F("hue", "num", 0.05), F("wh", "num", 0.15),
+              F("mirror", "bool", True), F("top", "bool", True), F("paired", "bool", True), F("max_variants", "int", 4)]),
+    O("TREE_SHADOW", _G[8], "dict", None, "Tree shadows baked into the terrain texture. Off = none", nullable=True,
+      fields=[F("strength", "num", 0.35), F("size", "num", 0.8)]),
+    O("CANOPY", _G[8], "choice", "green", "'dry' for summer Mediterranean photos", choices=["green", "dry"]),
+    O("TREE_ALPHA", _G[8], "choice", "sharp", "'soft' = the old averaged alpha", choices=["sharp", "soft"]),
+    O("TREE_COLORS", _G[8], "literal", None, "species -> colour on trees_map.png"),
+    O("TREE_ROWS", _G[8], "literal", [], "Tree lines"),
+    O("SEASON", _G[8], "choice", "autumn", "'autumn' grades the photo; 'summer' keeps it", choices=["autumn", "summer"]),
+    O("VINEYARDS", _G[8], "dict", None, "Vine rows detected in the photo. Auto: only where OSM has vineyard parcels by the roads "
+      "(needs a mapper with vineyards.py 'auto'). Off: none. Manual: max_z / south_of", nullable=True, auto=True,
+      fields=[F("max_z", "num", None), F("south_of", "lit", None)], preview="vines_map.png"),
+    O("BUILDING_STYLE", _G[8], "choice", None, "House style (a dict with finishes is custom: edit it in config.py)",
+      choices=[None, "castilian", "rioja", "sierra", "tuscan", "whitewashed", "alpine"]),
+    O("FENCES", _G[8], "literal", [], "Fences along a stretch"),
+    O("GATES", _G[8], "literal", [], "Housing estate gates"),
+    O("GATE_NAME", _G[8], "str", "", "Text of the estate sign"),
+    O("GATE_NOTICE", _G[8], "literal", ("", "", ""), "Notice lines of the estate sign"),
+    # game
+    O("LAYOUTS", _G[9], "literal", {}, "id -> dict(name, utm, road, toward, desc[, finish=…]): start points"),
+    O("DEFAULT_LAYOUT", _G[9], "str", "", "Layout at the root of the track"),
+    O("AI_LINE", _G[9], "bool", True, "Build the AC AI line (slowest, most fragile part)"),
+    O("LOOP", _G[9], "literal", None, "AI loop: [(road, (x, y) entry, (x, y) exit), …]"),
+    O("TRAFFIC", _G[9], "bool", True, "CSP traffic in every layout"),
+    # tools
+    O("CANDIDATES", _G[10], "literal", None, "For candidates_map.py"),
+    O("PREVIEW_VIEWS", _G[10], "literal", None, "Cameras for kn5_preview.py"),
+]
+BY_NAME = {o["name"]: o for o in SCHEMA}
+_OTHER = dict(group="Other", kind="literal", default=None, help="Not in the form: edited as plain text", fields=None)
+
+
+def option(name: str) -> dict:
+    return BY_NAME.get(name) or dict(_OTHER, name=name)
+
+
+# ------------------------------------------------------------------------------------------ value <-> JSON
+def _field_enc(f, v):
+    t = f["type"]
+    if t == "lit":
+        return fmt(v, width=10**6)
+    if t == "bool" and isinstance(v, bool):
+        return v
+    if t in ("num", "int") and isinstance(v, (int, float)) and not isinstance(v, bool):
+        return v
+    if t in ("str", "choice") and isinstance(v, str):
+        return v
+    raise ConfigError(f"unexpected value {v!r} for {f['key']}")
+
+
+def encode(o: dict, v):
+    """(JSON value, editable, reason) of a config value for the form."""
+    k = o["kind"]
+    try:
+        if k == "bool" and isinstance(v, bool):
+            return v, True, ""
+        if k in ("int", "num") and isinstance(v, (int, float)) and not isinstance(v, bool):
+            return v, True, ""
+        if k == "str" and isinstance(v, str):
+            return v, True, ""
+        if k == "choice" and v in o["choices"]:
+            return v, True, ""
+        if k == "strlist" and isinstance(v, (list, tuple)) and all(isinstance(e, str) for e in v):
+            return list(v), True, ""
+        if k == "literal":
+            return fmt(v, width=70), True, ""
+        if k == "dict":
+            if v is None and o.get("nullable"):
+                return None, True, ""
+            if v == "auto" and o.get("auto"):
+                return "auto", True, ""
+            if isinstance(v, dict):
+                known = {f["key"]: _field_enc(f, v[f["key"]]) for f in o["fields"]
+                         if f["key"] in v and (v[f["key"]] is not None or f["type"] == "lit")}
+                return known, True, ""
+    except ConfigError as e:
+        return None, False, str(e)
+    return None, False, "custom value: edit it in config.py"
+
+
+def _num(raw, default, name):
+    if isinstance(raw, str):
+        try:
+            raw = float(raw.replace(",", "."))
+        except ValueError:
+            raise ConfigError(f"{name}: not a number") from None
+        return float(raw) if isinstance(default, float) or not raw.is_integer() else int(raw)
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise ConfigError(f"{name}: not a number")
+    return raw
+
+
+def _field_dec(f, raw, name):
+    t = f["type"]
+    if t == "lit":
+        return safe_eval(raw)
+    if t == "bool":
+        return bool(raw)
+    if t == "int":
+        return int(_num(raw, 0, name))
+    if t == "num":
+        return _num(raw, f["default"] if f["default"] is not None else 0.0, name)
+    return str(raw)
+
+
+def decode(o: dict, raw, current):
+    """Config value from what the form sends. `current` = the value now in the config (to keep unknown keys)."""
+    k, n = o["kind"], o["name"]
+    if k == "bool":
+        return bool(raw)
+    if k == "int":
+        return int(_num(raw, 0, n))
+    if k == "num":
+        return _num(raw, o["default"], n)
+    if k == "str":
+        return str(raw)
+    if k == "choice":
+        v = None if raw in ("", None) else raw
+        if v not in o["choices"]:
+            raise ConfigError(f"{n}: {v!r} is not one of {o['choices']}")
+        return v
+    if k == "strlist":
+        return [str(e) for e in raw]
+    if k == "literal":
+        return safe_eval(raw)
+    if k == "dict":
+        if raw is None:
+            if not o.get("nullable"):
+                raise ConfigError(f"{n} cannot be off")
+            return None
+        if raw == "auto":
+            if not o.get("auto"):
+                raise ConfigError(f"{n} has no auto mode")
+            return "auto"
+        known = {f["key"]: f for f in o["fields"]}
+        out = {key: v for key, v in (current.items() if isinstance(current, dict) else []) if key not in known or key in raw}
+        for key, f in known.items():
+            val = raw.get(key)
+            if val is None or val == "":
+                out.pop(key, None)
+            else:
+                out[key] = _field_dec(f, val, f"{n}.{key}")
+        return out
+    raise ConfigError(f"{n}: unknown kind {k}")

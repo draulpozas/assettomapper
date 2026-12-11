@@ -1,0 +1,65 @@
+# The local GUI
+
+A small web app to create a map, set its options and run the cheap checks without editing `config.py` by hand. It is
+a Python server on your PC (standard library plus `pyproj`) and a Leaflet map in the browser. Nothing is installed
+and nothing leaves the PC except the map tiles and the Leaflet library, which the browser loads from the internet.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\gui.ps1
+```
+
+It opens `http://127.0.0.1:8765/` (`-Port` and `-NoBrowser` change that). It uses the same workspace as every other
+script ([install.md](install.md#optional-maps-in-another-folder)). `config.py` stays the only source of truth: the GUI
+reads it and writes it back, so you can mix GUI edits and hand edits.
+
+## New map
+
+1. On the map, press **Rectangle** and drag, or press **A → B** and click the points of a road (at least two).
+   - Rectangle: the window snaps to whole km in the UTM zone of the place (EPSG:25830 for all of Spain, as
+     `new_map.py` does). The orange polygon is the real window; the text above the map gives its size.
+   - A → B: corridor map (`CORRIDOR`); the window is the box around the points plus the margin.
+2. Type an id (lower case, digits, `_`) and a name, and press **Create map**. It runs `new_map.py` and, for a
+   rectangle, writes the exact window you drew.
+
+## Open, edit, save
+
+**Open** loads `config.py` into the form on the right, grouped as in [config-reference.md](config-reference.md).
+Changed options turn yellow. **Save** writes only those. What the writer does:
+
+- It rewrites the value of each changed assignment in place (with `tokenize`, like `migrate_config.py`). Comments,
+  functions such as `tree_weights()` and every other line stay byte for byte. The previous file is kept as `config.py.bak`.
+- It only edits **plain values**: numbers, text, lists, tuples, dicts, `dict(…)`, `set()`, `None`. A value that is code
+  or has a comment inside it is shown as read-only ("edit it in config.py").
+- Options that are not in the file yet are shown with their default and a dot after the name; they are appended at
+  the end of the file under `# ---- added by the GUI` only if you change them.
+- Before writing it checks that the new text loads and that nothing else changed; if not, nothing is written.
+- Options that take a nested value (`INCLUDE`, `LAYOUTS`, `MARKINGS`…) are edited as Python text.
+- The window and CRS are not typed in: draw a new rectangle and press **Use as window of the open map**. The
+  downloads of the old window do not match: delete `data/` and download again.
+
+`VINEYARDS` has three states: **Auto** (`"auto"`: only if OSM has vineyard parcels by the chosen roads), **No**
+(`None`) and **Manual** (`max_z`, `south_of`). The preview `out/vines_map.png` appears under it once `vineyards.py` has run.
+
+## Run
+
+The buttons run the scripts of [new-map.md](new-map.md) for the open map, at BelowNormal priority, and show their
+output in the log. One command at a time; **Stop** kills it.
+
+| Button | Runs |
+|---|---|
+| Download OSM / DEM | `fetch_osm.py`, `fetch_dem.py` |
+| network.py | `network.py` (then the **network** tab shows `out/network.png`) |
+| build_track.py --check | profiles and junction report only, no mesh |
+| rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
+| Generate… | `rebuild.ps1 <id> [-From …] [-NoInstall]`: the real build, installed in AC. Asks first; 10–30 min |
+
+Commands read `config.py` from disk: save before running.
+
+## Limits
+
+- Roads are still chosen by `INCLUDE` / `LINKS` in the form (plan: phase 2 draws them on the map).
+- `tree_weights()` and the other functions are code and are not edited.
+- The server only answers `127.0.0.1`, and every request needs a token that only the page it serves knows.
+
+`tools\gui\selftest.py [<maps folder>]` checks the writer on copies of configs (no-op save identical, rewriting every
+option with its own value changes nothing, one change touches one line).

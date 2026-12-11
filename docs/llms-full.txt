@@ -88,6 +88,7 @@ the game.
 | [docs/install.md](docs/install.md) | Installation and settings |
 | [docs/quickstart.md](docs/quickstart.md) | The test map in one minute |
 | [docs/new-map.md](docs/new-map.md) | A new map, step by step (area or single road) |
+| [docs/gui.md](docs/gui.md) | The local web GUI: draw the window, edit the config, run the checks |
 | [docs/config-reference.md](docs/config-reference.md) | Every option of a map's `config.py` |
 | [docs/pipeline.md](docs/pipeline.md) | The scripts, their order, inputs, outputs and times |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Problems by symptom: log message → cause → what to change |
@@ -240,6 +241,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `reference_map.py`, `candidates_map.py` | Maps for the user: reference map after a build, candidate roads before choosing. |
 | `junction_views.py`, `struct_views.py`, `sign_views.py`, `kn5_preview.py`, `blender_preview.py` | Review the built KN5 without AC: junction checks, structures, signs, Blender previews. |
 | `rebuild.ps1`, `build_registry.py` | One-command rebuild with a log, resumable. The registry of builds in `BUILDS.txt`. |
+| `gui.ps1`, `gui/` | Local web GUI: window on a Leaflet map, form for `config.py` (`configio.py` rewrites only the changed plain assignments), runs the checks with the log on screen. `gui/selftest.py` checks the writer on copies of configs. |
 | `build_llms_txt.py` | Generates `docs/llms-full.txt` and checks that the config reference covers every option. |
 
 ## Where to read more
@@ -866,6 +868,77 @@ the `road` of the layout.
   reach it and comes back. Find the UTM point the warning prints in `out/network.png`, then move that waypoint onto the
   road or delete it. If the route really
   crosses itself, use `pad_end=False, split_refs=True`.
+
+
+====================================================================================================
+FILE: docs/gui.md
+====================================================================================================
+
+# The local GUI
+
+A small web app to create a map, set its options and run the cheap checks without editing `config.py` by hand. It is
+a Python server on your PC (standard library plus `pyproj`) and a Leaflet map in the browser. Nothing is installed
+and nothing leaves the PC except the map tiles and the Leaflet library, which the browser loads from the internet.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\gui.ps1
+```
+
+It opens `http://127.0.0.1:8765/` (`-Port` and `-NoBrowser` change that). It uses the same workspace as every other
+script ([install.md](install.md#optional-maps-in-another-folder)). `config.py` stays the only source of truth: the GUI
+reads it and writes it back, so you can mix GUI edits and hand edits.
+
+## New map
+
+1. On the map, press **Rectangle** and drag, or press **A → B** and click the points of a road (at least two).
+   - Rectangle: the window snaps to whole km in the UTM zone of the place (EPSG:25830 for all of Spain, as
+     `new_map.py` does). The orange polygon is the real window; the text above the map gives its size.
+   - A → B: corridor map (`CORRIDOR`); the window is the box around the points plus the margin.
+2. Type an id (lower case, digits, `_`) and a name, and press **Create map**. It runs `new_map.py` and, for a
+   rectangle, writes the exact window you drew.
+
+## Open, edit, save
+
+**Open** loads `config.py` into the form on the right, grouped as in [config-reference.md](config-reference.md).
+Changed options turn yellow. **Save** writes only those. What the writer does:
+
+- It rewrites the value of each changed assignment in place (with `tokenize`, like `migrate_config.py`). Comments,
+  functions such as `tree_weights()` and every other line stay byte for byte. The previous file is kept as `config.py.bak`.
+- It only edits **plain values**: numbers, text, lists, tuples, dicts, `dict(…)`, `set()`, `None`. A value that is code
+  or has a comment inside it is shown as read-only ("edit it in config.py").
+- Options that are not in the file yet are shown with their default and a dot after the name; they are appended at
+  the end of the file under `# ---- added by the GUI` only if you change them.
+- Before writing it checks that the new text loads and that nothing else changed; if not, nothing is written.
+- Options that take a nested value (`INCLUDE`, `LAYOUTS`, `MARKINGS`…) are edited as Python text.
+- The window and CRS are not typed in: draw a new rectangle and press **Use as window of the open map**. The
+  downloads of the old window do not match: delete `data/` and download again.
+
+`VINEYARDS` has three states: **Auto** (`"auto"`: only if OSM has vineyard parcels by the chosen roads), **No**
+(`None`) and **Manual** (`max_z`, `south_of`). The preview `out/vines_map.png` appears under it once `vineyards.py` has run.
+
+## Run
+
+The buttons run the scripts of [new-map.md](new-map.md) for the open map, at BelowNormal priority, and show their
+output in the log. One command at a time; **Stop** kills it.
+
+| Button | Runs |
+|---|---|
+| Download OSM / DEM | `fetch_osm.py`, `fetch_dem.py` |
+| network.py | `network.py` (then the **network** tab shows `out/network.png`) |
+| build_track.py --check | profiles and junction report only, no mesh |
+| rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
+| Generate… | `rebuild.ps1 <id> [-From …] [-NoInstall]`: the real build, installed in AC. Asks first; 10–30 min |
+
+Commands read `config.py` from disk: save before running.
+
+## Limits
+
+- Roads are still chosen by `INCLUDE` / `LINKS` in the form (plan: phase 2 draws them on the map).
+- `tree_weights()` and the other functions are code and are not edited.
+- The server only answers `127.0.0.1`, and every request needs a token that only the page it serves knows.
+
+`tools\gui\selftest.py [<maps folder>]` checks the writer on copies of configs (no-op save identical, rewriting every
+option with its own value changes nothing, one change touches one line).
 
 
 ====================================================================================================

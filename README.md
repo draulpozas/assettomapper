@@ -79,6 +79,7 @@ the game.
 | [docs/install.md](docs/install.md) | Installation and settings |
 | [docs/quickstart.md](docs/quickstart.md) | The test map in one minute |
 | [docs/new-map.md](docs/new-map.md) | A new map, step by step (area or single road) |
+| [docs/gui.md](docs/gui.md) | The local web GUI: draw the window, edit the config, run the checks |
 | [docs/config-reference.md](docs/config-reference.md) | Every option of a map's `config.py` |
 | [docs/pipeline.md](docs/pipeline.md) | The scripts, their order, inputs, outputs and times |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Problems by symptom: log message → cause → what to change |
