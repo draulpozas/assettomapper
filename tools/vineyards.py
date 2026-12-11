@@ -41,10 +41,16 @@ HEADLAND = 2.0            # free headland inside the plot (m)
 PX = 1000.0 / 2048        # m per orthophoto pixel
 VINE_H = 1.25             # height of the vine with leaves (m)
 TEX_LEN = 4.8             # m of row covered by the texture (4 vines every 1.2 m)
-# limits of the map's vineyard (maps/<id>/config.py, VINEYARDS): maximum height and line south of which there are vines
-_VY = getattr(_M.C, "VINEYARDS", None) or {}
-VINE_MAX_Z = _VY.get("max_z", 1e9)
+# the map's vineyard (maps/<id>/config.py, VINEYARDS):
+#   None / False -> no vineyard;  "auto" -> only if OSM has vineyard plots near the roads, max_z from their height;
+#   dict(max_z=m, south_of=[(x, y)...]) -> always (max_z missing: from the plots' height, or unlimited without plots)
+_CFG = getattr(_M.C, "VINEYARDS", None)
+AUTO = isinstance(_CFG, str) and _CFG.lower() == "auto"
+FORCED = isinstance(_CFG, dict)
+_VY = _CFG if FORCED else {}
+VINE_MAX_Z = _VY.get("max_z", 1e9)    # build() replaces it with the height measured on the plots when it is not set
 CREST_UTM = _VY.get("south_of")
+MAX_Z_MARGIN = 30.0       # m above the 95th percentile of the plots' height (automatic max_z)
 NBX = int(-(-WIN["w"] // 1000)); NBY = int(-(-WIN["h"] // 1000))
 
 
@@ -60,6 +66,19 @@ TILE = 250.0
 
 
 # ------------------------------------------------------------------------------ plots
+def near_road(polys, road):
+    """Plots with a vertex or the centre within reach of the vine band of the roads."""
+    reach = BAND[1] + 15
+    return [(i, p) for i, p in polys
+            if min(road.query(p)[0].min(), road.query(p.mean(0))[0]) < reach]
+
+
+def auto_max_z(polys, dem):
+    """Height limit from the plots near the roads: 95th percentile of their vertices + margin."""
+    z = np.concatenate([dem(p[:, 0], p[:, 1]) for _, p in polys])
+    return float(np.percentile(z, 95) + MAX_Z_MARGIN)
+
+
 def parcels():
     tr = _M.to_utm()
     out = []
@@ -481,10 +500,22 @@ def build():
     hw = np.concatenate([widthmap.halfwidths(s["ref"], s["pts"], HW[s["cls"]]) for s in NET["strokes"]])
     road = cKDTree(pts)
     rng = np.random.default_rng(21)
+    global VINE_MAX_Z
     polys = parcels()
+    dem = load_dem()
+    near = near_road(polys, road)
+    print(f"vineyard plots in OSM: {len(polys)}, near the roads: {len(near)}")
+    if AUTO and not near:
+        import shutil
+        shutil.rmtree(OUT, ignore_errors=True)       # no stale rows from an earlier build
+        print("vineyards: no OSM vineyard plots near the roads, skipped")
+        return
+    if "max_z" not in _VY and near:
+        VINE_MAX_Z = auto_max_z(near, dem)
+        print(f"vineyards: max_z = {VINE_MAX_Z:.0f} m (from the plots near the roads)")
     tracks = osm_lines()
-    print(f"vineyard plots in OSM: {len(polys)}; OSM tracks: {len(tracks)}")
-    V, A = detect(road, hw, load_dem())
+    print(f"OSM tracks: {len(tracks)}")
+    V, A = detect(road, hw, dem)
     flds = fields(V, A)
     print(f"vineyard cells detected in the orthophoto: {V.sum()} ({V.sum() * (CSTP * PX) ** 2 / 1e4:.0f} ha); plots: {len(flds)}")
 
@@ -509,25 +540,39 @@ def build():
         for seg in rows_for(p, d, spacing, road, hw, rng):
             rows.append(seg); info.append((variant, rng.random()))
     if not rows:
+        if AUTO:
+            import shutil
+            shutil.rmtree(OUT, ignore_errors=True)
+            print("vineyards: no rows found, skipped")
+            return
         raise SystemExit("no rows")
     lens = np.array([len(r) for r in rows])
     total = sum(np.linalg.norm(np.diff(r, axis=0), axis=1).sum() for r in rows)
     print(f"rows: {len(rows)} ({n_det} from the orthophoto), {total / 1000:.1f} km of vines")
     np.savez_compressed(OUT / "rows.npz", pts=np.vstack(rows), lens=lens, info=np.array(info))
 
-    # 2 m vineyard mask (detection + OSM) to remove trees wrongly detected in the rows
+    # 2 m vineyard mask (detection + OSM) to remove trees wrongly detected in the rows. The detected cells
+    # are painted from 1-D index vectors over their bounding box only (no grids of the whole window).
     mres = 2.0; mx0, my1 = -1000.0, WIN["h"] + 1000.0
     mnx, mny = int((WIN["w"] + 2000) / mres), int((WIN["h"] + 2000) / mres)
     mim = Image.new("L", (mnx, mny), 0); dr = ImageDraw.Draw(mim)
     for _, p in polys:
         dr.polygon([((x - mx0) / mres, (my1 - y) / mres) for x, y in p], fill=1)
     mask = np.asarray(mim).astype(bool)
+    del mim
     cs = CSTP * PX
-    yy, xx = np.mgrid[0:mny, 0:mnx]
-    X = mx0 + (xx + 0.5) * mres; Y = my1 - (yy + 0.5) * mres
-    c = np.floor(X / cs).astype(int); r = np.floor((NBY * 1000 - Y) / cs).astype(int)
-    ok = (c >= 0) & (c < V.shape[1]) & (r >= 0) & (r < V.shape[0])
-    mask[ok] |= V[r[ok], c[ok]]
+    rr, cc = np.nonzero(V)
+    if len(rr):
+        # cell rows r0..r1 / columns c0..c1 -> mask rows/columns
+        c0m = max(int((cc.min() * cs - mx0) / mres), 0); c1m = min(int(((cc.max() + 1) * cs - mx0) / mres) + 1, mnx)
+        r0m = max(int((my1 - (NBY * 1000 - rr.min() * cs)) / mres), 0)
+        r1m = min(int((my1 - (NBY * 1000 - (rr.max() + 1) * cs)) / mres) + 1, mny)
+        X = mx0 + (np.arange(c0m, c1m) + 0.5) * mres; Y = my1 - (np.arange(r0m, r1m) + 0.5) * mres
+        c = np.floor(X / cs).astype(int); r = np.floor((NBY * 1000 - Y) / cs).astype(int)
+        okc = (c >= 0) & (c < V.shape[1]); okr = (r >= 0) & (r < V.shape[0])
+        sub = np.zeros((len(r), len(c)), bool)
+        sub[np.ix_(okr, okc)] = V[np.ix_(r[okr], c[okc])]
+        mask[r0m:r1m, c0m:c1m] |= sub
     np.savez_compressed(OUT / "mask.npz", mask=mask, x0=mx0, y1=my1, res=mres)
 
     tex = tex_vines()

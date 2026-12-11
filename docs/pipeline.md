@@ -29,7 +29,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
 | 6 | `terrain_tex.py` | `build/tex/blk_*_{d,m}.dds` and detail textures | ~10 min | network or window |
 | 7 | `trees.py` | `build/trees/instances.npz`, `atlas.dds`, `out/trees_map.png` | ~5 min | network, window, species |
-| 8 | `vineyards.py` *(only with `VINEYARDS`)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
+| 8 | `vineyards.py` *(only with `VINEYARDS`; `"auto"` skips itself without OSM vineyard plots near the roads)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
 | 9 | `build_track.py [--install]` | `build/track/<TRACK_ID>/` (KN5 files per sector, layouts, ui, ai, extension), `build/profiles.npz` | 10–30 min | anything geometric |
 | 9b | `relayout.py [--install]` | layouts only: spawns, AI line, traffic, maps, ui, `ext_config.ini` | ~2 min | start points, AI loop, traffic, lights |
 | 10 | `reference_map.py` | `out/reference_map.png` (needs `build/profiles.npz`) | 1 min | after every build that changes the network |
@@ -156,5 +156,5 @@ For a map of 27 × 13 km with 172 km of road:
 - about 440 000 trees;
 - vineyards of about 11 million vertices.
 
-Windows larger than about 500 km² need more than 16 GB of RAM for `vineyards.py` and the building mask. Use
-`VINEYARDS = None` when there are no vines on the route, or use corridor mode.
+Windows larger than about 500 km² need more than 16 GB of RAM for the building mask. `vineyards.py` only works on the
+strip next to the roads and no longer depends on the window size. Use corridor mode for very large windows.

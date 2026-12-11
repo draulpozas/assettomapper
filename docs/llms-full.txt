@@ -576,7 +576,7 @@ these for your region and write it in the config. Each option is described in
 
 The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
 `"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
-are detected in the photo only if you set `VINEYARDS`. Check `maps/_template/config.py` for the current defaults.
+are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Check `maps/_template/config.py` for the current defaults.
 
 ## 2. Download OSM and the elevation model
 
@@ -734,7 +734,7 @@ only to race against the AI (see the config reference).
 |---|---|---|
 | `terrain_tex.py` | ~10 min | `build/tex/preview_*.png`: the photo graded to autumn (`SEASON = "summer"` keeps it as it is), with the roads erased |
 | `trees.py` | ~5 min | `trees_map.png`: tree density and species. Species, tints and heights are set in `TREE_SPECIES` and `tree_weights()` in the config. Bare hills where the photo shows brown trees and scrub: `CANOPY = "dry"` |
-| `vineyards.py` | ~10 min | `vines_map.png`. Vine rows are detected in the photo. Set `VINEYARDS = dict(max_z=…)` only where there are vineyards along the roads |
+| `vineyards.py` | ~10 min | `vines_map.png`. Vine rows are detected in the photo. With `VINEYARDS = "auto"` it skips itself if OSM has no vineyard plots near the roads; `None` turns it off, `dict(max_z=…)` forces it |
 
 Run all three again after any change to the network or the window: they avoid the roads.
 
@@ -1019,7 +1019,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `TREE_COLORS` | `None` | species → colour on `out/trees_map.png` |
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
 | `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
-| `VINEYARDS` | `None` | `dict(max_z=m, south_of=[(x, y)…] or None)`: vine rows detected in the photo, below `max_z` and south of a ridge line |
+| `VINEYARDS` | `None` (template: `"auto"`) | Vine rows detected in the photo. `"auto"`: only if OSM has `landuse=vineyard` plots within reach of the roads (otherwise the step is skipped), with `max_z` taken from the height of those plots (95th percentile + 30 m). `dict(max_z=m, south_of=[(x, y)…] or None)`: always on, below `max_z` (left out: measured as in `"auto"`, or unlimited if there are no plots) and south of a ridge line. `None` / `False`: off. Rows are only detected in the strip next to the roads |
 | `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish coast: white render, many flat roofs), `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures. Lighthouses (OSM `man_made=lighthouse`) get an invented tower in every style: `height` tag or 15 m, white or the `lighthouse:colour` / `colour` tag (two colours = bands), and the buildings touching it have 1 storey unless tagged. Minor lights (`seamark:type=light_minor` or `lighthouse=minor` / `light_minor`) without `height` are a single 5 m body with a lantern and no keeper's house. Data downloaded before 0.1.2: delete `data/osm/buildings.json` and run `fetch_osm.py` again |
 | `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
 | `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
@@ -1078,7 +1078,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
 | 6 | `terrain_tex.py` | `build/tex/blk_*_{d,m}.dds` and detail textures | ~10 min | network or window |
 | 7 | `trees.py` | `build/trees/instances.npz`, `atlas.dds`, `out/trees_map.png` | ~5 min | network, window, species |
-| 8 | `vineyards.py` *(only with `VINEYARDS`)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
+| 8 | `vineyards.py` *(only with `VINEYARDS`; `"auto"` skips itself without OSM vineyard plots near the roads)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
 | 9 | `build_track.py [--install]` | `build/track/<TRACK_ID>/` (KN5 files per sector, layouts, ui, ai, extension), `build/profiles.npz` | 10–30 min | anything geometric |
 | 9b | `relayout.py [--install]` | layouts only: spawns, AI line, traffic, maps, ui, `ext_config.ini` | ~2 min | start points, AI loop, traffic, lights |
 | 10 | `reference_map.py` | `out/reference_map.png` (needs `build/profiles.npz`) | 1 min | after every build that changes the network |
@@ -1205,8 +1205,8 @@ For a map of 27 × 13 km with 172 km of road:
 - about 440 000 trees;
 - vineyards of about 11 million vertices.
 
-Windows larger than about 500 km² need more than 16 GB of RAM for `vineyards.py` and the building mask. Use
-`VINEYARDS = None` when there are no vines on the route, or use corridor mode.
+Windows larger than about 500 km² need more than 16 GB of RAM for the building mask. `vineyards.py` only works on the
+strip next to the roads and no longer depends on the window size. Use corridor mode for very large windows.
 
 
 ====================================================================================================
@@ -1284,7 +1284,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `AI line with N points: AC does not load more than ~32k` | the AI loop is too long | shorten `LOOP` (< ~120 km) |
 | `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and run `build_track.py --install` (or `relayout.py --install`) again |
 | `FAILED in build (code -1073741510 …)` in `rebuild.ps1` | the process was closed (the window was closed, Ctrl+C, log-off) | resume with `rebuild.ps1 <id> -From build` |
-| `MemoryError`, or the build is killed on a very large window (> ~500 km²) | the vineyard detection and building mask work on grids of the whole window | `VINEYARDS = None` if there are no vines on the route; use a smaller window or corridor mode |
+| `MemoryError`, or the build is killed on a very large window (> ~500 km²) | the building mask works on a grid of the whole window (the vineyard detection no longer does) | use a smaller window or corridor mode |
 | `region signs: no panel in the catalogue (signs/regions/<code>.json) for …` | a border crossing whose region has no panel | add `signs/regions/<code>.json` (see [regions-and-signs.md](regions-and-signs.md)) or ignore it |
 | `region signs: no sign for lack of a coat of arms …` | the panel's image is missing | put the image in `maps/<id>/signs/` (only with a licence that allows it) |
 | `WARNING: atlas of 4096 x H: too many species/variants/tones` (trees) | too many species × variants for one atlas | fewer species, or `TREE_VARIATION = dict(tints=2, max_variants=3)` |

@@ -116,8 +116,9 @@ TREE_SHADOW = dict(strength=0.35, size=0.8)
 # to change finishes, colours or types; None = the 5 textures of the first maps
 BUILDING_STYLE = "castilian"
 
-# vineyard (vineyards.py): None = no vineyard; or dict(max_z=maximum height, south_of=[(x, y) UTM...] or None)
-VINEYARDS = None
+# vineyard (vineyards.py): "auto" = only if OSM has vineyard plots near the roads (max_z from their height);
+# None = no vineyard; dict(max_z=maximum height or omitted, south_of=[(x, y) UTM...] or None) = always
+VINEYARDS = "auto"                    # vine rows only where OSM has vineyard plots near the roads; None = off
 
 # ------------------------------------------------------------------------------ region signs (region_signs.py)
 # With REGION_SIGNS empty they are placed automatically at each country / community / province boundary crossing
