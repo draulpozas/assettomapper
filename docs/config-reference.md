@@ -31,7 +31,6 @@ These have no default. The template sets all of them.
 | `LAYOUTS` | see [Game](#game-starts-ai-traffic) | start points |
 | `DEFAULT_LAYOUT` | `"village"` | the layout at the root of the track (CM needs one) |
 | `LOOP_DESC`, `EXTRA_DESC` | `""`, `"the local roads"` | pieces of the description text in `ui_track.json` |
-| `TREE_SPECIES`, `tree_weights()` | see [Vegetation](#vegetation-and-look) | tree species and where each grows |
 
 ## Identity and credits
 
@@ -136,13 +135,15 @@ See [regions-and-signs.md](regions-and-signs.md).
 
 | Option | Default | What |
 |---|---|---|
-| `TREE_SPECIES` | *required* | species → `(sprite model, (r, g, b) tint, saturation, mean height m[, dict])`. Models are the folders in `assets/sprites/` (Poly Haven ones and `proc_*`). The optional dict changes `TREE_VARIATION` for that species |
-| `tree_weights(z, shade, smoothstep)` | *required* | function returning species → weight at altitude `z` (m) and `shade` (0 sunny side … 1 north-facing). It can take a `forest=` keyword argument |
+| `TREE_BIOME` | `None` = proposed for the place (template: the one `new_map.py` proposed) | vegetation biome of [`tools/biomes.py`](#biomes): which species grow, their tints for `SEASON`, and their weight by altitude, slope aspect and OSM leaf type. Ignored when the config has its own `tree_weights()` |
+| `TREE_ZONES` | `[]` | special zones on top of the biome: `[dict(name=, species=, weight=1.0, poly=[(x, y) UTM…], z=(min m, max m) or None, aspect=0, edge=150, ramp=100)]`. Inside the polygon (soft border of `edge` m) the species gets `weight` × altitude band (ramps of `ramp` m at `min` and `max`; either can be `None`) × aspect factor (`aspect` > 0: `1 + aspect·shade`, more on north-facing slopes; < 0: more on the sunny side). A species not in the biome is taken from the catalogue. Changing the biome keeps the zones. Ignored with `tree_weights()` |
+| `TREE_SPECIES` | `None` (required with `tree_weights()`) | species → `(sprite model, (r, g, b) tint, saturation, mean height m[, dict])`. Models are the folders in `assets/sprites/` (Poly Haven ones and `proc_*`). The optional dict changes `TREE_VARIATION` for that species. With a biome it replaces or adds species by name; with `tree_weights()` it is the whole table |
+| `tree_weights(z, shade, smoothstep)` | none | your own function returning species → weight at altitude `z` (m) and `shade` (0 sunny side … 1 north-facing). It can take `forest=` (OSM forest patches by leaf type) and `xy=` (UTM) keyword arguments. If it exists it rules: `TREE_BIOME` and `TREE_ZONES` are ignored (the maps made before biomes keep theirs) |
 | `TREE_VARIATION` | `None` (template: `dict()`) | per-tree variation: `dict(tints=3, bright=0.12, hue=0.05, wh=0.15, mirror=True, top=True, paired=True, max_variants=4)` |
 | `TREE_SHADOW` | `None` (template: `dict(strength=0.35, size=0.8)`) | tree shadows baked into the terrain texture |
 | `CANOPY` | `"green"` | how `trees.py` finds tree canopy in the orthophoto. `"green"`: green and dark pixels. `"dry"`: also dark blobs of any hue except blue and grey, at least ~3 m across, for summer Mediterranean photos where olives, cork oaks, pines and maquis look dark olive-brown (green < red) and `"green"` finds almost nothing. `"dry"` never finds less than `"green"`; it takes ~1 s more per photo block. Check `out/trees_map.png` after `trees.py` |
 | `TREE_ALPHA` | `"sharp"` | `"soft"` = the old averaged alpha of the tree atlas |
-| `TREE_COLORS` | `None` | species → colour on `out/trees_map.png` |
+| `TREE_COLORS` | `None` (with a biome: the catalogue's) | species → colour on `out/trees_map.png` |
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
 | `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` (template: `"auto"`) | Vine rows detected in the photo. `"auto"`: only if OSM has `landuse=vineyard` plots within reach of the roads (otherwise the step is skipped), with `max_z` taken from the height of those plots (95th percentile + 30 m). `dict(max_z=m, south_of=[(x, y)…] or None)`: always on, below `max_z` (left out: measured as in `"auto"`, or unlimited if there are no plots) and south of a ridge line. `None` / `False`: off. Rows are only detected in the strip next to the roads |
@@ -150,6 +151,32 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
 | `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
 | `GATE_NAME`, `GATE_NOTICE` | `""`, `("", "", "")` | text of the estate sign and its notice lines |
+
+### Biomes
+
+Where each tree grows comes from three layers. A map has one **biome** (`TREE_BIOME`); **zones** (`TREE_ZONES`) add weight to a
+species in a polygon; and a config with its own **`tree_weights()`** keeps it, ignoring both (every map made before the biomes
+does). The species catalogue, the weights and the areas where each biome is proposed are in `tools/biomes.py`
+(`.venv\Scripts\python.exe tools\biomes.py` lists them; `tools\biomes.py <lat> <lon> [<median altitude>]` proposes one).
+Each species has an autumn and a summer tint (`SEASON`); evergreens keep one. The weights of each biome are the
+`tree_weights()` of the map it comes from.
+
+| `TREE_BIOME` | From | Species | Proposed in |
+|---|---|---|---|
+| `spain_interior` | the old template (Albacete) | holm oak, Portuguese oak, pine; poplar below 600 m | the rest of mainland Spain |
+| `spain_gredos` | Rozas / Entrepinos (the chestnut grove is a zone) | chestnut and Pyrenean oak in OSM broadleaf patches and on north-facing slopes, pine, holm oak, juniper, ash | Gredos, Sierra Oeste, Tiétar valley |
+| `spain_guadarrama` | Sierra Norte | Pyrenean oak, Scots pine (high, OSM conifer), holm oak and juniper low, ash and poplar in the valley | Guadarrama, Sierra Norte |
+| `spain_rioja` | Rioja Alavesa | holm oak, Portuguese oak, beech (high and shady), poplar (Ebro), pine, box | Rioja, Álava, Ebro valley |
+| `spain_mediterranean` | Cap de Creus | pine, cork oak, olive (below 200 m, sunny side), scrub | Spanish Mediterranean coasts and the Balearic Islands |
+| `italy_tuscan` | Elba | maquis, holm oak, pine, chestnut (350–850 m, shady), olive on the coast | Tuscany, Elba, Lazio and Liguria coasts |
+| `generic_mountains` | Gran San Bernardo | spruce (shady, OSM conifer), larch above 1500 m, broadleaves in the valleys | the Alps, and any map whose median altitude is above 1600 m |
+| `generic` | new | broadleaves low, pine in between, fir above 1400 m, scrub; OSM leaf type weighs a lot | anywhere else |
+
+The proposal takes the first biome whose area holds the centre of the window, most specific first; outside all of them it is
+`generic`. Once the DEM is downloaded, a median altitude above 1600 m turns `generic` or `spain_interior` into
+`generic_mountains`. `new_map.py` writes the proposal into the new config (`--biome <id>` chooses another); without `TREE_BIOME`,
+`trees.py` uses the proposal for the centre. The biomes only choose species: tree density still comes from the canopy seen in the
+photo. With some biomes the GUI suggests `SEASON = "summer"` and `CANOPY = "dry"`, but never changes them by itself.
 
 ## Game: starts, AI, traffic
 

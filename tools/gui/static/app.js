@@ -39,6 +39,7 @@ function setTool(t) {
   $("toolRoute").style.fontWeight = tool === "route" ? "bold" : "";
   $("rtAdd").style.fontWeight = tool === "rtadd" ? "bold" : "";
   $("lkAdd").style.fontWeight = tool === "linkadd" ? "bold" : "";
+  $("znAdd").style.fontWeight = tool === "znadd" ? "bold" : "";
   if (typeof drawLinks === "function" && cur) { drawLinks(); refreshLayoutUI(); }
   map.getContainer().style.cursor = tool ? "crosshair" : "";
   if (tool === "route") { clearProposal(); }
@@ -78,6 +79,7 @@ map.on("click", (e) => {
     lyPick[w] = [e.latlng.lat, e.latlng.lng]; setTool(null); drawLayouts(); refreshLayoutUI(); return;
   }
   if (tool === "linkadd") { lkPts.push([e.latlng.lat, e.latlng.lng]); drawLinks(); return; }
+  if (tool === "znadd") { znPts.push([e.latlng.lat, e.latlng.lng]); drawZones(); return; }
   if (tool === "rtadd") { rtPts.push([e.latlng.lat, e.latlng.lng]); rtSel = rtPts.length - 1; rtDirty = true; drawRoute(); return; }
   if (tool !== "route") return;
   proposalPoints.push([e.latlng.lat, e.latlng.lng]);
@@ -280,7 +282,7 @@ async function loadMaps(select) {
 async function openMap(id) {
   cur = await api("/api/map/" + id);
   $("btnSave").disabled = false;
-  renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; $("lyStartSel").value = ""; $("lyFinishSel").value = "none"; loadRoute(); showNetwork(true); loadRoads();
+  renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; $("lyStartSel").value = ""; $("lyFinishSel").value = "none"; loadRoute(); showNetwork(true); loadRoads(); loadVeg();
   status("opened " + id);
 }
 $("btnOpen").onclick = () => guard(() => { pendingWindow = null; return openMap($("mapSel").value); });
@@ -321,7 +323,8 @@ async function poll(since) {
   status(r.running ? `running: ${r.title}` : `finished: ${r.title} (exit ${r.code})`, r.running ? "" : r.code ? "err" : "ok");
   if (r.running) setTimeout(() => poll(r.next), 700);
   else if (cur) {
-    const p = await api("/api/map/" + cur.id); cur.images = p.images; cur.has_network = p.has_network; cur.has_osm = p.has_osm; $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
+    const p = await api("/api/map/" + cur.id); cur.images = p.images;
+    if (r.title.startsWith("trees_preview ") && r.code === 0 && cur.images.includes("trees_preview.png")) tab = "trees_preview.png"; cur.has_network = p.has_network; cur.has_osm = p.has_osm; $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;
       if (cur.layouts.items.length === 0 && cur.layouts.editable && rtPts.length > 1 && !rtDirty) {   // first start: A → B of the route
@@ -511,7 +514,7 @@ let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shap
 // candidates live in their own pane above the vector layers (window, network, links): otherwise one of those takes the click
 map.createPane("cand"); map.getPane("cand").style.zIndex = 450;
 const canvas = L.canvas({ padding: 0.3, pane: "cand" });
-const TOOL_NAMES = { rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link" };
+const TOOL_NAMES = { rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", znadd: "New zone" };
 
 function confirmLoss() {
   const dirty = Object.keys(collectChanges()).length || rtDirty;
@@ -678,5 +681,104 @@ function styleWindow(real) {            // the window rectangle is only the limi
   if (curPoly) curPoly.setStyle(real ? { fillOpacity: 0, weight: 1, dashArray: "6 4" } : { fillOpacity: 0.05, weight: 3, dashArray: null });
 }
 map.on("zoomend", () => cur && drawLayouts());
+
+// ------------------------------------------------------------------------------------------------ vegetation (phase 3)
+let znLayer = [], znPts = [], znEdit = null;          // znEdit: index of the zone being edited, -1 = new, null = none
+function loadVeg() {
+  const v = cur.veg;
+  $("vegbar").hidden = false;
+  znPts = []; znEdit = null; if (tool === "znadd") setTool(null);
+  const info = $("vegInfo"); info.textContent = ""; info.className = "";
+  const bname = (id) => (v.biomes.find((b) => b.id === id) || { name: id }).name;
+  if (v.custom) {
+    info.className = "warn";
+    info.textContent = "custom vegetation: config.py has its own tree_weights(), which decides the species; TREE_BIOME and TREE_ZONES are ignored (not touched here).";
+  } else {
+    info.textContent = `biome ${v.effective} — ${bname(v.effective)}` + (v.biome ? "" : " (TREE_BIOME not set: the proposed one is used)") +
+      ` · season ${v.season}` + (v.biome && v.biome !== v.proposed ? ` · proposed for this place: ${v.proposed} (${v.why})` : ` · ${v.why}`) +
+      (v.median_z != null ? ` · median altitude ${v.median_z} m` : " · altitude unknown until the DEM is downloaded");
+  }
+  const c = ctls.TREE_BIOME;
+  $("vegUse").hidden = v.custom || !c || !c.o.editable || v.biome === v.proposed;
+  $("vegUse").textContent = `Use proposed biome (${v.proposed})`;
+  const b = v.biomes.find((x) => x.id === v.effective);
+  const sug = b && !v.custom ? Object.entries(b.suggest).filter(([k, x]) => ctls[k] && ctls[k].get() !== x) : [];
+  $("vegSuggest").textContent = (b && !v.custom ? `species: ${b.species.join(", ")} (from ${b.source}). ` : "") +
+    (sug.length ? "Suggested with this biome: " + sug.map(([k, x]) => `${k} = "${x}"`).join(", ") + " (change it in the form)." : "");
+  const sel = $("znSp"); sel.textContent = ""; v.species.forEach((s) => sel.append(el("option", { value: s, textContent: s })));
+  $("znForm").hidden = true;
+  drawZones();
+}
+function zoneForm(i) {
+  const z = i >= 0 ? cur.veg.zones[i] : null;
+  znEdit = i; znPts = z ? z.ll.map((p) => p.slice()) : [];
+  $("znName").value = z ? z.name : ""; $("znSp").value = z ? z.species : (cur.veg.species[0] || "");
+  $("znW").value = z ? z.weight : 1.5; $("znAsp").value = z ? z.aspect : 0; $("znEdge").value = z ? z.edge : 150;
+  $("znZ0").value = z && z.z && z.z[0] != null ? z.z[0] : ""; $("znZ1").value = z && z.z && z.z[1] != null ? z.z[1] : "";
+  $("znForm").hidden = false; $("znDel").hidden = i < 0;
+  if (tool !== "znadd") setTool("znadd");
+  drawZones();
+}
+function drawZones() {
+  znLayer.forEach((l) => map.removeLayer(l)); znLayer = [];
+  const v = cur.veg, ed = v.zones_editable;
+  const list = $("znList"); list.textContent = "";
+  if (!v.zones.length) list.append(el("span", { className: "dim", textContent: "none " }));
+  v.zones.forEach((z, i) => {
+    if (i === znEdit) return;
+    const desc = `${z.name || z.species}: ${z.species} +${z.weight}` + (z.z ? `, ${z.z[0] ?? "…"}–${z.z[1] ?? "…"} m` : "") +
+      (z.aspect > 0 ? ", shady side" : z.aspect < 0 ? ", sunny side" : "");
+    const p = L.polygon(z.ll, { color: v.custom ? "#888" : "#2a2", weight: 2, dashArray: "5 4", fillOpacity: 0.12 }).bindTooltip(desc + (v.custom ? " (ignored: tree_weights rules)" : ""), { sticky: true }).addTo(map);
+    p.on("click", (e) => {
+      if (tool === "znadd") return;                        // the click adds a corner (map handler)
+      if (tool) { status(`The tool «${TOOL_NAMES[tool] || tool}» is active: press its button again to select a zone`); return; }
+      L.DomEvent.stopPropagation(e);
+      if (!ed) { status("TREE_ZONES is code or has comments: edit it by hand in config.py", "err"); return; }
+      zoneForm(i);
+    });
+    znLayer.push(p);
+    list.append(el("span", { className: "chip", textContent: (z.name || z.species) + " " }));
+  });
+  if (znEdit !== null) {
+    if (znPts.length > 1) znLayer.push(L.polygon(znPts, { color: "#e80", weight: 2, fillOpacity: 0.1, interactive: false }).addTo(map));
+    znPts.forEach((p, i) => {
+      const m = L.marker(p, { draggable: true, icon: L.divIcon({ className: "", iconSize: [14, 14], html: '<div class="zn-pt"></div>' }) }).addTo(map);
+      m.on("drag", (e) => { znPts[i] = [e.latlng.lat, e.latlng.lng]; });
+      m.on("dragend", () => drawZones());
+      m.on("contextmenu", () => { znPts.splice(i, 1); drawZones(); });
+      m.bindTooltip("drag to move · right-click to delete");
+      znLayer.push(m);
+    });
+  }
+  $("znAdd").disabled = !ed;
+  $("znSave").disabled = !(znEdit !== null && znPts.length > 2);
+  $("znInfo").textContent = v.zones_error || (!ed ? "TREE_ZONES is code or has comments: edit it by hand in config.py"
+    : znEdit !== null ? `${znPts.length} point(s): click on the map to add corners (at least 3), drag to move, right-click a corner to delete it`
+    : v.zones.length ? "click a zone on the map to edit it" : "");
+}
+$("znAdd").onclick = () => { if (znEdit !== null && tool === "znadd") { $("znCancel").onclick(); return; } zoneForm(-1); };
+$("znCancel").onclick = () => { znEdit = null; znPts = []; $("znForm").hidden = true; if (tool === "znadd") setTool(null); drawZones(); };
+$("znSave").onclick = () => guard(async () => {
+  const body = { op: "set", i: znEdit >= 0 ? znEdit : null, points: znPts, name: $("znName").value, species: $("znSp").value,
+    weight: numOrStr($("znW").value), zmin: $("znZ0").value.trim(), zmax: $("znZ1").value.trim(), aspect: numOrStr($("znAsp").value || "0"), edge: $("znEdge").value.trim() };
+  await vegOp(body, `zone ${body.name || body.species} saved`);
+});
+$("znDel").onclick = () => guard(async () => {
+  if (!confirm("Delete this zone?")) return;
+  await vegOp({ op: "del", i: znEdit }, "zone deleted");
+});
+async function vegOp(body, msg) {
+  if (!confirmLoss()) return;
+  await api(`/api/map/${cur.id}/zones`, body);
+  if (tool === "znadd") setTool(null);
+  await openMap(cur.id);
+  setTimeout(() => status(msg + " (previous file: config.py.bak). «Preview species» shows the result.", "ok"), 700);
+}
+$("vegUse").onclick = () => {
+  const c = ctls.TREE_BIOME; if (!c) return;
+  c.show(cur.veg.proposed); c.row.dispatchEvent(new Event("change"));
+  status(`TREE_BIOME = "${cur.veg.proposed}" in the form: Save to write it`, "ok");
+};
+$("vegPreview").onclick = () => guard(async () => { await runAction("trees_preview"); });
 
 guard(() => loadMaps());

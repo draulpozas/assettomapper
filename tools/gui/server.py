@@ -25,6 +25,7 @@ TOOLS = HERE.parent
 ROOT = TOOLS.parent
 sys.path[:0] = [str(HERE), str(TOOLS)]
 
+import biomes  # noqa: E402
 import candidates  # noqa: E402
 import configio  # noqa: E402
 import shape  # noqa: E402
@@ -34,7 +35,7 @@ from workspace import MAPS, WORKSPACE, map_dir  # noqa: E402
 
 TOKEN = secrets.token_urlsafe(16)
 ID_RE = re.compile(r"[a-z0-9_]+$")
-IMAGES = ["network.png", "vines_map.png", "trees_map.png", "widths.png", "reference_map.png"]
+IMAGES = ["network.png", "vines_map.png", "trees_preview.png", "trees_map.png", "widths.png", "reference_map.png"]
 FROM_STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap"]
 PY_ACTIONS = {                  # action -> script and fixed arguments
     "fetch_osm": ["tools/fetch_osm.py"],
@@ -43,6 +44,7 @@ PY_ACTIONS = {                  # action -> script and fixed arguments
     "network": ["tools/network.py"],
     "check": ["tools/build_track.py", "--check"],
     "vineyards": ["tools/vineyards.py"],
+    "trees_preview": ["tools/trees.py", "--preview"],
 }
 
 
@@ -152,7 +154,8 @@ def map_payload(mid: str) -> dict:
     return dict(id=mid, path=str(d), options=opts, groups=schema.GROUPS, functions=funcs, images=imgs,
                 polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"), layouts=layouts_info(ns, stmts),
                 has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(),
-                links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")))
+                links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")),
+                veg=veg_info(ns, stmts, d))
 
 
 def route_info(ns: dict, stmts: dict) -> dict:
@@ -454,6 +457,95 @@ def edit_links_cfg(cfg: Path, body: dict) -> dict:
 
 def edit_links(mid: str, body: dict) -> dict:
     return edit_links_cfg(need_map(mid) / "config.py", body)
+
+
+# ------------------------------------------------------------------------------------------- vegetation (phase 3)
+def dem_median(d: Path) -> float | None:
+    """Median altitude of the downloaded DEM (window + 1 km), or None."""
+    f = d / "data" / "dem" / "mdt05.npy"
+    if not f.exists():
+        return None
+    import numpy as np
+    a = np.load(f, mmap_mode="r")
+    step = max(1, int(max(a.shape) // 400))
+    v = np.asarray(a[::step, ::step], float)
+    v = v[np.isfinite(v) & (v > -100)]
+    return float(np.median(v)) if v.size else None
+
+
+def veg_info(ns: dict, stmts: dict, d: Path) -> dict:
+    """Biome of the map, the proposed one, the zones (lat/lon) and whether tree_weights() rules."""
+    from pyproj import Transformer
+    lat = lon = None
+    try:
+        w = ns["WINDOW"]
+        lon, lat = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True).transform(w["x0"] + w["w"] / 2, w["y0"] + w["h"] / 2)
+    except Exception:           # noqa: BLE001
+        pass
+    med = dem_median(d)
+    prop, why = biomes.propose(lat, lon, med) if lat is not None else (biomes.DEFAULT, "no window")
+    zones, err = [], None
+    try:
+        tr = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+        for i, zn in enumerate(biomes.zones(ns)):
+            zones.append(dict(i=i, name=zn.get("name") or "", species=zn.get("species"), weight=zn.get("weight", 1.0),
+                              z=list(zn["z"]) if zn.get("z") else None, aspect=zn.get("aspect", 0.0), edge=zn.get("edge", 150.0),
+                              ll=[list(reversed(tr.transform(x, y))) for x, y in zn.get("poly") or []]))
+    except Exception as e:      # noqa: BLE001
+        err = f"TREE_ZONES could not be read: {e}"
+    own = ns.get("TREE_SPECIES") if isinstance(ns.get("TREE_SPECIES"), dict) else {}
+    cur_b = ns.get("TREE_BIOME")
+    return dict(custom=biomes.is_custom(ns), biome=cur_b, effective=cur_b if cur_b in biomes.BIOMES else prop,
+                proposed=prop, why=why, median_z=None if med is None else round(med), season=ns.get("SEASON", "autumn"),
+                biomes=[dict(id=k, name=b["name"], source=b["source"], species=b["species"], suggest=b.get("suggest", {}))
+                        for k, b in biomes.BIOMES.items()],
+                species=list(dict.fromkeys(list(own) + list(biomes.SPECIES))), zones=zones, zones_error=err,
+                zones_editable=_plain(ns, stmts, "TREE_ZONES"))
+
+
+def edit_zones_cfg(cfg: Path, body: dict) -> dict:
+    """TREE_ZONES: add or replace a zone from lat/lon points ('set', i = index or None) or delete one ('del')."""
+    from pyproj import Transformer
+    src, ns = configio.load(cfg)
+    stmts = configio.scan(src)
+    _need_plain(ns, stmts, "TREE_ZONES")
+    zs = [dict(z) for z in (ns.get("TREE_ZONES") or [])]
+    i = body.get("i")
+    if i is not None and not (0 <= int(i) < len(zs)):
+        raise ConfigError("no such zone")
+    if body.get("op") == "del":
+        del zs[int(i)]
+        return dict(saved=configio.save(cfg, {"TREE_ZONES": zs}))
+    pts = body.get("points") or []
+    if len(pts) < 3:
+        raise ConfigError("a zone needs at least three points")
+    sp = (body.get("species") or "").strip()
+    own = ns.get("TREE_SPECIES") if isinstance(ns.get("TREE_SPECIES"), dict) else {}
+    if sp not in biomes.SPECIES and sp not in own:
+        raise ConfigError(f"unknown species {sp!r}: use one of the list (or add it to TREE_SPECIES first)")
+    tr = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
+    zn = dict(name=(body.get("name") or "").strip() or sp, species=sp, weight=float(body.get("weight") or 1.0),
+              poly=[tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in pts])
+    lo, hi = body.get("zmin"), body.get("zmax")
+    lo = None if lo in (None, "") else float(lo)
+    hi = None if hi in (None, "") else float(hi)
+    if lo is not None or hi is not None:
+        zn["z"] = (lo, hi)
+    a = float(body.get("aspect") or 0.0)
+    if a:
+        zn["aspect"] = a
+    e = body.get("edge")
+    if e not in (None, "") and float(e) != 150.0:
+        zn["edge"] = float(e)
+    if i is None:
+        zs.append(zn)
+    else:
+        zs[int(i)] = zn
+    return dict(saved=configio.save(cfg, {"TREE_ZONES": zs}))
+
+
+def edit_zones(mid: str, body: dict) -> dict:
+    return edit_zones_cfg(need_map(mid) / "config.py", body)
 
 
 def flip_layout(mid: str, lid: str) -> dict:
@@ -759,6 +851,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(edit_roads(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "links":
                 return self._json(edit_links(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "zones":
+                return self._json(edit_zones(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout_flip":
                 return self._json(flip_layout(parts[1], body["id"]))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "shape":

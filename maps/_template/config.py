@@ -82,28 +82,16 @@ LAYOUTS = {}
 DEFAULT_LAYOUT = ""    # id of the start that goes at the root of the track
 
 # ------------------------------------------------------------------------------ vegetation
-# species -> (Poly Haven model in assets/sprites, RGB tint, saturation, mean height m).
-# Models (assets/sprites): Poly Haven searsia_lucida, searsia_burchellii, island_tree_01, island_tree_02, tree_small_02,
-# pine_tree_01, fir_tree_01, fir_sapling_medium, shrub_02; procedural (tools/proc_trees.py) proc_encina, proc_melojo,
-# proc_castano, proc_haya, proc_chopo, proc_chopo_lombardo, proc_fresno, proc_olivo, proc_alerce, proc_mata.
-# An optional 5th element (dict) changes TREE_VARIATION for that species.
-TREE_SPECIES = {
-    "encina":  ("searsia_lucida", (0.78, 0.86, 0.70), 0.85, 7.0),
-    "quejigo": ("island_tree_01", (1.25, 0.95, 0.55), 1.10, 10.0),
-    "pino":    ("pine_tree_01",   (0.95, 1.00, 0.92), 1.00, 13.0),
-    "chopo":   ("island_tree_02", (1.40, 1.25, 0.50), 1.10, 16.0),
-}
-
-
-def tree_weights(z, shade, smoothstep):
-    """Weight of each species by altitude z (m) and shade (0 sunny side .. 1 north-facing slope). Adjust to the area."""
-    lowz = smoothstep((600 - z) / 60)
-    return {
-        "chopo":   lowz * 0.9,
-        "encina":  1.0 - shade * 0.6,
-        "quejigo": 0.6 + shade * 0.4,
-        "pino":    (1 - lowz) * 0.5,
-    }
+# biome (tools/biomes.py): tree species, their tints for SEASON and where each grows (altitude, shady or sunny side,
+# leaf type of the OSM forests). new_map.py proposes one from the place; list them with tools\biomes.py:
+# spain_interior, spain_gredos, spain_guadarrama, spain_rioja, spain_mediterranean, italy_tuscan, generic_mountains, generic
+TREE_BIOME = "{{BIOME}}"
+# special zones on top of the biome (a chestnut grove, a beech wood…): extra weight for one species inside a polygon,
+# dict(name=, species=, weight=1.0, poly=[(x, y) UTM, …], z=(min m, max m) or None, aspect=0 (1 = shady side,
+# -1 = sunny side), edge=150 m of soft border)
+TREE_ZONES = []
+# TREE_SPECIES = {name: (model, (r, g, b) tint, saturation, mean height m)} replaces or adds species of the biome.
+# A function tree_weights(z, shade, smoothstep) here rules instead of biome and zones (see docs/config-reference.md).
 
 
 # per-tree variation (trees.py): tones, the model's two views, canopy seen from above, width and mirroring.
