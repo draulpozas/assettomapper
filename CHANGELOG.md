@@ -8,6 +8,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Changed
+- GUI layout: the panels that were above the map and the config form are tabs of a narrower right panel; the left side
+  shows either the map, with warnings and messages under it, or the build picture with the log under it. The log of a
+  command is cleared when another map is opened.
 - `road_widths.py` keeps the previous `widths.json` as `widths.json.bak` when it changes.
 - `network.py` stores in `network.json` a fingerprint of the road options it used, so the GUI reports it as out of date
   only when those options change.

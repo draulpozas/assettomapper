@@ -17,7 +17,7 @@ async function api(path, body) {
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
 }
-function status(msg, cls = "") { const s = $("status"); s.textContent = msg; s.className = cls; }
+function status(msg, cls = "") { const s = $("status"); s.textContent = msg; s.className = cls; }   // under the left view
 async function guard(fn) { try { return await fn(); } catch (e) { status(e.message, "err"); alert(e.message); } }
 
 // ------------------------------------------------------------------------------------------------ state
@@ -25,7 +25,8 @@ let cur = null;            // payload of the open map
 let ctls = {};             // option name -> {get, set, orig, row}
 let pendingWindow = null;  // window drawn for the open map (not saved yet)
 let proposal = null, proposalPoints = [];
-let job = null, tab = "log";
+let job = null, jobRunning = false, tab = "map";   // tab: view of the left column ("map", "progress" or a picture)
+let side = null;                                      // tab of the right panel (null until the first map is opened)
 
 // ------------------------------------------------------------------------------------------------- map
 const map = L.map("map").setView([40.4, -3.7], 6);
@@ -45,6 +46,7 @@ function setTool(t) {
   if (typeof drawLinks === "function" && cur) { drawLinks(); refreshLayoutUI(); }
   map.getContainer().style.cursor = tool ? "crosshair" : "";
   if (tool === "route") { clearProposal(); }
+  renderWarns();
 }
 $("toolRect").onclick = () => setTool("rect");
 $("toolRoute").onclick = () => setTool("route");
@@ -124,7 +126,8 @@ $("btnUseWin").onclick = () => {
   pendingWindow = { x0: proposal.x0, y0: proposal.y0, w: proposal.w, h: proposal.h, crs: proposal.crs };
   ctls.WINDOW && ctls.WINDOW.show({ x0: proposal.x0, y0: proposal.y0, w: proposal.w, h: proposal.h });
   ctls.CRS && ctls.CRS.show(proposal.crs);
-  status("window changed in the form: Save to write it", "ok");
+  markConfig();
+  status("window changed in the Config tab: Save to write it", "ok");
 };
 
 // ------------------------------------------------------------------------------------------------- form
@@ -244,7 +247,7 @@ function renderForm() {
       if (!o.editable) row.append(el("div", { className: "ro", textContent: o.reason }));
       const orig = o.editable ? norm(c.get()) : null;
       ctls[o.name] = { ...c, orig, row, o };
-      const mark = () => row.classList.toggle("changed", o.editable && norm(c.get()) !== orig);
+      const mark = () => { row.classList.toggle("changed", o.editable && norm(c.get()) !== orig); markConfig(); };
       row.addEventListener("input", mark); row.addEventListener("change", mark);
       if (o.name === "CORRIDOR" || o.name === "HORIZON") { row.addEventListener("input", scheduleShape); row.addEventListener("change", scheduleShape); }
       d.append(row);
@@ -282,30 +285,73 @@ async function loadMaps(select) {
   if (select) s.value = select;
 }
 async function openMap(id) {
+  const other = !cur || cur.id !== id;
   cur = await api("/api/map/" + id);
   $("btnSave").disabled = false;
-  if (tab === "progress") { tab = "log"; renderTabs(); }   // the build picture hides the map, and a hidden map frames nothing
+  if (other && !jobRunning) $("log").textContent = "";     // the output of another map's command would mislead here
+  if (tab !== "map") { tab = "map"; renderTabs(); }        // a hidden map frames nothing
+  if (side === null) side = cur.corridor ? "route" : "roads";
   renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; $("lyStartSel").value = ""; $("lyFinishSel").value = "none"; loadRoute(); showNetwork(true); loadRoads(); loadVeg();
   status("opened " + id);
   if (typeof loadFine === "function") loadFine();
+  renderSide(); renderWarns();
 }
 $("btnOpen").onclick = () => guard(() => { pendingWindow = null; return openMap($("mapSel").value); });
 
 function imgUrl(n) { return `/api/map/${cur.id}/img/${n}?tok=${encodeURIComponent(TOK)}&t=${Date.now()}`; }
 function renderTabs() {
   const t = $("tabs"); t.textContent = "";
-  ["log", ...(cur ? ["progress", ...cur.images] : []), ...(tab.startsWith("file:") ? [tab] : [])].forEach((n) => {
-    const b = el("button", { textContent: n === "log" ? "Log" : n === "progress" ? "Build picture" : n.replace("file:", "").replace(/\.(png|txt)$/, ""), className: n === tab ? "on" : "" });
+  ["map", ...(cur ? ["progress", ...cur.images] : []), ...(tab.startsWith("file:") ? [tab] : [])].forEach((n) => {
+    const b = el("button", { textContent: n === "map" ? "Map" : n === "progress" ? "Build" : n.replace("file:", "").replace(/\.(png|txt)$/, ""), className: n === tab ? "on" : "" });
     b.onclick = () => { tab = n; renderTabs(); if (n === "progress") pgPoll(); };
     t.append(b);
   });
-  $("log").hidden = tab !== "log"; $("buildbox").hidden = tab !== "progress"; $("imgbox").hidden = tab === "log" || tab === "progress";
-  const cls = $("left").className;                  // the build picture takes the column; a preview file, more of it
-  $("left").className = tab === "progress" ? "full" : tab.startsWith("file:") ? "tall" : "";
-  if (cls !== $("left").className) map.invalidateSize();
+  const view = tab === "map" ? "view-map" : tab === "progress" ? "view-build" : "view-img";
+  if ($("left").className !== view) { $("left").className = view; if (view === "view-map") map.invalidateSize(); }
   if (cur && tab.startsWith("file:")) guard(() => showFile(tab.slice(5)));
-  else if (!$("imgbox").hidden && cur) { $("img").hidden = false; $("txtbox").hidden = true; $("img").src = imgUrl(tab); }
+  else if (view === "view-img" && cur) { $("img").hidden = false; $("txtbox").hidden = true; $("img").src = imgUrl(tab); }
   if (tab === "progress") pgRender();
+}
+// the map follows the size of its box (notices and log come and go under it)
+new ResizeObserver(() => { if ($("map").clientHeight) map.invalidateSize(); }).observe($("map"));
+
+// ------------------------------------------------------------------------------------- right panel: tabs
+const SIDE = [["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Starts", "layoutbar"], ["veg", "Vegetation", "vegbar"],
+  ["widths", "Widths", "widthbar"], ["signs", "Signs", "signbar"], ["previews", "Previews", "pvbar"], ["rebuild", "Rebuild", "buildbar"], ["config", "Config", null]];
+const MAP_TABS = ["route", "roads", "starts", "veg", "widths", "signs"];     // their tools work on the map
+function renderSide() {
+  const has = (box) => !box || !$(box).hidden;                  // a box is hidden when the map has no use for it
+  if (cur && !SIDE.some(([k, , box]) => k === side && has(box))) side = "roads";
+  const nav = $("sidetabs"); nav.textContent = ""; nav.hidden = !cur;
+  SIDE.forEach(([k, label, box]) => {
+    if (cur && has(box)) nav.append(el("button", { textContent: label, className: k === side ? "on" : "", onclick: () => setSide(k) }));
+  });
+  document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.dataset.tab !== (cur ? side : "config")));
+  markConfig();
+}
+function setSide(k) {
+  side = k; renderSide(); $("right").scrollTop = 0;
+  if (MAP_TABS.includes(k) && tab !== "map") { tab = "map"; renderTabs(); }
+  if (k === "previews") guard(pvLoad);
+  if (k === "rebuild") guard(planLoad);
+}
+function markConfig() {                  // unsaved changes of the form show on its tab, also while another one is open
+  const b = [...$("sidetabs").children].pop();
+  if (b && cur) b.textContent = Object.keys(collectChanges()).length ? "Config •" : "Config";
+}
+
+// ------------------------------------------------------------------------------------- warnings under the map
+function renderWarns() {
+  const box = $("warns"); box.textContent = "";
+  const add = (...kids) => box.append(el("div", {}, ...kids));
+  if (tool) add(`Tool active on the map: ${TOOL_NAMES[tool] || tool}`, el("button", { textContent: "Stop tool", onclick: () => setTool(null) }));
+  if (!cur) return;
+  const miss = previewMissing();
+  if (miss.length) add(`Not downloaded or made yet: ${miss.map((m) => m[1]).join(", ")} (buttons below).`);
+  if (cur.stale) add("network.json is older than config.py: run network.py again.");
+  if (!cur.layouts.items.length) add("No start in LAYOUTS: the build needs at least one (Starts tab).");
+  const out = cur.polygon ? rtPts.filter((p) => !pip(p, cur.polygon)).length : 0;
+  if (out) add(`${out} point(s) of ROUTE outside the window: the road beyond them is cut (Route tab).`);
 }
 
 const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap"];
@@ -317,7 +363,7 @@ async function runAction(act) {
   const body = { action: act, ...buildOpts() };
   if (act === "generate" && !(await confirmGenerate())) return;
   const r = await api(`/api/map/${cur.id}/run`, body);
-  job = r.job; tab = act === "generate" ? "progress" : "log"; renderTabs(); $("log").textContent = ""; poll(0);
+  job = r.job; jobRunning = true; tab = act === "generate" ? "progress" : "map"; renderTabs(); $("log").textContent = ""; poll(0);
   if (act === "generate") pgPoll();
 }
 document.querySelectorAll("#runbar [data-act]").forEach((b) => (b.onclick = () => guard(() => runAction(b.dataset.act))));
@@ -330,12 +376,13 @@ async function poll(since) {
   const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   if (r.lines.length) log.append(r.lines.join("\n") + "\n");
   if (stick) log.scrollTop = log.scrollHeight;
+  jobRunning = r.running;
   status(r.running ? `running: ${r.title}` : `finished: ${r.title} (exit ${r.code})`, r.running ? "" : r.code ? "err" : "ok");
   if (r.running) setTimeout(() => poll(r.next), 700);
   else if (cur) {
     const p = await api("/api/map/" + cur.id); cur.images = p.images;
     if (r.title.startsWith("trees_preview ") && r.code === 0 && cur.images.includes("trees_preview.png")) tab = "trees_preview.png";
-    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; vegMissing(); $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
+    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; vegMissing(); renderWarns(); $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
     await fineAfterJob(r);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;
@@ -405,6 +452,7 @@ function drawRoute(fit) {
   refreshLayoutUI(); drawLayouts();
   if (cur.layouts_empty && cur.corridor) msgs.push("LAYOUTS is empty: the build needs a start");
   $("rtInfo").textContent = msgs.join(" · ");
+  renderWarns();
   if (typeof scheduleShape === "function") scheduleShape();
 }
 // ------------------------------------------------------------------------------------- LAYOUTS (starts)
@@ -504,7 +552,8 @@ $("rtWin").onclick = () => guard(async () => {
   pendingWindow = { x0: p.x0, y0: p.y0, w: p.w, h: p.h, crs: p.crs };
   ctls.WINDOW && ctls.WINDOW.show({ x0: p.x0, y0: p.y0, w: p.w, h: p.h });
   ctls.CRS && ctls.CRS.show(p.crs);
-  status("window changed in the form: Save to write it (then Save route if the points changed)", "ok");
+  markConfig();
+  status("window changed in the Config tab: Save to write it (then Save route if the points changed)", "ok");
 });
 $("rtView").onclick = () => guard(async () => {
   if (rtDirty) throw new Error("save the route first (Save route)");
@@ -517,7 +566,8 @@ async function showNetwork(quiet) {
   try {
     const n = await api(`/api/map/${cur.id}/network`);
     n.lines.forEach((l) => netLayer.push(L.polyline(l.pts, { color: "#06c", weight: 5, opacity: 0.8 }).bindTooltip(`${l.ref || "?"} · ${l.km} km`).addTo(map)));
-    if (!quiet || n.stale) status(`network.json: ${n.lines.length} stroke(s), ${n.km} km` + (n.stale ? " — OLDER than config.py: run network.py again" : ""), n.stale ? "err" : "ok");
+    cur.stale = n.stale; renderWarns();
+    if (!quiet) status(`network.json: ${n.lines.length} stroke(s), ${n.km} km`, "ok");
   } catch (e) { if (!quiet) status(e.message, "err"); }
 }
 
@@ -717,10 +767,10 @@ function loadVeg() {
   const b = v.biomes.find((x) => x.id === v.effective);
   const sug = b && !v.custom ? Object.entries(b.suggest).filter(([k, x]) => ctls[k] && ctls[k].get() !== x) : [];
   $("vegSuggest").textContent = (b && !v.custom ? `species: ${b.species.join(", ")} (from ${b.source}). ` : "") +
-    (sug.length ? "Suggested with this biome: " + sug.map(([k, x]) => `${k} = "${x}"`).join(", ") + " (change it in the form)." : "");
+    (sug.length ? "Suggested with this biome: " + sug.map(([k, x]) => `${k} = "${x}"`).join(", ") + " (change it in the Config tab)." : "");
   const sel = $("znSp"); sel.textContent = ""; v.species.forEach((s) => sel.append(el("option", { value: s, textContent: s })));
   const cs = $("czCrop"); cs.textContent = ""; v.crops.forEach((s) => cs.append(el("option", { value: s, textContent: s === "none" ? "none (leave it alone)" : s })));
-  $("czState").textContent = v.crops_on ? "OSM crops on." : "OSM crops off (CROPS in the form); parcels drawn here count anyway.";
+  $("czState").textContent = v.crops_on ? "OSM crops on." : "OSM crops off (CROPS in the Config tab); parcels drawn here count anyway.";
   $("znForm").hidden = true; $("czForm").hidden = true;
   drawZones(); vegMissing();
 }
@@ -852,14 +902,14 @@ async function vegOp(body, msg, what = "zones") {
 $("vegUse").onclick = () => {
   const c = ctls.TREE_BIOME; if (!c) return;
   c.show(cur.veg.proposed); c.row.dispatchEvent(new Event("change"));
-  status(`TREE_BIOME = "${cur.veg.proposed}" in the form: Save to write it`, "ok");
+  status(`TREE_BIOME = "${cur.veg.proposed}" in the Config tab: Save to write it`, "ok");
 };
 $("vegPreview").onclick = () => guard(async () => {
   const miss = previewMissing();
   if (miss.length) {
-    tab = "log"; renderTabs();
+    tab = "map"; renderTabs();
     $("log").append(`Preview species: this map has no ${miss.map((m) => m[1]).join(", ")} yet. Run, in this order: ` +
-      miss.map((m) => m[3]).join(", ") + " (buttons in the Vegetation bar and below the map).\n");
+      miss.map((m) => m[3]).join(", ") + " (buttons in the Vegetation tab and below the map).\n");
     status("the preview needs " + miss.map((m) => m[1]).join(", "), "err");
     return;
   }

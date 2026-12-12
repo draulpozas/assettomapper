@@ -12,11 +12,22 @@ It opens `http://127.0.0.1:8765/` (`-Port` and `-NoBrowser` change that). It use
 script ([install.md](install.md#optional-maps-in-another-folder)). `config.py` stays the only source of truth: the GUI
 reads it and writes it back, so you can mix GUI edits and hand edits.
 
+## The window
+
+- **Left**: one view at a time, chosen with the buttons above it. **Map** is where you create and edit; under the map are
+  the warnings about the open map (something not downloaded yet, `network.json` out of date, no start…), the last message
+  and, after a command, its output. **Build** is the build picture with the log under it; **Generate…** switches to it.
+  The other buttons are pictures and reports (`network`, `trees_preview`…). The run buttons stay at the bottom.
+- **Right**: the tabs **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Widths**, **Signs**,
+  **Previews**, **Rebuild** and **Config** (the options of `config.py` as a form; a dot on the tab = unsaved changes).
+  Opening a tab with map tools brings the map back. A map tool that is still active is named under the map, with
+  **Stop tool**.
+
 ## New map
 
 1. On the map, press **Rectangle** and drag, or press **A → B** and click the points of a road (at least two).
    - Rectangle: the window snaps to whole km in the UTM zone of the place (EPSG:25830 for all of Spain, as
-     `new_map.py` does). The orange polygon is the real window; the text above the map gives its size.
+     `new_map.py` does). The orange polygon is the real window; the text under the map, next to the id, gives its size.
    - A → B: corridor map (`CORRIDOR`); the window is the box around the points plus the margin, and the points are
      written as `ROUTE = dict(points=[(x, y), …])` (UTM, to the metre). `network.py` follows OSM roads through them,
      so click on the road; a point is snapped to the nearest road node. Add more points where the road makes a big
@@ -35,7 +46,7 @@ example `SLOPES = dict()`) is left as it is: an empty field means the default an
 
 ## Route points of an open map (A → B)
 
-With a corridor map open (or any map that has `ROUTE`), the bar above the map edits the points of `ROUTE`: numbered
+With a corridor map open (or any map that has `ROUTE`), the tab **Route** edits the points of `ROUTE`: numbered
 markers joined by a dashed line.
 
 - **Add point**: click on the map to add at the end, or click on the line to insert between two points.
@@ -53,7 +64,7 @@ markers joined by a dashed line.
 
 ## Starts (LAYOUTS)
 
-The bar «Starts (LAYOUTS)» lists the starts of the open map (★ = `DEFAULT_LAYOUT`; green dot = start, red = finish on the
+The tab **Starts** lists the starts of the open map (★ = `DEFAULT_LAYOUT`; green dot = start, red = finish on the
 map). The build stops without at least one.
 
 - **Automatic**: in a corridor map, when `network.py` finishes from **View route** and `LAYOUTS` is empty, the GUI adds
@@ -69,7 +80,7 @@ map). The build stops without at least one.
 
 ## Choosing the roads
 
-The bar **Roads** works on any open map. It needs `data/osm/osm.json` (if it is missing the bar says so and offers
+The tab **Roads** works on any open map. It needs `data/osm/osm.json` (if it is missing the tab says so and offers
 **Download OSM**).
 
 - **Show candidates** draws the paved OSM roads of the window, as `candidates_map.py` does but on the map: orange dashed =
@@ -102,7 +113,7 @@ it: a free start looks the other way along the road; a timed stretch swaps start
 
 ## Real shape of the map
 
-With **real shape of the map** on, the map draws what the build generates instead of the bare window rectangle:
+With **real shape of the map** on (tab **Roads**), the map draws what the build generates instead of the bare window rectangle:
 
 - corridor map: the 1 km blocks of the window and of the 1 km ring around it, by the quality that `CORRIDOR` gives them:
   green = full detail (`detail` m from the roads, 2048 px/km, trees and houses), yellow = medium (`mid`, 1024 px/km, 20 m
@@ -117,15 +128,15 @@ edit it. All-sea blocks (`SEA_PX`) and the 250 m terrain tiles are not drawn. Th
 
 ## Vegetation
 
-The bar **Vegetation** says where the species of the trees come from ([biomes](config-reference.md#biomes)):
+The tab **Vegetation** says where the species of the trees come from ([biomes](config-reference.md#biomes)):
 
-- **Biome**: the `TREE_BIOME` of the config, or, if there is none, the one proposed for the place. The bar gives the proposal and
+- **Biome**: the `TREE_BIOME` of the config, or, if there is none, the one proposed for the place. The tab gives the proposal and
   why (the area the centre falls in; with the DEM downloaded, also the median altitude: above 1600 m it proposes
-  `generic_mountains`). **Use proposed biome** puts it in the `TREE_BIOME` selector of the form (Save writes it). The species of
+  `generic_mountains`). **Use proposed biome** puts it in the `TREE_BIOME` selector of the **Config** tab (Save writes it). The species of
   the biome and the options it suggests (`SEASON = "summer"`, `CANOPY = "dry"` for the Mediterranean ones) are listed, never
   changed by themselves.
 - **Custom vegetation**: when `config.py` has its own `tree_weights()` (every map made before the biomes), that function decides
-  and the bar says so; biome and zones are ignored, and the GUI does not touch the function.
+  and the tab says so; biome and zones are ignored, and the GUI does not touch the function.
 - **Zones** (`TREE_ZONES`): green dashed polygons. **New zone**, click the corners on the map (at least 3; drag a corner to move
   it, right-click it to delete it), fill species, weight, altitude band (empty = no limit), aspect (1 = more on north-facing
   slopes, -1 = on the sunny side, 0 = any) and border, and **Save zone**. Click a zone to edit or delete it. Changing the biome
@@ -134,23 +145,23 @@ The bar **Vegetation** says where the species of the trees come from ([biomes](c
 - **Preview species** runs `trees.py --preview` (save first): tree placement and species only, coarse (8 m instead of 2 m, so
   fewer trees next to the roads), without fence scrub, tree lines or roundabout bushes, and nothing written in `build/`. The result
   opens in the **trees_preview** tab: trees coloured by species, zones dashed in red. It needs OSM, the DEM, `network.json` and
-  the orthophoto: while one is missing the bar says which and shows the button that makes it (Download OSM / DEM, network.py,
+  the orthophoto: while one is missing the tab says which and shows the button that makes it (Download OSM / DEM, network.py,
   Download ortho), and «Preview species» only writes that in the log. A few seconds on a small map; 15–60 s on the large ones (Albacete 14 s, Elba 31 s, Entrepinos 60 s), against
   minutes for the full step.
 
-- **Crops** (`CROPS`, `CROP_ZONES`): the bar says if the crops of OSM are on (the `CROPS` selector of the form: Auto, No, Manual).
+- **Crops** (`CROPS`, `CROP_ZONES`): the tab says if the crops of OSM are on (the `CROPS` selector in the **Config** tab: Auto, No, Manual).
   **New crop parcel** draws one by hand like a zone: corners on the map, the crop, and optionally spacing and angle (empty =
   measured in the photo). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
   species** shows the orchards tree by tree. See [crops](config-reference.md#crops).
 
 ## Road widths
 
-Panel «Road widths». **Show the widths on the map** colours every road of `network.json` by the width the build will use:
+Tab **Widths**. **Show the widths on the map** colours every road of `network.json` by the width the build will use:
 measured (`widths.json`), the width of the road class (dashed) or a correction of yours (black outline).
 
 - Click a stretch: the popup says its width and where it comes from. Type a width and **Correct this stretch**.
 - A stretch of your own: **Pick two points** on one road, type the width (empty = the width of the class) and **Add**.
-- A correction is listed above the map; × deletes it.
+- A correction is listed in the tab; × deletes it.
 
 Corrections are written to `WIDTH_OVERRIDES` in `config.py`, never to `widths.json`, so measuring again keeps them. They
 take effect from the terrain step (`-From terrain`). When `WIDTH_OVERRIDES` is code or has comments inside it is read-only
@@ -159,7 +170,7 @@ here. **Measure widths** runs `road_widths.py`, which rewrites `widths.json` (it
 
 ## Direction signs
 
-Panel «Direction signs and DIRECTION_TOWNS». **Show the junctions with signs** runs `direction_signs.py` over
+Tab **Signs**. **Show the junctions with signs** runs `direction_signs.py` over
 `network.json` (no build; up to a minute on a large map) and draws each junction with its destinations: zoom in to read
 them. The table lists the candidate towns (kind, population, where they are, how many branches lead to them). Ticking
 towns previews the signs; **Save DIRECTION_TOWNS** writes the choice, **Back to the saved ones** discards it.
@@ -175,18 +186,18 @@ and reports each one left in `out/` are listed with their date and open in a tab
 
 ## Rebuild and the build picture
 
-Panel «Rebuild: what each step does» asks `rebuild.ps1 -DryRun` which steps the current options would run (the «from»
+Tab **Rebuild** asks `rebuild.ps1 -DryRun` which steps the current options would run (the «from»
 selector, **full**, **don't install**) and says what each step redoes. A chain runs every step after the one it starts
 at. **Generate…** shows the same list, and what it overwrites, before it starts.
 
-The **Build picture** tab fills the real shape of the map while the build runs: orthophoto blocks, terrain blocks,
+The **Build** view fills the real shape of the map while the build runs: orthophoto blocks, terrain blocks,
 roads, trees, vine rows, buildings and signs, from the log and the files of `build/`. It also follows a rebuild started
 from a terminal, and recovers after a reload of the page. If a step fails or the run stops, the step shows in red and
 **Continue from …** starts again there (it keeps «don't install» of the run that stopped).
 
 ## Open, edit, save
 
-**Open** loads `config.py` into the form on the right, grouped as in [config-reference.md](config-reference.md).
+**Open** loads `config.py` into the form of the **Config** tab, grouped as in [config-reference.md](config-reference.md).
 Changed options turn yellow. **Save** writes only those. What the writer does:
 
 - It rewrites the value of each changed assignment in place (with `tokenize`, like `migrate_config.py`). Comments,

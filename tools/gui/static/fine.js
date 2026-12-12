@@ -237,7 +237,6 @@ async function showFile(name) {
   if (txt) { const r = await fetch(fileUrl(name)); $("txtbox").textContent = await r.text(); }
   else $("img").src = fileUrl(name);
 }
-$("pvbar").ontoggle = () => $("pvbar").open && guard(pvLoad);
 
 // ------------------------------------------------------------------------------------------------- rebuild
 const buildOpts = () => ({ from: $("fromSel").value || undefined, full: $("fullBox").checked && !$("fromSel").value, no_install: $("noInstall").checked });
@@ -261,9 +260,8 @@ async function planLoad() {
 }
 ["fromSel", "fullBox", "noInstall"].forEach((i) => $(i).addEventListener("change", () => {
   $("fullBox").disabled = !!$("fromSel").value;
-  if ($("buildbar").open) guard(planLoad);
+  if (side === "rebuild") guard(planLoad);
 }));
-$("buildbar").ontoggle = () => $("buildbar").open && guard(planLoad);
 // text of the confirmation before Generate: the real steps, and what they overwrite
 async function confirmGenerate() {
   const r = await planLoad();
@@ -368,16 +366,15 @@ function loadFine() {
   const same = pgScene.id === cur.id;
   wwReset(); sgReset(); reliefClear(); if (!same) pgReset();
   guard(reliefShow);
-  if ($("pvbar").open) guard(pvLoad);
-  if ($("buildbar").open) guard(planLoad);
-  if (tab.startsWith("file:")) { tab = "log"; renderTabs(); }
+  if (side === "previews") guard(pvLoad);
+  if (side === "rebuild") guard(planLoad);
   pgPoll();
 }
 async function fineAfterJob(r) {
   cur.has_widths = (await api(`/api/map/${cur.id}`)).has_widths;
   if (r.title.startsWith("widths ") && r.code === 0) { $("wwOn").checked = true; await wwLoad(); }
   if (r.title.startsWith("fetch_dem ")) await reliefShow();
-  if ($("pvbar").open) await pvLoad();
+  if (side === "previews") await pvLoad();
   pgPoll();
 }
 // after a reload of the page: go back to the map of the command that is still running and follow it
@@ -387,6 +384,6 @@ async function fineResume() {
   if (!j) return;
   $("mapSel").value = j.map;
   await openMap(j.map);
-  job = j.job; $("log").textContent = ""; tab = j.action === "generate" ? "progress" : "log"; renderTabs(); poll(0); pgPoll();
+  job = j.job; jobRunning = true; $("log").textContent = ""; tab = j.action === "generate" ? "progress" : "map"; renderTabs(); poll(0); pgPoll();
 }
 guard(async () => { await loadMaps(); await fineResume(); });
