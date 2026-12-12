@@ -36,6 +36,30 @@
       <button id="rtWin" hidden>Recalculate window</button>
       <span id="rtInfo" class="dim"></span>
     </div>
+    <div id="roadbar" hidden>
+      <b>Roads:</b>
+      <label><input type="checkbox" id="candOn"> show candidates (click one to add or remove it)</label>
+      <span id="candInfo" class="dim"></span>
+      <button id="candDl" hidden>Download OSM</button>
+      <label><input type="checkbox" id="shapeOn" checked> real shape of the map</label>
+      <span id="shapeInfo" class="dim"></span>
+      <div id="candLegend" class="dim" hidden>
+        <span class="lg" style="border-color:#e08a00">candidate (ref)</span>
+        <span class="lg" style="border-color:#1a8a3a">street without a ref</span>
+        <span class="lg" style="border-color:#06c">in the config</span>
+        <span class="lg" style="border-color:#c22;border-style:dotted">excluded way</span>
+        <span class="lg" style="border-color:#999">already in network.json (street)</span>
+      </div>
+      <div>
+        Links (<code>LINKS</code>): <span id="lkList"></span>
+        <button id="lkAdd">New link</button>
+        name <input id="lkName" size="12" placeholder="name">
+        <label><input type="checkbox" id="lkPad"> ends at a road end (pad)</label>
+        <button id="lkSave" disabled>Save link</button>
+        <button id="lkCancel" hidden>Cancel</button>
+        <span id="lkInfo" class="dim"></span>
+      </div>
+    </div>
     <div id="layoutbar" hidden>
       <b>Starts (LAYOUTS):</b>
       <span id="lyList"></span>

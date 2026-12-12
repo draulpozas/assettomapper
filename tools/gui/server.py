@@ -25,7 +25,9 @@ TOOLS = HERE.parent
 ROOT = TOOLS.parent
 sys.path[:0] = [str(HERE), str(TOOLS)]
 
+import candidates  # noqa: E402
 import configio  # noqa: E402
+import shape  # noqa: E402
 import schema  # noqa: E402
 from configio import ConfigError  # noqa: E402
 from workspace import MAPS, WORKSPACE, map_dir  # noqa: E402
@@ -149,7 +151,8 @@ def map_payload(mid: str) -> dict:
     imgs = [n for n in IMAGES if (d / "out" / n).exists()]
     return dict(id=mid, path=str(d), options=opts, groups=schema.GROUPS, functions=funcs, images=imgs,
                 polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"), layouts=layouts_info(ns, stmts),
-                has_network=(d / "network.json").exists())
+                has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(),
+                links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")))
 
 
 def route_info(ns: dict, stmts: dict) -> dict:
@@ -230,6 +233,7 @@ def layouts_info(ns: dict, stmts: dict) -> dict:
         for k, v in lay.items():
             if isinstance(v, dict) and v.get("utm"):
                 out.append(dict(id=k, name=v.get("name", k), road=v.get("road", ""), start=ll(v["utm"]),
+                                toward=ll(v["toward"]) if v.get("toward") else None,
                                 finish=ll(v["finish"]) if v.get("finish") else None, default=k == ns.get("DEFAULT_LAYOUT")))
     except Exception:           # noqa: BLE001
         pass
@@ -327,6 +331,228 @@ def delete_layout(mid: str, lid: str) -> dict:
     if ns.get("DEFAULT_LAYOUT") == lid:
         changes["DEFAULT_LAYOUT"] = next(iter(old), "")
     return dict(saved=configio.save(cfg, changes))
+
+# ----------------------------------------------------------------------------------- roads, links, shape (phase 2)
+def _need_plain(ns: dict, stmts: dict, name: str) -> None:
+    if name in ns and (name not in stmts or not stmts[name].plain):
+        raise ConfigError(f"{name} is code or has comments inside: edit it by hand in config.py")
+
+
+def roads_info(ns: dict, stmts: dict) -> dict:
+    """Which of the road options can be written by the GUI (plain literals or absent)."""
+    ed = {}
+    for n in ("INCLUDE", "WAY_INCLUDE", "WAY_EXCLUDE", "LINKS"):
+        ed[n] = not (n in ns and (n not in stmts or not stmts[n].plain))
+    return dict(editable=ed, include=sorted((ns.get("INCLUDE") or {}).items()) if isinstance(ns.get("INCLUDE"), dict) else [])
+
+
+def links_info(ns: dict, stmts: dict) -> dict:
+    """LINKS as lat/lon polylines for the map."""
+    from pyproj import Transformer
+    out = []
+    lk = ns.get("LINKS") or {}
+    try:
+        tr = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+        for name, spec in (lk.items() if isinstance(lk, dict) else []):
+            spec = spec if isinstance(spec, dict) else dict(points=spec)
+            out.append(dict(name=name, pad=bool(spec.get("pad")), pts=[list(reversed(tr.transform(x, y))) for x, y in spec["points"]]))
+    except Exception:           # noqa: BLE001
+        pass
+    return dict(editable=_plain(ns, stmts, "LINKS"), items=out)
+
+
+def _plain(ns: dict, stmts: dict, name: str) -> bool:
+    return not (name in ns and (name not in stmts or not stmts[name].plain))
+
+
+def map_candidates(mid: str) -> dict:
+    d = need_map(mid)
+    src, ns = configio.load(d / "config.py")
+    osm = d / "data/osm/osm.json"
+    if not osm.exists():
+        raise ConfigError("no data/osm/osm.json: download OSM first")
+    net = None
+    if (d / "network.json").exists():
+        net = json.loads((d / "network.json").read_text(encoding="utf-8"))
+    cc = ns.get("CANDIDATES") if isinstance(ns.get("CANDIDATES"), dict) else {}
+    inc = ns.get("INCLUDE") if isinstance(ns.get("INCLUDE"), dict) else {}
+    wi = ns.get("WAY_INCLUDE") if isinstance(ns.get("WAY_INCLUDE"), dict) else {}
+    r = candidates.candidates(osm, ns["CRS"], ns["WINDOW"], inc, wi, ns.get("WAY_EXCLUDE") or (), net,
+                              unnumbered=cc.get("unnumbered", True), skip=cc.get("skip", ()))
+    r["editable"] = roads_info(ns, configio.scan(src))["editable"]
+    return r
+
+
+def edit_roads_cfg(cfg: Path, body: dict) -> dict:
+    """Write one change of INCLUDE / WAY_INCLUDE / WAY_EXCLUDE (plain values only; code or commented values are refused)."""
+    src, ns = configio.load(cfg)
+    stmts = configio.scan(src)
+    op = body.get("op")
+    if op in ("include_ref", "remove_ref"):
+        _need_plain(ns, stmts, "INCLUDE")
+        inc = dict(ns.get("INCLUDE") or {})
+        ref = str(body["ref"])
+        if op == "include_ref":
+            inc[ref] = (body.get("name") or ref).strip()
+        elif ref in inc:
+            del inc[ref]
+        else:
+            raise ConfigError(f"{ref} is not in INCLUDE")
+        changes = {"INCLUDE": inc}
+    elif op in ("include_ways", "remove_ways"):
+        _need_plain(ns, stmts, "WAY_INCLUDE")
+        wi = {k: list(v) for k, v in dict(ns.get("WAY_INCLUDE") or {}).items()}
+        ids = [int(i) for i in body["ids"]]
+        if op == "include_ways":
+            name = (body.get("name") or "").strip() or "road"
+            have = {it[0] if isinstance(it, (tuple, list)) else it for v in wi.values() for it in v}
+            wi.setdefault(name, []).extend(i for i in ids if i not in have)
+        else:
+            for k in list(wi):
+                wi[k] = [it for it in wi[k] if (it[0] if isinstance(it, (tuple, list)) else it) not in ids]
+                if not wi[k]:
+                    del wi[k]
+        changes = {"WAY_INCLUDE": wi}
+    elif op in ("exclude_way", "unexclude_way"):
+        _need_plain(ns, stmts, "WAY_EXCLUDE")
+        old = ns.get("WAY_EXCLUDE") or ()
+        cur = set(old)
+        (cur.add if op == "exclude_way" else cur.discard)(int(body["id"]))
+        changes = {"WAY_EXCLUDE": set(cur) if isinstance(old, (set, frozenset)) else tuple(sorted(cur))}
+    else:
+        raise ConfigError("unknown op")
+    return dict(saved=configio.save(cfg, changes))
+
+
+def edit_roads(mid: str, body: dict) -> dict:
+    return edit_roads_cfg(need_map(mid) / "config.py", body)
+
+
+def edit_links_cfg(cfg: Path, body: dict) -> dict:
+    """LINKS: add or replace one link from lat/lon points ('set'), or delete it ('del')."""
+    from pyproj import Transformer
+    src, ns = configio.load(cfg)
+    stmts = configio.scan(src)
+    _need_plain(ns, stmts, "LINKS")
+    lk = dict(ns.get("LINKS") or {})
+    name = (body.get("name") or "").strip()
+    if not name:
+        raise ConfigError("give the link a name")
+    if body.get("op") == "del":
+        if name not in lk:
+            raise ConfigError("no such link")
+        del lk[name]
+    else:
+        pts = body.get("points") or []
+        if len(pts) < 2:
+            raise ConfigError("a link needs at least two points")
+        tr = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
+        xy = [tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in pts]
+        lk[name] = dict(points=xy, pad=True) if body.get("pad") else xy
+    return dict(saved=configio.save(cfg, {"LINKS": lk}))
+
+
+def edit_links(mid: str, body: dict) -> dict:
+    return edit_links_cfg(need_map(mid) / "config.py", body)
+
+
+def flip_layout(mid: str, lid: str) -> dict:
+    """Reverse a start: free start -> look the other way along the road; timed stretch -> swap start and finish."""
+    import numpy as np
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    if not layouts_info(ns, configio.scan(src))["editable"]:
+        raise ConfigError("LAYOUTS is code or has comments inside: edit it in config.py")
+    old = dict(ns.get("LAYOUTS") or {})
+    lay = old.get(lid)
+    if not lay:
+        raise ConfigError("no such layout")
+    if lay.get("via") or lay.get("finish_toward"):
+        raise ConfigError("this start has via / finish_toward: reverse it by hand in config.py")
+    A = np.asarray(lay["utm"], float)
+    if lay.get("finish"):
+        new, _ = _snap_layout(d, ns, np.asarray(lay["finish"], float), A, lay.get("name", lid), lay.get("desc", ""))
+    else:
+        f = d / "network.json"
+        if not f.exists():
+            raise ConfigError("run network.py first (View route)")
+        data = json.loads(f.read_text(encoding="utf-8"))
+        ox, oy = data["window"]["x0"], data["window"]["y0"]
+        strokes = [np.asarray(st["pts"]) + [ox, oy] for st in data["strokes"]]
+        k, i = min(((k, int(np.argmin(np.hypot(p[:, 0] - A[0], p[:, 1] - A[1])))) for k, p in enumerate(strokes)),
+                   key=lambda t: float(np.hypot(*(strokes[t[0]][t[1]] - A))))
+        pa = strokes[k]
+
+        def walk(step):
+            j, run = i, 0.0
+            while 0 <= j + step < len(pa) and run < 60:
+                run += float(np.hypot(*(pa[j + step] - pa[j])))
+                j += step
+            return pa[j], run
+        (fwd, rf), (back, rb) = walk(1), walk(-1)
+        cur = np.asarray(lay["toward"], float)
+        far = back if np.hypot(*(fwd - cur)) < np.hypot(*(back - cur)) else fwd
+        if min(rf, rb) < 1:
+            raise ConfigError("the start is at the end of the road: there is no other way to face")
+        new = dict(lay, toward=(round(float(far[0])), round(float(far[1]))))
+    old[lid] = dict(lay, **{k: v for k, v in new.items() if k in ("utm", "toward", "finish", "road")})
+    return dict(saved=configio.save(cfg, {"LAYOUTS": old}), layout=old[lid])
+
+
+def map_shape(mid: str, body: dict) -> dict:
+    """The real shape of the map (what the build generates) from network.json + CORRIDOR / HORIZON, without building.
+    Without network.json (or with unsaved route points in body['route']) it is the approximation along the ROUTE."""
+    import numpy as np
+    from pyproj import Transformer
+    d = need_map(mid)
+    ns = configio.load(d / "config.py")[1]
+    W, H, ox, oy = ns["WINDOW"]["w"], ns["WINDOW"]["h"], ns["WINDOW"]["x0"], ns["WINDOW"]["y0"]
+    corridor = body["CORRIDOR"] if "CORRIDOR" in body else ns.get("CORRIDOR")
+    horizon = body["HORIZON"] if "HORIZON" in body else ns.get("HORIZON")
+    fwd = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
+    inv = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+    f = d / "network.json"
+    approx, xy = True, np.zeros((0, 2))
+    if f.exists() and not body.get("route"):
+        data = json.loads(f.read_text(encoding="utf-8"))
+        nx, ny = data["window"]["x0"], data["window"]["y0"]
+        if data["strokes"]:
+            xy = np.vstack([np.asarray(s["pts"]) + [nx - ox, ny - oy] for s in data["strokes"]])
+            approx = False
+    if approx:
+        if body.get("route"):
+            pts = [fwd.transform(lon, lat) for lat, lon in body["route"]]
+        else:
+            pts = [tuple(p) for p in (ns.get("ROUTE") or {}).get("points", [])]
+        if len(pts) > 1:
+            xy = shape.sample_route(np.array(pts, float) - [ox, oy])
+    r = shape.compute(xy, W, H, corridor if isinstance(corridor, dict) else None, horizon if isinstance(horizon, dict) else None)
+
+    def ll(q):
+        lon, lat = inv.transform(np.asarray(q)[..., 0] + ox, np.asarray(q)[..., 1] + oy)
+        return [round(float(a), 5) for a in lat], [round(float(b), 5) for b in lon]
+
+    def rect(b):
+        x0, y0, x1, y1 = b
+        la, lo = ll(np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], float))
+        return [[a, o] for a, o in zip(la, lo)]
+    out = dict(corridor=r["corridor"], approx=approx and len(xy) > 0, has_roads=len(xy) > 0, counts=r.get("counts", {}),
+               window=rect(r["window"]), ring=rect(r["ring"]), horizon=rect(r["horizon"]) if "horizon" in r else None, cfg=r.get("cfg"),
+               runs=[], wall=[])
+    for lvl, by, b0, b1 in r["runs"]:
+        out["runs"].append(dict(level=lvl, poly=rect((b0 * 1000, by * 1000, (b1 + 1) * 1000, (by + 1) * 1000))))
+    for w in r["wall"]:
+        la, lo = ll(w)
+        out["wall"].append([[a, o] for a, o in zip(la, lo)])
+    if r["corridor"]:
+        c = r["counts"]
+        out["note"] = (f"{c.get('detail', 0)} km² full detail, {c.get('mid', 0)} km² medium, {c.get('far', 0)} km² background (blocks of 1 km)"
+                       + (" — approximate: straight line between ROUTE points, run network.py for the real one" if out["approx"] else "")
+                       + ("" if len(xy) else " — no roads yet"))
+    else:
+        out["note"] = "area map: the window and 1 km around it are the generated terrain"
+    return out
 
 
 def save_map(mid: str, changes: dict) -> dict:
@@ -527,6 +753,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(add_layout(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout_del":
                 return self._json(delete_layout(parts[1], body["id"]))
+            if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "candidates":
+                return self._json(map_candidates(parts[1]))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "roads":
+                return self._json(edit_roads(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "links":
+                return self._json(edit_links(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout_flip":
+                return self._json(flip_layout(parts[1], body["id"]))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "shape":
+                return self._json(map_shape(parts[1], body))
             if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "network":
                 return self._json(network_lines(parts[1]))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "route":

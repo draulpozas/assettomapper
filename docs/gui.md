@@ -67,6 +67,54 @@ map). The build stops without at least one.
 - If `LAYOUTS` is code or has comments inside it is read-only here. The log warns before `--check`, `-DryRun` and Generate
   when `LAYOUTS` is empty. Fine details (`desc`, `finish_toward`, `via`) are edited in the `LAYOUTS` field of the form.
 
+## Choosing the roads
+
+The bar **Roads** works on any open map. It needs `data/osm/osm.json` (if it is missing the bar says so and offers
+**Download OSM**).
+
+- **Show candidates** draws the paved OSM roads of the window, as `candidates_map.py` does but on the map: orange dashed =
+  numbered road not in the config (tooltip: ref, km, class), green = street without a ref (village streets, half or more inside
+  `landuse=residential`, are left out), blue = in the config, grey = already in `network.json`, red dotted = excluded way.
+- **Click a candidate** for a popup:
+  - numbered road: **Add** (`INCLUDE[ref] = name`; the name box lets you join two refs into one road) or **Remove**; on a road in the
+    config, **Exclude this way** (`WAY_EXCLUDE`) and, on an excluded one, **Include way again**;
+  - street without a ref: **Add these ways** (`WAY_INCLUDE[name]`, the ids of the whole connected stretch) or **Remove**.
+    A link by points (below) survives a new OSM download; way ids may change;
+  - in a map with `ROUTE`: **Add as ROUTE waypoint** puts the clicked point in the route (between the two points it is closest to,
+    or at an end). The route then takes the shortest path through the points, so nothing is written for the road itself:
+    press **Save route** and **View route**. In a corridor map «Add … to INCLUDE» adds the whole road in addition to the route.
+- If `INCLUDE`, `WAY_INCLUDE`, `WAY_EXCLUDE` or `LINKS` is code or has comments inside (the real configs often do), the popup
+  says «edit it by hand» and writes nothing. Maps created by the GUI start from plain `{}`, so there it writes.
+- Every change rewrites only that assignment (`config.py.bak` keeps the previous file) and reloads the map: unsaved form or route
+  changes are lost (it asks). `network.json` is not redone: press **View route** / **network.py**.
+
+### Links (`LINKS`)
+
+**New link**, click the points along the road in order (at least two), a name, and **Save link** (tick *ends at a road end* for
+`pad=True`). `network.py` finds the OSM path through the points. Existing links are purple dashed lines with their name in the
+list; **×** deletes one. To change one, delete it and draw it again (or edit `LINKS` in the form).
+
+### Direction of a start
+
+Each start (`LAYOUTS`) has a green arrow on the map: it points the way the car faces (`toward`). **⇄** next to a start reverses
+it: a free start looks the other way along the road; a timed stretch swaps start and finish. A start with `via` or
+`finish_toward` has to be reversed by hand.
+
+## Real shape of the map
+
+With **real shape of the map** on, the map draws what the build generates instead of the bare window rectangle:
+
+- corridor map: the 1 km blocks of the window and of the 1 km ring around it, by the quality that `CORRIDOR` gives them:
+  green = full detail (`detail` m from the roads, 2048 px/km, trees and houses), yellow = medium (`mid`, 1024 px/km, 20 m
+  terrain), grey = background (`far_px`); the corridor wall (`wall`) in red; the `HORIZON` ring, faint and dashed. The window
+  rectangle stays as a thin dashed line (it is still the limit of the roads);
+- area map: the window and the 1 km of terrain around it.
+
+It uses `network.json` and, until there is one (or while the route has unsaved changes), a straight line between the `ROUTE`
+points, labelled *approximate*. It follows `CORRIDOR` and `HORIZON` as you edit them in the form (before saving) and the route as you
+edit it. All-sea blocks (`SEA_PX`) and the 250 m terrain tiles are not drawn. The rule is a copy of `corridor.block_px`, and
+`tools\gui\selftest_roads.py` checks that both give the same block by block.
+
 ## Open, edit, save
 
 **Open** loads `config.py` into the form on the right, grouped as in [config-reference.md](config-reference.md).
@@ -103,9 +151,11 @@ Commands read `config.py` from disk: save before running.
 
 ## Limits
 
-- Roads are still chosen by `INCLUDE` / `LINKS` in the form (plan: phase 2 draws them on the map).
+- Candidates and links are written only into plain `INCLUDE` / `WAY_INCLUDE` / `WAY_EXCLUDE` / `LINKS` values; `SEGMENT`, `CUT` and
+  `TRANSITIONS` are still edited as text in the form.
 - `tree_weights()` and the other functions are code and are not edited.
 - The server only answers `127.0.0.1`, and every request needs a token that only the page it serves knows.
 
 `tools\gui\selftest.py [<maps folder>]` checks the writer on copies of configs (no-op save identical, rewriting every
-option with its own value changes nothing, one change touches one line).
+option with its own value changes nothing, one change touches one line). `tools\gui\selftest_roads.py [<maps folders>]` checks
+candidates, the road and link edits (one line each), reversing a start, and the shape against `corridor.block_px`.
