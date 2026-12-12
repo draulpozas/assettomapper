@@ -41,3 +41,8 @@ summary { cursor: pointer; padding: 4px 8px; font-weight: 600; background: #e8ed
 #layoutbar { padding: 4px 0; }
 .chip { display: inline-block; background: #eef; border-radius: 3px; padding: 0 5px; margin-right: 4px; }
 .chip a { color: #c00; text-decoration: none; font-weight: bold; }
+#roadbar { padding: 4px 0; }
+.lg { display: inline-block; border-bottom: 3px solid; margin-right: 8px; }
+.pop button { display: block; margin: 3px 0; font: inherit; }
+.pop input { width: 9em; font: inherit; }
+.arrow { color: #080; font-size: 18px; line-height: 18px; text-shadow: 0 0 2px #fff, 0 0 2px #fff; width: 18px; height: 18px; text-align: center; }

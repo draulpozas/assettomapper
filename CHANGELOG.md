@@ -21,6 +21,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - `fetch_osm.py`: each Overpass retry says the server, the reason (HTTP code, empty answer, or the start of a non-JSON
   reply such as «banned») and the wait; a server that answers banned / 403 is not used again in that download; when the
   retries run out the message says nothing was lost and to run it again later.
+- GUI: choosing the roads on the map. Candidates from `osm.json` (numbered roads and streets without a ref) are drawn like
+  `candidates_map.py` does; a click adds or removes them (`INCLUDE`, `WAY_INCLUDE`, `WAY_EXCLUDE`; refused when the option is code or
+  has comments) or, in a route map, adds the point as a `ROUTE` waypoint. Links (`LINKS`) are drawn by clicking points. Each start
+  shows its direction as an arrow, and ⇄ reverses it. «Real shape of the map» draws the 1 km blocks by quality (`CORRIDOR` detail,
+  medium, background, the wall and the `HORIZON` ring) from `network.json` (or the `ROUTE` points before it exists) instead of the
+  window rectangle. `tools/gui/selftest_roads.py` checks it, including the block quality against `corridor.block_px`.
 - `VINEYARDS = "auto"` (the template's default): vine rows only where OSM has `landuse=vineyard` plots near the
   roads, otherwise `vineyards.py` skips itself. `max_z` comes from the height of those plots. `dict(...)` forces the
   vineyard (`max_z` can now be left out), `None` / `False` turns it off. `rebuild.ps1` runs the step for any

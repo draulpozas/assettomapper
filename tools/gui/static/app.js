@@ -38,6 +38,8 @@ function setTool(t) {
   $("toolRect").style.fontWeight = tool === "rect" ? "bold" : "";
   $("toolRoute").style.fontWeight = tool === "route" ? "bold" : "";
   $("rtAdd").style.fontWeight = tool === "rtadd" ? "bold" : "";
+  $("lkAdd").style.fontWeight = tool === "linkadd" ? "bold" : "";
+  if (typeof drawLinks === "function" && cur) drawLinks();
   map.getContainer().style.cursor = tool ? "crosshair" : "";
   if (tool === "route") { clearProposal(); }
 }
@@ -75,6 +77,7 @@ map.on("click", (e) => {
     const w = tool === "lystart" ? "start" : "finish";
     lyPick[w] = [e.latlng.lat, e.latlng.lng]; setTool(null); drawLayouts(); refreshLayoutUI(); return;
   }
+  if (tool === "linkadd") { lkPts.push([e.latlng.lat, e.latlng.lng]); drawLinks(); return; }
   if (tool === "rtadd") { rtPts.push([e.latlng.lat, e.latlng.lng]); rtSel = rtPts.length - 1; rtDirty = true; drawRoute(); return; }
   if (tool !== "route") return;
   proposalPoints.push([e.latlng.lat, e.latlng.lng]);
@@ -239,6 +242,7 @@ function renderForm() {
       ctls[o.name] = { ...c, orig, row, o };
       const mark = () => row.classList.toggle("changed", o.editable && norm(c.get()) !== orig);
       row.addEventListener("input", mark); row.addEventListener("change", mark);
+      if (o.name === "CORRIDOR" || o.name === "HORIZON") { row.addEventListener("input", scheduleShape); row.addEventListener("change", scheduleShape); }
       d.append(row);
     });
     f.append(d);
@@ -276,7 +280,7 @@ async function loadMaps(select) {
 async function openMap(id) {
   cur = await api("/api/map/" + id);
   $("btnSave").disabled = false;
-  renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; loadRoute(); showNetwork(true);
+  renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; loadRoute(); showNetwork(true); loadRoads();
   status("opened " + id);
 }
 $("btnOpen").onclick = () => guard(() => { pendingWindow = null; return openMap($("mapSel").value); });
@@ -317,14 +321,14 @@ async function poll(since) {
   status(r.running ? `running: ${r.title}` : `finished: ${r.title} (exit ${r.code})`, r.running ? "" : r.code ? "err" : "ok");
   if (r.running) setTimeout(() => poll(r.next), 700);
   else if (cur) {
-    const p = await api("/api/map/" + cur.id); cur.images = p.images; cur.has_network = p.has_network; renderTabs(); loadMaps($("mapSel").value);
+    const p = await api("/api/map/" + cur.id); cur.images = p.images; cur.has_network = p.has_network; cur.has_osm = p.has_osm; $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;
       if (cur.layouts.items.length === 0 && cur.layouts.editable && rtPts.length > 1 && !rtDirty) {   // first start: A → B of the route
         try { const a = await api(`/api/map/${cur.id}/layout`, { auto: true }); await openMap(cur.id); status(`start "a_to_b" added automatically (first to last point of ROUTE, road ${a.layout.road})`, "ok"); return; }
         catch (e) { status(e.message, "err"); }
       }
-      showNetwork(false);
+      showNetwork(false); scheduleShape(); if ($("candOn").checked) loadCandidates();
     }
   }
 }
@@ -386,6 +390,7 @@ function drawRoute(fit) {
   refreshLayoutUI(); drawLayouts();
   if (cur.layouts_empty && cur.corridor) msgs.push("LAYOUTS is empty: the build needs a start");
   $("rtInfo").textContent = msgs.join(" · ");
+  if (typeof scheduleShape === "function") scheduleShape();
 }
 // ------------------------------------------------------------------------------------- LAYOUTS (starts)
 let lyPick = { start: null, finish: null }, lyLayer = [];
@@ -405,6 +410,7 @@ function refreshLayoutUI() {
   if (!L.items.length) list.append(el("span", { className: "warn", textContent: "none — the build needs at least one " }));
   L.items.forEach((x) => {
     const chip = el("span", { className: "chip", textContent: `${x.default ? "★ " : ""}${x.name} (${x.road}${x.finish ? ", timed" : ""}) ` });
+    if (ed && x.toward) chip.append(el("a", { textContent: "⇄", href: "#", title: "reverse the direction (free start: look the other way; timed stretch: swap start and finish)", style: "margin-right:4px", onclick: (ev) => { ev.preventDefault(); guard(() => flipLayout(x.id)); } }));
     if (ed) chip.append(el("a", { textContent: "×", href: "#", title: "delete", onclick: (ev) => { ev.preventDefault(); delLayout(x.id); } }));
     list.append(chip);
   });
@@ -424,6 +430,7 @@ function drawLayouts() {
   if (!cur) return;
   cur.layouts.items.forEach((x) => {
     lyLayer.push(L.circleMarker(x.start, { radius: 7, color: "#080", fillOpacity: 0.9 }).bindTooltip(`start: ${x.name} (${x.road})`).addTo(map));
+    if (x.toward) lyLayer.push(...arrow(x.start, x.toward));
     if (x.finish) lyLayer.push(L.circleMarker(x.finish, { radius: 7, color: "#c00", fillOpacity: 0.9 }).bindTooltip(`finish: ${x.name}`).addTo(map));
   });
   [["start", "#4a4"], ["finish", "#d66"]].forEach(([w, c]) => lyPick[w] && lyLayer.push(L.circleMarker(lyPick[w], { radius: 5, color: c, dashArray: "3", fillOpacity: 0.3 }).addTo(map)));
@@ -436,6 +443,18 @@ $("lyAdd").onclick = () => guard(async () => {
   await openMap(cur.id);
   status(`start "${r.id}" added on ${r.layout.road}` + (r.far > 100 ? ` (${r.far} m from the road: check the point)` : ""), "ok");
 });
+function arrow(a, b) {            // line from the start towards the direction of travel, with an arrow head
+  const pa = map.latLngToLayerPoint(a), pb = map.latLngToLayerPoint(b);
+  const ang = (Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180) / Math.PI;
+  return [L.polyline([a, b], { color: "#080", weight: 3, opacity: 0.9 }).addTo(map),
+    L.marker(b, { interactive: false, icon: L.divIcon({ className: "", iconSize: [18, 18], html: `<div class="arrow" style="transform:rotate(${ang}deg)">➤</div>` }) }).addTo(map)];
+}
+async function flipLayout(id) {
+  if (rtDirty && !confirm("The route has unsaved changes that reopening will lose. Continue?")) return;
+  await api(`/api/map/${cur.id}/layout_flip`, { id });
+  await openMap(cur.id);
+  status(`start "${id}" reversed`, "ok");
+}
 const delLayout = (id) => guard(async () => {
   if (!confirm(`Delete the start "${id}"?`)) return;
   await api(`/api/map/${cur.id}/layout_del`, { id });
@@ -477,5 +496,173 @@ async function showNetwork(quiet) {
     if (!quiet || n.stale) status(`network.json: ${n.lines.length} stroke(s), ${n.km} km` + (n.stale ? " — OLDER than config.py: run network.py again" : ""), n.stale ? "err" : "ok");
   } catch (e) { if (!quiet) status(e.message, "err"); }
 }
+
+// ------------------------------------------------------------------------------- roads: candidates, LINKS, shape (phase 2)
+let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shapeTimer = null, shapeSeq = 0;
+const canvas = L.canvas({ padding: 0.3 });
+
+function confirmLoss() {
+  const dirty = Object.keys(collectChanges()).length || rtDirty;
+  return !dirty || confirm("There are unsaved changes (form or route): editing the roads reloads the map and loses them. Continue?");
+}
+async function roadsOp(path, body, msg) {
+  if (!confirmLoss()) return;
+  await api(`/api/map/${cur.id}/${path}`, body);
+  map.closePopup();
+  const on = $("candOn").checked;
+  await openMap(cur.id);
+  $("candOn").checked = on; if (on) loadCandidates();
+  setTimeout(() => status(msg + " (previous file: config.py.bak). Run network.py (View route) to see the result.", "ok"), 700);
+}
+
+function loadRoads() {
+  $("roadbar").hidden = !cur;
+  lkPts = []; if (tool === "linkadd") setTool(null);
+  $("candOn").checked = false; clearCandidates(); $("candInfo").textContent = ""; $("candLegend").hidden = true;
+  $("candDl").hidden = cur.has_osm;
+  if (!cur.has_osm) $("candInfo").textContent = "OSM is not downloaded yet: candidates come from data/osm/osm.json.";
+  drawLinks(); scheduleShape();
+}
+function clearCandidates() { candLayer.forEach((l) => map.removeLayer(l)); candLayer = []; cand = null; }
+$("candDl").onclick = () => guard(() => runAction("fetch_osm"));
+$("candOn").onchange = () => guard(async () => {
+  if ($("candOn").checked) await loadCandidates(); else { clearCandidates(); $("candLegend").hidden = true; }
+});
+
+async function loadCandidates() {
+  clearCandidates();
+  if (!cur.has_osm) { $("candOn").checked = false; throw new Error("no data/osm/osm.json: press «Download OSM» first"); }
+  $("candInfo").textContent = "loading…";
+  cand = await api(`/api/map/${cur.id}/candidates`);
+  const ed = cand.editable;
+  const style = (kind, c, w) => {
+    if (w.excluded) return { color: "#c22", weight: 5, dashArray: "2 6", opacity: 0.9 };
+    if (c.included) return { color: "#06c", weight: 4, opacity: 0.55 };
+    if (c.in_network) return { color: "#999", weight: 3, opacity: 0.6 };
+    return kind === "ref" ? { color: "#e08a00", weight: 4, dashArray: "6 4", opacity: 0.85 } : { color: "#1a8a3a", weight: 3, opacity: 0.85 };
+  };
+  const add = (kind, c, label) => c.ways.forEach((w) => {
+    const l = L.polyline(w.pts, { renderer: canvas, ...style(kind, c, w) }).bindTooltip(label(c) + (w.oneway ? " (one way)" : "") + ` · ${w.hw} · way ${w.id}`, { sticky: true }).addTo(map);
+    l.on("click", (e) => { if (tool) return; L.DomEvent.stopPropagation(e); candPopup(kind, c, w, e.latlng, ed); });
+    candLayer.push(l);
+  });
+  cand.refs.forEach((c) => add("ref", c, (x) => `${x.ref} · ${x.km} km` + (x.name && x.name !== x.ref ? ` → ${x.name}` : "")));
+  cand.plain.forEach((c) => add("plain", c, (x) => `${x.name || "no name"} · ${x.km} km`));
+  cand.places.forEach((p) => candLayer.push(L.circleMarker(p.ll, { radius: 3, color: "#222", renderer: canvas }).bindTooltip(p.name, { permanent: p.kind !== "hamlet", direction: "right", className: "plc" }).addTo(map)));
+  $("candInfo").textContent = `${cand.refs.length} numbered roads, ${cand.plain.length} streets without a ref (${cand.urban_left_out} village stretches left out)`;
+  $("candLegend").hidden = false;
+  if (cur.corridor) status("Corridor map: a click offers «Add as ROUTE waypoint» (the route takes the shortest path) or adds the whole road to INCLUDE.");
+}
+
+function popBtn(txt, fn, disabled) { return el("button", { textContent: txt, disabled: !!disabled, onclick: () => guard(fn) }); }
+function candPopup(kind, c, w, latlng, ed) {
+  const box = el("div", { className: "pop" });
+  const title = kind === "ref" ? `${c.ref} · ${c.km} km · ${c.cls}` : `${c.name || "street without a name"} · ${c.km} km`;
+  box.append(el("b", { textContent: title }), el("div", { className: "dim", textContent: `way ${w.id}` + (c.in_network ? " · in network.json" : "") }));
+  if (cur.route.editable && (cur.corridor || cur.route.points.length)) {
+    box.append(popBtn("Add as ROUTE waypoint", async () => {
+      insertRoutePoint(latlng); map.closePopup();
+      status("waypoint added to ROUTE: Save route, then View route", "ok");
+    }));
+  }
+  const nm = el("input", { type: "text", value: kind === "ref" ? c.ref : c.name || "road", title: "stroke name" });
+  const wnote = (n) => el("div", { className: "dim", textContent: ed[n] ? "" : `${n} is code or has comments: edit it by hand in config.py` });
+  if (kind === "ref") {
+    if (!c.included) {
+      box.append(el("div", {}, "name ", nm), popBtn(`Add ${c.ref} to INCLUDE` + (cur.corridor ? " (whole road)" : ""),
+        () => roadsOp("roads", { op: "include_ref", ref: c.ref, name: nm.value }, `${c.ref} added to INCLUDE`), !ed.INCLUDE), wnote("INCLUDE"));
+    } else {
+      box.append(popBtn(`Remove ${c.ref} from INCLUDE`, () => roadsOp("roads", { op: "remove_ref", ref: c.ref }, `${c.ref} removed from INCLUDE`), !ed.INCLUDE), wnote("INCLUDE"));
+      if (!w.excluded) box.append(popBtn(`Exclude this way (${w.id})`, () => roadsOp("roads", { op: "exclude_way", id: w.id }, `way ${w.id} excluded`), !ed.WAY_EXCLUDE), wnote("WAY_EXCLUDE"));
+    }
+  } else if (!c.included) {
+    box.append(el("div", {}, "name ", nm), popBtn(`Add these ${c.ways.length} way(s) to WAY_INCLUDE`,
+      () => roadsOp("roads", { op: "include_ways", name: nm.value, ids: c.ids }, "streets added to WAY_INCLUDE"), !ed.WAY_INCLUDE), wnote("WAY_INCLUDE"));
+    box.append(el("div", { className: "dim", textContent: "Tip: a link by points (LINKS) survives a new OSM download; way ids may change." }));
+  } else {
+    box.append(popBtn("Remove these ways from WAY_INCLUDE", () => roadsOp("roads", { op: "remove_ways", ids: c.ids }, "streets removed from WAY_INCLUDE"), !ed.WAY_INCLUDE), wnote("WAY_INCLUDE"));
+  }
+  if (w.excluded) box.append(popBtn(`Include way ${w.id} again`, () => roadsOp("roads", { op: "unexclude_way", id: w.id }, `way ${w.id} no longer excluded`), !ed.WAY_EXCLUDE));
+  L.popup().setLatLng(latlng).setContent(box).openOn(map);
+}
+
+// a point clicked on a candidate goes into ROUTE: between the two points it is nearest to, or at an end
+function insertRoutePoint(latlng) {
+  const p = [latlng.lat, latlng.lng];
+  if (rtPts.length < 2) rtPts.push(p);
+  else {
+    const q = map.latLngToLayerPoint(latlng); let best = 0, bd = 1e9, bq = null;
+    for (let i = 0; i < rtPts.length - 1; i++) {
+      const a = map.latLngToLayerPoint(rtPts[i]), b = map.latLngToLayerPoint(rtPts[i + 1]);
+      const c = L.LineUtil.closestPointOnSegment(q, a, b), d = c.distanceTo(q);
+      if (d < bd) { bd = d; best = i; bq = c; }
+    }
+    const last = rtPts.length - 2;
+    if (best === last && bq.distanceTo(map.latLngToLayerPoint(rtPts[last + 1])) < 1) { rtPts.push(p); best = rtPts.length - 2; }
+    else if (best === 0 && bq.distanceTo(map.latLngToLayerPoint(rtPts[0])) < 1) { rtPts.unshift(p); best = -1; }
+    else rtPts.splice(best + 1, 0, p);
+    rtSel = best + 1;
+  }
+  if (rtPts.length === 1) rtSel = 0;
+  rtDirty = true; drawRoute();
+}
+
+// ------------------------------------------------------------------------------------------------------ LINKS
+function drawLinks() {
+  lkLayer.forEach((l) => map.removeLayer(l)); lkLayer = [];
+  const lk = cur ? cur.links : { items: [], editable: false };
+  const list = $("lkList"); list.textContent = "";
+  if (!lk.items.length) list.append(el("span", { className: "dim", textContent: "none " }));
+  lk.items.forEach((x) => {
+    lkLayer.push(L.polyline(x.pts, { color: "#a3a", weight: 4, dashArray: "8 5", opacity: 0.9 }).bindTooltip(`link ${x.name}` + (x.pad ? " (ends at a road end)" : "")).addTo(map));
+    x.pts.forEach((p, i) => lkLayer.push(L.circleMarker(p, { radius: 4, color: "#a3a", fillOpacity: 1 }).addTo(map)));
+    const chip = el("span", { className: "chip", textContent: `${x.name} ` });
+    if (lk.editable) chip.append(el("a", { textContent: "×", href: "#", title: "delete link", onclick: (ev) => { ev.preventDefault(); if (confirm(`Delete the link "${x.name}"?`)) guard(() => roadsOp("links", { op: "del", name: x.name }, `link ${x.name} deleted`)); } }));
+    list.append(chip);
+  });
+  lkPts.forEach((p, i) => lkLayer.push(L.circleMarker(p, { radius: 6, color: "#d3d", fillOpacity: 0.8 }).bindTooltip(String(i + 1), { permanent: true, direction: "top" }).addTo(map)));
+  if (lkPts.length > 1) lkLayer.push(L.polyline(lkPts, { color: "#d3d", weight: 3, dashArray: "3 5" }).addTo(map));
+  $("lkAdd").disabled = !lk.editable;
+  $("lkSave").disabled = !(lkPts.length > 1);
+  $("lkCancel").hidden = !(tool === "linkadd" || lkPts.length);
+  $("lkInfo").textContent = !lk.editable ? "LINKS is code or has comments: edit it by hand in config.py"
+    : tool === "linkadd" ? `${lkPts.length} point(s): click along the road, in order (a new link with an existing name replaces it)` : "";
+}
+$("lkAdd").onclick = () => { lkPts = []; setTool("linkadd"); drawLinks(); };
+$("lkCancel").onclick = () => { lkPts = []; if (tool === "linkadd") setTool(null); drawLinks(); };
+$("lkSave").onclick = () => guard(async () => {
+  const name = $("lkName").value.trim();
+  if (!name) throw new Error("give the link a name");
+  await roadsOp("links", { op: "set", name, points: lkPts, pad: $("lkPad").checked }, `link ${name} saved`);
+});
+
+// ------------------------------------------------------------------------------------------------ real shape
+function clearShape() { shapeLayer.forEach((l) => map.removeLayer(l)); shapeLayer = []; }
+function scheduleShape() { clearTimeout(shapeTimer); shapeTimer = setTimeout(() => guard(showShape), 350); }
+$("shapeOn").onchange = () => scheduleShape();
+async function showShape() {
+  const seq = ++shapeSeq;
+  clearShape();
+  if (!cur || !$("shapeOn").checked) { $("shapeInfo").textContent = ""; styleWindow(false); return; }
+  const body = {};
+  ["CORRIDOR", "HORIZON"].forEach((n) => { if (ctls[n] && ctls[n].o.editable) body[n] = ctls[n].get(); });
+  if (rtDirty) body.route = rtPts;
+  const r = await api(`/api/map/${cur.id}/shape`, body);
+  if (seq !== shapeSeq) return;                         // a newer request is on its way
+  const add = (l) => { l.addTo(map); l.bringToBack(); shapeLayer.push(l); };
+  if (r.horizon) add(L.polygon(r.horizon, { color: "#789", weight: 1, dashArray: "2 6", fillColor: "#789", fillOpacity: 0.05, interactive: false }));
+  add(L.polygon(r.ring, { color: "#888", weight: 1, dashArray: "4 4", fillColor: "#888", fillOpacity: 0.12, interactive: false }));
+  const col = { detail: "#2a2", mid: "#ec2", far: "#889" };
+  r.runs.forEach((x) => add(L.polygon(x.poly, { stroke: false, fillColor: col[x.level], fillOpacity: x.level === "far" ? 0.22 : 0.4, interactive: false })));
+  r.wall.forEach((w) => add(L.polyline(w, { color: "#c22", weight: 2, interactive: false })));
+  styleWindow(r.corridor && r.has_roads);
+  $("shapeInfo").textContent = r.note || "";
+  $("shapeInfo").className = r.approx ? "warn" : "dim";
+  if (r.corridor && r.has_roads) $("shapeInfo").append(el("span", { className: "dim", textContent: " · green = full detail, yellow = medium, grey = background; grey dashed = 1 km of terrain beyond the window" + (r.horizon ? "; faint dashed = HORIZON ring" : "") + (r.wall.length ? "; red = wall" : "") }));
+}
+function styleWindow(real) {            // the window rectangle is only the limit when the real shape is shown
+  if (curPoly) curPoly.setStyle(real ? { fillOpacity: 0, weight: 1, dashArray: "6 4" } : { fillOpacity: 0.05, weight: 3, dashArray: null });
+}
+map.on("zoomend", () => cur && drawLayouts());
 
 guard(() => loadMaps());
