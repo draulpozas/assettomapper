@@ -218,7 +218,8 @@ def route_info(ns: dict, stmts: dict) -> dict:
     elif r is not None and not (isinstance(r, dict) and all(isinstance(p, (tuple, list)) and len(p) == 2 for p in r.get("points", []))):
         editable, why = False, "ROUTE is not dict(points=[(x, y), …]): edit it in config.py"
     pts = [list(p) for p in (r or {}).get("points", [])] if editable else []
-    out = dict(editable=editable, reason=why, points=[], inside=[], keys=sorted(k for k in (r or {}) if k != "points"))
+    out = dict(editable=editable, reason=why, points=[], inside=[], keys=sorted(k for k in (r or {}) if k != "points"),
+               main_roads=editable and bool((r or {}).get("main_roads")))
     try:
         tr = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
         w = ns["WINDOW"]
@@ -229,6 +230,14 @@ def route_info(ns: dict, stmts: dict) -> dict:
     except Exception:           # noqa: BLE001
         pass
     return out
+
+
+def _route_value(ns: dict, pts: list, body: dict):
+    """ROUTE with the new points (and main_roads, if it comes), keeping its other keys. None = nothing left to say."""
+    new = dict(ns.get("ROUTE") or {}, points=pts)
+    if "main_roads" in body and (body["main_roads"] or "main_roads" in new):
+        new["main_roads"] = bool(body["main_roads"])
+    return None if not pts and set(new) <= {"points", "main_roads"} else new
 
 
 def save_route(mid: str, body: dict) -> dict:
@@ -243,11 +252,7 @@ def save_route(mid: str, body: dict) -> dict:
         raise ConfigError(info["reason"])
     tr = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
     pts = [tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in body["points"]]
-    old = dict(ns.get("ROUTE") or {})
-    if not pts and not info["keys"]:
-        new = None
-    else:
-        new = dict(old, points=pts)
+    new = _route_value(ns, pts, body)
     saved = save_cfg(cfg, {"ROUTE": new}) if new != ns.get("ROUTE") else []
     return dict(saved=saved, backup=cfg.name + ".bak" if saved else None)
 
@@ -373,7 +378,7 @@ def save_window(mid: str, body: dict) -> dict:
             raise ConfigError(info["reason"])
         tr = Transformer.from_crs("EPSG:4326", str(w["crs"]), always_xy=True)
         pts = [tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in body["points"]]
-        new = dict(ns.get("ROUTE") or {}, points=pts)
+        new = _route_value(ns, pts, body)
         if new != ns.get("ROUTE"):
             changes["ROUTE"] = new
     data, moved = d / "data", None
@@ -1008,7 +1013,7 @@ def new_map(body: dict) -> dict:
         from pyproj import Transformer
         tr = Transformer.from_crs("EPSG:4326", win["crs"], always_xy=True)
         xy = [tr.transform(lon, lat) for lat, lon in body["points"]]
-        save_cfg(need_map(mid) / "config.py", {"ROUTE": dict(points=[(round(x), round(y)) for x, y in xy])})
+        save_cfg(need_map(mid) / "config.py", {"ROUTE": dict(points=[(round(x), round(y)) for x, y in xy], main_roads=True)})
     return dict(id=mid, log=r.stdout.strip())
 
 

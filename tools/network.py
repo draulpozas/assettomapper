@@ -43,7 +43,8 @@ SEGMENT = getattr(M.C, "SEGMENT", {})
 SEG_ENDS = []              # SEGMENT cut points (local): they are not stubs and do not join other roads
 # route through waypoints (linear maps): dict(points=[(x, y) UTM, ...], prefer=[refs]). network.py searches OSM for the
 # shortest path through the points in order, respecting one-way streets (roundabouts and motorway carriageways in
-# their direction), preferring the roads in 'prefer' and the town streets over other roads. Each piece takes the
+# their direction), preferring the roads in 'prefer' and the town streets over other roads (main_roads=True: main roads
+# are not penalised, so the path does not leave them for a parallel street). Each piece takes the
 # name of its ref (or that of the previous road if it has none: through-town streets, links). Added to INCLUDE / WAY_INCLUDE.
 ROUTE = getattr(M.C, "ROUTE", None)
 SPLIT_REFS = bool((ROUTE or {}).get("split_refs", False))
@@ -125,7 +126,8 @@ DRIVABLE = {"motorway": 1, "trunk": 1, "primary": 1, "secondary": 1, "tertiary":
 def route_ways(d, T):
     """Way pieces of the ROUTE (shortest path through the waypoints, with one-way streets)."""
     # pad_end=False: the end is not a pad but a junction with the route itself (a route that closes a loop)
-    out = path_ways(d, T, ROUTE["points"], prefer=set(ROUTE.get("prefer", ())), pad=ROUTE.get("pad_end", True))
+    out = path_ways(d, T, ROUTE["points"], prefer=set(ROUTE.get("prefer", ())), pad=ROUTE.get("pad_end", True),
+                    main_roads=ROUTE.get("main_roads", False))
     # the start is also an end (pad) with ROUTE['pad_start']. Without it, it may join the road it leaves from
     if ROUTE.get("pad_start"):
         SEG_ENDS.append(np.array(out[0]["pts"][0]))
@@ -135,11 +137,12 @@ def route_ways(d, T):
 _LINK_USED = set()          # (way id, segment index) already used by a LINKS link
 
 
-def path_ways(d, T, points, prefer=(), name=None, pad=False):
+def path_ways(d, T, points, prefer=(), name=None, pad=False, main_roads=False):
     """Shortest path in OSM through the waypoints (UTM), with one-way streets -> way pieces.
     name=None (ROUTE): each piece takes its ref if it is in prefer, or the name of the previous one; the roads in
     'prefer' and the through-town streets are preferred. name (LINKS): roads are preferred to streets; the pieces of
-    INCLUDE roads are discarded (they are already there) and the rest are called name. pad: the last point is an end with a pad."""
+    INCLUDE roads are discarded (they are already there) and the rest are called name. pad: the last point is an end with a pad.
+    main_roads (ROUTE): a metre of main road costs its class in DRIVABLE, without the factor that favours streets."""
     import heapq
     prefer = set(prefer)
     geo, adj = {}, defaultdict(list)
@@ -157,7 +160,7 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False):
             fwd_only = rev_only = False                 # links: in the game the road is two-way
         if name is None:
             f = 0.8 if t.get("ref") in prefer else DRIVABLE[t["highway"]] * (1.0 if t["highway"] in (
-                "residential", "living_street", "unclassified", "service") or "_link" in t["highway"] else 3.0)
+                "residential", "living_street", "unclassified", "service") or "_link" in t["highway"] or main_roads else 3.0)
         else:
             f = DRIVABLE[t["highway"]] * (3.0 if t.get("surface") in ("unpaved", "dirt", "gravel", "ground", "compacted")
                                           or t.get("access") in ("private", "no") else 1.0)
