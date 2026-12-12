@@ -48,6 +48,7 @@ function setTool(t) {
   $("znAdd").style.fontWeight = tool === "znadd" && znKind === "zone" ? "bold" : "";
   $("czAdd").style.fontWeight = tool === "znadd" && znKind === "crop" ? "bold" : "";
   $("wwPick").style.fontWeight = tool === "wwadd" ? "bold" : "";
+  $("loopAdd").style.fontWeight = tool === "loopadd" ? "bold" : "";
   if (typeof drawLinks === "function" && cur) { drawLinks(); refreshLayoutUI(); }
   map.getContainer().style.cursor = tool ? "crosshair" : "";
   if (tool === "route") { clearProposal(); }
@@ -87,6 +88,7 @@ map.on("click", (e) => {
     const w = tool === "lystart" ? "start" : "finish";
     lyPick[w] = [e.latlng.lat, e.latlng.lng]; setTool(null); drawLayouts(); refreshLayoutUI(); return;
   }
+  if (tool === "loopadd") { loopPts.push([e.latlng.lat, e.latlng.lng]); guard(loopCalc); return; }
   if (tool === "linkadd") { lkPts.push([e.latlng.lat, e.latlng.lng]); drawLinks(); return; }
   if (tool === "znadd") { znPts.push([e.latlng.lat, e.latlng.lng]); drawZones(); return; }
   if (tool === "rtadd") { rtPts.push([e.latlng.lat, e.latlng.lng]); rtSel = rtPts.length - 1; rtDirty = true; drawRoute(); return; }
@@ -153,6 +155,7 @@ function unsaved() {                   // what would be lost by leaving the map
   const out = [];
   if (formDirty()) out.push("config");
   if (rtDirty) out.push("route");
+  if (loopPts.length) out.push("AI loop");
   if (znEdit !== null && znPts.length) out.push(znKind === "crop" ? "crop parcel being drawn" : "zone being drawn");
   if (lkPts.length) out.push("link being drawn");
   if (typeof sg !== "undefined" && sg && sgDirty()) out.push("direction towns");
@@ -399,9 +402,9 @@ function renderGeneral() {
     if (!o) return;
     const c = name === "HORIZON" ? onOffControl(o, HORIZON_DEFAULT) : control(o);
     if (names) c.node.querySelectorAll("option").forEach((x) => (x.textContent = names[x.value] ?? x.textContent));
-    if (name === "AI_LINE" && ["", "None", "[]"].includes(String((opt("LOOP") || {}).value ?? "").trim())) {
-      help += " It needs a closed loop (LOOP), which for now can only be written by hand in Advanced config.";
-      if (!c.get()) c.node.disabled = true;
+    if (name === "AI_LINE") {
+      help += cur.loop.exists ? " It drives the loop below." : " It needs a loop: mark it below.";
+      if (!cur.loop.exists && !c.get()) c.node.disabled = true;
     }
     addOption(box, o, c, label, help);
   });
@@ -444,7 +447,8 @@ async function openMap(id) {
   const other = !cur || cur.id !== id;
   cur = await api("/api/map/" + id);
   $("mapSel").value = id;
-  if (other) { redraw = false; clearProposal(); setTool(null); znEdit = null; znPts = []; lkPts = []; }
+  if (other) { redraw = false; clearProposal(); setTool(null); znEdit = null; znPts = []; lkPts = []; loopReset(); }
+  else if (loopPts.length) guard(loopCalc);
   if (other && !jobRunning) $("log").textContent = "";     // the output of another map's command would mislead here
   tab = "map"; renderTabs();                               // a hidden map frames nothing
   if (side === null) side = cur.corridor ? "route" : "roads";
@@ -463,7 +467,8 @@ function closeMap() {              // back to «new map»: nothing of a map left
   map.closePopup(); setTool(null);
   cur = null; ctls = {}; side = null; redraw = false; tab = "map"; rtPts = []; rtSel = -1; rtDirty = false;
   znEdit = null; znPts = []; lkPts = []; lyPick = { start: null, finish: null };
-  [rtLayer, netLayer, lyLayer, lkLayer, shapeLayer, znLayer].forEach((a) => a.splice(0).forEach((l) => map.removeLayer(l)));
+  loopPts = []; loopNew = null;
+  [rtLayer, netLayer, lyLayer, lkLayer, shapeLayer, znLayer, loopLayer].forEach((a) => a.splice(0).forEach((l) => map.removeLayer(l)));
   clearTimeout(shapeTimer); shapeSeq++; clearCandidates(); clearProposal(); growPreview(); wwReset(); sgReset(); reliefClear(); pgReset();
   if (curPoly) map.removeLayer(curPoly);
   curPoly = null;
@@ -508,6 +513,7 @@ function renderSide() {
     nav.append(b);
   });
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.dataset.tab !== (cur ? side : "config")));
+  drawLoop();
   markConfig();
 }
 function setSide(k) {
@@ -599,6 +605,7 @@ function renderWarns() {
   if (!cur) return;
   if (building()) add(BUILDING_NOTE + ".");
   else if (outdated().length && !cur.stale) add(outdatedNote());
+  if (cur.loop.problem) add(`The AI loop does not fit the network: ${cur.loop.problem}. Mark it again in General.`);
   if (cur.stale) add("network.json is older than config.py: run the Network step again.");
   const out = outsideWindow();
   if (out) add(`${out} point(s) of the route outside the window (the dashed red box is how it would grow). Save offers to enlarge it.`);
@@ -645,6 +652,75 @@ async function poll(since) {
     }
   }
 }
+
+// ------------------------------------------------------------------------------------------------ AI loop
+let loopPts = [], loopNew = null, loopError = "", loopLayer = [], loopSeq = 0;
+function loopReset() { loopPts = []; loopNew = null; loopError = ""; loopSeq++; }
+function drawLoop() {
+  loopLayer.splice(0).forEach((l) => map.removeLayer(l));
+  if (!cur || side !== "general") return;
+  const L_ = cur.loop, ok = L_.editable && cur.has_network;
+  const line = loopNew ? loopNew.line : loopPts.length ? [] : L_.line;
+  if (line.length) loopLayer.push(L.polyline(line, { color: "#e0218a", weight: 4, opacity: 0.85, interactive: false }).addTo(map));
+  loopPts.forEach((p, i) => loopLayer.push(L.marker(p, { interactive: false,
+    icon: L.divIcon({ className: "loopPt", html: String(i + 1), iconSize: [18, 18] }) }).addTo(map)));
+  ["loopAdd", "loopBoth"].forEach((i) => ($(i).disabled = !ok));
+  $("loopBoth").hidden = !cur.corridor;
+  $("loopUndo").disabled = $("loopClear").disabled = !loopPts.length;
+  $("loopSave").disabled = !loopNew || building();
+  $("loopDel").disabled = !(L_.exists && L_.editable) || building();
+  const box = $("loopInfo"); box.textContent = "";
+  const add = (text, cls) => box.append(el("div", { textContent: text, className: cls || "" }));
+  if (!cur.has_network) add("Make the network first.", "dim");
+  else if (!L_.editable) add(L_.reason, "dim");
+  if (loopNew) {
+    add(`New loop, not saved: ${loopNew.km} km · ${loopNew.roads.join(" → ")}`);
+    loopNew.warnings.forEach((w) => add(w, "warn"));
+  } else if (loopError) add(loopError, "warn");
+  else if (loopPts.length) add("Add another point.", "dim");
+  else if (L_.problem) add(L_.problem, "warn");
+  else add(L_.exists ? `Saved loop: ${L_.km} km.` : "No loop yet.", "dim");
+}
+async function loopCalc(auto) {
+  const seq = ++loopSeq, id = cur.id;
+  loopNew = null; loopError = "";
+  if (auto || loopPts.length > 1) {
+    try {
+      const r = await api(`/api/map/${id}/loop`, auto ? { auto: true } : { points: loopPts });
+      if (seq !== loopSeq || !mapAlive(id)) return;
+      loopNew = r;
+      if (auto) loopPts = r.points;
+    } catch (e) {
+      if (seq !== loopSeq) return;
+      loopError = e.message;
+    }
+  }
+  drawLoop(); markDirty();
+}
+function loopTool() {
+  if (tool === "loopadd") { setTool(null); return; }
+  if (tab !== "map") { tab = "map"; renderTabs(); }
+  setTool("loopadd");
+}
+$("loopAdd").onclick = loopTool;
+$("loopBoth").onclick = () => { setTool(null); guard(() => loopCalc(true)); };
+$("loopUndo").onclick = () => { loopPts.pop(); guard(loopCalc); };
+$("loopClear").onclick = () => { loopReset(); drawLoop(); markDirty(); };
+$("loopSave").onclick = () => guard(async () => {
+  if (formDirty() || rtDirty) { alert("Save the other changes first."); return; }
+  const r = await api(`/api/map/${cur.id}/loop_save`, { points: loopPts });
+  setTool(null); loopReset();
+  await reopenHere();
+  status(`saved ${r.saved.join(", ")} (previous file: config.py.bak)`, "ok");
+});
+$("loopDel").onclick = () => guard(async () => {
+  if (formDirty() || rtDirty) { alert("Save the other changes first."); return; }
+  if (!confirm("Remove the AI loop? The AI line is switched off too.")) return;
+  const r = await api(`/api/map/${cur.id}/loop_save`, { remove: true });
+  setTool(null); loopReset();
+  await reopenHere();
+  status(`saved ${r.saved.join(", ")} (previous file: config.py.bak)`, "ok");
+});
 
 // ------------------------------------------------------------------------------------- ROUTE editor
 let rtPts = [], rtSel = -1, rtDirty = false, rtLayer = [], netLayer = [];
@@ -840,7 +916,7 @@ let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shap
 // candidates live in their own pane above the vector layers (window, network, links): otherwise one of those takes the click
 map.createPane("cand"); map.getPane("cand").style.zIndex = 450;
 const canvas = L.canvas({ padding: 0.3, pane: "cand" });
-const TOOL_NAMES = { wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", znadd: "New zone / New crop parcel" };
+const TOOL_NAMES = { wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", loopadd: "AI loop points", znadd: "New zone / New crop parcel" };
 
 function confirmLoss() {
   const dirty = formDirty() || rtDirty;

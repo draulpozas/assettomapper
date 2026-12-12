@@ -216,7 +216,17 @@
         <table id="planTable"></table>
       </div>
     </div>
-    <div class="panel" data-tab="general" hidden><div id="general"></div></div>
+    <div class="panel" data-tab="general" hidden>
+      <div id="general"></div>
+      <div id="loopbar" class="opt">
+        <h4>AI loop</h4>
+        <div class="help">The closed circuit the AI drives. Mark points on the roads, in the order to drive them.</div>
+        <div id="loopInfo"></div>
+        <div class="row"><button id="loopAdd">Mark points</button> <button id="loopBoth" title="from A to B and back">There and back</button>
+          <button id="loopUndo">Undo point</button> <button id="loopClear">Clear</button></div>
+        <div class="row"><button id="loopSave">Save loop</button> <button id="loopDel">Remove loop</button></div>
+      </div>
+    </div>
     <div class="panel" data-tab="config"><div id="form"><p class="dim">Open or create a map.</p></div></div>
   </section>
 </main>

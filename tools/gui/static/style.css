@@ -30,6 +30,9 @@ summary { cursor: pointer; padding: 4px 8px; font-weight: 600; background: #e8ed
 .opt.changed { background: #fff6d8; }
 .opt label.n { font-family: Consolas, monospace; font-weight: 600; }
 .opt label.plain { font-family: inherit; }
+.loopPt { background: #e0218a; color: #fff; border-radius: 9px; text-align: center; font: bold 11px/18px sans-serif; }
+#loopbar h4 { margin: 4px 0 2px; }
+#loopbar .row { margin-top: 4px; }
 .opt .help { color: #667; font-size: 12px; margin-top: 1px; }
 .opt .ro { color: #a55; font-size: 12px; }
 .opt input[type=text], .opt input[type=number], .opt select, .opt textarea { width: 100%; font: 12px Consolas, monospace; }

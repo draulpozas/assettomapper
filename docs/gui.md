@@ -230,8 +230,16 @@ the whole map again.
 
 **Open** loads `config.py` into two forms. **General** has the basic settings under plain names: track name, short name,
 place, country, description language, season, house style, where the buildings come from, distant mountains
-(`HORIZON`), AI opponents (needs a `LOOP`) and traffic. Some need the build to start at an earlier step, and their
+(`HORIZON`), AI opponents, the AI loop (below) and traffic. Some need the build to start at an earlier step, and their
 description says which. **Advanced config** has the other options, grouped as in [config-reference.md](config-reference.md).
+
+**AI loop** (under General) writes `LOOP`, the closed circuit the AI drives. **Mark points** and click on the roads in
+the order to drive them: the GUI joins them by the shortest way a car can take, without turning back in the middle of a
+road (only on the turning pad of a map end) and draws it with its length. On a map with `CORRIDOR`, **There and back**
+does it alone between the two ends. **Save loop** writes `LOOP` and `AI_LINE = True`; **Remove loop** empties both.
+Starts away from the loop are named: the AI cannot race from them. Limits: `LOOP` names roads, so a road that shares
+its name with another one can only be used if it is the one the build takes (the GUI says so), and a `LOOP` written
+with code or comments is only drawn.
 Changed options turn yellow. **Save** writes only those. What the writer does:
 
 - It rewrites the value of each changed assignment in place (with `tokenize`, like `migrate_config.py`). Comments,

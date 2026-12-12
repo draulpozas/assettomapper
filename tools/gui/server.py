@@ -29,6 +29,7 @@ import biomes  # noqa: E402
 import candidates  # noqa: E402
 import configio  # noqa: E402
 import crops  # noqa: E402
+import loop  # noqa: E402
 import netinputs  # noqa: E402
 import previews  # noqa: E402
 import progress  # noqa: E402
@@ -213,7 +214,7 @@ def map_payload(mid: str) -> dict:
                 polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"), layouts=layouts_info(ns, stmts),
                 has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(), **data_state(d),
                 links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")),
-                veg=veg_info(ns, stmts, d),
+                veg=veg_info(ns, stmts, d), loop=loop_info(ns, stmts, d),
                 built=(d / "build/track").exists(), outdated=build_outdated(d), roads_chosen=any(ns.get(k) for k in ROAD_KEYS))
 
 
@@ -557,6 +558,98 @@ def delete_layout(mid: str, lid: str) -> dict:
     if ns.get("DEFAULT_LAYOUT") == lid:
         changes["DEFAULT_LAYOUT"] = next(iter(old), "")
     return dict(saved=save_cfg(cfg, changes))
+
+# -------------------------------------------------------------------------------------------------- AI loop
+def _loop_net(d: Path):
+    """(net of network.json, function local polyline → [[lat, lon]], function [lat, lon] → local), or None."""
+    from pyproj import Transformer
+    f = d / "network.json"
+    if not f.exists():
+        return None
+    data = json.loads(f.read_text(encoding="utf-8"))
+    if not data.get("strokes"):
+        return None
+    net = loop.Net(data)
+    ns = configio.load(d / "config.py")[1]
+    inv = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+    fwd = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
+
+    def out(xy):
+        lon, lat = inv.transform(xy[:, 0] + net.x0, xy[:, 1] + net.y0)
+        return [[round(a, 6), round(b, 6)] for a, b in zip(lat.tolist(), lon.tolist())]
+
+    def local(p):
+        x, y = fwd.transform(float(p[1]), float(p[0]))
+        return [x - net.x0, y - net.y0]
+
+    return net, out, local
+
+
+def loop_info(ns: dict, stmts: dict, d: Path) -> dict:
+    """LOOP as the GUI shows it: whether it can be written here, the line on the map, or what is wrong with it."""
+    editable = not ("LOOP" in ns and ("LOOP" not in stmts or not stmts["LOOP"].plain))
+    info = dict(editable=editable, reason="" if editable else "LOOP is code or has comments inside: edit it in config.py",
+                exists=bool(ns.get("LOOP")), line=[], km=0.0, problem="")
+    net = _loop_net(d) if info["exists"] else None
+    if net:
+        try:
+            runs, m = loop.trace(net[0], ns["LOOP"])
+            info.update(line=net[1](loop.line(net[0], runs)), km=round(m / 1000, 1))
+        except loop.LoopError as e:
+            info["problem"] = str(e)
+    return info
+
+
+def _loop_warnings(ns: dict, net, runs) -> list[str]:
+    km = sum(loop._length(net, r) for r in runs) / 1000
+    out = [f"{km:.0f} km is more than an AI line can have ({loop.MAX_KM:.0f} km)."] if km > loop.MAX_KM else []
+    P = loop.line(net, runs)
+    far = []
+    for lay in (ns.get("LAYOUTS") or {}).values():
+        u = lay.get("utm")
+        if u and float(((P - [u[0] - net.x0, u[1] - net.y0]) ** 2).sum(1).min()) > 100.0 ** 2:
+            far.append(lay.get("name") or "?")
+    if far:
+        out.append(f"Starts away from the loop: {', '.join(far)}. The AI only drives the loop: no AI race from them.")
+    return out
+
+
+def loop_preview(mid: str, body: dict) -> dict:
+    """The loop through the clicked points (or A to B and back), without writing anything."""
+    d = need_map(mid)
+    got = _loop_net(d)
+    if not got:
+        raise ConfigError("there is no network yet: make it first")
+    net, out, local = got
+    try:
+        pts = loop.there_and_back(net) if body.get("auto") else [local(p) for p in body.get("points") or []]
+        runs = loop.solve(net, pts)
+        entries = loop.to_config(net, runs)
+    except loop.LoopError as e:
+        raise ConfigError(str(e)) from None
+    ns = configio.load(d / "config.py")[1]
+    return dict(points=out(np_array(pts)), line=out(loop.line(net, runs)), loop=entries,
+                km=round(sum(loop._length(net, r) for r in runs) / 1000, 1),
+                roads=[e[0] for e in entries], warnings=_loop_warnings(ns, net, runs))
+
+
+def np_array(v):
+    import numpy as np
+    return np.asarray(v, float)
+
+
+def loop_save(mid: str, body: dict) -> dict:
+    """Write LOOP and AI_LINE: the loop through the points, or none of both with `remove`."""
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    if not loop_info(ns, configio.scan(src), d)["editable"]:
+        raise ConfigError("LOOP is code or has comments inside: edit it in config.py")
+    if body.get("remove"):
+        return dict(saved=save_cfg(cfg, {"LOOP": [], "AI_LINE": False}))
+    got = loop_preview(mid, body)
+    return dict(saved=save_cfg(cfg, {"LOOP": got["loop"], "AI_LINE": True}), km=got["km"])
+
 
 # ----------------------------------------------------------------------------------- roads, links, shape (phase 2)
 def _need_plain(ns: dict, stmts: dict, name: str) -> None:
@@ -1169,7 +1262,7 @@ def stop_job(jid: str) -> dict:
 
 # requests that write config.py, widths.json or data/: refused while the map is being built (rebuild.ps1 reads the
 # config again at each step, so a change in the middle would give a build that matches neither)
-WRITES = {"save", "window", "route", "layout", "layout_del", "layout_flip", "roads", "links", "zones", "crop_zones", "widths"}
+WRITES = {"save", "window", "route", "layout", "layout_del", "layout_flip", "roads", "links", "zones", "crop_zones", "widths", "loop_save"}
 
 
 def refuse_while_building(mid: str) -> None:
@@ -1240,6 +1333,10 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout":
                 return self._json(set_default_layout(parts[1], body["default"]) if "default" in body else
                                   add_layout(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "loop":
+                return self._json(loop_preview(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "loop_save":
+                return self._json(loop_save(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout_del":
                 return self._json(delete_layout(parts[1], body["id"]))
             if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "candidates":
