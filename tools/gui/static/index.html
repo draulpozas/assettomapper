@@ -26,6 +26,16 @@
       <input id="goto" placeholder="go to: lat, lon" style="width:9em">
       <span id="winInfo" class="dim"></span>
     </div>
+    <div id="routebar" hidden>
+      <b>ROUTE of the open map:</b>
+      <button id="rtAdd">Add point</button>
+      <button id="rtDel">Delete point</button>
+      <button id="rtClear">Delete all</button>
+      <button id="rtSave" disabled>Save route</button>
+      <button id="rtView">View route (network.py)</button>
+      <button id="rtWin" hidden>Recalculate window</button>
+      <span id="rtInfo" class="dim"></span>
+    </div>
     <div id="map"></div>
     <div id="newbar" hidden>
       <b>New map:</b>

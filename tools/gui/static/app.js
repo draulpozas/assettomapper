@@ -37,6 +37,7 @@ function setTool(t) {
   tool = tool === t ? null : t;
   $("toolRect").style.fontWeight = tool === "rect" ? "bold" : "";
   $("toolRoute").style.fontWeight = tool === "route" ? "bold" : "";
+  $("rtAdd").style.fontWeight = tool === "rtadd" ? "bold" : "";
   map.getContainer().style.cursor = tool ? "crosshair" : "";
   if (tool === "route") { clearProposal(); }
 }
@@ -70,6 +71,7 @@ map.on("mouseup", () => {
   guard(() => propose({ mode: "area", west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() }));
 });
 map.on("click", (e) => {
+  if (tool === "rtadd") { rtPts.push([e.latlng.lat, e.latlng.lng]); rtSel = rtPts.length - 1; rtDirty = true; drawRoute(); return; }
   if (tool !== "route") return;
   proposalPoints.push([e.latlng.lat, e.latlng.lng]);
   markers.push(L.marker(e.latlng).addTo(map));
@@ -261,7 +263,7 @@ async function loadMaps(select) {
 async function openMap(id) {
   cur = await api("/api/map/" + id);
   $("btnSave").disabled = false;
-  renderForm(); showCurrent(); renderTabs();
+  renderForm(); showCurrent(); renderTabs(); loadRoute(); showNetwork(true);
   status("opened " + id);
 }
 $("btnOpen").onclick = () => guard(() => { pendingWindow = null; return openMap($("mapSel").value); });
@@ -281,15 +283,15 @@ function renderTabs() {
 const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap"];
 FROMS.forEach((f) => $("fromSel").append(el("option", { value: f, textContent: "from " + f })));
 
-document.querySelectorAll("#runbar [data-act]").forEach((b) => (b.onclick = () => guard(async () => {
+async function runAction(act) {
   if (!cur) throw new Error("open a map first");
-  const act = b.dataset.act;
   if (Object.keys(collectChanges()).length && !confirm("There are unsaved changes in the form: commands read config.py from disk. Run anyway?")) return;
   const body = { action: act, from: $("fromSel").value || undefined, no_install: $("noInstall").checked };
   if (act === "generate" && !confirm(`Generate ${cur.id}: this compiles the track and installs it in AC (10–30 min, loads the PC). Continue?`)) return;
   const r = await api(`/api/map/${cur.id}/run`, body);
   job = r.job; tab = "log"; renderTabs(); $("log").textContent = ""; poll(0);
-})));
+}
+document.querySelectorAll("#runbar [data-act]").forEach((b) => (b.onclick = () => guard(() => runAction(b.dataset.act))));
 $("btnStop").onclick = () => job && api(`/api/job/${job}/stop`, {});
 
 async function poll(since) {
@@ -301,7 +303,100 @@ async function poll(since) {
   if (stick) log.scrollTop = log.scrollHeight;
   status(r.running ? `running: ${r.title}` : `finished: ${r.title} (exit ${r.code})`, r.running ? "" : r.code ? "err" : "ok");
   if (r.running) setTimeout(() => poll(r.next), 700);
-  else if (cur) { const p = await api("/api/map/" + cur.id); cur.images = p.images; renderTabs(); loadMaps($("mapSel").value); }
+  else if (cur) {
+    const p = await api("/api/map/" + cur.id); cur.images = p.images; cur.has_network = p.has_network; renderTabs(); loadMaps($("mapSel").value);
+    if (r.title.startsWith("network ") && r.code === 0) showNetwork(false);
+  }
+}
+
+// ------------------------------------------------------------------------------------- ROUTE editor
+let rtPts = [], rtSel = -1, rtDirty = false, rtLayer = [], netLayer = [];
+const pip = (pt, poly) => {          // point (lat, lng) inside polygon [[lat, lng]…]
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [yi, xi] = poly[i], [yj, xj] = poly[j];
+    if ((yi > pt[0]) !== (yj > pt[0]) && pt[1] < ((xj - xi) * (pt[0] - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+function loadRoute() {
+  const rt = cur.route;
+  rtPts = rt.points.map((p) => p.slice()); rtSel = -1; rtDirty = false;
+  $("routebar").hidden = !(cur.corridor || rtPts.length);
+  ["rtAdd", "rtDel", "rtClear"].forEach((i) => ($(i).disabled = !rt.editable));
+  drawRoute(true);
+}
+function drawRoute(fit) {
+  rtLayer.forEach((l) => map.removeLayer(l)); rtLayer = [];
+  const poly = cur && cur.polygon;
+  let out = 0;
+  if (rtPts.length > 1) {
+    const line = L.polyline(rtPts, { color: "#e80", weight: 3, dashArray: "6 4" }).addTo(map);
+    line.on("click", (e) => {
+      if (tool !== "rtadd") return;
+      L.DomEvent.stopPropagation(e);
+      const q = map.latLngToLayerPoint(e.latlng); let best = 0, bd = 1e9;
+      for (let i = 0; i < rtPts.length - 1; i++) {
+        const d = L.LineUtil.pointToSegmentDistance(q, map.latLngToLayerPoint(rtPts[i]), map.latLngToLayerPoint(rtPts[i + 1]));
+        if (d < bd) { bd = d; best = i; }
+      }
+      rtPts.splice(best + 1, 0, [e.latlng.lat, e.latlng.lng]); rtSel = best + 1; rtDirty = true; drawRoute();
+    });
+    rtLayer.push(line);
+  }
+  rtPts.forEach((p, i) => {
+    const o = poly && !pip(p, poly); if (o) out++;
+    const m = L.marker(p, { draggable: cur.route.editable, icon: L.divIcon({ className: "", iconSize: [22, 22],
+      html: `<div class="pt${o ? " out" : ""}${i === rtSel ? " sel" : ""}">${i + 1}</div>` }) }).addTo(map);
+    m.on("click", () => { rtSel = i; drawRoute(); });
+    m.on("drag", (e) => { rtPts[i] = [e.latlng.lat, e.latlng.lng]; rtLayer[0] && rtPts.length > 1 && rtLayer[0].setLatLngs(rtPts); });
+    m.on("dragend", () => { rtDirty = true; rtSel = i; drawRoute(); });
+    rtLayer.push(m);
+  });
+  if (fit && rtPts.length && !(cur && cur.polygon)) map.fitBounds(L.latLngBounds(rtPts).pad(0.3));
+  const msgs = [];
+  if (!cur.route.editable) msgs.push(cur.route.reason);
+  else if (!rtPts.length) msgs.push("no points: ROUTE is empty. Use Add point and click on the road: first A, then B (and points between to force the way).");
+  else msgs.push(`${rtPts.length} point(s)` + (rtDirty ? " — not saved" : ""));
+  if (out) msgs.push(`${out} point(s) (red) outside the window: the road beyond it is cut. Recalculate the window or move them.`);
+  $("rtInfo").textContent = msgs.join(" · "); $("rtInfo").className = out ? "warn" : "dim";
+  $("rtWin").hidden = !(out || (cur.corridor && rtPts.length > 1 && rtDirty));
+  $("rtSave").disabled = !(rtDirty && cur.route.editable);
+}
+$("rtAdd").onclick = () => setTool("rtadd");
+$("rtDel").onclick = () => {
+  if (!rtPts.length) return;
+  rtPts.splice(rtSel >= 0 ? rtSel : rtPts.length - 1, 1); rtSel = -1; rtDirty = true; drawRoute();
+};
+$("rtClear").onclick = () => { if (rtPts.length && confirm("Delete all the points of ROUTE?")) { rtPts = []; rtSel = -1; rtDirty = true; drawRoute(); } };
+$("rtSave").onclick = () => guard(async () => {
+  const r = await api(`/api/map/${cur.id}/route`, { points: rtPts });
+  setTool(null);
+  await openMap(cur.id);
+  status(r.saved.length ? `ROUTE saved (previous file: ${r.backup})` : "ROUTE unchanged", "ok");
+});
+$("rtWin").onclick = () => guard(async () => {
+  if (rtPts.length < 2) throw new Error("mark at least two points");
+  const p = await api("/api/window", { mode: "route", points: rtPts, margin: +$("margin").value });
+  if (!confirm(`New window ${p.note} (margin ${p.margin} km).\nThe downloads (data/) belong to the old window: delete data/ and download again after saving. Use it?`)) return;
+  pendingWindow = { x0: p.x0, y0: p.y0, w: p.w, h: p.h, crs: p.crs };
+  ctls.WINDOW && ctls.WINDOW.show({ x0: p.x0, y0: p.y0, w: p.w, h: p.h });
+  ctls.CRS && ctls.CRS.show(p.crs);
+  status("window changed in the form: Save to write it (then Save route if the points changed)", "ok");
+});
+$("rtView").onclick = () => guard(async () => {
+  if (rtDirty) throw new Error("save the route first (Save route)");
+  if (!rtPts.length) throw new Error("ROUTE has no points");
+  await runAction("network");
+});
+async function showNetwork(quiet) {
+  netLayer.forEach((l) => map.removeLayer(l)); netLayer = [];
+  if (!cur || !cur.has_network) return;
+  try {
+    const n = await api(`/api/map/${cur.id}/network`);
+    n.lines.forEach((l) => netLayer.push(L.polyline(l.pts, { color: "#06c", weight: 5, opacity: 0.8 }).bindTooltip(`${l.ref || "?"} · ${l.km} km`).addTo(map)));
+    if (!quiet || n.stale) status(`network.json: ${n.lines.length} stroke(s), ${n.km} km` + (n.stale ? " — OLDER than config.py: run network.py again" : ""), n.stale ? "err" : "ok");
+  } catch (e) { if (!quiet) status(e.message, "err"); }
 }
 
 guard(() => loadMaps());

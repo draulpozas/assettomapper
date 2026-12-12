@@ -24,6 +24,24 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
 2. Type an id (lower case, digits, `_`) and a name, and press **Create map**. It runs `new_map.py` and, for a
    rectangle, writes the exact window you drew.
 
+## Route points of an open map (A → B)
+
+With a corridor map open (or any map that has `ROUTE`), the bar above the map edits the points of `ROUTE`: numbered
+markers joined by a dashed line.
+
+- **Add point**: click on the map to add at the end, or click on the line to insert between two points.
+- Drag a marker to move it. Click a marker to select it, then **Delete point** (without a selection: the last one);
+  **Delete all** empties the route (`ROUTE = None`).
+- **Save route** rewrites `ROUTE = dict(points=[...])` and keeps its other keys (`prefer`, `pad_end`, `pad_start`,
+  `split_refs`). If `ROUTE` is code or has comments inside, it is read-only here, like any other option.
+- A red marker is outside `WINDOW`: the road beyond it would be cut. The window is never changed by itself;
+  **Recalculate window** proposes the box around the points plus the margin, asks, and puts it in the form (Save
+  writes it; the `data/` of the old window must be downloaded again).
+- **View route (network.py)** runs `network.py` and draws the resulting strokes (blue, with ref and km) over the map.
+  Save the route first. `network.py` keeps no cache: it rebuilds `network.json` and `out/network.png` from `osm.json` each
+  time and overwrites hand edits of `network.json`. Steps after it (widths, terrain, build) are not redone: use
+  `rebuild.ps1 -Full`. When `network.json` is older than `config.py` the status line says so.
+
 ## Open, edit, save
 
 **Open** loads `config.py` into the form on the right, grouped as in [config-reference.md](config-reference.md).

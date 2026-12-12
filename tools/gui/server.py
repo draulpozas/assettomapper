@@ -148,7 +148,74 @@ def map_payload(mid: str) -> dict:
     funcs = [k for k, v in ns.items() if callable(v) and not k.startswith("_") and k.islower()]
     imgs = [n for n in IMAGES if (d / "out" / n).exists()]
     return dict(id=mid, path=str(d), options=opts, groups=schema.GROUPS, functions=funcs, images=imgs,
-                polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")))
+                polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts),
+                has_network=(d / "network.json").exists())
+
+
+def route_info(ns: dict, stmts: dict) -> dict:
+    """The A→B points of ROUTE as lat/lon for the map, and whether they can be edited here (plain literal)."""
+    from pyproj import Transformer
+    r = ns.get("ROUTE")
+    editable, why = True, ""
+    if "ROUTE" in ns and ("ROUTE" not in stmts or not stmts["ROUTE"].plain):
+        editable, why = False, "ROUTE is code or has comments inside: edit it in config.py"
+    elif r is not None and not (isinstance(r, dict) and all(isinstance(p, (tuple, list)) and len(p) == 2 for p in r.get("points", []))):
+        editable, why = False, "ROUTE is not dict(points=[(x, y), …]): edit it in config.py"
+    pts = [list(p) for p in (r or {}).get("points", [])] if editable else []
+    out = dict(editable=editable, reason=why, points=[], inside=[], keys=sorted(k for k in (r or {}) if k != "points"))
+    try:
+        tr = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+        w = ns["WINDOW"]
+        for x, y in pts:
+            lon, lat = tr.transform(x, y)
+            out["points"].append([lat, lon])
+            out["inside"].append(w["x0"] <= x <= w["x0"] + w["w"] and w["y0"] <= y <= w["y0"] + w["h"])
+    except Exception:           # noqa: BLE001
+        pass
+    return out
+
+
+def save_route(mid: str, body: dict) -> dict:
+    """Rewrite ROUTE = dict(points=[...]) keeping its other keys (prefer, pad_end…). No points: ROUTE = None."""
+    from pyproj import Transformer
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    stmts = configio.scan(src)
+    info = route_info(ns, stmts)
+    if not info["editable"]:
+        raise ConfigError(info["reason"])
+    tr = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
+    pts = [tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in body["points"]]
+    old = dict(ns.get("ROUTE") or {})
+    if not pts and not info["keys"]:
+        new = None
+    else:
+        new = dict(old, points=pts)
+    saved = configio.save(cfg, {"ROUTE": new}) if new != ns.get("ROUTE") else []
+    return dict(saved=saved, backup=cfg.name + ".bak" if saved else None)
+
+
+def network_lines(mid: str) -> dict:
+    """strokes of network.json as lat/lon polylines (to show the resulting route over the map)."""
+    from pyproj import Transformer
+    d = need_map(mid)
+    f = d / "network.json"
+    if not f.exists():
+        raise ConfigError("no network.json yet: run network.py")
+    ns = configio.load(d / "config.py")[1]
+    data = json.loads(f.read_text(encoding="utf-8"))
+    win = data["window"]
+    inv = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+    lines = []
+    for s in data["strokes"]:
+        xs = [p[0] + win["x0"] for p in s["pts"]]
+        ys = [p[1] + win["y0"] for p in s["pts"]]
+        lon, lat = inv.transform(xs, ys)
+        lines.append(dict(ref=s["ref"], km=round(s["length"] / 1000, 2),
+                          pts=[[round(a, 6), round(b, 6)] for a, b in zip(lat, lon)]))
+    return dict(lines=lines, km=round(sum(s["length"] for s in data["strokes"]) / 1000, 1),
+                stale=(d / "config.py").stat().st_mtime > f.stat().st_mtime)
 
 
 def save_map(mid: str, changes: dict) -> dict:
@@ -263,6 +330,9 @@ def start_job(mid: str, body: dict) -> dict:
         if action in ("network", "check", "dryrun", "generate") and not has_roads(mid):
             JOBS[jid].lines.append("WARNING: this config selects no roads (ROUTE, INCLUDE, WAY_INCLUDE, LINKS and SYNTH_ROADS are "
                                    "all empty): network.py will stop. Add them in the form (INCLUDE / ROUTE).")
+        if action == "network" and (need_map(mid) / "network.json").exists():
+            JOBS[jid].lines.append("NOTE: network.py rewrites network.json (hand edits are lost). If the roads change, widths, terrain and "
+                                   "build must be redone too (rebuild.ps1 -Full); nothing else is cached by network.py.")
         JOBS[jid].lines.append("> " + " ".join(os.path.basename(c) if i == 0 else c for i, c in enumerate(cmd)))
     return dict(job=jid)
 
@@ -339,6 +409,10 @@ class Handler(BaseHTTPRequestHandler):
                 if parts[3] not in IMAGES or not (d / "out" / parts[3]).exists():
                     return self._send(404, b"no image", "text/plain")
                 return self._send(200, (d / "out" / parts[3]).read_bytes(), "image/png")
+            if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "network":
+                return self._json(network_lines(parts[1]))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "route":
+                return self._json(save_route(parts[1], body))
             if method == "GET" and len(parts) == 2 and parts[0] == "job":
                 return self._json(job_state(parts[1], int(parse_qs(u.query).get("since", ["0"])[0])))
             if method == "POST" and parts == ["window"]:

@@ -15,6 +15,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - GUI corridor maps are created with `ROUTE = dict(points=[(x, y), …])` (the A→B points in UTM), so `network.py` finds the
   road. `network.py` stops with a clear message when the config selects no roads (instead of a traceback in
   `cluster_nodes`), and the GUI warns in the log before running a step on such a config.
+- GUI: the A→B points of `ROUTE` of an open map can be added, inserted, dragged and deleted on the map and saved (other keys of `ROUTE` are kept); points outside `WINDOW` are flagged; «View route» runs `network.py` and draws the result.
 - `fetch_osm.py`: each Overpass retry says the server, the reason (HTTP code, empty answer, or the start of a non-JSON
   reply such as «banned») and the wait; a server that answers banned / 403 is not used again in that download; when the
   retries run out the message says nothing was lost and to run it again later.
