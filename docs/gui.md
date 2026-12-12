@@ -115,6 +115,27 @@ points, labelled *approximate*. It follows `CORRIDOR` and `HORIZON` as you edit 
 edit it. All-sea blocks (`SEA_PX`) and the 250 m terrain tiles are not drawn. The rule is a copy of `corridor.block_px`, and
 `tools\gui\selftest_roads.py` checks that both give the same block by block.
 
+## Vegetation
+
+The bar **Vegetation** says where the species of the trees come from ([biomes](config-reference.md#biomes)):
+
+- **Biome**: the `TREE_BIOME` of the config, or, if there is none, the one proposed for the place. The bar gives the proposal and
+  why (the area the centre falls in; with the DEM downloaded, also the median altitude: above 1600 m it proposes
+  `generic_mountains`). **Use proposed biome** puts it in the `TREE_BIOME` selector of the form (Save writes it). The species of
+  the biome and the options it suggests (`SEASON = "summer"`, `CANOPY = "dry"` for the Mediterranean ones) are listed, never
+  changed by themselves.
+- **Custom vegetation**: when `config.py` has its own `tree_weights()` (every map made before the biomes), that function decides
+  and the bar says so; biome and zones are ignored, and the GUI does not touch the function.
+- **Zones** (`TREE_ZONES`): green dashed polygons. **New zone**, click the corners on the map (at least 3; drag a corner to move
+  it, right-click it to delete it), fill species, weight, altitude band (empty = no limit), aspect (1 = more on north-facing
+  slopes, -1 = on the sunny side, 0 = any) and border, and **Save zone**. Click a zone to edit or delete it. Changing the biome
+  keeps the zones. If `TREE_ZONES` is code or has comments it is read-only here. Each change rewrites only `TREE_ZONES` and reloads
+  the map (unsaved form changes are lost; it asks).
+- **Preview species** runs `trees.py --preview` (save first): tree placement and species only, coarse (8 m instead of 2 m, so
+  fewer trees next to the roads), without fence scrub, tree lines or roundabout bushes, and nothing written in `build/`. The result
+  opens in the **trees_preview** tab: trees coloured by species, zones dashed in red. It needs `network.json`, the DEM and the
+  orthophoto. Seconds on a small map; a minute or more on a large one.
+
 ## Open, edit, save
 
 **Open** loads `config.py` into the form on the right, grouped as in [config-reference.md](config-reference.md).
@@ -153,9 +174,12 @@ Commands read `config.py` from disk: save before running.
 
 - Candidates and links are written only into plain `INCLUDE` / `WAY_INCLUDE` / `WAY_EXCLUDE` / `LINKS` values; `SEGMENT`, `CUT` and
   `TRANSITIONS` are still edited as text in the form.
-- `tree_weights()` and the other functions are code and are not edited.
+- `tree_weights()` and the other functions are code and are not edited. A map with `tree_weights()` keeps it; to move it to a
+  biome, delete the function (and `TREE_SPECIES`, unless you want to keep its tints) by hand and choose `TREE_BIOME`.
 - The server only answers `127.0.0.1`, and every request needs a token that only the page it serves knows.
 
 `tools\gui\selftest.py [<maps folder>]` checks the writer on copies of configs (no-op save identical, rewriting every
 option with its own value changes nothing, one change touches one line). `tools\gui\selftest_roads.py [<maps folders>]` checks
 candidates, the road and link edits (one line each), reversing a start, and the shape against `corridor.block_px`.
+`tools\gui\selftest_veg.py [<maps folder>]` checks the biomes, the proposals for the known maps, the chestnut grove of Rozas as a
+zone against its `tree_weights()`, the zone editor and `new_map.py` with a biome.

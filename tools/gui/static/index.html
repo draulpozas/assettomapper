@@ -71,6 +71,29 @@
         <span id="lyInfo" class="dim"></span>
       </div>
     </div>
+    <div id="vegbar" hidden>
+      <b>Vegetation:</b>
+      <span id="vegInfo"></span>
+      <button id="vegUse" hidden>Use proposed biome</button>
+      <button id="vegPreview" title="trees.py --preview: placement and species only, coarse (8 m), nothing written in build/">Preview species</button>
+      <div id="vegSuggest" class="dim"></div>
+      <div id="znRow">
+        Zones (<code>TREE_ZONES</code>): <span id="znList"></span>
+        <button id="znAdd">New zone</button>
+        <span id="znInfo" class="dim"></span>
+        <div id="znForm" hidden>
+          name <input id="znName" size="12">
+          species <select id="znSp"></select>
+          weight <input id="znW" size="3" value="1.5" title="extra weight of the species inside the zone (the biome's weights are around 0.5–2)">
+          altitude <input id="znZ0" size="4" placeholder="min"> – <input id="znZ1" size="4" placeholder="max"> m
+          aspect <input id="znAsp" size="3" value="0" title="1 = more on north-facing (shady) slopes, -1 = more on the sunny side, 0 = any">
+          border <input id="znEdge" size="3" value="150" title="m of soft border">
+          <button id="znSave" disabled>Save zone</button>
+          <button id="znDel" hidden>Delete zone</button>
+          <button id="znCancel">Cancel</button>
+        </div>
+      </div>
+    </div>
     <div id="map"></div>
     <div id="newbar" hidden>
       <b>New map:</b>

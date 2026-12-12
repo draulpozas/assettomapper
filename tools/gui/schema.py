@@ -11,6 +11,7 @@ Options that are not here are listed under "Other" as literals. Code (tree_weigh
 """
 from __future__ import annotations
 
+import biomes
 from configio import ConfigError, fmt, safe_eval
 
 GROUPS = ["Identity and credits", "Window", "Road network", "Corridor mode and background", "Data sources",
@@ -117,8 +118,13 @@ SCHEMA = [
     O("REGION_PANELS", _G[7], "literal", {}, "The map's own panels"),
     O("REGION_SIGNS", _G[7], "literal", [], "Region signs placed by hand (turns the automatic ones off)"),
     # vegetation
-    O("TREE_SPECIES", _G[8], "literal", {}, "species -> (sprite model, (r, g, b) tint, saturation, mean height m[, dict]). "
-      "tree_weights() is code: edit it in config.py"),
+    O("TREE_BIOME", _G[8], "choice", None, "Vegetation biome (tools/biomes.py): species, tints for SEASON and where each grows. "
+      "Empty = the one proposed for the place. Ignored if config.py has its own tree_weights()",
+      choices=[None, *biomes.BIOMES]),
+    O("TREE_ZONES", _G[8], "literal", [], "Special zones on top of the biome: [dict(name=, species=, weight=, poly=[(x, y) UTM…], "
+      "z=(min, max), aspect=1 shady / -1 sunny, edge=150)]. Drawn and edited in the Vegetation bar"),
+    O("TREE_SPECIES", _G[8], "literal", None, "species -> (sprite model, (r, g, b) tint, saturation, mean height m[, dict]): "
+      "replaces or adds species of the biome; required with tree_weights() (code: edit it in config.py)"),
     O("TREE_VARIATION", _G[8], "dict", None, "Per-tree variation. Off = one tone per sprite", nullable=True,
       fields=[F("tints", "int", 3), F("bright", "num", 0.12), F("hue", "num", 0.05), F("wh", "num", 0.15),
               F("mirror", "bool", True), F("top", "bool", True), F("paired", "bool", True), F("max_variants", "int", 4)]),

@@ -31,6 +31,18 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   roads, otherwise `vineyards.py` skips itself. `max_z` comes from the height of those plots. `dict(...)` forces the
   vineyard (`max_z` can now be left out), `None` / `False` turns it off. `rebuild.ps1` runs the step for any
   value except `None` / `False`.
+- Vegetation biomes (`tools/biomes.py`): `TREE_BIOME` chooses the tree species, their tints for `SEASON` (autumn / summer) and
+  their weights by altitude, slope aspect and OSM leaf type, taken from the maps that had them (`spain_interior`,
+  `spain_gredos`, `spain_guadarrama`, `spain_rioja`, `spain_mediterranean`, `italy_tuscan`, `generic_mountains`) plus `generic`.
+  `TREE_ZONES` adds weight to a species inside a polygon (altitude band, preferred aspect, soft border); `TREE_SPECIES`
+  replaces or adds species of the biome. A config with its own `tree_weights()` keeps it and nothing changes (checked: the
+  same species, tree by tree, on every existing map). The template now has `TREE_BIOME` and `TREE_ZONES = []` instead of a
+  copy of `tree_weights()`; `new_map.py` writes the biome proposed for the place (`--biome` chooses another).
+  See [config-reference.md](docs/config-reference.md#biomes).
+- `trees.py --preview`: tree placement and species only, coarse and without writing in `build/`, to
+  `out/trees_preview.png` (seconds on a small map).
+- GUI: «Vegetation» bar with the biome of the map and the proposed one, «custom vegetation» when `tree_weights()` rules, zones
+  drawn and edited on the map (`TREE_ZONES`) and «Preview species». `tools/gui/selftest_veg.py` checks it.
 
 ### Fixed
 - `vineyards.py` built its mask with grids of the whole window (more than 16 GB on a 42 x 27 km window); it now only

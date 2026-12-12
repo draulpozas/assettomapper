@@ -10,6 +10,7 @@ Usage:  .venv\\Scripts\\python.exe tools\\new_map.py <id> --center <lat> <lon> -
             there EPSG:25830, the only zone the IGN elevation service (DEM_SOURCE "ign") serves. Eastern or
             western parts of Spain then get a slightly rotated and scaled grid (a few tenths of a percent), which is fine
   --activate  makes it the active map in maps/active.txt
+  --biome   vegetation biome (TREE_BIOME, tools/biomes.py); by default the one proposed for the centre of the window
 
 Linear map (corridor mode, one specific road):
        new_map.py <id> --route <lat> <lon> <lat> <lon> [<lat> <lon> ...] [--margin <km>] [--name "..."] [--activate]
@@ -92,9 +93,17 @@ def main():
         w, h = max(1000.0, round(w / 1000) * 1000), max(1000.0, round(h / 1000) * 1000)
         x0, y0 = float(round((x - w / 2) / 1000) * 1000), float(round((y - h / 2) / 1000) * 1000)
     name = (arg("--name", 1) or [mid.replace("_", " ").title()])[0]
+    import biomes
+    biome = (arg("--biome", 1) or [None])[0]
+    if biome is None:
+        lon_c, lat_c = Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform(x0 + w / 2, y0 + h / 2)
+        biome, why = biomes.propose(lat_c, lon_c)
+        print(f"vegetation: biome {biome} ({why}); change TREE_BIOME in config.py (list: tools\\biomes.py)")
+    elif biome not in biomes.BIOMES:
+        raise SystemExit(f"--biome {biome}: unknown; use one of {', '.join(biomes.BIOMES)}")
     t = (ROOT / "maps" / "_template" / "config.py").read_text(encoding="utf-8")
     for k, v in {"ID": mid, "NAME": name, "CRS": crs, "X0": f"{x0:.1f}", "Y0": f"{y0:.1f}",
-                 "W": f"{w:.1f}", "H": f"{h:.1f}",
+                 "W": f"{w:.1f}", "H": f"{h:.1f}", "BIOME": biome,
                  "CORRIDOR": "dict(detail=500.0, mid=1500.0, far_px=256, wall=None)" if route is not None else "None"}.items():
         t = t.replace("{{" + k + "}}", v)
     for sub in ("covers", "data", "build", "out"):
