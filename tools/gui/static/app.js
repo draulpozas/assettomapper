@@ -39,7 +39,7 @@ function setTool(t) {
   $("toolRoute").style.fontWeight = tool === "route" ? "bold" : "";
   $("rtAdd").style.fontWeight = tool === "rtadd" ? "bold" : "";
   $("lkAdd").style.fontWeight = tool === "linkadd" ? "bold" : "";
-  if (typeof drawLinks === "function" && cur) drawLinks();
+  if (typeof drawLinks === "function" && cur) { drawLinks(); refreshLayoutUI(); }
   map.getContainer().style.cursor = tool ? "crosshair" : "";
   if (tool === "route") { clearProposal(); }
 }
@@ -280,7 +280,7 @@ async function loadMaps(select) {
 async function openMap(id) {
   cur = await api("/api/map/" + id);
   $("btnSave").disabled = false;
-  renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; loadRoute(); showNetwork(true); loadRoads();
+  renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; $("lyStartSel").value = ""; $("lyFinishSel").value = "none"; loadRoute(); showNetwork(true); loadRoads();
   status("opened " + id);
 }
 $("btnOpen").onclick = () => guard(() => { pendingWindow = null; return openMap($("mapSel").value); });
@@ -403,8 +403,10 @@ function fillSel(sel, first) {
 }
 function refreshLayoutUI() {
   if (!cur) return;
-  fillSel($("lyStartSel"), []);
+  fillSel($("lyStartSel"), [["", "— choose —"]]);
   fillSel($("lyFinishSel"), [["none", "none (free start)"]]);
+  $("lyPickStart").style.fontWeight = tool === "lystart" ? "bold" : "";
+  $("lyPickFinish").style.fontWeight = tool === "lyfinish" ? "bold" : "";
   const L = cur.layouts, ed = L.editable;
   const list = $("lyList"); list.textContent = "";
   if (!L.items.length) list.append(el("span", { className: "warn", textContent: "none — the build needs at least one " }));
@@ -415,13 +417,20 @@ function refreshLayoutUI() {
     list.append(chip);
   });
   $("lyAdd").disabled = !ed;
-  $("lyInfo").textContent = ed ? "" : "LAYOUTS is code or has comments: edit it in config.py";
+  $("lyInfo").textContent = !ed ? "LAYOUTS is code or has comments: edit it in config.py"
+    : tool === "lystart" ? "click the START on the map" : tool === "lyfinish" ? "click the FINISH on the map" : "";
+  $("lyInfo").className = tool === "lystart" || tool === "lyfinish" ? "warn" : "dim";
 }
-$("lyStartSel").onchange = () => { if ($("lyStartSel").value === "map") { setTool(null); setTool("lystart"); } };
-$("lyFinishSel").onchange = () => { if ($("lyFinishSel").value === "map") { setTool(null); setTool("lyfinish"); } };
+// «click on the map…» can be the only option of the selector (no route points): the Pick buttons always start the mode
+const pickOn = (w, sel) => { sel.value = "map"; setTool(null); setTool(w === "start" ? "lystart" : "lyfinish"); };
+$("lyStartSel").onchange = () => { if ($("lyStartSel").value === "map") pickOn("start", $("lyStartSel")); else if (tool === "lystart") setTool(null); };
+$("lyFinishSel").onchange = () => { if ($("lyFinishSel").value === "map") pickOn("finish", $("lyFinishSel")); else if (tool === "lyfinish") setTool(null); };
+$("lyPickStart").onclick = () => (tool === "lystart" ? setTool(null) : pickOn("start", $("lyStartSel")));
+$("lyPickFinish").onclick = () => (tool === "lyfinish" ? setTool(null) : pickOn("finish", $("lyFinishSel")));
 function lyPoint(w) {
   const v = $(w === "start" ? "lyStartSel" : "lyFinishSel").value;
   if (v === "none") return null;
+  if (v === "") throw new Error("choose the start: a route point or «click on the map…» (button Pick)");
   if (v === "map") { if (!lyPick[w]) throw new Error(`click the ${w} on the map first`); return lyPick[w]; }
   return rtPts[+v.slice(1)];
 }

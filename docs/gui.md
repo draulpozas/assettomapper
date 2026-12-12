@@ -58,7 +58,7 @@ map). The build stops without at least one.
 
 - **Automatic**: in a corridor map, when `network.py` finishes from **View route** and `LAYOUTS` is empty, the GUI adds
   `a_to_b`: a timed stretch from the first to the last point of `ROUTE`.
-- **Add start**: choose the start (a route point or «click on the map…») and the finish («none» = free start; a route
+- **Add start**: choose the start (a route point, or press **Pick** and click on the map: the button turns bold and the line says «click the START on the map»; also works in a map without `ROUTE`) and the finish («none» = free start; a route
   point or a click = timed stretch), type a name and press **Add start**. Needs `network.json` (run **View route** or
   `network.py`): the start is moved to the nearest road point, `road` is the ref of that road (`ruta` if none),
   `toward` is ~60 m ahead (towards the finish or the end of the route) and `finish` is the nearest road point. The first start
