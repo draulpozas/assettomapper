@@ -30,8 +30,9 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
   the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,
   `trees_preview`…).
 - **On the map**: the box at the top right switches the shaded relief and the real shape, with the legend of its colours.
-- **Right**: the tabs **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Widths**, **Signs**,
-  **Previews**, **Rebuild** and **Config** (the options of `config.py` as a form; a dot on the tab = unsaved changes).
+- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Widths**, **Signs**,
+  **Previews**, **Rebuild** and **Advanced config** (the rest of the options of `config.py` as a form; a dot on the tab =
+  unsaved changes).
   Opening a tab with map tools brings the map back. A map tool that is still active is named under the map, with
   **Stop tool**.
 
@@ -155,7 +156,7 @@ The tab **Vegetation** says where the species of the trees come from ([biomes](c
 
 - **Biome**: the `TREE_BIOME` of the config, or, if there is none, the one proposed for the place. The tab gives the proposal and
   why (the area the centre falls in; with the DEM downloaded, also the median altitude: above 1600 m it proposes
-  `generic_mountains`). **Use proposed biome** puts it in the `TREE_BIOME` selector of the **Config** tab (Save writes it). The species of
+  `generic_mountains`). **Use proposed biome** puts it in the `TREE_BIOME` selector of **Advanced config** (Save writes it). The species of
   the biome and the options it suggests (`SEASON = "summer"`, `CANOPY = "dry"` for the Mediterranean ones) are listed, never
   changed by themselves.
 - **Custom vegetation**: when `config.py` has its own `tree_weights()` (every map made before the biomes), that function decides
@@ -172,7 +173,7 @@ The tab **Vegetation** says where the species of the trees come from ([biomes](c
   Download ortho), and «Preview species» only writes that in the log. A few seconds on a small map; 15–60 s on the large ones (Albacete 14 s, Elba 31 s, Entrepinos 60 s), against
   minutes for the full step.
 
-- **Crops** (`CROPS`, `CROP_ZONES`): the tab says if the crops of OSM are on (the `CROPS` selector in the **Config** tab: Auto, No, Manual).
+- **Crops** (`CROPS`, `CROP_ZONES`): the tab says if the crops of OSM are on (the `CROPS` selector in **Advanced config**: Auto, No, Manual).
   **New crop parcel** draws one by hand like a zone: corners on the map, the crop, and optionally spacing and angle (empty =
   measured in the photo). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
   species** shows the orchards tree by tree. See [crops](config-reference.md#crops).
@@ -227,7 +228,10 @@ the whole map again.
 
 ## Open, edit, save
 
-**Open** loads `config.py` into the form of the **Config** tab, grouped as in [config-reference.md](config-reference.md).
+**Open** loads `config.py` into two forms. **General** has the basic settings under plain names: track name, short name,
+place, country, description language, season, house style, where the buildings come from, distant mountains
+(`HORIZON`), AI opponents (needs a `LOOP`) and traffic. Some need the build to start at an earlier step, and their
+description says which. **Advanced config** has the other options, grouped as in [config-reference.md](config-reference.md).
 Changed options turn yellow. **Save** writes only those. What the writer does:
 
 - It rewrites the value of each changed assignment in place (with `tokenize`, like `migrate_config.py`). Comments,

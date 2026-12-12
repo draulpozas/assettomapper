@@ -8,6 +8,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Changed
+- GUI: a **General** tab with the basic settings under plain names (names, country, season, buildings, distant
+  mountains, AI, traffic…); the other options are in **Advanced config**, the former Config tab.
 - GUI layout: the panels that were above the map and the config form are tabs of a narrower right panel; the left side
   shows either the map, with warnings and messages under it, or the build picture with the log under it. The log of a
   command is cleared when another map is opened.

@@ -349,29 +349,74 @@ function dictControl(o, dis) {
   return { node: box, get: read, show };
 }
 
+// General tab: [option, label, muted description, names of the values of a selector]
+const GENERAL = [
+  ["TRACK_NAME", "Track name"],
+  ["TRACK_NAME_SHORT", "Short name", "Shown in Content Manager and in the game."],
+  ["CITY", "Place", "Town or area of the track, shown in Content Manager."],
+  ["COUNTRY", "Country"],
+  ["UI_LANG", "Description language", "Language of the automatic sentences of the track description.", { en: "English", es: "Español" }],
+  ["SEASON", "Season", "Autumn regrades the colours of the photo and of the vegetation. After changing it, generate «from terrain».",
+    { summer: "Summer", autumn: "Autumn" }],
+  ["BUILDING_STYLE", "House style", "", { "": "Plain", castilian: "Castilian", rioja: "Rioja", sierra: "Sierra (central mountains)",
+    tuscan: "Tuscan", whitewashed: "Whitewashed (Mediterranean coast)", alpine: "Alpine" }],
+  ["BUILDINGS_SOURCE", "Buildings from", "The cadastre draws towns more completely but is a long download. Spain only; the Basque " +
+    "provinces and Navarre keep their own: Álava and Navarre need CATASTRO_SOURCE in Advanced config, Biscay and Gipuzkoa are not " +
+    "supported yet. After changing it, generate «from buildings».", { osm: "OpenStreetMap", catastro: "Cadastre (Spain)" }],
+  ["HORIZON", "Distant mountains", "Low-resolution relief and photo up to 15 km around. An extra download: after turning it on, " +
+    "generate «from horizon»."],
+  ["AI_LINE", "AI opponents", "Only needed to race against the AI."],
+  ["TRAFFIC", "Traffic", "CSP traffic: cars driving along the roads in every start."],
+];
+const GENERAL_NAMES = new Set(GENERAL.map((g) => g[0]));
+const HORIZON_DEFAULT = { km: 15, res: 50, px: 128 };
+// on/off over a dict option: the values the config already has are kept
+function onOffControl(o, byDefault) {
+  const i = el("input", { type: "checkbox", checked: !!o.value, disabled: !o.editable });
+  return { node: i, get: () => (i.checked ? o.value || byDefault : null), show: (x) => (i.checked = !!x) };
+}
+
+function addOption(parent, o, c, label, help) {
+  const row = el("div", { className: "opt" });
+  row.append(el("label", { className: GENERAL_NAMES.has(o.name) ? "n plain" : "n", textContent: label }));
+  if (o.kind === "bool" || c.node.type === "checkbox") row.append(" ");
+  row.append(c.node);
+  if (help) row.append(el("div", { className: "help", textContent: help }));
+  if (!o.editable) row.append(el("div", { className: "ro", textContent: o.reason }));
+  const orig = o.editable ? norm(c.get()) : null;
+  ctls[o.name] = { ...c, orig, row, o };
+  const mark = () => { row.classList.toggle("changed", o.editable && norm(c.get()) !== orig); markConfig(); };
+  row.addEventListener("input", mark); row.addEventListener("change", mark);
+  if (o.name === "CORRIDOR" || o.name === "HORIZON") { row.addEventListener("input", scheduleShape); row.addEventListener("change", scheduleShape); }
+  parent.append(row);
+}
+
+function renderGeneral() {
+  const box = $("general"); box.textContent = "";
+  const opt = (name) => cur.options.find((o) => o.name === name);
+  GENERAL.forEach(([name, label, help, names]) => {
+    const o = opt(name);
+    if (!o) return;
+    const c = name === "HORIZON" ? onOffControl(o, HORIZON_DEFAULT) : control(o);
+    if (names) c.node.querySelectorAll("option").forEach((x) => (x.textContent = names[x.value] ?? x.textContent));
+    if (name === "AI_LINE" && ["", "None", "[]"].includes(String((opt("LOOP") || {}).value ?? "").trim())) {
+      help += " It needs a closed loop (LOOP), which for now can only be written by hand in Advanced config.";
+      if (!c.get()) c.node.disabled = true;
+    }
+    addOption(box, o, c, label, help);
+  });
+}
+
 function renderForm() {
   const f = $("form"); f.textContent = ""; ctls = {};
+  renderGeneral();
   const by = {};
-  cur.options.forEach((o) => (by[o.group] = by[o.group] || []).push(o));
+  cur.options.forEach((o) => GENERAL_NAMES.has(o.name) || (by[o.group] = by[o.group] || []).push(o));
   if (cur.functions.length) f.append(el("p", { className: "dim", textContent: "Code in config.py, not editable here: " + cur.functions.join(", ") + "()" }));
   cur.groups.forEach((g, gi) => {
     if (!by[g]) return;
     const d = el("details", { open: gi < 2 }); d.append(el("summary", { textContent: g }));
-    by[g].forEach((o) => {
-      const c = control(o);
-      const row = el("div", { className: "opt" });
-      row.append(el("label", { className: "n", textContent: o.name + (o.in_file ? "" : " ·") }));
-      if (o.kind === "bool") row.append(" ");
-      row.append(c.node);
-      if (o.help) row.append(el("div", { className: "help", textContent: o.help }));
-      if (!o.editable) row.append(el("div", { className: "ro", textContent: o.reason }));
-      const orig = o.editable ? norm(c.get()) : null;
-      ctls[o.name] = { ...c, orig, row, o };
-      const mark = () => { row.classList.toggle("changed", o.editable && norm(c.get()) !== orig); markConfig(); };
-      row.addEventListener("input", mark); row.addEventListener("change", mark);
-      if (o.name === "CORRIDOR" || o.name === "HORIZON") { row.addEventListener("input", scheduleShape); row.addEventListener("change", scheduleShape); }
-      d.append(row);
-    });
+    by[g].forEach((o) => addOption(d, o, control(o), o.name + (o.in_file ? "" : " ·"), o.help));
     f.append(d);
   });
   const s = el("p", { className: "dim", textContent: "A dot after a name = not in config.py yet (default shown). Only changed options (yellow) are written." });
@@ -449,15 +494,18 @@ function renderTabs() {
 new ResizeObserver(() => { if ($("map").clientHeight) map.invalidateSize(); }).observe($("map"));
 
 // ------------------------------------------------------------------------------------- right panel: tabs
-const SIDE = [["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Starts", "layoutbar"], ["veg", "Vegetation", "vegbar"],
-  ["widths", "Widths", "widthbar"], ["signs", "Signs", "signbar"], ["previews", "Previews", "pvbar"], ["rebuild", "Rebuild", "buildbar"], ["config", "Config", null]];
+const SIDE = [["general", "General", null], ["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Starts", "layoutbar"], ["veg", "Vegetation", "vegbar"],
+  ["widths", "Widths", "widthbar"], ["signs", "Signs", "signbar"], ["previews", "Previews", "pvbar"], ["rebuild", "Rebuild", "buildbar"], ["config", "Advanced config", null]];
 const MAP_TABS = ["route", "roads", "starts", "veg", "widths", "signs"];     // their tools work on the map
 function renderSide() {
   const has = (box) => !box || !$(box).hidden;                  // a box is hidden when the map has no use for it
   if (cur && !SIDE.some(([k, , box]) => k === side && has(box))) side = "roads";
   const nav = $("sidetabs"); nav.textContent = ""; nav.hidden = !cur;
   SIDE.forEach(([k, label, box]) => {
-    if (cur && has(box)) nav.append(el("button", { textContent: label, className: k === side ? "on" : "", onclick: () => setSide(k) }));
+    if (!cur || !has(box)) return;
+    const b = el("button", { textContent: label, className: k === side ? "on" : "", onclick: () => setSide(k) });
+    b.dataset.k = k;
+    nav.append(b);
   });
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.dataset.tab !== (cur ? side : "config")));
   markConfig();
@@ -469,8 +517,13 @@ function setSide(k) {
   if (k === "rebuild") guard(planLoad);
 }
 function markConfig() {                  // unsaved changes of the form show on its tab, also while another one is open
-  const b = [...$("sidetabs").children].pop();
-  if (b && cur) b.textContent = formDirty() ? "Config •" : "Config";
+  if (cur) {
+    const changed = Object.keys(collectChanges());
+    [["general", "General"], ["config", "Advanced config"]].forEach(([k, label]) => {
+      const b = $("sidetabs").querySelector(`[data-k="${k}"]`);
+      if (b) b.textContent = changed.some((n) => GENERAL_NAMES.has(n) === (k === "general")) ? label + " •" : label;
+    });
+  }
   markDirty();
 }
 
@@ -989,10 +1042,10 @@ function loadVeg() {
   const b = v.biomes.find((x) => x.id === v.effective);
   const sug = b && !v.custom ? Object.entries(b.suggest).filter(([k, x]) => ctls[k] && ctls[k].get() !== x) : [];
   $("vegSuggest").textContent = (b && !v.custom ? `species: ${b.species.join(", ")} (from ${b.source}). ` : "") +
-    (sug.length ? "Suggested with this biome: " + sug.map(([k, x]) => `${k} = "${x}"`).join(", ") + " (change it in the Config tab)." : "");
+    (sug.length ? "Suggested with this biome: " + sug.map(([k, x]) => `${k} = "${x}"`).join(", ") + " (change it in Advanced config)." : "");
   const sel = $("znSp"); sel.textContent = ""; v.species.forEach((s) => sel.append(el("option", { value: s, textContent: s })));
   const cs = $("czCrop"); cs.textContent = ""; v.crops.forEach((s) => cs.append(el("option", { value: s, textContent: s === "none" ? "none (leave it alone)" : s })));
-  $("czState").textContent = v.crops_on ? "OSM crops on." : "OSM crops off (CROPS in the Config tab); parcels drawn here count anyway.";
+  $("czState").textContent = v.crops_on ? "OSM crops on." : "OSM crops off (CROPS in Advanced config); parcels drawn here count anyway.";
   $("znForm").hidden = true; $("czForm").hidden = true;
   drawZones(); vegMissing();
 }
@@ -1126,7 +1179,7 @@ async function vegOp(body, msg, what = "zones") {
 $("vegUse").onclick = () => {
   const c = ctls.TREE_BIOME; if (!c) return;
   c.show(cur.veg.proposed); c.row.dispatchEvent(new Event("change"));
-  status(`TREE_BIOME = "${cur.veg.proposed}" in the Config tab: Save to write it`, "ok");
+  status(`TREE_BIOME = "${cur.veg.proposed}" in Advanced config: Save to write it`, "ok");
 };
 $("vegPreview").onclick = () => guard(async () => {
   const miss = previewMissing();
