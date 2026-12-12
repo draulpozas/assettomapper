@@ -7,6 +7,21 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- Local web GUI (`tools\gui.ps1`, code in `tools/gui/`): draw the window as a rectangle in whole km (or an A→B stretch for
+  a corridor map), create a map, edit the options of its `config.py` in a form and save them (only the changed plain
+  values are rewritten, comments and code stay as they are), and run the downloads, `network.py`,
+  `build_track.py --check` and `rebuild.ps1` with the log on screen. See [docs/gui.md](docs/gui.md).
+- GUI corridor maps are created with `ROUTE = dict(points=[(x, y), …])` (the A→B points in UTM), so `network.py` finds the
+  road. `network.py` stops with a clear message when the config selects no roads (instead of a traceback in
+  `cluster_nodes`), and the GUI warns in the log before running a step on such a config.
+- GUI: the A→B points of `ROUTE` of an open map can be added, inserted, dragged and deleted on the map and saved (other keys of `ROUTE` are kept); points outside `WINDOW` are flagged; «View route» runs `network.py` and draws the result.
+- GUI: switching an option from Off to On (`CORRIDOR`, `HORIZON`, `TREES_FAR`, `TREE_SHADOW`…) fills its fields with the real defaults, and Save writes the whole dict.
+- GUI: starts (`LAYOUTS`) are added with selectors and buttons from the route points or clicks on the map (free or timed A→B, snapped to the roads of `network.json`) and deleted with ×; a corridor map gets the first→last point layout automatically after `network.py`; the log warns when `LAYOUTS` is empty (the build stops without it).
+- `fetch_osm.py`: each Overpass retry says the server, the reason (HTTP code, empty answer, or the start of a non-JSON
+  reply such as «banned») and the wait; a server that answers banned / 403 is not used again in that download; when the
+  retries run out the message says nothing was lost and to run it again later.
+
 ## [0.1.2] - 2026-12-10
 
 ### Added

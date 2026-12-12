@@ -122,6 +122,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `reference_map.py`, `candidates_map.py` | Maps for the user: reference map after a build, candidate roads before choosing. |
 | `junction_views.py`, `struct_views.py`, `sign_views.py`, `kn5_preview.py`, `blender_preview.py` | Review the built KN5 without AC: junction checks, structures, signs, Blender previews. |
 | `rebuild.ps1`, `build_registry.py` | One-command rebuild with a log, resumable. The registry of builds in `BUILDS.txt`. |
+| `gui.ps1`, `gui/` | Local web GUI: window on a Leaflet map, form for `config.py` (`configio.py` rewrites only the changed plain assignments), runs the checks with the log on screen. `gui/selftest.py` checks the writer on copies of configs. |
 | `build_llms_txt.py` | Generates `docs/llms-full.txt` and checks that the config reference covers every option. |
 
 ## Where to read more

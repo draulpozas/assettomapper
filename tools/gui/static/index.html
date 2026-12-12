@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AssettoMapper</title>
+<meta name="tok" content="__TOKEN__">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <b>AssettoMapper</b>
+  <select id="mapSel"></select>
+  <button id="btnOpen">Open</button>
+  <button id="btnSave" disabled>Save</button>
+  <span id="ws" class="dim"></span>
+  <span id="status"></span>
+</header>
+<main>
+  <section id="left">
+    <div id="mapbar">
+      <button id="toolRect">Rectangle (area map)</button>
+      <button id="toolRoute">A → B (corridor map)</button>
+      <label>margin km <input id="margin" type="number" value="2" min="0" step="1" style="width:3.5em"></label>
+      <button id="toolClear">Clear</button>
+      <input id="goto" placeholder="go to: lat, lon" style="width:9em">
+      <span id="winInfo" class="dim"></span>
+    </div>
+    <div id="routebar" hidden>
+      <b>ROUTE of the open map:</b>
+      <button id="rtAdd">Add point</button>
+      <button id="rtDel">Delete point</button>
+      <button id="rtClear">Delete all</button>
+      <button id="rtSave" disabled>Save route</button>
+      <button id="rtView">View route (network.py)</button>
+      <button id="rtWin" hidden>Recalculate window</button>
+      <span id="rtInfo" class="dim"></span>
+    </div>
+    <div id="layoutbar" hidden>
+      <b>Starts (LAYOUTS):</b>
+      <span id="lyList"></span>
+      <div>
+        Add: start <select id="lyStartSel"></select>
+        finish <select id="lyFinishSel"></select>
+        name <input id="lyName" placeholder="name" size="14">
+        <button id="lyAdd">Add start</button>
+        <span id="lyInfo" class="dim"></span>
+      </div>
+    </div>
+    <div id="map"></div>
+    <div id="newbar" hidden>
+      <b>New map:</b>
+      <input id="newId" placeholder="id (a-z 0-9 _)" size="16">
+      <input id="newName" placeholder="name" size="20">
+      <button id="btnNew">Create map</button>
+      <button id="btnUseWin" hidden>Use as window of the open map</button>
+    </div>
+    <div id="runbar">
+      <button data-act="fetch_osm">1. Download OSM</button>
+      <button data-act="fetch_dem">2. Download DEM</button>
+      <button data-act="network">3. network.py</button>
+      <button data-act="check">build_track.py --check</button>
+      <button data-act="dryrun">rebuild -DryRun</button>
+      <span class="sep"></span>
+      <select id="fromSel"><option value="">chain from default</option></select>
+      <label><input type="checkbox" id="noInstall"> don't install</label>
+      <button data-act="generate" class="danger">Generate…</button>
+      <button id="btnStop">Stop</button>
+    </div>
+    <div id="tabs"></div>
+    <pre id="log"></pre>
+    <div id="imgbox" hidden><img id="img" alt=""></div>
+  </section>
+  <section id="right"><div id="form"><p class="dim">Open or create a map.</p></div></section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

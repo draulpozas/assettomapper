@@ -6,7 +6,9 @@ each retry uses the next server in the list.
 from __future__ import annotations
 
 import json
+import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -31,6 +33,15 @@ def bbox(margin):
     return f"{min(lat):.4f},{min(lon):.4f},{max(lat):.4f},{max(lon):.4f}"
 
 
+def _host(url):
+    return urllib.parse.urlparse(url).netloc
+
+
+def _snippet(raw):
+    t = " ".join(raw.decode("utf-8", "replace").split())
+    return t[:150] + ("…" if len(t) > 150 else "")
+
+
 def fetch(query, out):
     if out.exists():
         print(f"{out.name}: already there ({out.stat().st_size / 1e6:.1f} MB)")
@@ -38,16 +49,42 @@ def fetch(query, out):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.with_suffix(".overpassql").write_text(query, encoding="utf-8")
     data = urllib.parse.urlencode({"data": query}).encode()
-    for attempt in range(8):
+    d, tries, banned = None, 8, set()                         # servers that answered "banned" / 403 are not used again
+    for attempt in range(tries):
+        live = [u for u in URLS if u not in banned]
+        if not live:
+            break
+        url = live[attempt % len(live)]
+        wait = 30 * (attempt + 1)
         try:
-            req = urllib.request.Request(URLS[attempt % len(URLS)], data=data, headers={"User-Agent": "AssettoMapper-osm-tool/0.1"})
+            req = urllib.request.Request(url, data=data, headers={"User-Agent": "AssettoMapper-osm-tool/0.1"})
             raw = urllib.request.urlopen(req, timeout=300).read()
-            d = json.loads(raw)
+            try:
+                d = json.loads(raw)
+            except ValueError:
+                what = "empty answer" if not raw.strip() else f"not JSON: {_snippet(raw)}"
+                if re.search(rb"banned|blocked|forbidden", raw[:2000], re.I):
+                    banned.add(url)
+                raise RuntimeError(what) from None
             break
         except Exception as e:                       # Overpass limits the load: wait and retry
-            print(f"  retry {attempt + 1}: {e}", flush=True)
-            time.sleep(30 * (attempt + 1))
-    else:
-        raise SystemExit(f"could not download {out.name} from Overpass")
+            why = f"HTTP {e.code}" + (f" {e.reason}" if e.reason else "") if isinstance(e, urllib.error.HTTPError) else str(e)
+            if isinstance(e, urllib.error.HTTPError):
+                body = _snippet(e.read() or b"")
+                if body:
+                    why += f" ({body})"
+                if e.code == 403 or re.search(r"banned|blocked", body, re.I):
+                    banned.add(url)
+            elif isinstance(e, urllib.error.URLError):
+                why = f"cannot connect: {e.reason}"
+            print(f"  retry {attempt + 1}/{tries} on {_host(url)}: {why}; waiting {wait} s"
+                  + (" (this server will not be used again)" if url in banned else ""), flush=True)
+            if attempt < tries - 1:
+                time.sleep(wait)
+    if d is None:
+        raise SystemExit(f"could not download {out.name} from Overpass after {tries} tries"
+                         + (f" (refused: {', '.join(_host(u) for u in sorted(banned))})" if banned else "")
+                         + ". Nothing is lost: the files already downloaded are kept; run fetch_osm.py again later"
+                         " (the public servers are often overloaded), or set other servers in OVERPASS_URLS")
     out.write_bytes(raw)
     print(f"{out.name}: {len(d['elements'])} elements, {len(raw) / 1e6:.1f} MB")

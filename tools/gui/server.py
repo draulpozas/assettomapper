@@ -1,0 +1,577 @@
+"""Local web GUI of AssettoMapper: draw the window, edit config.py, run the checks with the log on screen.
+
+Usage:  tools\\gui.ps1 [-Port 8765] [-NoBrowser]      (or .venv\\Scripts\\python.exe tools\\gui\\server.py)
+Only the Python standard library and pyproj; the map is Leaflet, loaded from a CDN by the browser.
+The server listens on 127.0.0.1 only. See docs/gui.md.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+HERE = Path(__file__).resolve().parent
+TOOLS = HERE.parent
+ROOT = TOOLS.parent
+sys.path[:0] = [str(HERE), str(TOOLS)]
+
+import configio  # noqa: E402
+import schema  # noqa: E402
+from configio import ConfigError  # noqa: E402
+from workspace import MAPS, WORKSPACE, map_dir  # noqa: E402
+
+TOKEN = secrets.token_urlsafe(16)
+ID_RE = re.compile(r"[a-z0-9_]+$")
+IMAGES = ["network.png", "vines_map.png", "trees_map.png", "widths.png", "reference_map.png"]
+FROM_STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap"]
+PY_ACTIONS = {                  # action -> script and fixed arguments
+    "fetch_osm": ["tools/fetch_osm.py"],
+    "fetch_dem": ["tools/fetch_dem.py"],
+    "fetch_ortho": ["tools/fetch_ortho.py"],
+    "network": ["tools/network.py"],
+    "check": ["tools/build_track.py", "--check"],
+    "vineyards": ["tools/vineyards.py"],
+}
+
+
+# ------------------------------------------------------------------------------------------------ geometry
+def pick_crs(lat: float, lon: float) -> str:
+    """Same rule as new_map.py: the UTM zone of the longitude, EPSG:25830 in mainland Spain and the Balearic Islands."""
+    if -9.6 <= lon <= 4.5 and 35.8 <= lat <= 44.0:
+        return "EPSG:25830"
+    return f"EPSG:258{int((lon + 180) // 6) + 1:02d}"
+
+
+def propose_window(body: dict) -> dict:
+    """Window in whole km for a drawn rectangle ('area') or for the points of a stretch ('route')."""
+    from pyproj import Transformer
+    if body["mode"] == "area":
+        w, s, e, n = (float(body[k]) for k in ("west", "south", "east", "north"))
+        crs = pick_crs((s + n) / 2, (w + e) / 2)
+        tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
+        xs, ys = tr.transform([w, e, e, w], [s, s, n, n])
+        x0, x1 = (round(min(xs) / 1000) * 1000, round(max(xs) / 1000) * 1000)
+        y0, y1 = (round(min(ys) / 1000) * 1000, round(max(ys) / 1000) * 1000)
+        x1, y1 = max(x1, x0 + 1000), max(y1, y0 + 1000)
+        extra = {}
+    else:
+        pts = [(float(a), float(b)) for a, b in body["points"]]            # (lat, lon)
+        if len(pts) < 2:
+            raise ConfigError("mark at least two points (A and B)")
+        crs = pick_crs(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+        tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
+        margin = float(body.get("margin", 2)) * 1000
+        xs, ys = tr.transform([p[1] for p in pts], [p[0] for p in pts])
+        x0 = math.floor((min(xs) - margin) / 1000) * 1000
+        y0 = math.floor((min(ys) - margin) / 1000) * 1000
+        x1 = x0 + math.ceil((max(xs) + margin - x0) / 1000) * 1000
+        y1 = y0 + math.ceil((max(ys) + margin - y0) / 1000) * 1000
+        extra = dict(margin=margin / 1000)
+    inv = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+    poly = [list(reversed(inv.transform(x, y))) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    km2 = (x1 - x0) * (y1 - y0) / 1e6
+    note = f"{(x1 - x0) / 1000:.0f} x {(y1 - y0) / 1000:.0f} km ({km2:.0f} km²), {crs}"
+    if km2 > 600:
+        note += ". Very large: the build will take hours and needs a lot of RAM"
+    if body["mode"] == "route" and km2 > 600:
+        note += "; corridor mode keeps full detail only near the road"
+    return dict(mode=body["mode"], crs=crs, x0=float(x0), y0=float(y0), w=float(x1 - x0), h=float(y1 - y0),
+                polygon=poly, note=note, **extra)
+
+
+def window_polygon(cfg: dict) -> list | None:
+    from pyproj import Transformer
+    try:
+        w, crs = cfg["WINDOW"], cfg["CRS"]
+        inv = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+        x0, y0, x1, y1 = w["x0"], w["y0"], w["x0"] + w["w"], w["y0"] + w["h"]
+        return [list(reversed(inv.transform(x, y))) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    except Exception:           # noqa: BLE001
+        return None
+
+
+# ---------------------------------------------------------------------------------------------------- maps
+def list_maps() -> list[dict]:
+    seen = {}
+    for base in (MAPS, ROOT / "maps"):
+        for c in sorted(base.glob("*/config.py")):
+            mid = c.parent.name
+            if mid.startswith("_") or mid in seen:
+                continue
+            d = c.parent
+            seen[mid] = dict(id=mid, path=str(d), osm=(d / "data/osm/osm.json").exists(), dem=(d / "data/dem/mdt05.npy").exists(),
+                             network=(d / "network.json").exists(), built=(d / "build/track").exists())
+    return list(seen.values())
+
+
+def need_map(mid: str) -> Path:
+    if not ID_RE.match(mid or ""):
+        raise ConfigError("bad map id")
+    d = map_dir(mid)
+    if not (d / "config.py").exists():
+        raise ConfigError(f"map {mid} not found")
+    return d
+
+
+def map_payload(mid: str) -> dict:
+    d = need_map(mid)
+    src, ns = configio.load(d / "config.py")
+    stmts = configio.scan(src)
+    names = [o["name"] for o in schema.SCHEMA]
+    names += [k for k in ns if k.isupper() and k not in schema.BY_NAME and not k.startswith("_")]
+    opts = []
+    for name in names:
+        o = schema.option(name)
+        in_file = name in ns
+        val = ns[name] if in_file else o["default"]
+        enc, editable, why = schema.encode(o, val)
+        if in_file and (name not in stmts or not stmts[name].plain):
+            editable, why = False, "code or has comments inside: edit it in config.py"
+        if o.get("locked"):
+            editable, why = False, "set by the map" if not why else why
+        if not in_file and name not in schema.BY_NAME:
+            continue
+        opts.append(dict(name=name, group=o["group"], kind=o["kind"], help=o["help"], in_file=in_file, editable=editable,
+                         reason=why, value=enc, choices=o.get("choices"), nullable=o.get("nullable", False),
+                         auto=o.get("auto", False), fields=o.get("fields"), preview=o.get("preview"),
+                         locked=bool(o.get("locked")), default=schema.encode(o, o["default"])[0] if o.get("fields") is not None or o["kind"] != "literal" else None))
+    funcs = [k for k, v in ns.items() if callable(v) and not k.startswith("_") and k.islower()]
+    imgs = [n for n in IMAGES if (d / "out" / n).exists()]
+    return dict(id=mid, path=str(d), options=opts, groups=schema.GROUPS, functions=funcs, images=imgs,
+                polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"), layouts=layouts_info(ns, stmts),
+                has_network=(d / "network.json").exists())
+
+
+def route_info(ns: dict, stmts: dict) -> dict:
+    """The A→B points of ROUTE as lat/lon for the map, and whether they can be edited here (plain literal)."""
+    from pyproj import Transformer
+    r = ns.get("ROUTE")
+    editable, why = True, ""
+    if "ROUTE" in ns and ("ROUTE" not in stmts or not stmts["ROUTE"].plain):
+        editable, why = False, "ROUTE is code or has comments inside: edit it in config.py"
+    elif r is not None and not (isinstance(r, dict) and all(isinstance(p, (tuple, list)) and len(p) == 2 for p in r.get("points", []))):
+        editable, why = False, "ROUTE is not dict(points=[(x, y), …]): edit it in config.py"
+    pts = [list(p) for p in (r or {}).get("points", [])] if editable else []
+    out = dict(editable=editable, reason=why, points=[], inside=[], keys=sorted(k for k in (r or {}) if k != "points"))
+    try:
+        tr = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+        w = ns["WINDOW"]
+        for x, y in pts:
+            lon, lat = tr.transform(x, y)
+            out["points"].append([lat, lon])
+            out["inside"].append(w["x0"] <= x <= w["x0"] + w["w"] and w["y0"] <= y <= w["y0"] + w["h"])
+    except Exception:           # noqa: BLE001
+        pass
+    return out
+
+
+def save_route(mid: str, body: dict) -> dict:
+    """Rewrite ROUTE = dict(points=[...]) keeping its other keys (prefer, pad_end…). No points: ROUTE = None."""
+    from pyproj import Transformer
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    stmts = configio.scan(src)
+    info = route_info(ns, stmts)
+    if not info["editable"]:
+        raise ConfigError(info["reason"])
+    tr = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
+    pts = [tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in body["points"]]
+    old = dict(ns.get("ROUTE") or {})
+    if not pts and not info["keys"]:
+        new = None
+    else:
+        new = dict(old, points=pts)
+    saved = configio.save(cfg, {"ROUTE": new}) if new != ns.get("ROUTE") else []
+    return dict(saved=saved, backup=cfg.name + ".bak" if saved else None)
+
+
+def network_lines(mid: str) -> dict:
+    """strokes of network.json as lat/lon polylines (to show the resulting route over the map)."""
+    from pyproj import Transformer
+    d = need_map(mid)
+    f = d / "network.json"
+    if not f.exists():
+        raise ConfigError("no network.json yet: run network.py")
+    ns = configio.load(d / "config.py")[1]
+    data = json.loads(f.read_text(encoding="utf-8"))
+    win = data["window"]
+    inv = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+    lines = []
+    for s in data["strokes"]:
+        xs = [p[0] + win["x0"] for p in s["pts"]]
+        ys = [p[1] + win["y0"] for p in s["pts"]]
+        lon, lat = inv.transform(xs, ys)
+        lines.append(dict(ref=s["ref"], km=round(s["length"] / 1000, 2),
+                          pts=[[round(a, 6), round(b, 6)] for a, b in zip(lat, lon)]))
+    return dict(lines=lines, km=round(sum(s["length"] for s in data["strokes"]) / 1000, 1),
+                stale=(d / "config.py").stat().st_mtime > f.stat().st_mtime)
+
+
+def layouts_info(ns: dict, stmts: dict) -> dict:
+    """Starts of LAYOUTS as lat/lon for the map; editable here when LAYOUTS is a plain literal."""
+    from pyproj import Transformer
+    lay = ns.get("LAYOUTS") or {}
+    ok = isinstance(lay, dict) and not ("LAYOUTS" in ns and ("LAYOUTS" not in stmts or not stmts["LAYOUTS"].plain))
+    out = []
+    try:
+        tr = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+        ll = lambda q: list(reversed(tr.transform(q[0], q[1])))      # noqa: E731
+        for k, v in lay.items():
+            if isinstance(v, dict) and v.get("utm"):
+                out.append(dict(id=k, name=v.get("name", k), road=v.get("road", ""), start=ll(v["utm"]),
+                                finish=ll(v["finish"]) if v.get("finish") else None, default=k == ns.get("DEFAULT_LAYOUT")))
+    except Exception:           # noqa: BLE001
+        pass
+    return dict(editable=ok, items=out)
+
+
+def _snap_layout(d: Path, ns: dict, A, B, name: str, desc: str) -> tuple[dict, int]:
+    """Layout dict whose start (and finish) sit on the roads of network.json; returns it and the worst snap distance (m)."""
+    import numpy as np
+    f = d / "network.json"
+    if not f.exists():
+        raise ConfigError("run network.py first (View route): a start takes the road name and its position from network.json")
+    data = json.loads(f.read_text(encoding="utf-8"))
+    ox, oy = data["window"]["x0"], data["window"]["y0"]
+    strokes = [np.asarray(st["pts"]) + [ox, oy] for st in data["strokes"]]
+
+    def nearest(q):                 # (distance, stroke, vertex) of the road point closest to q
+        return min(((float(np.hypot(*(p[i] - q))), k, i) for k, p in enumerate(strokes)
+                    for i in [int(np.argmin(np.hypot(p[:, 0] - q[0], p[:, 1] - q[1])))]), key=lambda t: t[0])
+    da, ka, ia = nearest(A)
+    pa = strokes[ka]
+    db, goal = 0.0, None
+    if B is not None:
+        db, kb, ib = nearest(B)
+        goal = strokes[kb][ib]
+    else:
+        pts = (ns.get("ROUTE") or {}).get("points") or []
+        goal = np.asarray(pts[-1], float) if pts else None     # face towards the end of the route
+
+    def walk(step):                 # ~60 m along the stroke of A
+        j, run = ia, 0.0
+        while 0 <= j + step < len(pa) and run < 60:
+            run += float(np.hypot(*(pa[j + step] - pa[j]))); j += step
+        return pa[j], run
+    (fwd, rf), (back, rb) = walk(1), walk(-1)
+    if B is None and min(rf, rb) < 30 <= max(rf, rb):      # free start at a road end: face the way with road ahead
+        toward = fwd if rf > rb else back
+    else:
+        toward = fwd if goal is None or np.hypot(*(fwd - goal)) <= np.hypot(*(back - goal)) else back
+    rd = lambda q: (round(float(q[0])), round(float(q[1])))      # noqa: E731
+    lay = dict(name=name, utm=rd(pa[ia]), road=data["strokes"][ka]["ref"] or "ruta", toward=rd(toward))
+    if B is not None:
+        lay["finish"] = rd(goal)
+    lay["desc"] = desc
+    return lay, round(max(da, db))
+
+
+def add_layout(mid: str, body: dict) -> dict:
+    """Add one start to LAYOUTS: from the first and last ROUTE points ('auto') or from points clicked on the map."""
+    from pyproj import Transformer
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    st = configio.scan(src)
+    info = layouts_info(ns, st)
+    if not info["editable"]:
+        raise ConfigError("LAYOUTS is code or has comments inside: edit it in config.py")
+    old = dict(ns.get("LAYOUTS") or {})
+    if body.get("auto"):
+        if old:
+            raise ConfigError("LAYOUTS already has entries")
+        pts = (ns.get("ROUTE") or {}).get("points") or []
+        if len(pts) < 2:
+            raise ConfigError("ROUTE needs at least two points (A and B)")
+        A, B, name, desc, lid = pts[0], pts[-1], "A to B", "Timed stretch from A to B.", "a_to_b"
+    else:
+        tr = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
+        A = tr.transform(float(body["start"][1]), float(body["start"][0]))
+        B = tr.transform(float(body["finish"][1]), float(body["finish"][0])) if body.get("finish") else None
+        name = (body.get("name") or "").strip() or ("Start" if B is None else "Timed stretch")
+        desc = (body.get("desc") or "").strip() or (f"Start: {name}." if B is None else f"Timed stretch: {name}.")
+        lid = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "start"
+    base, n = lid, 2
+    while lid in old:
+        lid, n = f"{base}_{n}", n + 1
+    lay, far = _snap_layout(d, ns, A, B, name, desc)
+    changes = {"LAYOUTS": dict(old, **{lid: lay})}
+    if not ns.get("DEFAULT_LAYOUT") or ns.get("DEFAULT_LAYOUT") not in old:
+        changes["DEFAULT_LAYOUT"] = lid
+    saved = configio.save(cfg, changes)
+    return dict(saved=saved, id=lid, layout=lay, far=far)
+
+
+def delete_layout(mid: str, lid: str) -> dict:
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    if not layouts_info(ns, configio.scan(src))["editable"]:
+        raise ConfigError("LAYOUTS is code or has comments inside: edit it in config.py")
+    old = dict(ns.get("LAYOUTS") or {})
+    if lid not in old:
+        raise ConfigError("no such layout")
+    del old[lid]
+    changes = {"LAYOUTS": old}
+    if ns.get("DEFAULT_LAYOUT") == lid:
+        changes["DEFAULT_LAYOUT"] = next(iter(old), "")
+    return dict(saved=configio.save(cfg, changes))
+
+
+def save_map(mid: str, changes: dict) -> dict:
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    stmts = configio.scan(src)
+    final = {}
+    for name, raw in changes.items():
+        o = schema.option(name)
+        if o.get("locked") and name not in ("WINDOW", "CRS"):
+            raise ConfigError(f"{name} cannot be changed here")
+        if name in ns and (name not in stmts or not stmts[name].plain):
+            raise ConfigError(f"{name} is code or has comments inside: edit it in config.py")
+        cur = ns.get(name, o["default"])
+        new = schema.decode(o, raw, cur)
+        if name in ns and (new == cur or repr(new) == repr(cur)):
+            continue
+        if name not in ns and (new == o["default"]):
+            continue
+        final[name] = new
+    saved = configio.save(cfg, final)
+    return dict(saved=saved, backup=str(cfg.name + ".bak") if saved else None)
+
+
+def new_map(body: dict) -> dict:
+    mid, name = body.get("id", ""), body.get("name") or ""
+    if not ID_RE.match(mid):
+        raise ConfigError("the id can only have lower-case letters, digits and _")
+    if (MAPS / mid / "config.py").exists() or (ROOT / "maps" / mid).exists():
+        raise ConfigError(f"map {mid} already exists")
+    win = body["window"]
+    cmd = [sys.executable, str(TOOLS / "new_map.py"), mid, "--crs", win["crs"]]
+    if name:
+        cmd += ["--name", name]
+    if win["mode"] == "route":
+        cmd += ["--route"] + [str(v) for p in body["points"] for v in p] + ["--margin", str(win.get("margin", 2))]
+    else:
+        from pyproj import Transformer
+        inv = Transformer.from_crs(win["crs"], "EPSG:4326", always_xy=True)
+        lon, lat = inv.transform(win["x0"] + win["w"] / 2, win["y0"] + win["h"] / 2)
+        cmd += ["--center", str(lat), str(lon), "--size", str(win["w"] / 1000), str(win["h"] / 1000)]
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    if r.returncode:
+        raise ConfigError((r.stdout + r.stderr).strip() or "new_map.py failed")
+    if win["mode"] == "area":      # new_map.py centres the window; use exactly the drawn one
+        save_map(mid, {"WINDOW": dict(x0=win["x0"], y0=win["y0"], w=win["w"], h=win["h"]), "CRS": win["crs"]})
+    else:                          # corridor map: the A→B points are the ROUTE (new_map.py only used them for the window)
+        from pyproj import Transformer
+        tr = Transformer.from_crs("EPSG:4326", win["crs"], always_xy=True)
+        xy = [tr.transform(lon, lat) for lat, lon in body["points"]]
+        configio.save(need_map(mid) / "config.py", {"ROUTE": dict(points=[(round(x), round(y)) for x, y in xy])})
+    return dict(id=mid, log=r.stdout.strip())
+
+
+# ------------------------------------------------------------------------------------------------- jobs
+class Job:
+    def __init__(self, jid, title, cmd, cwd):
+        self.id, self.title, self.lines, self.code = jid, title, [], None
+        self.lock = threading.Lock()
+        self.proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1"),
+                                     creationflags=0x4000 | 0x08000000 if os.name == "nt" else 0)      # BelowNormal, no window
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for raw in iter(self.proc.stdout.readline, b""):
+            with self.lock:
+                self.lines.append(raw.decode("utf-8", "replace").rstrip("\r\n"))
+        self.code = self.proc.wait()
+        with self.lock:
+            self.lines.append(f"[exit code {self.code}]")
+
+
+JOBS: dict[str, Job] = {}
+JOBS_LOCK = threading.Lock()
+
+
+def has_roads(mid: str) -> bool:
+    ns = configio.load(need_map(mid) / "config.py")[1]
+    return any(ns.get(k) for k in ("ROUTE", "INCLUDE", "WAY_INCLUDE", "LINKS", "SYNTH_ROADS"))
+
+
+def start_job(mid: str, body: dict) -> dict:
+    need_map(mid)
+    action = body.get("action")
+    with JOBS_LOCK:
+        if any(j.code is None for j in JOBS.values()):
+            raise ConfigError("another command is still running")
+        if action in PY_ACTIONS:
+            s = PY_ACTIONS[action]
+            cmd = [sys.executable, "-u", str(ROOT / s[0]), *s[1:], "--map", mid]
+        elif action in ("dryrun", "generate"):
+            cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tools" / "rebuild.ps1"), mid]
+            frm = body.get("from")
+            if frm:
+                if frm not in FROM_STEPS:
+                    raise ConfigError("bad step")
+                cmd += ["-From", frm]
+            if body.get("full"):
+                cmd.append("-Full")
+            if action == "dryrun":
+                cmd.append("-DryRun")
+            elif body.get("no_install"):
+                cmd.append("-NoInstall")
+        else:
+            raise ConfigError("unknown action")
+        jid = secrets.token_hex(4)
+        title = f"{action} {mid}"
+        JOBS[jid] = Job(jid, title, cmd, ROOT)
+        if action in ("network", "check", "dryrun", "generate") and not has_roads(mid):
+            JOBS[jid].lines.append("WARNING: this config selects no roads (ROUTE, INCLUDE, WAY_INCLUDE, LINKS and SYNTH_ROADS are "
+                                   "all empty): network.py will stop. Add them in the form (INCLUDE / ROUTE).")
+        if action in ("check", "dryrun", "generate") and not configio.load(need_map(mid) / "config.py")[1].get("LAYOUTS"):
+            JOBS[jid].lines.append("WARNING: LAYOUTS is empty: the build will stop at its last step (the track would have no models.ini, "
+                                   "data/ or ui/). Define a start (LAYOUTS in the form; for a corridor map, «Create A→B layout»).")
+        if action == "network" and (need_map(mid) / "network.json").exists():
+            JOBS[jid].lines.append("NOTE: network.py rewrites network.json (hand edits are lost). If the roads change, widths, terrain and "
+                                   "build must be redone too (rebuild.ps1 -Full); nothing else is cached by network.py.")
+        JOBS[jid].lines.append("> " + " ".join(os.path.basename(c) if i == 0 else c for i, c in enumerate(cmd)))
+    return dict(job=jid)
+
+
+def job_state(jid: str, since: int) -> dict:
+    j = JOBS.get(jid)
+    if not j:
+        raise ConfigError("no such job")
+    with j.lock:
+        return dict(lines=j.lines[since:], next=len(j.lines), running=j.code is None, code=j.code, title=j.title)
+
+
+def stop_job(jid: str) -> dict:
+    j = JOBS.get(jid)
+    if j and j.code is None:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(j.proc.pid), "/T", "/F"], capture_output=True)
+        else:
+            j.proc.kill()
+    return {}
+
+
+# ------------------------------------------------------------------------------------------------- HTTP
+class Handler(BaseHTTPRequestHandler):
+    server_version = "AssettoMapperGUI"
+
+    def log_message(self, *a):          # quiet
+        pass
+
+    def _send(self, code, body: bytes, ctype="application/json; charset=utf-8"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+    def _host_ok(self):
+        h = (self.headers.get("Host") or "").split(":")[0]
+        return h in ("127.0.0.1", "localhost")
+
+    def _route(self, method):
+        if not self._host_ok():
+            return self._send(403, b"bad host", "text/plain")
+        u = urlparse(self.path)
+        p = u.path
+        if method == "GET" and p == "/":
+            html = (HERE / "static" / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
+            return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+        if method == "GET" and p.startswith("/static/"):
+            f = (HERE / "static" / p[8:]).resolve()
+            if HERE / "static" not in f.parents or not f.is_file():
+                return self._send(404, b"not found", "text/plain")
+            ct = {".js": "text/javascript", ".css": "text/css"}.get(f.suffix, "application/octet-stream")
+            return self._send(200, f.read_bytes(), ct + "; charset=utf-8")
+        tok = self.headers.get("X-GUI-Token") or parse_qs(u.query).get("tok", [""])[0]      # <img> cannot send headers
+        if not p.startswith("/api/") or not secrets.compare_digest(tok, TOKEN):
+            return self._send(403, b"forbidden", "text/plain")
+        body = {}
+        if method == "POST":
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}")
+        parts = p.strip("/").split("/")[1:]
+        try:
+            if method == "GET" and parts == ["maps"]:
+                return self._json(dict(maps=list_maps(), workspace=str(WORKSPACE)))
+            if method == "GET" and len(parts) == 2 and parts[0] == "map":
+                return self._json(map_payload(parts[1]))
+            if method == "GET" and len(parts) == 4 and parts[0] == "map" and parts[2] == "img":
+                d = need_map(parts[1])
+                if parts[3] not in IMAGES or not (d / "out" / parts[3]).exists():
+                    return self._send(404, b"no image", "text/plain")
+                return self._send(200, (d / "out" / parts[3]).read_bytes(), "image/png")
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout":
+                return self._json(add_layout(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout_del":
+                return self._json(delete_layout(parts[1], body["id"]))
+            if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "network":
+                return self._json(network_lines(parts[1]))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "route":
+                return self._json(save_route(parts[1], body))
+            if method == "GET" and len(parts) == 2 and parts[0] == "job":
+                return self._json(job_state(parts[1], int(parse_qs(u.query).get("since", ["0"])[0])))
+            if method == "POST" and parts == ["window"]:
+                return self._json(propose_window(body))
+            if method == "POST" and parts == ["new"]:
+                return self._json(new_map(body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "save":
+                return self._json(save_map(parts[1], body.get("changes", {})))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "run":
+                return self._json(start_job(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "job" and parts[2] == "stop":
+                return self._json(stop_job(parts[1]))
+            return self._json(dict(error="unknown request"), 404)
+        except (ConfigError, KeyError, ValueError, TypeError) as e:
+            return self._json(dict(error=str(e) or type(e).__name__), 400)
+        except Exception as e:          # noqa: BLE001
+            return self._json(dict(error=f"{type(e).__name__}: {e}"), 500)
+
+    def do_GET(self):
+        self._route("GET")
+
+    def do_POST(self):
+        self._route("POST")
+
+
+def main():
+    port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 8765
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    url = f"http://127.0.0.1:{port}/"
+    print(f"AssettoMapper GUI at {url}  (workspace {WORKSPACE})  — Ctrl+C to stop", flush=True)
+    if "--no-browser" not in sys.argv:
+        threading.Timer(0.5, webbrowser.open, args=(url,)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for j in JOBS.values():
+            if j.code is None:
+                stop_job(j.id)
+
+
+if __name__ == "__main__":
+    main()
