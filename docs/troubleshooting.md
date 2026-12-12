@@ -52,6 +52,16 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `transition A -> B (UTM …): …stub…` where a stub is not wanted (or the opposite) | the automatic A→B rule chose a stub or a merge | `TRANSITIONS = [dict(at=(x, y), mode="merge"\|"stub"\|"none")]` |
 | A road changes name after merging two refs, and its markings or AI loop break | a merged stroke takes the name of its longest ref | use the new name in `MARKINGS`, `LOOP`, `LAYOUTS`; use `CENTER_RANGES`/`EDGE_RANGES` for the old part's lines |
 
+## Crops (`trees.py`)
+
+| Message / symptom | Cause | What to do |
+|---|---|---|
+| An orchard has the wrong trees | OSM says `landuse=orchard` without the tree, and the mapper chose the commonest named orchard of the map, or the biome's | `CROPS = dict(unknown="almendro")` for all of them, or a `CROP_ZONES` parcel for one |
+| An orchard of the photo has no trees | it is not in OSM, or the photo shows nothing there (young or grubbed-up trees) | draw it in `CROP_ZONES` |
+| `CROPS` / `CROP_ZONES` stops with an unknown crop or key | typo | the names are in [crops](config-reference.md#crops) |
+| An orchard mapped as a relation is missing in an old download | `fetch_osm.py` did not ask for those relations before | delete `data/osm/osm.json` and run it again |
+| Vines turned green after updating the mapper | the map has `SEASON = "summer"`: the vines now follow it | nothing; `"autumn"` keeps the red ones |
+
 ## Build (`build_track.py`)
 
 | Message / symptom | Cause | What to do |

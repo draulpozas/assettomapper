@@ -1,9 +1,10 @@
-"""3D vineyard: rows of autumn vines next to the roads.
+"""3D vineyard: rows of vines next to the roads (autumn red and gold, or green with SEASON = "summer").
 
 Plots: detected in the orthophoto by the periodicity of the rows (local FFT in 31 m windows)
 and grouped by orientation; for each plot, FFT of the whole plot -> direction, spacing and phase, so that
 the 3D vines fall on the rows of the photo. OSM landuse=vineyard plots without visible rows are
-completed with the plot's long axis.
+completed with the plot's long axis. With CROPS / CROP_ZONES the orchards (tools/crops.py) are left out: their trees
+also stand in rows.
 
 Usage:  .venv\\Scripts\\python.exe tools\\vineyards.py
 Output: maps/<id>/build/vines/rows.npz (rows), maps/<id>/build/vines/vines.dds (+ preview), maps/<id>/build/vines/mask.npz
@@ -21,6 +22,7 @@ from pyproj import Transformer
 from scipy.ndimage import binary_erosion, map_coordinates
 from scipy.spatial import cKDTree
 
+import crops
 import dds
 import widthmap
 from trees import load_dem
@@ -191,8 +193,9 @@ def rows_for(poly, d, spacing, road_tree, road_hw, rng):
 
 
 # ------------------------------------------------------------------------------ texture
-def tex_vines(seed=5):
-    """Two 1024x256 strips (4.8 m x 1.25 m): reddish tempranillo and golden white grape, trained cordon."""
+def tex_vines(seed=5, season="autumn"):
+    """Two 1024x256 strips (4.8 m x 1.25 m): reddish tempranillo and golden white grape, trained cordon; in summer, two
+    greens."""
     rng = np.random.default_rng(seed)
     w, h = 1024, 256
     out = np.zeros((2 * h, w, 4), np.float32)
@@ -202,6 +205,13 @@ def tex_vines(seed=5):
         [((0.84, 0.66, 0.20), 3), ((0.76, 0.52, 0.14), 2.5), ((0.62, 0.50, 0.16), 1.5), ((0.68, 0.26, 0.09), 0.6),
          ((0.46, 0.44, 0.15), 1.0)],
     ]
+    if season == "summer":
+        palettes = [
+            [((0.22, 0.34, 0.11), 3), ((0.28, 0.41, 0.14), 3), ((0.35, 0.47, 0.17), 2), ((0.17, 0.27, 0.10), 1.5),
+             ((0.48, 0.50, 0.18), 0.3)],
+            [((0.30, 0.42, 0.14), 3), ((0.37, 0.49, 0.18), 2.5), ((0.24, 0.35, 0.12), 2), ((0.45, 0.53, 0.20), 1.0),
+             ((0.55, 0.53, 0.20), 0.3)],
+        ]
     yy, xx = np.mgrid[0:h, 0:w]
     for s, pal in enumerate(palettes):
         rgb = np.zeros((h, w, 3), np.float32); a = np.zeros((h, w), np.float32)
@@ -516,6 +526,11 @@ def build():
     tracks = osm_lines()
     print(f"OSM tracks: {len(tracks)}")
     V, A = detect(road, hw, dem)
+    orchard = crops.map_layout()[1].crop_at if crops.active(_M.C) else None      # (x, y) -> crop, "" outside the orchards
+    if orchard is not None:
+        r, c = np.nonzero(V)
+        off = orchard((c + 0.5) * CSTP * PX, NBY * 1000 - (r + 0.5) * CSTP * PX) != ""
+        V[r[off], c[off]] = False
     flds = fields(V, A)
     print(f"vineyard cells detected in the orthophoto: {V.sum()} ({V.sum() * (CSTP * PX) ** 2 / 1e4:.0f} ha); plots: {len(flds)}")
 
@@ -539,6 +554,12 @@ def build():
         variant = 0 if rng.random() < 0.75 else 1
         for seg in rows_for(p, d, spacing, road, hw, rng):
             rows.append(seg); info.append((variant, rng.random()))
+    if orchard is not None:                          # rows that enter an orchard (an OSM vineyard under a zone)
+        cut = []
+        for seg, i_ in zip(rows, info):
+            k = np.flatnonzero(orchard(seg[:, 0], seg[:, 1]) == "")
+            cut += [(seg[q], i_) for q in np.split(k, np.flatnonzero(np.diff(k) > 1) + 1) if len(q) >= 2]
+        rows, info = [p for p, _ in cut], [i_ for _, i_ in cut]
     if not rows:
         if AUTO:
             import shutil
@@ -558,7 +579,7 @@ def build():
     mim = Image.new("L", (mnx, mny), 0); dr = ImageDraw.Draw(mim)
     for _, p in polys:
         dr.polygon([((x - mx0) / mres, (my1 - y) / mres) for x, y in p], fill=1)
-    mask = np.asarray(mim).astype(bool)
+    mask = np.array(mim).astype(bool)
     del mim
     cs = CSTP * PX
     rr, cc = np.nonzero(V)
@@ -573,9 +594,16 @@ def build():
         sub = np.zeros((len(r), len(c)), bool)
         sub[np.ix_(okr, okc)] = V[np.ix_(r[okr], c[okc])]
         mask[r0m:r1m, c0m:c1m] |= sub
+    if orchard is not None:                          # the trees of the orchards stay
+        for q in crops.map_layout()[0]:
+            c0, r0 = (max(int(v / mres), 0) for v in (q.poly[:, 0].min() - mx0, my1 - q.poly[:, 1].max()))
+            c1, r1 = int((q.poly[:, 0].max() - mx0) / mres) + 2, int((my1 - q.poly[:, 1].min()) / mres) + 2
+            jr, jc = np.nonzero(mask[r0:r1, c0:c1])
+            off = orchard(mx0 + (c0 + jc + 0.5) * mres, my1 - (r0 + jr + 0.5) * mres) != ""
+            mask[r0 + jr[off], c0 + jc[off]] = False
     np.savez_compressed(OUT / "mask.npz", mask=mask, x0=mx0, y1=my1, res=mres)
 
-    tex = tex_vines()
+    tex = tex_vines(season=getattr(_M.C, "SEASON", "autumn"))
     (OUT / "vines.dds").write_bytes(dds.encode_bc(tex, "DXT5"))
     Image.fromarray(tex).save(OUT / "vines_preview.png")
     preview(rows, polys)

@@ -237,6 +237,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. Regenerate only the layouts from `build/profiles.npz`. |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
 | `villages.py`, `building_styles.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles; fences and estate gates; vineyards detected in the photo. |
+| `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
 | `terrain_tex.py`, `dds.py`, `kn5.py`, `meshutil.py` | Terrain textures, DDS, KN5 reader/writer, mesh utilities. |
 | `reference_map.py`, `candidates_map.py` | Maps for the user: reference map after a build, candidate roads before choosing. |
 | `junction_views.py`, `struct_views.py`, `sign_views.py`, `kn5_preview.py`, `blender_preview.py` | Review the built KN5 without AC: junction checks, structures, signs, Blender previews. |
@@ -578,7 +579,8 @@ these for your region and write it in the config. Each option is described in
 
 The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
 `"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
-are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Check `maps/_template/config.py` for the current defaults.
+are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Orchards come
+from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.md#crops). Check `maps/_template/config.py` for the current defaults.
 
 ## 2. Download OSM and the elevation model
 
@@ -736,7 +738,7 @@ only to race against the AI (see the config reference).
 | Script | Time | Check in `out/` |
 |---|---|---|
 | `terrain_tex.py` | ~10 min | `build/tex/preview_*.png`: the photo graded to autumn (`SEASON = "summer"` keeps it as it is), with the roads erased |
-| `trees.py` | ~5 min | `trees_map.png`: tree density and species. Species come from `TREE_BIOME` and `TREE_ZONES` (or your own `TREE_SPECIES` and `tree_weights()`); `trees.py --preview` shows them in seconds (`out/trees_preview.png`, coarse, nothing written in `build/`). Bare hills where the photo shows brown trees and scrub: `CANOPY = "dry"` |
+| `trees.py` | ~5 min | `trees_map.png`: tree density and species. Species come from `TREE_BIOME` and `TREE_ZONES` (or your own `TREE_SPECIES` and `tree_weights()`); `trees.py --preview` shows them in seconds (`out/trees_preview.png`, coarse, nothing written in `build/`). Bare hills where the photo shows brown trees and scrub: `CANOPY = "dry"`. With `CROPS`, the log counts the orchards and how many trees come from the photo's crowns |
 | `vineyards.py` | ~10 min | `vines_map.png`. Vine rows are detected in the photo. With `VINEYARDS = "auto"` it skips itself if OSM has no vineyard plots near the roads; `None` turns it off, `dict(max_z=…)` forces it |
 
 Run all three again after any change to the network or the window: they avoid the roads.
@@ -1015,6 +1017,11 @@ The bar **Vegetation** says where the species of the trees come from ([biomes](c
   Download ortho), and «Preview species» only writes that in the log. A few seconds on a small map; 15–60 s on the large ones (Albacete 14 s, Elba 31 s, Entrepinos 60 s), against
   minutes for the full step.
 
+- **Crops** (`CROPS`, `CROP_ZONES`): the bar says if the crops of OSM are on (the `CROPS` selector of the form: Auto, No, Manual).
+  **New crop parcel** draws one by hand like a zone: corners on the map, the crop, and optionally spacing and angle (empty =
+  measured in the photo). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
+  species** shows the orchards tree by tree. See [crops](config-reference.md#crops).
+
 ## Open, edit, save
 
 **Open** loads `config.py` into the form on the right, grouped as in [config-reference.md](config-reference.md).
@@ -1033,6 +1040,7 @@ Changed options turn yellow. **Save** writes only those. What the writer does:
 
 `VINEYARDS` has three states: **Auto** (`"auto"`: only if OSM has vineyard parcels by the chosen roads), **No**
 (`None`) and **Manual** (`max_z`, `south_of`). The preview `out/vines_map.png` appears under it once `vineyards.py` has run.
+`CROPS` has the same three states (Manual: `unknown`).
 
 ## Run
 
@@ -1218,10 +1226,33 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
 | `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` (template: `"auto"`) | Vine rows detected in the photo. `"auto"`: only if OSM has `landuse=vineyard` plots within reach of the roads (otherwise the step is skipped), with `max_z` taken from the height of those plots (95th percentile + 30 m). `dict(max_z=m, south_of=[(x, y)…] or None)`: always on, below `max_z` (left out: measured as in `"auto"`, or unlimited if there are no plots) and south of a ridge line. `None` / `False`: off. Rows are only detected in the strip next to the roads |
+| `CROPS` | `None` (template: `"auto"`) | [orchards](#crops) of OSM near the roads, tree by tree. `"auto"`: all of them; `dict(unknown="olivo")`: the same, saying what the orchards without a tree name are (a tree crop, or `"none"` = leave them alone); `None` / `False`: off |
+| `CROP_ZONES` | `[]` | parcels drawn by hand: `[dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]`. They win over OSM and count with any `CROPS`, also `None`. `crop="none"`: leave the OSM parcel there alone. `spacing` and `angle` (rows, from east towards north) are measured in the photo if left out, or typical ones if it shows nothing |
 | `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish coast: white render, many flat roofs), `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures. Lighthouses (OSM `man_made=lighthouse`) get an invented tower in every style: `height` tag or 15 m, white or the `lighthouse:colour` / `colour` tag (two colours = bands), and the buildings touching it have 1 storey unless tagged. Minor lights (`seamark:type=light_minor` or `lighthouse=minor` / `light_minor`) without `height` are a single 5 m body with a lantern and no keeper's house. Data downloaded before 0.1.2: delete `data/osm/buildings.json` and run `fetch_osm.py` again |
 | `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
 | `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
 | `GATE_NAME`, `GATE_NOTICE` | `""`, `("", "", "")` | text of the estate sign and its notice lines |
+
+### Crops
+
+Orchards, from OSM parcels (`CROPS`) or drawn by hand (`CROP_ZONES`). The catalogue is in `tools/crops.py`. The vineyard has its
+own option, `VINEYARDS`; there are no other crops in rows.
+
+| `crop` | Height | Usual spacing | OSM tags (`landuse=orchard`, or `farmland` with the crop) |
+|---|---|---|---|
+| `olivo` | 4.5 m | 7 × 7 m | `trees=olive_trees`, `crop=olive`… |
+| `almendro` | 4.5 m | 6 × 6 m | `trees=almond_trees`… |
+| `frutal` | 4.0 m | 5 × 4 m | apple, pear, cherry, peach, plum, walnut… |
+| `citrico` | 3.5 m | 6 × 4 m | `trees=orange_trees`, `orange`, `lemon_trees`… |
+| `aguacate` | 6.0 m | 6 × 5 m | `trees=avocado_trees`… |
+
+- Up to 300 m from the roads each crown of the photo gets its tree; the measured grid only fills the faint ones. Further away
+  the trees keep the normal density, with the right species. Where the photo shows no orchard (bare or ploughed land, vines,
+  greenhouses, a few trees on the border) nothing changes.
+- The scattered trees and the vine rows that fell in an orchard are removed.
+- An orchard without a tree name is the commonest named one of the window; if none is named, olive in the Spanish and Italian
+  biomes and `frutal` in `generic` and `generic_mountains`. `unknown=` rules over both.
+- The leaves of almond and fruit trees follow `SEASON`.
 
 ### Biomes
 
@@ -1265,6 +1296,7 @@ photo. With some biomes the GUI suggests `SEASON = "summer"` and `CANOPY = "dry"
 | `CANDIDATES` | `None` | for `candidates_map.py`: `dict(proposed={ref: (label, colour)}, skip={refs}, unnumbered=True)` |
 | `PREVIEW_VIEWS` | `None` | cameras for `kn5_preview.py`: name → `dict(pos=(x, y), h=m, look=(x, y), lh=m, fov=deg)`; default one per layout |
 | `STANDS` | `[]` | test map only (`synth_map.py`): `[(species, (x, y), radius m)]` |
+| `FIELDS` | `[]` | test map only (`synth_map.py`): invented parcels `[(OSM tags, [(x, y) local m…], spacing m, angle degrees)]`, written to `osm.json` and painted in the photo |
 
 
 ====================================================================================================
@@ -1491,6 +1523,16 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `WARNING: X passes again where it already went` | the route overlaps itself (a loop that closes on itself) | `ROUTE = dict(…, pad_end=False, split_refs=True)` |
 | `transition A -> B (UTM …): …stub…` where a stub is not wanted (or the opposite) | the automatic A→B rule chose a stub or a merge | `TRANSITIONS = [dict(at=(x, y), mode="merge"\|"stub"\|"none")]` |
 | A road changes name after merging two refs, and its markings or AI loop break | a merged stroke takes the name of its longest ref | use the new name in `MARKINGS`, `LOOP`, `LAYOUTS`; use `CENTER_RANGES`/`EDGE_RANGES` for the old part's lines |
+
+## Crops (`trees.py`)
+
+| Message / symptom | Cause | What to do |
+|---|---|---|
+| An orchard has the wrong trees | OSM says `landuse=orchard` without the tree, and the mapper chose the commonest named orchard of the map, or the biome's | `CROPS = dict(unknown="almendro")` for all of them, or a `CROP_ZONES` parcel for one |
+| An orchard of the photo has no trees | it is not in OSM, or the photo shows nothing there (young or grubbed-up trees) | draw it in `CROP_ZONES` |
+| `CROPS` / `CROP_ZONES` stops with an unknown crop or key | typo | the names are in [crops](config-reference.md#crops) |
+| An orchard mapped as a relation is missing in an old download | `fetch_osm.py` did not ask for those relations before | delete `data/osm/osm.json` and run it again |
+| Vines turned green after updating the mapper | the map has `SEASON = "summer"`: the vines now follow it | nothing; `"autumn"` keeps the red ones |
 
 ## Build (`build_track.py`)
 
@@ -1904,7 +1946,11 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   - numbered sections such as `[LIGHT_SERIES_0]` and `[MATERIAL_ADJUSTMENT_0]`;
   - `CONDITION = NIGHT_SMOOTH` and `*_OFF` values.
 - GrassFX: `[GRASS_FX] GRASS_MATERIALS = <terrain materials>`. Cut faces and walls are kept out of it, so no grass
-  grows on them.
+  grows on them. One track can have five kinds of grass at most: the base and `[GRASS_FX_CONFIGURATION_A]`…`D` (size, cut,
+  tidiness, colour mask, share of each texture group), placed by `[GRASS_FX_ADJUSTMENT_...]` per material, per mesh, or over a
+  rectangle with a mask texture whose RGBA are A–D. Own plants go in one atlas per track (`TEXTURE`, `TEXTURE_GRID`), in up to 4
+  groups of 8 pieces, and appear from the third generation pass on (near the car there is still normal grass). The mapper
+  only uses the base. Source: [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-Grass-FX).
 - Water: lakes and sea use one `[Material_Water]` section listing all water materials. Two sections override each
   other.
 

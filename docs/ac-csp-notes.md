@@ -80,7 +80,11 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   - numbered sections such as `[LIGHT_SERIES_0]` and `[MATERIAL_ADJUSTMENT_0]`;
   - `CONDITION = NIGHT_SMOOTH` and `*_OFF` values.
 - GrassFX: `[GRASS_FX] GRASS_MATERIALS = <terrain materials>`. Cut faces and walls are kept out of it, so no grass
-  grows on them.
+  grows on them. One track can have five kinds of grass at most: the base and `[GRASS_FX_CONFIGURATION_A]`…`D` (size, cut,
+  tidiness, colour mask, share of each texture group), placed by `[GRASS_FX_ADJUSTMENT_...]` per material, per mesh, or over a
+  rectangle with a mask texture whose RGBA are A–D. Own plants go in one atlas per track (`TEXTURE`, `TEXTURE_GRID`), in up to 4
+  groups of 8 pieces, and appear from the third generation pass on (near the car there is still normal grass). The mapper
+  only uses the base. Source: [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-Grass-FX).
 - Water: lakes and sea use one `[Material_Water]` section listing all water materials. Two sections override each
   other.
 

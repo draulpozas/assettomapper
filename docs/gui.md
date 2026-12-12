@@ -138,6 +138,11 @@ The bar **Vegetation** says where the species of the trees come from ([biomes](c
   Download ortho), and «Preview species» only writes that in the log. A few seconds on a small map; 15–60 s on the large ones (Albacete 14 s, Elba 31 s, Entrepinos 60 s), against
   minutes for the full step.
 
+- **Crops** (`CROPS`, `CROP_ZONES`): the bar says if the crops of OSM are on (the `CROPS` selector of the form: Auto, No, Manual).
+  **New crop parcel** draws one by hand like a zone: corners on the map, the crop, and optionally spacing and angle (empty =
+  measured in the photo). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
+  species** shows the orchards tree by tree. See [crops](config-reference.md#crops).
+
 ## Open, edit, save
 
 **Open** loads `config.py` into the form on the right, grouped as in [config-reference.md](config-reference.md).
@@ -156,6 +161,7 @@ Changed options turn yellow. **Save** writes only those. What the writer does:
 
 `VINEYARDS` has three states: **Auto** (`"auto"`: only if OSM has vineyard parcels by the chosen roads), **No**
 (`None`) and **Manual** (`max_z`, `south_of`). The preview `out/vines_map.png` appears under it once `vineyards.py` has run.
+`CROPS` has the same three states (Manual: `unknown`).
 
 ## Run
 

@@ -115,7 +115,21 @@ def tree_weights(z, shade, smoothstep, xy):
     return {sp: (near == k).astype(float) + 1e-6 for k, (sp, _, _) in enumerate(STANDS)}
 
 
-VINEYARDS = None
+# crops next to the U-shaped road: synth_map.py writes each parcel in osm.json with these tags and paints its trees
+# (spacing between rows, in the row) or its rows (spacing) in the photo. (tags, local corners, spacing, degrees)
+FIELDS = [
+    (dict(landuse="orchard", trees="olive_trees"),  [(1712, 310), (1880, 310), (1880, 470), (1712, 470)], (7, 7), 8),
+    (dict(landuse="orchard", trees="almond_trees"), [(1712, 480), (1880, 480), (1880, 620), (1712, 620)], (6, 6), 0),
+    (dict(landuse="orchard", trees="apple_trees"),  [(1712, 630), (1880, 630), (1880, 760), (1712, 760)], (5, 4), 20),
+    (dict(landuse="orchard", trees="orange_trees"), [(1120, 130), (1290, 130), (1290, 288), (1120, 288)], (6, 4), 0),
+    (dict(landuse="orchard", trees="avocado"),      [(1300, 130), (1470, 130), (1470, 288), (1300, 288)], (6, 5), 0),
+    (dict(landuse="orchard"),                       [(700, 150), (870, 150), (870, 288), (700, 288)], (8, 8), 30),
+    (dict(landuse="vineyard", crop="grape"),        [(120, 1150), (288, 1150), (288, 1320), (120, 1320)], (2.7,), 70),
+]
+CROPS = "auto"
+CROP_ZONES = [dict(name="Almendral a mano", crop="almendro",      # not in OSM nor in the photo
+                   poly=[(500120, 4401400), (500288, 4401400), (500288, 4401520), (500120, 4401520)])]
+VINEYARDS = "auto"
 BUILDINGS_SOURCE = "osm"
 BUILDING_STYLE = "castilian"           # house style (tools/building_styles.py)
 TREE_VARIATION = dict()                 # per-tree variation (tones, views, overhead canopy, width, mirroring)
@@ -130,6 +144,9 @@ PREVIEW_VIEWS = {
     "chopos":    dict(pos=(501700, 4400850), h=1.3, look=(501760, 4401050), lh=5, fov=65),
     "loma":      dict(pos=(501000, 4401170), h=8, look=(500500, 4401560), lh=0, fov=60),
     "aerea":     dict(pos=(500150, 4399850), h=380, look=(501000, 4401000), lh=0, fov=55),
+    "frutales":  dict(pos=(501703, 4400330), h=2.2, look=(501770, 4400480), lh=1, fov=70),
+    "cultivos_e": dict(pos=(501560, 4400480), h=55, look=(501790, 4400530), lh=0, fov=65),
+    "citricos":  dict(pos=(501300, 4400330), h=25, look=(501300, 4400210), lh=0, fov=70),
     "casas_n":   dict(pos=(500950, 4401120), h=18, look=(500950, 4400990), lh=0, fov=60),
     "casas_s":   dict(pos=(501050, 4400880), h=18, look=(501050, 4401010), lh=0, fov=60),
     "casas_o":   dict(pos=(500700, 4401060), h=14, look=(500820, 4401000), lh=0, fov=60),

@@ -6,7 +6,8 @@ Default maps folder: the workspace's (for the biome proposals and the chestnut g
   2. the proposal for the centre of each known map is the biome it comes from;
   3. biome spain_gredos + the chestnut grove as a TREE_ZONES entry = the tree_weights() of rozas_cadalso (numerically);
   4. edit_zones_cfg adds, edits and deletes a zone changing only TREE_ZONES, and refuses a TREE_ZONES with comments;
-  5. new_map.py writes the proposed TREE_BIOME, and the new config gives species and weights without tree_weights().
+  5. the crop catalogue, the OSM tags it understands, the forms of CROPS and the GUI editor of CROP_ZONES;
+  6. new_map.py writes the proposed TREE_BIOME, and the new config gives species and weights without tree_weights().
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ TOOLS = HERE.parent
 sys.path[:0] = [str(HERE), str(TOOLS)]
 import biomes  # noqa: E402
 import configio  # noqa: E402
+import crops  # noqa: E402
 
 bad = 0
 EXPECT = {"rozas_cadalso": "spain_gredos", "entrepinos_guisando": "spain_gredos", "sierra_norte": "spain_guadarrama",
@@ -163,6 +165,69 @@ def check_zone_editor():
     print("  4. zone editor: add / edit / delete touch only TREE_ZONES; comments and unknown species refused")
 
 
+def check_crops():
+    import server
+    for c in crops.TREES:
+        biomes.species_entry(c, "summer")
+    for k, b in biomes.BIOMES.items():
+        if b.get("orchard") not in crops.TREES:
+            fail(f"{k}: orchard = {b.get('orchard')}")
+    for tags, want in [(dict(landuse="orchard", trees="olive_trees"), "olivo"), (dict(landuse="orchard", crop="olives"), "olivo"),
+                       (dict(landuse="orchard", trees="orange_trees"), "citrico"), (dict(landuse="farmland", crop="cítrics"), "citrico"),
+                       (dict(landuse="orchard", trees="almond_trees"), "almendro"), (dict(landuse="orchard", species="Prunus dulcis"), "almendro"),
+                       (dict(landuse="orchard", trees="cherry_trees"), "frutal"), (dict(landuse="orchard", trees="avocado"), "aguacate"),
+                       (dict(landuse="orchard"), "unknown"), (dict(landuse="orchard", crop="vegetable"), None),
+                       (dict(landuse="farmland"), None), (dict(landuse="farmland", crop="pearl_millet"), None),
+                       (dict(landuse="farmland", crop="tomates;bananas;uvas;olivas"), None), (dict(landuse="farmland", crop="grape"), None),
+                       (dict(landuse="vineyard", crop="grape"), None), (dict(landuse="farmland", crop="lavender"), None),
+                       (dict(landuse="farmland", crop="olive;grape"), None), (dict(landuse="orchard", crop="raspberries"), None),
+                       (dict(landuse="orchard", trees="orange"), "citrico")]:
+        if crops.classify(tags) != want:
+            fail(f"classify({tags}) = {crops.classify(tags)}, expected {want}")
+    here = (40.3, -4.5)
+    if crops.active({}) or crops.active(dict(CROPS=None)) or not crops.active(dict(CROPS="auto")):
+        fail("crops.active")
+    if crops.unknown_crop(dict(CROPS="auto"), here) != "olivo" or crops.unknown_crop(dict(CROPS="auto"), here, dict(citrico=20, olivo=2)) != "citrico" \
+            or crops.unknown_crop(dict(CROPS=dict(unknown="almendro")), here, dict(citrico=20)) != "almendro" \
+            or crops.unknown_crop(dict(CROPS="auto"), (48.85, 2.35), {}) != "frutal" \
+            or crops.unknown_crop(dict(CROPS="auto"), (48.85, 2.35), dict(citrico=3, olivo=1)) != "citrico":
+        fail("crops.unknown_crop")
+    for bad_cfg in (dict(CROPS="yes"), dict(CROPS=dict(tree=True)), dict(CROPS=dict(unknown="mango")), dict(CROP_ZONES=[dict(crop="mango", poly=[(0, 0)] * 3)])):
+        try:
+            crops.settings(bad_cfg)
+            fail(f"{bad_cfg} accepted")
+        except SystemExit:
+            pass
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td) / "config.py"
+        f.write_text('CRS = "EPSG:25830"\nWINDOW = dict(x0=500000.0, y0=4400000.0, w=2000.0, h=2000.0)\nSEASON = "summer"  # kept\n', encoding="utf-8")
+        from pyproj import Transformer
+        inv = Transformer.from_crs("EPSG:25830", "EPSG:4326", always_xy=True)
+        ll = [list(reversed(inv.transform(500000 + a, 4400000 + b))) for a, b in ((200, 200), (300, 200), (300, 320))]
+        server.edit_crop_zones_cfg(f, dict(op="set", i=None, points=ll, name="", crop="almendro", spacing=["6", "5,5"], angle="10"))
+        server.edit_crop_zones_cfg(f, dict(op="set", i=None, points=ll, name="lav", crop="citrico", spacing=["6", ""], angle=""))
+        z = configio.load(f)[1]["CROP_ZONES"]
+        want = [dict(name="almendro", crop="almendro", poly=[(500200, 4400200), (500300, 4400200), (500300, 4400320)], spacing=(6.0, 5.5), angle=10.0),
+                dict(name="lav", crop="citrico", poly=[(500200, 4400200), (500300, 4400200), (500300, 4400320)], spacing=(6.0, 6.0))]
+        if z != want:
+            fail(f"CROP_ZONES written as {z}")
+        crops.settings(dict(CROP_ZONES=z))
+        server.edit_crop_zones_cfg(f, dict(op="del", i=0))
+        src = f.read_text(encoding="utf-8")
+        if configio.load(f)[1]["CROP_ZONES"] != want[1:] or 'SEASON = "summer"  # kept' not in src:
+            fail("crop parcel delete")
+        for body in (dict(op="set", points=ll, crop="mango"), dict(op="set", points=ll[:2], crop="olivo"), dict(op="set", points=ll, crop="olivo", spacing=["x"])):
+            try:
+                server.edit_crop_zones_cfg(f, body)
+                fail(f"accepted {body}")
+            except configio.ConfigError:
+                pass
+        v = server.veg_info(configio.load(f)[1], configio.scan(src), Path(td))
+        if len(v["crop_zones"]) != 1 or v["crops_on"] or not v["crop_zones_editable"]:
+            fail("veg_info of the crop parcels")
+    print(f"  5. {len(crops.TREES)} tree crops; OSM tags, CROPS and the CROP_ZONES editor")
+
+
 def check_new_map():
     with tempfile.TemporaryDirectory() as td:
         env = dict(os.environ, ASSETTOMAPPER_WORKSPACE=td, PYTHONIOENCODING="utf-8")
@@ -184,7 +249,7 @@ def check_new_map():
                             "--biome", "italy_tuscan"], cwd=TOOLS.parent, env=env, capture_output=True, text=True, encoding="utf-8")
         if r.returncode or configio.load(Path(td) / "maps" / "veg_probe2" / "config.py")[1].get("TREE_BIOME") != "italy_tuscan":
             fail("new_map.py --biome")
-    print("  5. new_map.py writes the proposed biome (and --biome); the new config needs no tree_weights()")
+    print("  6. new_map.py writes the proposed biome (and --biome); the new config needs no tree_weights()")
 
 
 def main():
@@ -197,6 +262,7 @@ def main():
     check_proposals(maps)
     check_chestnut(maps)
     check_zone_editor()
+    check_crops()
     check_new_map()
     print("OK" if not bad else f"{bad} problem(s)")
     sys.exit(1 if bad else 0)

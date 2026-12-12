@@ -8,6 +8,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Changed
+- `SEASON = "summer"`: the vine rows are green (they were always autumn red). Maps in autumn do not change.
+- `fetch_osm.py` also asks for orchards and farmland with `trees` or `crop` mapped as relations (new downloads only).
 - Direction signs: a road of the network that goes on in reality (past the edge of the map or a road left out) is a
   branch towards the towns it leads to, even outside the network. They are found in `osm.json` (window + 3 km; no new
   download). The log lists what each end leads to.
@@ -47,6 +49,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   same species, tree by tree, on every existing map). The template now has `TREE_BIOME` and `TREE_ZONES = []` instead of a
   copy of `tree_weights()`; `new_map.py` writes the biome proposed for the place (`--biome` chooses another).
   See [config-reference.md](docs/config-reference.md#biomes).
+- Orchards (`tools/crops.py`): `CROPS = "auto"` (the template's default; maps without the option do not change) plants the
+  olive, almond, fruit, citrus and avocado orchards of OSM with a tree on each crown seen in the photo. `CROP_ZONES` draws
+  parcels by hand. Orchards without a tree name take the commonest named crop of the map, or the biome's. No scattered trees
+  or vine rows inside them. See [config-reference.md](docs/config-reference.md#crops).
+- GUI: `CROPS` in the form, and crop parcels drawn and edited on the map; «Preview species» shows the crops.
 - `trees.py --preview`: tree placement and species only, coarse and without writing in `build/`, to
   `out/trees_preview.png` (3 s on a small map, 60 s on the largest).
 - GUI: «Download ortho» button (`fetch_ortho.py`, any `ORTHO` provider). «Preview species» says which data the map still lacks (OSM,
