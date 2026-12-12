@@ -107,6 +107,12 @@ BUILDING_STYLE = "castilian"
 # vineyard (vineyards.py): "auto" = only if OSM has vineyard plots near the roads (max_z from their height);
 # None = no vineyard; dict(max_z=maximum height or omitted, south_of=[(x, y) UTM...] or None) = always
 VINEYARDS = "auto"                    # vine rows only where OSM has vineyard plots near the roads; None = off
+# orchards that OSM has near the roads (tools/crops.py): olive, almond, fruit, citrus, avocado, with a tree on each crown of
+# the photo. None = off; dict(unknown="olivo") = "auto" saying what the orchards without a tree name in OSM are
+CROPS = "auto"
+# parcels drawn by hand, also with CROPS = None; they win over OSM (crop="none" leaves a parcel alone):
+# dict(name=, crop="almendro", poly=[(x, y) UTM, …], spacing=(6, 6), angle=degrees)
+CROP_ZONES = []
 
 # ------------------------------------------------------------------------------ region signs (region_signs.py)
 # With REGION_SIGNS empty they are placed automatically at each country / community / province boundary crossing

@@ -28,6 +28,7 @@ sys.path[:0] = [str(HERE), str(TOOLS)]
 import biomes  # noqa: E402
 import candidates  # noqa: E402
 import configio  # noqa: E402
+import crops  # noqa: E402
 import shape  # noqa: E402
 import schema  # noqa: E402
 from configio import ConfigError  # noqa: E402
@@ -494,6 +495,22 @@ def preview_missing(d: Path) -> list[str]:
     return out
 
 
+def crop_zones(ns: dict) -> tuple[list, str | None]:
+    """CROP_ZONES in lat/lon for the map, and the reason if it cannot be read."""
+    from pyproj import Transformer
+    out = []
+    try:
+        tr = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+        for i, z in enumerate(ns.get("CROP_ZONES") or []):
+            s = z.get("spacing")
+            out.append(dict(i=i, name=z.get("name") or "", crop=z["crop"], angle=z.get("angle"),
+                            spacing=list(s) if isinstance(s, (tuple, list)) else [s] if s else [],
+                            ll=[list(reversed(tr.transform(x, y))) for x, y in z["poly"]]))
+    except Exception as e:      # noqa: BLE001
+        return [], f"CROP_ZONES could not be read: {e}"
+    return out, None
+
+
 def veg_info(ns: dict, stmts: dict, d: Path) -> dict:
     """Biome of the map, the proposed one, the zones (lat/lon) and whether tree_weights() rules."""
     from pyproj import Transformer
@@ -515,13 +532,16 @@ def veg_info(ns: dict, stmts: dict, d: Path) -> dict:
     except Exception as e:      # noqa: BLE001
         err = f"TREE_ZONES could not be read: {e}"
     own = ns.get("TREE_SPECIES") if isinstance(ns.get("TREE_SPECIES"), dict) else {}
+    cz, cz_err = crop_zones(ns)
     cur_b = ns.get("TREE_BIOME")
     return dict(custom=biomes.is_custom(ns), biome=cur_b, effective=cur_b if cur_b in biomes.BIOMES else prop,
                 proposed=prop, why=why, median_z=None if med is None else round(med), season=ns.get("SEASON", "autumn"),
                 biomes=[dict(id=k, name=b["name"], source=b["source"], species=b["species"], suggest=b.get("suggest", {}))
                         for k, b in biomes.BIOMES.items()],
                 species=list(dict.fromkeys(list(own) + list(biomes.SPECIES))), zones=zones, zones_error=err,
-                zones_editable=_plain(ns, stmts, "TREE_ZONES"))
+                zones_editable=_plain(ns, stmts, "TREE_ZONES"), crops=[*crops.NAMES, crops.NONE],
+                crops_on=ns.get("CROPS") not in (None, False), crop_zones=cz, crop_zones_error=cz_err,
+                crop_zones_editable=_plain(ns, stmts, "CROP_ZONES"))
 
 
 def edit_zones_cfg(cfg: Path, body: dict) -> dict:
@@ -563,6 +583,55 @@ def edit_zones_cfg(cfg: Path, body: dict) -> dict:
     else:
         zs[int(i)] = zn
     return dict(saved=configio.save(cfg, {"TREE_ZONES": zs}))
+
+
+def edit_crop_zones_cfg(cfg: Path, body: dict) -> dict:
+    """CROP_ZONES: add or replace a parcel from lat/lon points ('set', i = index or None) or delete one ('del')."""
+    from pyproj import Transformer
+    src, ns = configio.load(cfg)
+    stmts = configio.scan(src)
+    _need_plain(ns, stmts, "CROP_ZONES")
+    zs = [dict(z) for z in (ns.get("CROP_ZONES") or [])]
+    i = body.get("i")
+    if i is not None and not (0 <= int(i) < len(zs)):
+        raise ConfigError("no such parcel")
+    if body.get("op") == "del":
+        if i is None:
+            raise ConfigError("no such parcel")
+        del zs[int(i)]
+        return dict(saved=configio.save(cfg, {"CROP_ZONES": zs}))
+    pts = body.get("points") or []
+    if len(pts) < 3:
+        raise ConfigError("a parcel needs at least three points")
+    crop = body.get("crop")
+    if crop not in (*crops.NAMES, crops.NONE):
+        raise ConfigError(f"unknown crop {crop!r}")
+
+    def num(v, what, lo, hi):
+        try:
+            v = float(str(v).replace(",", "."))
+        except ValueError:
+            raise ConfigError(f"{what}: not a number") from None
+        if not lo <= v <= hi:
+            raise ConfigError(f"{what}: between {lo} and {hi}")
+        return v
+    tr = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
+    z = dict(name=(body.get("name") or "").strip() or crop, crop=crop,
+             poly=[tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in pts])
+    sp = [num(v, "spacing", 1, 30) for v in (body.get("spacing") or []) if v not in (None, "")]
+    if sp and crop != crops.NONE:
+        z["spacing"] = tuple((sp * 2)[:2])
+    if body.get("angle") not in (None, "") and crop != crops.NONE:
+        z["angle"] = num(body["angle"], "angle", -180, 180)
+    if i is None:
+        zs.append(z)
+    else:
+        zs[int(i)] = z
+    return dict(saved=configio.save(cfg, {"CROP_ZONES": zs}))
+
+
+def edit_crop_zones(mid: str, body: dict) -> dict:
+    return edit_crop_zones_cfg(need_map(mid) / "config.py", body)
 
 
 def edit_zones(mid: str, body: dict) -> dict:
@@ -876,6 +945,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(edit_links(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "zones":
                 return self._json(edit_zones(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "crop_zones":
+                return self._json(edit_crop_zones(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout_flip":
                 return self._json(flip_layout(parts[1], body["id"]))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "shape":

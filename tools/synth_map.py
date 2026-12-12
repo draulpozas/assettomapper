@@ -141,6 +141,23 @@ def buildings():
     return out, worship
 
 
+def fields():
+    """Crop parcels of the config (FIELDS): [(OSM tags, local ring, spacing, angle)]."""
+    return [(t, np.array(list(p) + [p[0]], float), s, a) for t, p, s, a in getattr(M.C, "FIELDS", [])]
+
+
+def field_marks(ring, spacing, angle):
+    """What is seen of a parcel in the photo: crown centres (two spacings) or row segments (one)."""
+    from matplotlib.path import Path
+    a = np.radians(angle)
+    u, v = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)])
+    c = ring[:-1].mean(0); R = np.hypot(*(ring.max(0) - ring.min(0)))
+    along = spacing[1] if len(spacing) > 1 else 1.0
+    I, J = np.meshgrid(np.arange(-int(R / along), int(R / along) + 1), np.arange(-int(R / spacing[0]), int(R / spacing[0]) + 1))
+    P = c + I.ravel()[:, None] * along * u + J.ravel()[:, None] * spacing[0] * v
+    return P[Path(ring).contains_points(P, radius=0) & (np.abs(P - c) < np.ptp(ring, axis=0) / 2 - 2).all(1)], u
+
+
 # ------------------------------------------------------------------------------ DEM
 def make_dem():
     res = 5.0
@@ -174,6 +191,8 @@ def make_osm(blds, worship):
         leaf = "needleleaved" if sp in ("pino", "abeto", "alerce", "enebro") else "broadleaved"
         ring = arc((ux - X0, uy - Y0), r, 0, 360, 24)
         els.append(dict(type="way", id=nid, tags=dict(landuse="forest", leaf_type=leaf), geometry=geom(ring))); nid += 1
+    for tags, ring, _, _ in fields():
+        els.append(dict(type="way", id=nid, tags=tags, geometry=geom(ring))); nid += 1
     lon, lat = T.transform(1000 + X0, 1000 + Y0)
     els.append(dict(type="node", id=nid, lat=lat, lon=lon, tags=dict(place="village", name="Villaprueba"))); nid += 1
     res_ring = np.array([(640, 940), (1370, 940), (1370, 1060), (640, 1060), (640, 940)], float)
@@ -238,6 +257,16 @@ def make_ortho(blds):
             s = px / 1000.0
             def P(q):
                 return [((x - bx * 1000) * s, (by * 1000 + 1000 - y) * s) for x, y in q]
+            rnd = np.random.default_rng(9)
+            for _, ring, sp, ang in fields():                    # crops: bare soil with dark crowns or rows
+                dr.polygon(P(ring), fill=(168, 142, 108))
+                marks, u = field_marks(ring, sp, ang)
+                for q in marks:
+                    if len(sp) > 1:
+                        q = q + rnd.normal(0, 0.2, 2); r = min(sp) * rnd.uniform(0.30, 0.38)
+                        dr.ellipse(P([(q[0] - r, q[1] + r), (q[0] + r, q[1] - r)]), fill=(62, 68, 44))
+                    else:
+                        dr.line(P([q - 0.5 * u, q + 0.5 * u]), fill=(84, 88, 60), width=max(1, int(0.3 * sp[0] * s)))
             for cls, _, p in ROADS.values():                     # asphalt
                 dr.line(P(p), fill=(78, 78, 76), width=max(1, int(2 * HWS[cls] * s)))
             for poly, _ in blds:                                 # plots (the photo is not seen under the houses)

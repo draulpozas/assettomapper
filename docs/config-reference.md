@@ -147,10 +147,33 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
 | `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` (template: `"auto"`) | Vine rows detected in the photo. `"auto"`: only if OSM has `landuse=vineyard` plots within reach of the roads (otherwise the step is skipped), with `max_z` taken from the height of those plots (95th percentile + 30 m). `dict(max_z=m, south_of=[(x, y)…] or None)`: always on, below `max_z` (left out: measured as in `"auto"`, or unlimited if there are no plots) and south of a ridge line. `None` / `False`: off. Rows are only detected in the strip next to the roads |
+| `CROPS` | `None` (template: `"auto"`) | [orchards](#crops) of OSM near the roads, tree by tree. `"auto"`: all of them; `dict(unknown="olivo")`: the same, saying what the orchards without a tree name are (a tree crop, or `"none"` = leave them alone); `None` / `False`: off |
+| `CROP_ZONES` | `[]` | parcels drawn by hand: `[dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]`. They win over OSM and count with any `CROPS`, also `None`. `crop="none"`: leave the OSM parcel there alone. `spacing` and `angle` (rows, from east towards north) are measured in the photo if left out, or typical ones if it shows nothing |
 | `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish coast: white render, many flat roofs), `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures. Lighthouses (OSM `man_made=lighthouse`) get an invented tower in every style: `height` tag or 15 m, white or the `lighthouse:colour` / `colour` tag (two colours = bands), and the buildings touching it have 1 storey unless tagged. Minor lights (`seamark:type=light_minor` or `lighthouse=minor` / `light_minor`) without `height` are a single 5 m body with a lantern and no keeper's house. Data downloaded before 0.1.2: delete `data/osm/buildings.json` and run `fetch_osm.py` again |
 | `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
 | `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
 | `GATE_NAME`, `GATE_NOTICE` | `""`, `("", "", "")` | text of the estate sign and its notice lines |
+
+### Crops
+
+Orchards, from OSM parcels (`CROPS`) or drawn by hand (`CROP_ZONES`). The catalogue is in `tools/crops.py`. The vineyard has its
+own option, `VINEYARDS`; there are no other crops in rows.
+
+| `crop` | Height | Usual spacing | OSM tags (`landuse=orchard`, or `farmland` with the crop) |
+|---|---|---|---|
+| `olivo` | 4.5 m | 7 × 7 m | `trees=olive_trees`, `crop=olive`… |
+| `almendro` | 4.5 m | 6 × 6 m | `trees=almond_trees`… |
+| `frutal` | 4.0 m | 5 × 4 m | apple, pear, cherry, peach, plum, walnut… |
+| `citrico` | 3.5 m | 6 × 4 m | `trees=orange_trees`, `orange`, `lemon_trees`… |
+| `aguacate` | 6.0 m | 6 × 5 m | `trees=avocado_trees`… |
+
+- Up to 300 m from the roads each crown of the photo gets its tree; the measured grid only fills the faint ones. Further away
+  the trees keep the normal density, with the right species. Where the photo shows no orchard (bare or ploughed land, vines,
+  greenhouses, a few trees on the border) nothing changes.
+- The scattered trees and the vine rows that fell in an orchard are removed.
+- An orchard without a tree name is the commonest named one of the window; if none is named, olive in the Spanish and Italian
+  biomes and `frutal` in `generic` and `generic_mountains`. `unknown=` rules over both.
+- The leaves of almond and fruit trees follow `SEASON`.
 
 ### Biomes
 
@@ -194,3 +217,4 @@ photo. With some biomes the GUI suggests `SEASON = "summer"` and `CANOPY = "dry"
 | `CANDIDATES` | `None` | for `candidates_map.py`: `dict(proposed={ref: (label, colour)}, skip={refs}, unnumbered=True)` |
 | `PREVIEW_VIEWS` | `None` | cameras for `kn5_preview.py`: name → `dict(pos=(x, y), h=m, look=(x, y), lh=m, fov=deg)`; default one per layout |
 | `STANDS` | `[]` | test map only (`synth_map.py`): `[(species, (x, y), radius m)]` |
+| `FIELDS` | `[]` | test map only (`synth_map.py`): invented parcels `[(OSM tags, [(x, y) local m…], spacing m, angle degrees)]`, written to `osm.json` and painted in the photo |

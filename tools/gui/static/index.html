@@ -75,7 +75,7 @@
       <b>Vegetation:</b>
       <span id="vegInfo"></span>
       <button id="vegUse" hidden>Use proposed biome</button>
-      <button id="vegPreview" title="trees.py --preview: placement and species only, coarse (8 m), nothing written in build/">Preview species</button>
+      <button id="vegPreview" title="trees.py --preview: placement and species only, coarse (8 m), nothing written in build/. With CROPS: the orchards tree by tree">Preview species</button>
       <span id="vegMissing" class="warn"></span>
       <div id="vegSuggest" class="dim"></div>
       <div id="znRow">
@@ -92,6 +92,20 @@
           <button id="znSave" disabled>Save zone</button>
           <button id="znDel" hidden>Delete zone</button>
           <button id="znCancel">Cancel</button>
+        </div>
+      </div>
+      <div id="czRow">
+        Crops (<code>CROPS</code>, <code>CROP_ZONES</code>): <span id="czState" class="dim"></span> <span id="czList"></span>
+        <button id="czAdd">New crop parcel</button>
+        <span id="czInfo" class="dim"></span>
+        <div id="czForm" hidden>
+          name <input id="czName" size="12">
+          crop <select id="czCrop"></select>
+          spacing <input id="czS0" size="3" placeholder="rows"> × <input id="czS1" size="3" placeholder="in row"> m
+          angle <input id="czAng" size="3" title="direction of the rows, degrees from east towards north; empty = from the photo or the longest side">°
+          <button id="czSave" disabled>Save parcel</button>
+          <button id="czDel" hidden>Delete parcel</button>
+          <button id="czCancel">Cancel</button>
         </div>
       </div>
     </div>

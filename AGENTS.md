@@ -118,6 +118,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. Regenerate only the layouts from `build/profiles.npz`. |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
 | `villages.py`, `building_styles.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles; fences and estate gates; vineyards detected in the photo. |
+| `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
 | `terrain_tex.py`, `dds.py`, `kn5.py`, `meshutil.py` | Terrain textures, DDS, KN5 reader/writer, mesh utilities. |
 | `reference_map.py`, `candidates_map.py` | Maps for the user: reference map after a build, candidate roads before choosing. |
 | `junction_views.py`, `struct_views.py`, `sign_views.py`, `kn5_preview.py`, `blender_preview.py` | Review the built KN5 without AC: junction checks, structures, signs, Blender previews. |

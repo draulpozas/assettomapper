@@ -35,6 +35,11 @@ SPECIES = {
     "chopo":      dict(model="proc_chopo_lombardo", autumn=(1.20, 1.15, 0.65), summer=(0.95, 1.05, 0.85), sat=1.00, h=16.0, color="#e6cf3a"),
     "fresno":     dict(model="proc_fresno",         autumn=(1.15, 1.10, 0.70), summer=(0.95, 1.05, 0.85), sat=1.00, h=13.0, color="#c8b040"),
     "olivo":      dict(model="proc_olivo",          autumn=(1.00, 1.00, 1.00), summer=None, sat=1.00, h=5.0, color="#a8b890"),
+    # crops (tools/crops.py): fruit trees kept low; an olive grove uses "olivo"
+    "almendro":   dict(model="proc_fresno",         autumn=(1.60, 1.08, 0.50), summer=(1.02, 1.04, 0.82), sat=1.00, h=4.5, color="#e0b070"),
+    "frutal":     dict(model="proc_haya",           autumn=(1.65, 0.92, 0.48), summer=(0.95, 1.05, 0.80), sat=1.00, h=4.0, color="#e07a3a"),
+    "citrico":    dict(model="proc_encina",         autumn=(1.02, 1.14, 0.55), summer=None, sat=1.15, h=3.5, color="#2f9a3a"),
+    "aguacate":   dict(model="proc_encina",         autumn=(0.88, 0.96, 0.55), summer=None, sat=1.05, h=6.0, color="#1f6a30"),
     "enebro":     dict(model="searsia_burchellii",  autumn=(1.25, 1.20, 1.05), summer=None, sat=0.90, h=3.5, color="#7a8a5a"),
     "boj":        dict(model="searsia_burchellii",  autumn=(0.95, 1.05, 0.90), summer=None, sat=0.90, h=1.8, color="#6a7a4a"),
     "macchia":    dict(model="proc_mata",           autumn=(0.90, 0.95, 0.80), summer=None, sat=0.90, h=3.0, color="#7a8a4a"),
@@ -156,42 +161,42 @@ def _generic(z, shade, smoothstep, forest):                 # new: broadleaves l
 # --------------------------------------------------------------------------------------------- biomes
 # species: order of TREE_SPECIES (also species only for fences / roundabouts, such as matorral); over: changes to the
 # catalogue entry in this biome; boxes: (lat_min, lat_max, lon_min, lon_max) where it is proposed; suggest: options
-# the GUI suggests with it (never forced).
+# the GUI suggests with it (never forced); orchard: tree crop of the OSM orchards that do not say which (crops.py).
 _COSTA = [(41.0, 42.5, 1.6, 3.4), (40.5, 41.2, 0.5, 1.6),          # Catalan coast (Costa Brava, Maresme, Tarragona)
           (38.0, 40.5, -0.6, 0.4),                                  # Valencia and Alicante coast
           (36.7, 38.0, -2.2, -0.6), (36.3, 36.9, -5.3, -2.2),       # Murcia / Almería and Granada / Málaga coast
           (38.6, 40.1, 1.1, 4.4)]                                   # Balearic Islands
 BIOMES = {
     "spain_gredos": dict(
-        name="Spain: Gredos / Sierra Oeste", source="rozas_cadalso, entrepinos_guisando (the chestnut grove is a zone)",
+        orchard="olivo", name="Spain: Gredos / Sierra Oeste", source="rozas_cadalso, entrepinos_guisando (the chestnut grove is a zone)",
         species=["castano", "melojo", "pino", "encina", "enebro", "fresno", "matorral"],
         weights=_spain_gredos, boxes=[(40.0, 40.7, -6.0, -4.1)]),
     "spain_guadarrama": dict(
-        name="Spain: Guadarrama / Sierra Norte", source="sierra_norte",
+        orchard="olivo", name="Spain: Guadarrama / Sierra Norte", source="sierra_norte",
         species=["melojo", "pino", "encina", "enebro", "fresno", "chopo"], over=dict(pino=dict(h=16.0), chopo=dict(h=18.0)),
         weights=_spain_guadarrama, boxes=[(40.6, 41.2, -4.1, -3.3)]),
     "spain_rioja": dict(
-        name="Spain: Rioja / Ebro valley", source="rioja_alavesa",
+        orchard="olivo", name="Spain: Rioja / Ebro valley", source="rioja_alavesa",
         species=["encina", "quejigo", "haya", "chopo", "pino", "boj"], over=dict(pino=dict(h=13.0)),
         weights=_spain_rioja, boxes=[(42.0, 42.9, -3.2, -1.6)]),
     "spain_mediterranean": dict(
-        name="Spain: Mediterranean coast", source="cap_de_creus",
+        orchard="olivo", name="Spain: Mediterranean coast", source="cap_de_creus",
         species=["pino", "alcornoque", "olivo", "matorral"], over=dict(pino=dict(h=11.0), matorral=dict(h=1.5)),
         weights=_spain_mediterranean, boxes=_COSTA, suggest=dict(SEASON="summer", CANOPY="dry")),
     "italy_tuscan": dict(
-        name="Italy: Tyrrhenian coast (Tuscany, Elba)", source="elba",
+        orchard="olivo", name="Italy: Tyrrhenian coast (Tuscany, Elba)", source="elba",
         species=["macchia", "leccio", "pino", "castano", "olivo"], over=dict(pino=dict(h=15.0), castano=dict(h=14.0)),
         weights=_italy_tuscan, boxes=[(41.5, 44.2, 9.5, 12.5)], suggest=dict(SEASON="summer", CANOPY="dry")),
     "generic_mountains": dict(
-        name="Mountains (Alps and any high mountain)", source="gran_san_bernardo",
+        orchard="frutal", name="Mountains (Alps and any high mountain)", source="gran_san_bernardo",
         species=["abeto", "alerce", "frondosa"], over=dict(abeto=dict(h=20.0)),
         weights=_generic_mountains, boxes=[(43.8, 47.8, 5.5, 16.5)], suggest=dict(SEASON="summer")),
     "spain_interior": dict(
-        name="Spain: interior (Meseta)", source="maps/_template (albacete, test_cruces)",
+        orchard="olivo", name="Spain: interior (Meseta)", source="maps/_template (albacete, test_cruces)",
         species=["encina", "quejigo", "pino", "chopo"], over=dict(pino=dict(h=13.0)),
         weights=_spain_interior, boxes=[(35.8, 44.0, -9.6, 4.5)]),
     "generic": dict(
-        name="Generic (anywhere else)", source="new",
+        orchard="frutal", name="Generic (anywhere else)", source="new",
         species=["frondosa", "pino", "abeto", "matorral"],
         weights=_generic, boxes=[]),
 }

@@ -107,7 +107,8 @@ these for your region and write it in the config. Each option is described in
 
 The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
 `"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
-are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Check `maps/_template/config.py` for the current defaults.
+are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Orchards come
+from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.md#crops). Check `maps/_template/config.py` for the current defaults.
 
 ## 2. Download OSM and the elevation model
 
@@ -265,7 +266,7 @@ only to race against the AI (see the config reference).
 | Script | Time | Check in `out/` |
 |---|---|---|
 | `terrain_tex.py` | ~10 min | `build/tex/preview_*.png`: the photo graded to autumn (`SEASON = "summer"` keeps it as it is), with the roads erased |
-| `trees.py` | ~5 min | `trees_map.png`: tree density and species. Species come from `TREE_BIOME` and `TREE_ZONES` (or your own `TREE_SPECIES` and `tree_weights()`); `trees.py --preview` shows them in seconds (`out/trees_preview.png`, coarse, nothing written in `build/`). Bare hills where the photo shows brown trees and scrub: `CANOPY = "dry"` |
+| `trees.py` | ~5 min | `trees_map.png`: tree density and species. Species come from `TREE_BIOME` and `TREE_ZONES` (or your own `TREE_SPECIES` and `tree_weights()`); `trees.py --preview` shows them in seconds (`out/trees_preview.png`, coarse, nothing written in `build/`). Bare hills where the photo shows brown trees and scrub: `CANOPY = "dry"`. With `CROPS`, the log counts the orchards and how many trees come from the photo's crowns |
 | `vineyards.py` | ~10 min | `vines_map.png`. Vine rows are detected in the photo. With `VINEYARDS = "auto"` it skips itself if OSM has no vineyard plots near the roads; `None` turns it off, `dict(max_z=…)` forces it |
 
 Run all three again after any change to the network or the window: they avoid the roads.

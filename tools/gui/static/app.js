@@ -39,7 +39,8 @@ function setTool(t) {
   $("toolRoute").style.fontWeight = tool === "route" ? "bold" : "";
   $("rtAdd").style.fontWeight = tool === "rtadd" ? "bold" : "";
   $("lkAdd").style.fontWeight = tool === "linkadd" ? "bold" : "";
-  $("znAdd").style.fontWeight = tool === "znadd" ? "bold" : "";
+  $("znAdd").style.fontWeight = tool === "znadd" && znKind === "zone" ? "bold" : "";
+  $("czAdd").style.fontWeight = tool === "znadd" && znKind === "crop" ? "bold" : "";
   if (typeof drawLinks === "function" && cur) { drawLinks(); refreshLayoutUI(); }
   map.getContainer().style.cursor = tool ? "crosshair" : "";
   if (tool === "route") { clearProposal(); }
@@ -515,7 +516,7 @@ let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shap
 // candidates live in their own pane above the vector layers (window, network, links): otherwise one of those takes the click
 map.createPane("cand"); map.getPane("cand").style.zIndex = 450;
 const canvas = L.canvas({ padding: 0.3, pane: "cand" });
-const TOOL_NAMES = { rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", znadd: "New zone" };
+const TOOL_NAMES = { rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", znadd: "New zone / New crop parcel" };
 
 function confirmLoss() {
   const dirty = Object.keys(collectChanges()).length || rtDirty;
@@ -685,6 +686,7 @@ map.on("zoomend", () => cur && drawLayouts());
 
 // ------------------------------------------------------------------------------------------------ vegetation (phase 3)
 let znLayer = [], znPts = [], znEdit = null;          // znEdit: index of the zone being edited, -1 = new, null = none
+let znKind = "zone";                                  // what is being drawn: "zone" (TREE_ZONES) or "crop" (CROP_ZONES)
 function loadVeg() {
   const v = cur.veg;
   $("vegbar").hidden = false;
@@ -707,7 +709,9 @@ function loadVeg() {
   $("vegSuggest").textContent = (b && !v.custom ? `species: ${b.species.join(", ")} (from ${b.source}). ` : "") +
     (sug.length ? "Suggested with this biome: " + sug.map(([k, x]) => `${k} = "${x}"`).join(", ") + " (change it in the form)." : "");
   const sel = $("znSp"); sel.textContent = ""; v.species.forEach((s) => sel.append(el("option", { value: s, textContent: s })));
-  $("znForm").hidden = true;
+  const cs = $("czCrop"); cs.textContent = ""; v.crops.forEach((s) => cs.append(el("option", { value: s, textContent: s === "none" ? "none (leave it alone)" : s })));
+  $("czState").textContent = v.crops_on ? "OSM crops on." : "OSM crops off (CROPS in the form); parcels drawn here count anyway.";
+  $("znForm").hidden = true; $("czForm").hidden = true;
   drawZones(); vegMissing();
 }
 // what «Preview species» needs and the map lacks, each with the button that makes it
@@ -723,13 +727,50 @@ function vegMissing() {
 }
 function zoneForm(i) {
   const z = i >= 0 ? cur.veg.zones[i] : null;
+  znKind = "zone"; $("czForm").hidden = true;
   znEdit = i; znPts = z ? z.ll.map((p) => p.slice()) : [];
   $("znName").value = z ? z.name : ""; $("znSp").value = z ? z.species : (cur.veg.species[0] || "");
   $("znW").value = z ? z.weight : 1.5; $("znAsp").value = z ? z.aspect : 0; $("znEdge").value = z ? z.edge : 150;
   $("znZ0").value = z && z.z && z.z[0] != null ? z.z[0] : ""; $("znZ1").value = z && z.z && z.z[1] != null ? z.z[1] : "";
   $("znForm").hidden = false; $("znDel").hidden = i < 0;
-  if (tool !== "znadd") setTool("znadd");
+  armZn();
   drawZones();
+}
+function armZn() { tool = null; setTool("znadd"); }       // the drawing tool on, whatever was on before
+function cropForm(i) {
+  const z = i >= 0 ? cur.veg.crop_zones[i] : null;
+  znKind = "crop"; $("znForm").hidden = true;
+  znEdit = i; znPts = z ? z.ll.map((p) => p.slice()) : [];
+  $("czName").value = z ? z.name : ""; $("czCrop").value = z ? z.crop : cur.veg.crops[0];
+  $("czS0").value = z && z.spacing[0] != null ? z.spacing[0] : ""; $("czS1").value = z && z.spacing[1] != null ? z.spacing[1] : "";
+  $("czAng").value = z && z.angle != null ? z.angle : "";
+  $("czForm").hidden = false; $("czDel").hidden = i < 0;
+  armZn();
+  drawZones();
+}
+function drawCropZones() {
+  const v = cur.veg, ed = v.crop_zones_editable;
+  const list = $("czList"); list.textContent = "";
+  v.crop_zones.forEach((z, i) => {
+    if (znKind === "crop" && i === znEdit) return;
+    const p = L.polygon(z.ll, { color: "#b06a00", weight: 2, dashArray: "2 4", fillOpacity: 0.15 }).bindTooltip(`${z.name || z.crop}: ${z.crop}` +
+      (z.spacing.length ? `, ${z.spacing.join(" × ")} m` : ""), { sticky: true }).addTo(map);
+    p.on("click", (e) => {
+      if (tool === "znadd") return;                        // the click adds a corner (map handler)
+      if (tool) { status(`The tool «${TOOL_NAMES[tool] || tool}» is active: press its button again to select a parcel`); return; }
+      L.DomEvent.stopPropagation(e);
+      if (!ed) { status("CROP_ZONES is code or has comments: edit it by hand in config.py", "err"); return; }
+      cropForm(i);
+    });
+    znLayer.push(p);
+    list.append(el("span", { className: "chip", textContent: (z.name || z.crop) + " " }));
+  });
+  const busy = znEdit !== null && znKind === "crop";
+  $("czAdd").disabled = !ed;
+  $("czSave").disabled = !(busy && znPts.length > 2);
+  $("czInfo").textContent = v.crop_zones_error || (!ed ? "CROP_ZONES is code or has comments: edit it by hand in config.py"
+    : busy ? `${znPts.length} point(s): click on the map to add corners (at least 3), drag to move, right-click a corner to delete it`
+    : v.crop_zones.length ? "click a parcel on the map to edit it" : "");
 }
 function drawZones() {
   znLayer.forEach((l) => map.removeLayer(l)); znLayer = [];
@@ -737,7 +778,7 @@ function drawZones() {
   const list = $("znList"); list.textContent = "";
   if (!v.zones.length) list.append(el("span", { className: "dim", textContent: "none " }));
   v.zones.forEach((z, i) => {
-    if (i === znEdit) return;
+    if (znKind === "zone" && i === znEdit) return;
     const desc = `${z.name || z.species}: ${z.species} +${z.weight}` + (z.z ? `, ${z.z[0] ?? "…"}–${z.z[1] ?? "…"} m` : "") +
       (z.aspect > 0 ? ", shady side" : z.aspect < 0 ? ", sunny side" : "");
     const p = L.polygon(z.ll, { color: v.custom ? "#888" : "#2a2", weight: 2, dashArray: "5 4", fillOpacity: 0.12 }).bindTooltip(desc + (v.custom ? " (ignored: tree_weights rules)" : ""), { sticky: true }).addTo(map);
@@ -751,6 +792,7 @@ function drawZones() {
     znLayer.push(p);
     list.append(el("span", { className: "chip", textContent: (z.name || z.species) + " " }));
   });
+  drawCropZones();
   if (znEdit !== null) {
     if (znPts.length > 1) znLayer.push(L.polygon(znPts, { color: "#e80", weight: 2, fillOpacity: 0.1, interactive: false }).addTo(map));
     znPts.forEach((p, i) => {
@@ -763,13 +805,15 @@ function drawZones() {
     });
   }
   $("znAdd").disabled = !ed;
-  $("znSave").disabled = !(znEdit !== null && znPts.length > 2);
+  const busy = znEdit !== null && znKind === "zone";
+  $("znSave").disabled = !(busy && znPts.length > 2);
   $("znInfo").textContent = v.zones_error || (!ed ? "TREE_ZONES is code or has comments: edit it by hand in config.py"
-    : znEdit !== null ? `${znPts.length} point(s): click on the map to add corners (at least 3), drag to move, right-click a corner to delete it`
+    : busy ? `${znPts.length} point(s): click on the map to add corners (at least 3), drag to move, right-click a corner to delete it`
     : v.zones.length ? "click a zone on the map to edit it" : "");
 }
-$("znAdd").onclick = () => { if (znEdit !== null && tool === "znadd") { $("znCancel").onclick(); return; } zoneForm(-1); };
-$("znCancel").onclick = () => { znEdit = null; znPts = []; $("znForm").hidden = true; if (tool === "znadd") setTool(null); drawZones(); };
+$("znAdd").onclick = () => { if (znEdit !== null && tool === "znadd" && znKind === "zone") { $("znCancel").onclick(); return; } zoneForm(-1); };
+$("czAdd").onclick = () => { if (znEdit !== null && tool === "znadd" && znKind === "crop") { $("znCancel").onclick(); return; } cropForm(-1); };
+$("znCancel").onclick = $("czCancel").onclick = () => { znEdit = null; znPts = []; $("znForm").hidden = true; $("czForm").hidden = true; if (tool === "znadd") setTool(null); drawZones(); };
 $("znSave").onclick = () => guard(async () => {
   const body = { op: "set", i: znEdit >= 0 ? znEdit : null, points: znPts, name: $("znName").value, species: $("znSp").value,
     weight: numOrStr($("znW").value), zmin: $("znZ0").value.trim(), zmax: $("znZ1").value.trim(), aspect: numOrStr($("znAsp").value || "0"), edge: $("znEdge").value.trim() };
@@ -779,9 +823,18 @@ $("znDel").onclick = () => guard(async () => {
   if (!confirm("Delete this zone?")) return;
   await vegOp({ op: "del", i: znEdit }, "zone deleted");
 });
-async function vegOp(body, msg) {
+$("czSave").onclick = () => guard(async () => {
+  const body = { op: "set", i: znEdit >= 0 ? znEdit : null, points: znPts, name: $("czName").value, crop: $("czCrop").value,
+    spacing: [$("czS0").value.trim(), $("czS1").value.trim()], angle: $("czAng").value.trim() };
+  await vegOp(body, `crop parcel ${body.name || body.crop} saved`, "crop_zones");
+});
+$("czDel").onclick = () => guard(async () => {
+  if (!confirm("Delete this crop parcel?")) return;
+  await vegOp({ op: "del", i: znEdit }, "crop parcel deleted", "crop_zones");
+});
+async function vegOp(body, msg, what = "zones") {
   if (!confirmLoss()) return;
-  await api(`/api/map/${cur.id}/zones`, body);
+  await api(`/api/map/${cur.id}/${what}`, body);
   if (tool === "znadd") setTool(null);
   await openMap(cur.id);
   setTimeout(() => status(msg + " (previous file: config.py.bak). «Preview species» shows the result.", "ok"), 700);

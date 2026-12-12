@@ -12,6 +12,7 @@ Options that are not here are listed under "Other" as literals. Code (tree_weigh
 from __future__ import annotations
 
 import biomes
+import crops
 from configio import ConfigError, fmt, safe_eval
 
 GROUPS = ["Identity and credits", "Window", "Road network", "Corridor mode and background", "Data sources",
@@ -138,6 +139,12 @@ SCHEMA = [
     O("VINEYARDS", _G[8], "dict", None, "Vine rows detected in the photo. Auto: only where OSM has vineyard parcels by the roads "
       "(needs a mapper with vineyards.py 'auto'). Off: none. Manual: max_z / south_of", nullable=True, auto=True,
       fields=[F("max_z", "num", None), F("south_of", "lit", None)], preview="vines_map.png"),
+    O("CROPS", _G[8], "dict", None, "Orchards of OSM (olive, almond, fruit, citrus, avocado): one tree on each crown of the photo. Auto: "
+      "all those near the roads. No: none (only CROP_ZONES). Manual: unknown = what an orchard without a tree name is (empty: the "
+      "commonest named one of the map, or the biome's)",
+      nullable=True, auto=True, fields=[F("unknown", "choice", None, [*crops.TREES, crops.NONE])]),
+    O("CROP_ZONES", _G[8], "literal", [], "Parcels drawn by hand: [dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]. "
+      "They win over OSM; crop='none' leaves a parcel alone. Drawn and edited in the Vegetation bar"),
     O("BUILDING_STYLE", _G[8], "choice", None, "House style (a dict with finishes is custom: edit it in config.py)",
       choices=[None, "castilian", "rioja", "sierra", "tuscan", "whitewashed", "alpine"]),
     O("FENCES", _G[8], "literal", [], "Fences along a stretch"),
