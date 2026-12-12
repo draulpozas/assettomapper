@@ -371,6 +371,9 @@ function drawRoute(fit) {
   $("rtInfo").textContent = msgs.join(" · "); $("rtInfo").className = out ? "warn" : "dim";
   $("rtWin").hidden = !(out || (cur.corridor && rtPts.length > 1 && rtDirty));
   $("rtSave").disabled = !(rtDirty && cur.route.editable);
+  $("rtLayout").hidden = !(cur.layouts_empty && rtPts.length > 1);
+  if (cur.layouts_empty && cur.corridor) msgs.push("LAYOUTS is empty: the build needs a start");
+  $("rtInfo").textContent = msgs.join(" · ");
 }
 $("rtAdd").onclick = () => setTool("rtadd");
 $("rtDel").onclick = () => {
@@ -383,6 +386,12 @@ $("rtSave").onclick = () => guard(async () => {
   setTool(null);
   await openMap(cur.id);
   status(r.saved.length ? `ROUTE saved (previous file: ${r.backup})` : "ROUTE unchanged", "ok");
+});
+$("rtLayout").onclick = () => guard(async () => {
+  if (rtDirty) throw new Error("save the route first (Save route)");
+  const r = await api(`/api/map/${cur.id}/layout`, {});
+  await openMap(cur.id);
+  status(`LAYOUTS written: a_to_b on ${r.layout.road}` + (r.far > 100 ? ` (A or B is ${r.far} m from the road: check the points)` : ""), "ok");
 });
 $("rtWin").onclick = () => guard(async () => {
   if (rtPts.length < 2) throw new Error("mark at least two points");

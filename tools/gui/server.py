@@ -148,7 +148,7 @@ def map_payload(mid: str) -> dict:
     funcs = [k for k, v in ns.items() if callable(v) and not k.startswith("_") and k.islower()]
     imgs = [n for n in IMAGES if (d / "out" / n).exists()]
     return dict(id=mid, path=str(d), options=opts, groups=schema.GROUPS, functions=funcs, images=imgs,
-                polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts),
+                polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"),
                 has_network=(d / "network.json").exists())
 
 
@@ -216,6 +216,46 @@ def network_lines(mid: str) -> dict:
                           pts=[[round(a, 6), round(b, 6)] for a, b in zip(lat, lon)]))
     return dict(lines=lines, km=round(sum(s["length"] for s in data["strokes"]) / 1000, 1),
                 stale=(d / "config.py").stat().st_mtime > f.stat().st_mtime)
+
+
+def make_ab_layout(mid: str) -> dict:
+    """LAYOUTS with one timed A→B start from the ROUTE points and the roads of network.json (the build stops without a layout)."""
+    import numpy as np
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    if ns.get("LAYOUTS"):
+        raise ConfigError("LAYOUTS already has entries: edit them in the form")
+    pts = (ns.get("ROUTE") or {}).get("points") or []
+    if len(pts) < 2:
+        raise ConfigError("ROUTE needs at least two points (A and B)")
+    f = d / "network.json"
+    if not f.exists():
+        raise ConfigError("run network.py first: the layout takes the road name and the position on the road from network.json")
+    data = json.loads(f.read_text(encoding="utf-8"))
+    ox, oy = data["window"]["x0"], data["window"]["y0"]
+    strokes = [np.asarray(st["pts"]) + [ox, oy] for st in data["strokes"]]
+
+    def nearest(q):                 # (distance, stroke, vertex) of the road point closest to q
+        return min(((float(np.hypot(*(p[i] - q))), k, i) for k, p in enumerate(strokes)
+                    for i in [int(np.argmin(np.hypot(p[:, 0] - q[0], p[:, 1] - q[1])))]), key=lambda t: t[0])
+    (da, ka, ia), (db, kb, ib) = nearest(pts[0]), nearest(pts[-1])
+    pa, B = strokes[ka], strokes[kb][ib]
+    # face the way of the route: walk ~60 m along the stroke of A to the side that gets closer to B
+    def walk(step):
+        j, run = ia, 0.0
+        while 0 <= j + step < len(pa) and run < 60:
+            run += float(np.hypot(*(pa[j + step] - pa[j]))); j += step
+        return pa[j]
+    fwd, back = walk(1), walk(-1)
+    toward = fwd if np.hypot(*(fwd - B)) <= np.hypot(*(back - B)) else back
+    ref = data["strokes"][ka]["ref"] or "ruta"
+    A = pa[ia]
+    layout = dict(name="A to B", utm=(round(float(A[0])), round(float(A[1]))), road=ref,
+                  toward=(round(float(toward[0])), round(float(toward[1]))),
+                  finish=(round(float(B[0])), round(float(B[1]))), desc="Timed stretch from A to B.")
+    saved = configio.save(cfg, {"LAYOUTS": {"a_to_b": layout}, "DEFAULT_LAYOUT": "a_to_b"})
+    return dict(saved=saved, layout=layout, far=round(max(da, db)))
 
 
 def save_map(mid: str, changes: dict) -> dict:
@@ -330,6 +370,9 @@ def start_job(mid: str, body: dict) -> dict:
         if action in ("network", "check", "dryrun", "generate") and not has_roads(mid):
             JOBS[jid].lines.append("WARNING: this config selects no roads (ROUTE, INCLUDE, WAY_INCLUDE, LINKS and SYNTH_ROADS are "
                                    "all empty): network.py will stop. Add them in the form (INCLUDE / ROUTE).")
+        if action in ("check", "dryrun", "generate") and not configio.load(need_map(mid) / "config.py")[1].get("LAYOUTS"):
+            JOBS[jid].lines.append("WARNING: LAYOUTS is empty: the build will stop at its last step (the track would have no models.ini, "
+                                   "data/ or ui/). Define a start (LAYOUTS in the form; for a corridor map, «Create A→B layout»).")
         if action == "network" and (need_map(mid) / "network.json").exists():
             JOBS[jid].lines.append("NOTE: network.py rewrites network.json (hand edits are lost). If the roads change, widths, terrain and "
                                    "build must be redone too (rebuild.ps1 -Full); nothing else is cached by network.py.")
@@ -409,6 +452,8 @@ class Handler(BaseHTTPRequestHandler):
                 if parts[3] not in IMAGES or not (d / "out" / parts[3]).exists():
                     return self._send(404, b"no image", "text/plain")
                 return self._send(200, (d / "out" / parts[3]).read_bytes(), "image/png")
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout":
+                return self._json(make_ab_layout(parts[1]))
             if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "network":
                 return self._json(network_lines(parts[1]))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "route":
