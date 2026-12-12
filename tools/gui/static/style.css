@@ -38,3 +38,6 @@ summary { cursor: pointer; padding: 4px 8px; font-weight: 600; background: #e8ed
 .pt { background: #e80; color: #fff; border: 2px solid #fff; border-radius: 50%; text-align: center; font: bold 12px/18px sans-serif; width: 22px; height: 22px; line-height: 18px; box-shadow: 0 0 3px #000; }
 .pt.out { background: #c22; }
 .pt.sel { outline: 3px solid #27a; }
+#layoutbar { padding: 4px 0; }
+.chip { display: inline-block; background: #eef; border-radius: 3px; padding: 0 5px; margin-right: 4px; }
+.chip a { color: #c00; text-decoration: none; font-weight: bold; }

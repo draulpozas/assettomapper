@@ -71,6 +71,10 @@ map.on("mouseup", () => {
   guard(() => propose({ mode: "area", west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() }));
 });
 map.on("click", (e) => {
+  if (tool === "lystart" || tool === "lyfinish") {
+    const w = tool === "lystart" ? "start" : "finish";
+    lyPick[w] = [e.latlng.lat, e.latlng.lng]; setTool(null); drawLayouts(); refreshLayoutUI(); return;
+  }
   if (tool === "rtadd") { rtPts.push([e.latlng.lat, e.latlng.lng]); rtSel = rtPts.length - 1; rtDirty = true; drawRoute(); return; }
   if (tool !== "route") return;
   proposalPoints.push([e.latlng.lat, e.latlng.lng]);
@@ -272,7 +276,7 @@ async function loadMaps(select) {
 async function openMap(id) {
   cur = await api("/api/map/" + id);
   $("btnSave").disabled = false;
-  renderForm(); showCurrent(); renderTabs(); loadRoute(); showNetwork(true);
+  renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; loadRoute(); showNetwork(true);
   status("opened " + id);
 }
 $("btnOpen").onclick = () => guard(() => { pendingWindow = null; return openMap($("mapSel").value); });
@@ -314,7 +318,14 @@ async function poll(since) {
   if (r.running) setTimeout(() => poll(r.next), 700);
   else if (cur) {
     const p = await api("/api/map/" + cur.id); cur.images = p.images; cur.has_network = p.has_network; renderTabs(); loadMaps($("mapSel").value);
-    if (r.title.startsWith("network ") && r.code === 0) showNetwork(false);
+    if (r.title.startsWith("network ") && r.code === 0) {
+      cur.has_network = true;
+      if (cur.layouts.items.length === 0 && cur.layouts.editable && rtPts.length > 1 && !rtDirty) {   // first start: A → B of the route
+        try { const a = await api(`/api/map/${cur.id}/layout`, { auto: true }); await openMap(cur.id); status(`start "a_to_b" added automatically (first to last point of ROUTE, road ${a.layout.road})`, "ok"); return; }
+        catch (e) { status(e.message, "err"); }
+      }
+      showNetwork(false);
+    }
   }
 }
 
@@ -334,6 +345,7 @@ function loadRoute() {
   $("routebar").hidden = !(cur.corridor || rtPts.length);
   ["rtAdd", "rtDel", "rtClear"].forEach((i) => ($(i).disabled = !rt.editable));
   drawRoute(true);
+  $("layoutbar").hidden = false;
 }
 function drawRoute(fit) {
   rtLayer.forEach((l) => map.removeLayer(l)); rtLayer = [];
@@ -371,10 +383,65 @@ function drawRoute(fit) {
   $("rtInfo").textContent = msgs.join(" · "); $("rtInfo").className = out ? "warn" : "dim";
   $("rtWin").hidden = !(out || (cur.corridor && rtPts.length > 1 && rtDirty));
   $("rtSave").disabled = !(rtDirty && cur.route.editable);
-  $("rtLayout").hidden = !(cur.layouts_empty && rtPts.length > 1);
+  refreshLayoutUI(); drawLayouts();
   if (cur.layouts_empty && cur.corridor) msgs.push("LAYOUTS is empty: the build needs a start");
   $("rtInfo").textContent = msgs.join(" · ");
 }
+// ------------------------------------------------------------------------------------- LAYOUTS (starts)
+let lyPick = { start: null, finish: null }, lyLayer = [];
+function fillSel(sel, first) {
+  const keep = sel.value; sel.textContent = "";
+  first.forEach(([v, t]) => sel.append(el("option", { value: v, textContent: t })));
+  rtPts.forEach((_, i) => sel.append(el("option", { value: "p" + i, textContent: `route point ${i + 1}` })));
+  sel.append(el("option", { value: "map", textContent: lyPick[sel === $("lyStartSel") ? "start" : "finish"] ? "picked on the map" : "click on the map…" }));
+  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+}
+function refreshLayoutUI() {
+  if (!cur) return;
+  fillSel($("lyStartSel"), []);
+  fillSel($("lyFinishSel"), [["none", "none (free start)"]]);
+  const L = cur.layouts, ed = L.editable;
+  const list = $("lyList"); list.textContent = "";
+  if (!L.items.length) list.append(el("span", { className: "warn", textContent: "none — the build needs at least one " }));
+  L.items.forEach((x) => {
+    const chip = el("span", { className: "chip", textContent: `${x.default ? "★ " : ""}${x.name} (${x.road}${x.finish ? ", timed" : ""}) ` });
+    if (ed) chip.append(el("a", { textContent: "×", href: "#", title: "delete", onclick: (ev) => { ev.preventDefault(); delLayout(x.id); } }));
+    list.append(chip);
+  });
+  $("lyAdd").disabled = !ed;
+  $("lyInfo").textContent = ed ? "" : "LAYOUTS is code or has comments: edit it in config.py";
+}
+$("lyStartSel").onchange = () => { if ($("lyStartSel").value === "map") { setTool(null); setTool("lystart"); } };
+$("lyFinishSel").onchange = () => { if ($("lyFinishSel").value === "map") { setTool(null); setTool("lyfinish"); } };
+function lyPoint(w) {
+  const v = $(w === "start" ? "lyStartSel" : "lyFinishSel").value;
+  if (v === "none") return null;
+  if (v === "map") { if (!lyPick[w]) throw new Error(`click the ${w} on the map first`); return lyPick[w]; }
+  return rtPts[+v.slice(1)];
+}
+function drawLayouts() {
+  lyLayer.forEach((l) => map.removeLayer(l)); lyLayer = [];
+  if (!cur) return;
+  cur.layouts.items.forEach((x) => {
+    lyLayer.push(L.circleMarker(x.start, { radius: 7, color: "#080", fillOpacity: 0.9 }).bindTooltip(`start: ${x.name} (${x.road})`).addTo(map));
+    if (x.finish) lyLayer.push(L.circleMarker(x.finish, { radius: 7, color: "#c00", fillOpacity: 0.9 }).bindTooltip(`finish: ${x.name}`).addTo(map));
+  });
+  [["start", "#4a4"], ["finish", "#d66"]].forEach(([w, c]) => lyPick[w] && lyLayer.push(L.circleMarker(lyPick[w], { radius: 5, color: c, dashArray: "3", fillOpacity: 0.3 }).addTo(map)));
+}
+$("lyAdd").onclick = () => guard(async () => {
+  if (rtDirty) throw new Error("save the route first (Save route)");
+  const a = lyPoint("start"); if (!a) throw new Error("choose the start");
+  const r = await api(`/api/map/${cur.id}/layout`, { start: a, finish: lyPoint("finish"), name: $("lyName").value });
+  $("lyName").value = "";
+  await openMap(cur.id);
+  status(`start "${r.id}" added on ${r.layout.road}` + (r.far > 100 ? ` (${r.far} m from the road: check the point)` : ""), "ok");
+});
+const delLayout = (id) => guard(async () => {
+  if (!confirm(`Delete the start "${id}"?`)) return;
+  await api(`/api/map/${cur.id}/layout_del`, { id });
+  await openMap(cur.id);
+});
+
 $("rtAdd").onclick = () => setTool("rtadd");
 $("rtDel").onclick = () => {
   if (!rtPts.length) return;
@@ -386,12 +453,6 @@ $("rtSave").onclick = () => guard(async () => {
   setTool(null);
   await openMap(cur.id);
   status(r.saved.length ? `ROUTE saved (previous file: ${r.backup})` : "ROUTE unchanged", "ok");
-});
-$("rtLayout").onclick = () => guard(async () => {
-  if (rtDirty) throw new Error("save the route first (Save route)");
-  const r = await api(`/api/map/${cur.id}/layout`, {});
-  await openMap(cur.id);
-  status(`LAYOUTS written: a_to_b on ${r.layout.road}` + (r.far > 100 ? ` (A or B is ${r.far} m from the road: check the points)` : ""), "ok");
 });
 $("rtWin").onclick = () => guard(async () => {
   if (rtPts.length < 2) throw new Error("mark at least two points");

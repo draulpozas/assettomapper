@@ -926,11 +926,22 @@ markers joined by a dashed line.
   Save the route first. `network.py` keeps no cache: it rebuilds `network.json` and `out/network.png` from `osm.json` each
   time and overwrites hand edits of `network.json`. Steps after it (widths, terrain, build) are not redone: use
   `rebuild.ps1 -Full`. When `network.json` is older than `config.py` the status line says so.
-- **Create A→B layout** (shown when `LAYOUTS` is empty and the route has two points; run **View route** first):
-  writes `LAYOUTS = {"a_to_b": dict(name, utm=A, road, toward, finish=B)}` and `DEFAULT_LAYOUT`. `road` is the ref of the road
-  stroke in `network.json` nearest to A (`ruta` if it has none), `utm` and `finish` are the road points nearest to A and B,
-  `toward` is a point ~60 m ahead. Without a layout the build stops at its last step; the log warns before `--check`,
-  `-DryRun` and Generate when `LAYOUTS` is empty. Area maps: define their starts in the `LAYOUTS` field.
+
+## Starts (LAYOUTS)
+
+The bar «Starts (LAYOUTS)» lists the starts of the open map (★ = `DEFAULT_LAYOUT`; green dot = start, red = finish on the
+map). The build stops without at least one.
+
+- **Automatic**: in a corridor map, when `network.py` finishes from **View route** and `LAYOUTS` is empty, the GUI adds
+  `a_to_b`: a timed stretch from the first to the last point of `ROUTE`.
+- **Add start**: choose the start (a route point or «click on the map…») and the finish («none» = free start; a route
+  point or a click = timed stretch), type a name and press **Add start**. Needs `network.json` (run **View route** or
+  `network.py`): the start is moved to the nearest road point, `road` is the ref of that road (`ruta` if none),
+  `toward` is ~60 m ahead (towards the finish or the end of the route) and `finish` is the nearest road point. The first start
+  also becomes `DEFAULT_LAYOUT`. The message says if a point was more than 100 m from the road.
+- **×** deletes a start (and moves `DEFAULT_LAYOUT` to another one).
+- If `LAYOUTS` is code or has comments inside it is read-only here. The log warns before `--check`, `-DryRun` and Generate
+  when `LAYOUTS` is empty. Fine details (`desc`, `finish_toward`, `via`) are edited in the `LAYOUTS` field of the form.
 
 ## Open, edit, save
 

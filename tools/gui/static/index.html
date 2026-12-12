@@ -33,9 +33,19 @@
       <button id="rtClear">Delete all</button>
       <button id="rtSave" disabled>Save route</button>
       <button id="rtView">View route (network.py)</button>
-      <button id="rtLayout" hidden>Create A→B layout</button>
       <button id="rtWin" hidden>Recalculate window</button>
       <span id="rtInfo" class="dim"></span>
+    </div>
+    <div id="layoutbar" hidden>
+      <b>Starts (LAYOUTS):</b>
+      <span id="lyList"></span>
+      <div>
+        Add: start <select id="lyStartSel"></select>
+        finish <select id="lyFinishSel"></select>
+        name <input id="lyName" placeholder="name" size="14">
+        <button id="lyAdd">Add start</button>
+        <span id="lyInfo" class="dim"></span>
+      </div>
     </div>
     <div id="map"></div>
     <div id="newbar" hidden>

@@ -148,7 +148,7 @@ def map_payload(mid: str) -> dict:
     funcs = [k for k, v in ns.items() if callable(v) and not k.startswith("_") and k.islower()]
     imgs = [n for n in IMAGES if (d / "out" / n).exists()]
     return dict(id=mid, path=str(d), options=opts, groups=schema.GROUPS, functions=funcs, images=imgs,
-                polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"),
+                polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"), layouts=layouts_info(ns, stmts),
                 has_network=(d / "network.json").exists())
 
 
@@ -218,20 +218,30 @@ def network_lines(mid: str) -> dict:
                 stale=(d / "config.py").stat().st_mtime > f.stat().st_mtime)
 
 
-def make_ab_layout(mid: str) -> dict:
-    """LAYOUTS with one timed A→B start from the ROUTE points and the roads of network.json (the build stops without a layout)."""
+def layouts_info(ns: dict, stmts: dict) -> dict:
+    """Starts of LAYOUTS as lat/lon for the map; editable here when LAYOUTS is a plain literal."""
+    from pyproj import Transformer
+    lay = ns.get("LAYOUTS") or {}
+    ok = isinstance(lay, dict) and not ("LAYOUTS" in ns and ("LAYOUTS" not in stmts or not stmts["LAYOUTS"].plain))
+    out = []
+    try:
+        tr = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+        ll = lambda q: list(reversed(tr.transform(q[0], q[1])))      # noqa: E731
+        for k, v in lay.items():
+            if isinstance(v, dict) and v.get("utm"):
+                out.append(dict(id=k, name=v.get("name", k), road=v.get("road", ""), start=ll(v["utm"]),
+                                finish=ll(v["finish"]) if v.get("finish") else None, default=k == ns.get("DEFAULT_LAYOUT")))
+    except Exception:           # noqa: BLE001
+        pass
+    return dict(editable=ok, items=out)
+
+
+def _snap_layout(d: Path, ns: dict, A, B, name: str, desc: str) -> tuple[dict, int]:
+    """Layout dict whose start (and finish) sit on the roads of network.json; returns it and the worst snap distance (m)."""
     import numpy as np
-    d = need_map(mid)
-    cfg = d / "config.py"
-    src, ns = configio.load(cfg)
-    if ns.get("LAYOUTS"):
-        raise ConfigError("LAYOUTS already has entries: edit them in the form")
-    pts = (ns.get("ROUTE") or {}).get("points") or []
-    if len(pts) < 2:
-        raise ConfigError("ROUTE needs at least two points (A and B)")
     f = d / "network.json"
     if not f.exists():
-        raise ConfigError("run network.py first: the layout takes the road name and the position on the road from network.json")
+        raise ConfigError("run network.py first (View route): a start takes the road name and its position from network.json")
     data = json.loads(f.read_text(encoding="utf-8"))
     ox, oy = data["window"]["x0"], data["window"]["y0"]
     strokes = [np.asarray(st["pts"]) + [ox, oy] for st in data["strokes"]]
@@ -239,23 +249,84 @@ def make_ab_layout(mid: str) -> dict:
     def nearest(q):                 # (distance, stroke, vertex) of the road point closest to q
         return min(((float(np.hypot(*(p[i] - q))), k, i) for k, p in enumerate(strokes)
                     for i in [int(np.argmin(np.hypot(p[:, 0] - q[0], p[:, 1] - q[1])))]), key=lambda t: t[0])
-    (da, ka, ia), (db, kb, ib) = nearest(pts[0]), nearest(pts[-1])
-    pa, B = strokes[ka], strokes[kb][ib]
-    # face the way of the route: walk ~60 m along the stroke of A to the side that gets closer to B
-    def walk(step):
+    da, ka, ia = nearest(A)
+    pa = strokes[ka]
+    db, goal = 0.0, None
+    if B is not None:
+        db, kb, ib = nearest(B)
+        goal = strokes[kb][ib]
+    else:
+        pts = (ns.get("ROUTE") or {}).get("points") or []
+        goal = np.asarray(pts[-1], float) if pts else None     # face towards the end of the route
+
+    def walk(step):                 # ~60 m along the stroke of A
         j, run = ia, 0.0
         while 0 <= j + step < len(pa) and run < 60:
             run += float(np.hypot(*(pa[j + step] - pa[j]))); j += step
-        return pa[j]
-    fwd, back = walk(1), walk(-1)
-    toward = fwd if np.hypot(*(fwd - B)) <= np.hypot(*(back - B)) else back
-    ref = data["strokes"][ka]["ref"] or "ruta"
-    A = pa[ia]
-    layout = dict(name="A to B", utm=(round(float(A[0])), round(float(A[1]))), road=ref,
-                  toward=(round(float(toward[0])), round(float(toward[1]))),
-                  finish=(round(float(B[0])), round(float(B[1]))), desc="Timed stretch from A to B.")
-    saved = configio.save(cfg, {"LAYOUTS": {"a_to_b": layout}, "DEFAULT_LAYOUT": "a_to_b"})
-    return dict(saved=saved, layout=layout, far=round(max(da, db)))
+        return pa[j], run
+    (fwd, rf), (back, rb) = walk(1), walk(-1)
+    if B is None and min(rf, rb) < 30 <= max(rf, rb):      # free start at a road end: face the way with road ahead
+        toward = fwd if rf > rb else back
+    else:
+        toward = fwd if goal is None or np.hypot(*(fwd - goal)) <= np.hypot(*(back - goal)) else back
+    rd = lambda q: (round(float(q[0])), round(float(q[1])))      # noqa: E731
+    lay = dict(name=name, utm=rd(pa[ia]), road=data["strokes"][ka]["ref"] or "ruta", toward=rd(toward))
+    if B is not None:
+        lay["finish"] = rd(goal)
+    lay["desc"] = desc
+    return lay, round(max(da, db))
+
+
+def add_layout(mid: str, body: dict) -> dict:
+    """Add one start to LAYOUTS: from the first and last ROUTE points ('auto') or from points clicked on the map."""
+    from pyproj import Transformer
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    st = configio.scan(src)
+    info = layouts_info(ns, st)
+    if not info["editable"]:
+        raise ConfigError("LAYOUTS is code or has comments inside: edit it in config.py")
+    old = dict(ns.get("LAYOUTS") or {})
+    if body.get("auto"):
+        if old:
+            raise ConfigError("LAYOUTS already has entries")
+        pts = (ns.get("ROUTE") or {}).get("points") or []
+        if len(pts) < 2:
+            raise ConfigError("ROUTE needs at least two points (A and B)")
+        A, B, name, desc, lid = pts[0], pts[-1], "A to B", "Timed stretch from A to B.", "a_to_b"
+    else:
+        tr = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
+        A = tr.transform(float(body["start"][1]), float(body["start"][0]))
+        B = tr.transform(float(body["finish"][1]), float(body["finish"][0])) if body.get("finish") else None
+        name = (body.get("name") or "").strip() or ("Start" if B is None else "Timed stretch")
+        desc = (body.get("desc") or "").strip() or (f"Start: {name}." if B is None else f"Timed stretch: {name}.")
+        lid = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "start"
+    base, n = lid, 2
+    while lid in old:
+        lid, n = f"{base}_{n}", n + 1
+    lay, far = _snap_layout(d, ns, A, B, name, desc)
+    changes = {"LAYOUTS": dict(old, **{lid: lay})}
+    if not ns.get("DEFAULT_LAYOUT") or ns.get("DEFAULT_LAYOUT") not in old:
+        changes["DEFAULT_LAYOUT"] = lid
+    saved = configio.save(cfg, changes)
+    return dict(saved=saved, id=lid, layout=lay, far=far)
+
+
+def delete_layout(mid: str, lid: str) -> dict:
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    if not layouts_info(ns, configio.scan(src))["editable"]:
+        raise ConfigError("LAYOUTS is code or has comments inside: edit it in config.py")
+    old = dict(ns.get("LAYOUTS") or {})
+    if lid not in old:
+        raise ConfigError("no such layout")
+    del old[lid]
+    changes = {"LAYOUTS": old}
+    if ns.get("DEFAULT_LAYOUT") == lid:
+        changes["DEFAULT_LAYOUT"] = next(iter(old), "")
+    return dict(saved=configio.save(cfg, changes))
 
 
 def save_map(mid: str, changes: dict) -> dict:
@@ -453,7 +524,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(404, b"no image", "text/plain")
                 return self._send(200, (d / "out" / parts[3]).read_bytes(), "image/png")
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout":
-                return self._json(make_ab_layout(parts[1]))
+                return self._json(add_layout(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout_del":
+                return self._json(delete_layout(parts[1], body["id"]))
             if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "network":
                 return self._json(network_lines(parts[1]))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "route":
