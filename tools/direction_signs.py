@@ -1,28 +1,37 @@
 """Direction signs: advance sign before a junction (diagram with the destinations of each branch) and arrows at the junction.
 
-Only at the junctions that are of some use in the map: nodes of the rendered network (network.json) where at least three
-branches lead to some town; roads that are not rendered do not count, and a branch that leads to no town (a
-stub, an edge of the map without towns) gets no sign. A roundabout is a single node.
+Only at the junctions that are of some use in the map: nodes of the rendered network (network.json) with three or more
+distinct arms of which at least two lead to some town. Two arms to the same node side by side (a road that overlaps
+itself, or the two carriageways of a split road) count once. A branch that leads to no town gets no arrow and no
+advance sign. A roundabout is a single node.
 
 Destinations of each branch: the nearest town by road (place town / village / city; a hamlet only if no town can be
 reached along that branch) among those reached sooner along that branch than along any other, plus the map's important
 places (DIRECTION_TOWNS = ["Ciudad del Valle", ...] in the config; empty by default) for which that branch is the
 shortest way. Distances in km along the network, to the point of the through-town stretch nearest to the OSM place
 node; a town (not a hamlet) without a through-town stretch (place node without a residential polygon) within
-NEAR_ANCHOR m of a road, at the nearest point of the road; an important place without a through-town stretch in the
-network is anchored at the network point nearest to its place node (up to FAR_ANCHOR m) and adds the rest in a straight
-line times FAR_FACTOR. The towns are the through-town stretches of signs._town_rows (named residential polygons).
+NEAR_ANCHOR m of a road, at the nearest point of the road.
+
+Towns outside the network: where a road of the network ends and the real road goes on (the edge of the map, or a road
+that is not rendered), it is followed over the roads of osm.json (the window + 3 km; no other download), and the towns
+reached that way count for the branches that lead to that end, adding the distance beyond it. A town with a much
+shorter way to some other point of the same connected network (a side road; EXIT_DETOUR, EXIT_SLACK) is not reached
+through an end. An important place with neither goes to the network point nearest to its place node (up to
+FAR_ANCHOR m) and adds the rest in a straight line times FAR_FACTOR. The towns are the through-town stretches of
+signs._town_rows (named residential polygons).
 """
 from __future__ import annotations
 
 import heapq
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 import mapcfg as _M
 import roundabouts
 
 JOIN = 15.0          # m: ends and connections closer than this are the same node
+SAME_GAP = 20.0      # m: two arms to the same node closer than this along the way are the same road
 
 
 # ------------------------------------------------------------------------------ network graph
@@ -101,6 +110,43 @@ class Graph:
                     heapq.heappush(h, (d + L, w, bb))
         return D, B
 
+    def point(self, arm, t):
+        """Point t m along an arm (an entry of adj) from its node."""
+        _, _, k, i, dr = arm
+        st = self.strokes[k]
+        s = st.s[i] + dr * t
+        return np.array([np.interp(s, st.s, st.xy[:, 0]), np.interp(s, st.s, st.xy[:, 1])])
+
+    def distinct(self, v):
+        """For each arm of node v, the index of the first arm that is the same road (itself if none): two arms to the
+        same node, of about the same length and side by side (a road that runs over itself, or the two carriageways of
+        a split road)."""
+        rep = []
+        for e, a in enumerate(self.adj[v]):
+            for f in range(e):
+                b = self.adj[v][f]
+                if (rep[f] == f and a[0] == b[0] and abs(a[1] - b[1]) <= 0.15 * max(a[1], b[1])
+                        and all(np.hypot(*(self.point(a, q * a[1]) - self.point(b, q * b[1]))) < SAME_GAP
+                                for q in (0.25, 0.5, 0.75))):
+                    rep.append(f)
+                    break
+            else:
+                rep.append(e)
+        return rep
+
+    def components(self):
+        """Component of the network of each node."""
+        comp = np.full(self.nv, -1)
+        for v in range(self.nv):
+            if comp[v] >= 0:
+                continue
+            stack = [v]; comp[v] = v
+            while stack:
+                for w, *_ in self.adj[stack.pop()]:
+                    if comp[w] < 0:
+                        comp[w] = v; stack.append(w)
+        return comp
+
     def reach(self, src, k, i, D, B):
         """(distance, branch) from src to sample i of stroke k (through the node on each side of the stretch)."""
         seq = self.marks[k]
@@ -143,6 +189,125 @@ def _anchors(strokes, town_of, places):
     return out
 
 
+# ------------------------------------------------------------------------------ beyond the ends of the network
+EXIT_CLASSES = {c + s for c in ("motorway", "trunk", "primary", "secondary", "tertiary") for s in ("", "_link")} | {
+    "unclassified", "residential", "living_street"}
+ON_NET = 12.0        # m: an OSM point this close to a road of the network is part of the network
+NEAR_END = 30.0      # m around an end of the network where that does not stop the way out
+EXIT_SNAP = 20.0     # m: from the end of the network to the OSM road it goes on along
+EXIT_MIN = 100.0     # m: the real road goes on if it gets at least this far from the end
+PLACE_REACH = 500.0  # m: from the place node to the road that reaches the town
+EXIT_DETOUR = 1.5    # a town is not reached through an end if the way is longer than this times its shortest way
+EXIT_SLACK = 1000.0  # to the network (by any side road) plus this many m
+
+
+def _osm_roads():
+    """(points, adjacency [(neighbour, length)]) of the OSM roads in local coordinates. Ways share a node where they
+    have a point with the same coordinates."""
+    import json
+    T = _M.to_utm()
+    ids, pts, adj = {}, [], []
+    for e in json.loads(_M.OSM.read_text(encoding="utf-8"))["elements"]:
+        if e["type"] != "way" or e.get("tags", {}).get("highway") not in EXIT_CLASSES or "geometry" not in e:
+            continue
+        x, y = T.transform([g["lon"] for g in e["geometry"]], [g["lat"] for g in e["geometry"]])
+        prev = None
+        for p in zip(np.asarray(x) - _M.WIN["x0"], np.asarray(y) - _M.WIN["y0"]):
+            key = (round(float(p[0]), 1), round(float(p[1]), 1))
+            n = ids.get(key)
+            if n is None:
+                n = ids[key] = len(pts)
+                pts.append(key); adj.append([])
+            if prev is not None and prev != n:
+                L = float(np.hypot(*np.subtract(pts[n], pts[prev])))
+                adj[n].append((prev, L)); adj[prev].append((n, L))
+            prev = n
+    return np.array(pts, float).reshape(-1, 2), adj
+
+
+def _walk(adj, sources, blocked=None):
+    """Dijkstra over the OSM roads from [(distance, node)], not entering blocked nodes: {node: distance}."""
+    D = {}
+    h = list(sources)
+    heapq.heapify(h)
+    while h:
+        d, v = heapq.heappop(h)
+        if v in D:
+            continue
+        D[v] = d
+        for w, L in adj[v]:
+            if w not in D and (blocked is None or not blocked(w)):
+                heapq.heappush(h, (d + L, w))
+    return D
+
+
+def _project(p, a, b):
+    ab = b - a
+    return a + ab * np.clip(np.dot(p - a, ab) / (np.dot(ab, ab) + 1e-9), 0.0, 1.0)
+
+
+def _exit_anchors(G, wanted, anchors, log):
+    """{town: [(stroke, sample, m beyond it)]} for the towns of wanted ({name: (x, y)}) reached by going on, over the
+    OSM roads, from an end of the network. An end of a part of the network where the town is already anchored
+    (anchors: {name: [(stroke, sample, m)]}) does not count for it."""
+    P, adj = _osm_roads()
+    if not len(P) or not wanted:
+        return {}
+    comp = G.components()
+    scomp = np.concatenate([np.full(len(st.xy), comp[G.marks[k][0][1]]) for k, st in enumerate(G.strokes)])
+    dist, j = cKDTree(np.vstack([st.xy for st in G.strokes])).query(P)
+    on_net = dist < ON_NET
+    net_of = scomp[j]                               # component of the nearest road of the network
+    ptree = cKDTree(P)
+    segs = np.array([(a, b) for a in range(len(P)) for b, _ in adj[a] if a < b])
+    mids = cKDTree((P[segs[:, 0]] + P[segs[:, 1]]) / 2)
+    half = float(np.hypot(*(P[segs[:, 0]] - P[segs[:, 1]]).T).max()) / 2
+    inside = {n: {comp[G.marks[k][0][1]] for k, _, _ in lst} for n, lst in anchors.items()}
+    near = {}                                       # town -> [(node, m from the place node)]
+    contact = {}                                    # (town, component) -> m of its shortest way to it
+    for n, c in wanted.items():
+        near[n] = [(j, float(np.hypot(*(P[j] - c)))) for j in ptree.query_ball_point(c, PLACE_REACH)]
+        for w, d in _walk(adj, [(d, j) for j, d in near[n]]).items():
+            if on_net[w]:
+                key = (n, net_of[w])
+                contact[key] = min(d, contact.get(key, np.inf))
+    out = {}
+    for v in range(G.nv):
+        if len(G.adj[v]) != 1:
+            continue
+        _, _, k, i, _ = G.adj[v][0]
+        c = comp[v]
+        end = G.strokes[k].xy[i]
+        best = (EXIT_SNAP, None, None)              # the OSM segment the end lies on
+        for s in mids.query_ball_point(end, half + EXIT_SNAP):
+            a, b = segs[s]
+            q = _project(end, P[a], P[b])
+            d = float(np.hypot(*(q - end)))
+            if d < best[0]:
+                best = (d, segs[s], q)
+        if best[1] is None:
+            continue
+
+        def blocked(w, end=end):
+            return on_net[w] and np.hypot(*(P[w] - end)) > NEAR_END
+
+        D = _walk(adj, [(float(np.hypot(*(P[w] - best[2]))), int(w)) for w in best[1] if not blocked(w)], blocked)
+        if not D or max(np.hypot(*(P[list(D)] - end).T)) < EXIT_MIN:
+            continue                                # dead end: the real road ends here too
+        found = []
+        for n, lst in near.items():
+            if c in inside.get(n, ()):
+                continue
+            d = min((D[j] + off for j, off in lst if j in D), default=np.inf)
+            if np.isfinite(d) and d <= EXIT_DETOUR * contact.get((n, c), np.inf) + EXIT_SLACK:
+                out.setdefault(n, []).append((k, i, d))
+                found.append((d, n))
+        x, y = end + (_M.WIN["x0"], _M.WIN["y0"])
+        what = ", ".join(f"{n} {d / 1000:.1f} km" for d, n in sorted(found)) or "no town off the network in the OSM data"
+        log(f"direction signs: {G.strokes[k].ref} goes on at UTM ({x:.0f}, {y:.0f}): {what}")
+    return out
+
+
 def _place_kinds():
     """{name: (place type, (x, y) local)} of the OSM place nodes."""
     import json
@@ -162,9 +327,10 @@ FAR_FACTOR = 1.3     # and the rest in a straight line times this factor (the ro
 MAX_DESTS = 3        # destinations per branch at most: the next one and the nearest important ones
 
 
-def junctions(strokes, town_of, places, log=print):
-    """Junctions with signs: [dict(v, pos, ring, branches=[dict(k, i, dr, ref, cls, dests=[(name, km)])])]. k, i, dr:
-    stroke, sample at the junction and direction in which the branch leaves it."""
+def junctions(strokes, town_of, places, log=print, beyond=None):
+    """Junctions with signs: [dict(v, pos, ring, branches=[dict(k, i, dr, ref, cls, dests=[(name, km)])], arms)]. k, i,
+    dr: stroke, sample at the junction and direction in which the branch leaves it; arms: (k, i, dr) of every distinct
+    arm, with or without destinations. beyond (a set) receives the towns reached past an end of the network."""
     G = Graph(strokes)
     anchors = {n: [(k, i, 0.0) for k, i in lst] for n, lst in _anchors(strokes, town_of, places).items()}
     important = list(getattr(_M.C, "DIRECTION_TOWNS", None) or [])
@@ -176,21 +342,34 @@ def junctions(strokes, town_of, places, log=print):
                       for j in [int(st.tree.query(c)[1])])
         if d <= NEAR_ANCHOR:
             anchors[n] = [(k, i, d)]
+    wanted = {n: c for n, (kind, c) in kinds.items() if kind != "hamlet" or n in important}
+    on_network = set(anchors)
+    exits = _exit_anchors(G, wanted, anchors, log)  # towns past the ends of the network
+    for n, lst in exits.items():
+        anchors[n] = anchors.get(n, []) + lst
+    if beyond is not None:
+        beyond.update(exits)
+    comp = G.components()
     for n in important:                             # important one without a through-town stretch in the network: towards where it lies
-        if n in anchors or n not in kinds:
+        if n in on_network or n not in kinds:
             if n not in kinds:
                 log(f"direction signs: {n} (DIRECTION_TOWNS) is not among the OSM places")
             continue
         c = kinds[n][1]
         d, k, i = min((float(np.hypot(*(st.xy[j] - c))), k, j) for k, st in enumerate(strokes)
                       for j in [int(st.tree.query(c)[1])])
+        if any(comp[G.marks[j][0][1]] == comp[G.marks[k][0][1]] for j, _, _ in exits.get(n, ())):
+            continue                                # reached by road past an end of that part of the network
         if d <= FAR_ANCHOR:
-            anchors[n] = [(k, i, d * FAR_FACTOR)]
-        else:
+            anchors[n] = anchors.get(n, []) + [(k, i, d * FAR_FACTOR)]
+        elif n not in exits:
             log(f"direction signs: {n} (DIRECTION_TOWNS) {d:.0f} m from the network: no sign")
     out = []
     for v in range(G.nv):
         if len(G.adj[v]) < 3:
+            continue
+        rep = G.distinct(v)
+        if len(set(rep)) < 3:
             continue
         D, B = G.dijkstra(v)
         best = {}                                   # town -> (distance, branch)
@@ -198,7 +377,7 @@ def junctions(strokes, town_of, places, log=print):
             r = min(((lambda t, x: (t[0] + x, t[1]))(G.reach(v, k, i, D, B), extra) for k, i, extra in lst),
                     key=lambda t: t[0])
             if np.isfinite(r[0]) and r[1] >= 0 and r[0] > 60:
-                best[name] = r
+                best[name] = (r[0], rep[r[1]])
         branches = []
         for e, (w, L, k, i, dr) in enumerate(G.adj[v]):
             mine = sorted((d, n) for n, (d, b) in best.items() if b == e)
@@ -211,9 +390,9 @@ def junctions(strokes, town_of, places, log=print):
             st = strokes[k]
             branches.append(dict(k=k, i=i, dr=dr, L=L, ref=st.ref, cls=st.cls,
                                  dests=[(n, max(1, int(round(d / 1000.0)))) for n, d in dests]))
-        if len(branches) >= 3:
+        if len(branches) >= 2:
             out.append(dict(v=v, pos=G.pos[v], ring=G.ring_of.get(v), branches=branches,
-                            arms=[(k, i, dr) for (w, L, k, i, dr) in G.adj[v]]))
+                            arms=[(k, i, dr) for e, (w, L, k, i, dr) in enumerate(G.adj[v]) if rep[e] == e]))
     return out
 
 
@@ -250,8 +429,13 @@ def place(strokes, town_of, clear=None, log=print):
             h_in = -_out_dir(sa, a["i"], a["dr"])                    # direction of arrival at the junction
             u = (ring["c"] - sa.xy[a["i"]]) if ring else h_in
             u = u / (np.linalg.norm(u) + 1e-9)
+            shown = list(jn["branches"])
+            if len(shown) == 2:                 # draw the other arms too: with one branch it would not look like a junction
+                used = {(b["k"], b["i"], b["dr"]) for b in shown}
+                shown += [dict(k=k, i=i, dr=dr, ref=strokes[k].ref, cls=strokes[k].cls, dests=[])
+                          for k, i, dr in jn["arms"] if (k, i, dr) not in used]
             others = []
-            for b in jn["branches"]:
+            for b in shown:
                 if b is a:
                     continue
                 sb = strokes[b["k"]]
@@ -471,7 +655,8 @@ if __name__ == "__main__":     # lists the junctions with signs over network.jso
         on_net = set(_anchors(sts, town_of, places))
         _M.C.DIRECTION_TOWNS = list(pop)
         MAX_DESTS = 99
-        js = junctions(sts, town_of, places, log=lambda *a: None)
+        beyond = set()
+        js = junctions(sts, town_of, places, log=lambda *a: None, beyond=beyond)
         n_br = {n: 0 for n in pop}
         for j in js:
             for b in j["branches"]:
@@ -481,7 +666,8 @@ if __name__ == "__main__":     # lists the junctions with signs over network.jso
         for n in sorted(pop, key=lambda n: -pop[n]):
             c = kinds[n][1]
             d = min(float(np.hypot(*(st.xy[int(st.tree.query(c)[1])] - c))) for st in sts)
-            where = "on the network" if n in on_net else f"{d:.0f} m from the network" + ("" if d <= FAR_ANCHOR else " (no sign)")
+            where = "on the network" if n in on_net else f"{d:.0f} m from the network" + (
+                " (past a road end)" if n in beyond else "" if d <= FAR_ANCHOR else " (no sign)")
             print(f"  {kinds[n][0]:8} {n:28} {pop[n]:>7}  {where:28} branches {n_br.get(n, 0)}")
         sys.exit()
     for j in junctions(sts, town_of, places):

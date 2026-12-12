@@ -7,6 +7,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Changed
+- Direction signs: a road of the network that goes on in reality (past the edge of the map or a road left out) is a
+  branch towards the towns it leads to, even outside the network. They are found in `osm.json` (window + 3 km; no new
+  download). The log lists what each end leads to.
+- Direction signs: a junction of three or more roads gets signs when two of its branches have a destination (it needed
+  three). Its advance signs draw the other roads too, without names. Two arms to the same junction side by side (a road
+  that overlaps itself, or a split carriageway) count once.
+
 ### Added
 - Local web GUI (`tools\gui.ps1`, code in `tools/gui/`): draw the window as a rectangle in whole km (or an A→B stretch for
   a corridor map), create a map, edit the options of its `config.py` in a form and save them (only the changed plain

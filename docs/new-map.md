@@ -211,8 +211,9 @@ important towns for the direction signs, if any:
 
 This lists the towns with their population and on how many junction branches each would appear. Put 0–3 of them in
 `DIRECTION_TOWNS`, for example the capital, a port or the town at the far end of the map. Leave the list empty if
-all the towns are alike. This step is optional. Direction signs only go at junctions with three or more branches
-leading to towns, so a network without such junctions prints `0 junctions with signs` and an empty list.
+all the towns are alike. This step is optional. Direction signs only go at junctions of three or more roads where at
+least two branches lead to a town (also one outside the network, down the road it goes on along), so a network without
+such junctions prints `0 junctions with signs` and an empty list.
 
 ## 4. Orthophoto and road widths
 
