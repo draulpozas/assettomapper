@@ -18,6 +18,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
 import mapcfg as M
+import netinputs
 
 OSM = M.OSM
 OUT_JSON = M.NETWORK
@@ -42,7 +43,8 @@ SEGMENT = getattr(M.C, "SEGMENT", {})
 SEG_ENDS = []              # SEGMENT cut points (local): they are not stubs and do not join other roads
 # route through waypoints (linear maps): dict(points=[(x, y) UTM, ...], prefer=[refs]). network.py searches OSM for the
 # shortest path through the points in order, respecting one-way streets (roundabouts and motorway carriageways in
-# their direction), preferring the roads in 'prefer' and the town streets over other roads. Each piece takes the
+# their direction), preferring the roads in 'prefer' and the town streets over other roads (main_roads=True: main roads
+# are not penalised, so the path does not leave them for a parallel street). Each piece takes the
 # name of its ref (or that of the previous road if it has none: through-town streets, links). Added to INCLUDE / WAY_INCLUDE.
 ROUTE = getattr(M.C, "ROUTE", None)
 SPLIT_REFS = bool((ROUTE or {}).get("split_refs", False))
@@ -124,7 +126,8 @@ DRIVABLE = {"motorway": 1, "trunk": 1, "primary": 1, "secondary": 1, "tertiary":
 def route_ways(d, T):
     """Way pieces of the ROUTE (shortest path through the waypoints, with one-way streets)."""
     # pad_end=False: the end is not a pad but a junction with the route itself (a route that closes a loop)
-    out = path_ways(d, T, ROUTE["points"], prefer=set(ROUTE.get("prefer", ())), pad=ROUTE.get("pad_end", True))
+    out = path_ways(d, T, ROUTE["points"], prefer=set(ROUTE.get("prefer", ())), pad=ROUTE.get("pad_end", True),
+                    main_roads=ROUTE.get("main_roads", False))
     # the start is also an end (pad) with ROUTE['pad_start']. Without it, it may join the road it leaves from
     if ROUTE.get("pad_start"):
         SEG_ENDS.append(np.array(out[0]["pts"][0]))
@@ -134,11 +137,12 @@ def route_ways(d, T):
 _LINK_USED = set()          # (way id, segment index) already used by a LINKS link
 
 
-def path_ways(d, T, points, prefer=(), name=None, pad=False):
+def path_ways(d, T, points, prefer=(), name=None, pad=False, main_roads=False):
     """Shortest path in OSM through the waypoints (UTM), with one-way streets -> way pieces.
     name=None (ROUTE): each piece takes its ref if it is in prefer, or the name of the previous one; the roads in
     'prefer' and the through-town streets are preferred. name (LINKS): roads are preferred to streets; the pieces of
-    INCLUDE roads are discarded (they are already there) and the rest are called name. pad: the last point is an end with a pad."""
+    INCLUDE roads are discarded (they are already there) and the rest are called name. pad: the last point is an end with a pad.
+    main_roads (ROUTE): a metre of main road costs its class in DRIVABLE, without the factor that favours streets."""
     import heapq
     prefer = set(prefer)
     geo, adj = {}, defaultdict(list)
@@ -156,7 +160,7 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False):
             fwd_only = rev_only = False                 # links: in the game the road is two-way
         if name is None:
             f = 0.8 if t.get("ref") in prefer else DRIVABLE[t["highway"]] * (1.0 if t["highway"] in (
-                "residential", "living_street", "unclassified", "service") or "_link" in t["highway"] else 3.0)
+                "residential", "living_street", "unclassified", "service") or "_link" in t["highway"] or main_roads else 3.0)
         else:
             f = DRIVABLE[t["highway"]] * (3.0 if t.get("surface") in ("unpaved", "dirt", "gravel", "ground", "compacted")
                                           or t.get("access") in ("private", "no") else 1.0)
@@ -168,6 +172,8 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False):
             if not fwd_only:
                 adj[ks[i + 1]].append((ks[i], w, e["id"], i + 1, i))
     keys = list(adj); P = np.array(keys)
+    if not keys:
+        raise SystemExit(f"{name or 'ROUTE'}: no drivable roads in {OSM.name}: run fetch_osm.py first, or the window has none")
     pref_keys = np.array([k for k in keys if any(geo[wid][1].get("ref") in prefer for _, _, wid, _, _ in adj[k])])
 
     def snap(u):
@@ -574,6 +580,8 @@ def cluster_nodes(edges):
         for side in (0, 1):
             if e["ends"][side] != "mapend":
                 ends.append((ei, side, e["pts"][0 if side == 0 else -1]))
+    if not ends:                                   # every road crosses the window from edge to edge
+        return [], edges
     pts = np.array([p for *_, p in ends])
     label = -np.ones(len(ends), int)
     nid = 0
@@ -1056,6 +1064,13 @@ def main():
     edges = clip_edges(build_graph(ways))
     if SEGMENT:
         edges = apply_segments(edges)
+    if not edges:
+        raise SystemExit("no roads left in the window: " + (
+            "none are selected. Set ROUTE, INCLUDE, WAY_INCLUDE, LINKS or SYNTH_ROADS in config.py "
+            "(choose them with candidates_map.py; the GUI's road selection comes later)"
+            if not (ROUTE or INCLUDE or WAY_INCLUDE or LINKS) else
+            "the selected roads are not in osm.json, or are outside the window or were cut away "
+            "(check the refs of INCLUDE, SEGMENT, CUT, X_CUT; run fetch_osm.py if osm.json is missing roads)"))
     nodes, edges = cluster_nodes(edges)
     edges = prune_stubs(edges)
     edges = transitions(nodes, edges)
@@ -1095,6 +1110,7 @@ def main():
     data = dict(
         _doc="Road network. Local coordinates in m from the SW corner of the window "
              "(map CRS, see 'window'). 'ends': junction id, 'mapend' (edge) or null (real end of the road).",
+        inputs=netinputs.fingerprint(M.C),     # options of config.py this network was made from
         window=dict(x0=WIN_X0, y0=WIN_Y0, w=WIN_W, h=WIN_H),
         sections=SECTIONS,
         nodes=[dict(id=i, x=round(float(p[0]), 2), y=round(float(p[1]), 2)) for i, p in enumerate(nodes)],

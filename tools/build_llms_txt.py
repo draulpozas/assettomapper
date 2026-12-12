@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "llms-full.txt"
 # order of the documents in llms-full.txt (paths from the root; missing optional ones are skipped)
-DOCS = ["README.md", "AGENTS.md", "docs/install.md", "docs/quickstart.md", "docs/new-map.md",
+DOCS = ["README.md", "AGENTS.md", "docs/install.md", "docs/quickstart.md", "docs/new-map.md", "docs/gui.md",
         "docs/config-reference.md", "docs/pipeline.md", "docs/troubleshooting.md", "docs/data-sources.md",
         "docs/regions-and-signs.md", "docs/ac-csp-notes.md", "docs/licensing.md", "signs/regions/README.md"]
 OPTIONAL = {"AGENTS.md"}

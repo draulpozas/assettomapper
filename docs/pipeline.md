@@ -29,7 +29,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
 | 6 | `terrain_tex.py` | `build/tex/blk_*_{d,m}.dds` and detail textures | ~10 min | network or window |
 | 7 | `trees.py` | `build/trees/instances.npz`, `atlas.dds`, `out/trees_map.png` | ~5 min | network, window, species |
-| 8 | `vineyards.py` *(only with `VINEYARDS`)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
+| 8 | `vineyards.py` *(only with `VINEYARDS`; `"auto"` skips itself without OSM vineyard plots near the roads)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
 | 9 | `build_track.py [--install]` | `build/track/<TRACK_ID>/` (KN5 files per sector, layouts, ui, ai, extension), `build/profiles.npz` | 10–30 min | anything geometric |
 | 9b | `relayout.py [--install]` | layouts only: spawns, AI line, traffic, maps, ui, `ext_config.ini` | ~2 min | start points, AI loop, traffic, lights |
 | 10 | `reference_map.py` | `out/reference_map.png` (needs `build/profiles.npz`) | 1 min | after every build that changes the network |
@@ -72,6 +72,10 @@ starts at `terrain` if the config has `TREE_SHADOW`.
 - `-Force`: go on even if another git branch has changes to this map that this copy does not have. Without it, the
   script warns and stops.
 
+`road_widths.py` rewrites `widths.json` and keeps the previous one as `widths.json.bak`; fixed widths belong in
+`WIDTH_OVERRIDES`. `network.py` stores in `network.json` a fingerprint (`inputs`) of the road options it was made from,
+which the GUI uses to say when it is out of date.
+
 It runs at BelowNormal priority, so the PC stays usable, and stops at the first failure. It writes
 `maps/<id>/rebuild_<date>.log` and records the build in `BUILDS.txt` (`-Registry` only refreshes that file). With
 the maps in another folder (`workspace`, see [install.md](install.md#optional-maps-in-another-folder)), the log and
@@ -88,6 +92,8 @@ disk.
 - `build_track.py --check`: vertical profiles and the junction report only, in seconds to minutes.
 - `rebuild.ps1 <id> -DryRun`.
 - `direction_signs.py`, `region_signs.py`, `pass_signs.py`: list the signs over `network.json`.
+  `direction_signs.py --json` prints the junctions, destinations and candidate towns as JSON; `--towns '["A","B"]'` tries
+  a `DIRECTION_TOWNS` list without saving it.
 
 ## What `build_track.py` does, in order
 
@@ -123,6 +129,7 @@ disk.
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
+| `direction signs: … goes on at UTM …` | the towns reached past each end of the network; `no town off the network in the OSM data`: none within the window + 3 km, or only ones already on the network |
 
 ## After `--install`: check the installed folder
 
@@ -156,5 +163,5 @@ For a map of 27 × 13 km with 172 km of road:
 - about 440 000 trees;
 - vineyards of about 11 million vertices.
 
-Windows larger than about 500 km² need more than 16 GB of RAM for `vineyards.py` and the building mask. Use
-`VINEYARDS = None` when there are no vines on the route, or use corridor mode.
+Windows larger than about 500 km² need more than 16 GB of RAM for the building mask. `vineyards.py` only works on the
+strip next to the roads and no longer depends on the window size. Use corridor mode for very large windows.

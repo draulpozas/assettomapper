@@ -1,9 +1,14 @@
 """Trees: sprite atlas (Blender renders) + placement from the orthophoto and the relief.
 
-Usage:  .venv\\Scripts\\python.exe tools\\trees.py
+Usage:  .venv\\Scripts\\python.exe tools\\trees.py [--preview]
 Output: maps/<id>/build/trees/atlas.dds, build/trees/instances.npz (x, y, z, height, yaw, cell, shadow, band)
         maps/<id>/out/trees_map.png (density map)
 Used by tools/build_track.py to create the meshes.
+Crops (CROPS, CROP_ZONES; tools/crops.py): in the orchards, one tree of the crop on each crown of the photo instead of
+the trees scattered over the canopy.
+--preview: only placement and species (no atlas, no shadows, nothing written in build/) -> out/trees_preview.png.
+Species and weights: tree_weights() of the config if it has one; otherwise the biome TREE_BIOME and the zones
+TREE_ZONES (tools/biomes.py).
 """
 from __future__ import annotations
 
@@ -17,6 +22,8 @@ from PIL import Image
 from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.spatial import cKDTree
 
+import biomes
+import crops
 import dds
 import widthmap
 
@@ -38,8 +45,16 @@ NEAR, FAR = 150.0, 500.0        # density bands (m from the road centreline)
 _TF = getattr(_M.C, "TREES_FAR", None) or {}
 FAR_EXT = float(_TF.get("dist", 0.0)); FAR_EXT_DENS = float(_TF.get("dens", 1 / 1000.0))
 
-# species -> (model, multiplicative RGB tint, saturation, mean height m): maps/<id>/config.py
-SPECIES = _M.C.TREE_SPECIES
+# species -> (model, multiplicative RGB tint, saturation, mean height m): TREE_SPECIES of maps/<id>/config.py
+# with tree_weights(); otherwise the biome's species for SEASON, TREE_SPECIES on top, and the zones' species
+CUSTOM = biomes.is_custom(_M.C)
+if CUSTOM:
+    BIOME = None
+else:
+    _lon, _lat = _M.to_lonlat().transform(WIN["x0"] + WIN["w"] / 2, WIN["y0"] + WIN["h"] / 2)
+    BIOME = biomes.biome_id(_M.C, (_lat, _lon))
+SPECIES = biomes.tree_species(_M.C, BIOME)
+WEIGHTS = biomes.weight_function(_M.C, BIOME)
 
 
 def smoothstep(x):
@@ -281,6 +296,8 @@ def build_atlas():
 
 # ------------------------------------------------------------------------------ placement
 def load_dem():
+    if not _M.DEM_NPY.exists() or not _M.DEM_META.exists():
+        raise SystemExit(f"no DEM in {_M.DEM}: run tools/fetch_dem.py --map {_M.MAP_ID} (GUI: Download DEM)")
     meta = json.loads(_M.DEM_META.read_text(encoding="utf-8"))
     h = gaussian_filter(np.load(_M.DEM_NPY), 1.2)
     def sample(lx, ly):
@@ -289,9 +306,17 @@ def load_dem():
     return sample
 
 
-def canopy(bx, by, m=500):
-    """Canopy probability per pixel (2 m) from the block's orthophoto."""
-    src = Image.open(PNOA / f"blk_{bx}_{by}.jpg").convert("RGB")
+def canopy(bx, by, m=500, fast=False):
+    """Canopy probability per pixel (1000/m m) from the block's orthophoto. fast: the JPEG is decoded at a reduced
+    scale (preview only)."""
+    f = PNOA / f"blk_{bx}_{by}.jpg"
+    if not f.exists():
+        what = "no orthophoto" if not any(PNOA.glob("blk_*.jpg")) else f"orthophoto block {f.name} missing"
+        raise SystemExit(f"{what} in {PNOA}: run tools/fetch_ortho.py --map {_M.MAP_ID} (GUI: Download ortho)")
+    src = Image.open(f)
+    if fast:
+        src.draft("RGB", (2 * m, 2 * m))
+    src = src.convert("RGB")
     im = np.asarray(src.resize((m, m), Image.BOX)).astype(np.float32) / 255
     r, g, b = im[..., 0], im[..., 1], im[..., 2]
     v = im.max(-1); s = (v - im.min(-1)) / (v + 1e-6)
@@ -347,7 +372,9 @@ def canopy_dry(src, m=500):
     return np.asarray(out, np.float32)
 
 
-def place(sample):
+def place(sample, m=500):
+    """Tree points (x, y, near) and their altitude. m = pixels per 1 km block (500 = 2 m, the build); the preview
+    uses fewer (coarser, faster, fewer trees next to the road where the density saturates)."""
     import structures                                 # over tunnels the hillside has trees
     surf = structures.surface_mask(sample)
     pts = np.vstack([np.array(s["pts"])[m] for s, m in zip(NET["strokes"], surf)])
@@ -355,7 +382,7 @@ def place(sample):
     tree = cKDTree(pts)
     rng = np.random.default_rng(11)
     out = []
-    px = 2.0
+    px = 1000.0 / m
     nbx, nby = int(-(-WIN["w"] // 1000)), int(-(-WIN["h"] // 1000))
     for by in range(-1, nby + 1):
         for bx in range(-1, nbx + 1):
@@ -363,7 +390,7 @@ def place(sample):
             d0, _ = tree.query([bx * 1000 + 500, by * 1000 + 500])
             if d0 > max(FAR + 150, FAR_EXT) + 720:
                 continue
-            cov = canopy(bx, by)
+            cov = canopy(bx, by, m, fast=m != 500)
             n = cov.shape[0]
             xs = bx * 1000 + (np.arange(n) + 0.5) * px
             ys = by * 1000 + 1000 - (np.arange(n) + 0.5) * px
@@ -391,6 +418,16 @@ def place(sample):
             near = band_near[sel]
             out.append(np.column_stack([tx, ty, near.astype(float)]))
     P = np.vstack(out)
+    P = P[on_terrain(P[:, 0], P[:, 1])]
+    z = sample(P[:, 0], P[:, 1])
+    if json.loads(_M.DEM_META.read_text(encoding="utf-8")).get("sea"):   # maps with sea: the turquoise water of the photo is not canopy
+        keep = z > 1.0
+        P, z = P[keep], z[keep]
+    return P, z
+
+
+def on_terrain(x, y):
+    """Points where the track will have terrain, with a margin."""
     meta = json.loads(_M.DEM_META.read_text(encoding="utf-8"))
     # the track's terrain ends at the DEM edge (250 m tiles, like build_track): trees >= 8 m from that
     # edge so the sprite does not stick out (build_track does not write the KN5 if something leaves the terrain)
@@ -399,13 +436,7 @@ def place(sample):
     ey0 = np.ceil((meta["y0"] - r2 - WIN["y0"]) / 250) * 250
     ex1 = np.floor((meta["x0"] + (meta["shape"][1] - 1) * meta["res"] + r2 - WIN["x0"]) / 250) * 250
     ey1 = np.floor((meta["y0"] + (meta["shape"][0] - 1) * meta["res"] + r2 - WIN["y0"]) / 250) * 250
-    inside = (P[:, 0] > ex0 + 8) & (P[:, 0] < ex1 - 8) & (P[:, 1] > ey0 + 8) & (P[:, 1] < ey1 - 8)
-    P = P[inside]
-    z = sample(P[:, 0], P[:, 1])
-    if meta.get("sea"):                                    # maps with sea: the turquoise water of the photo is not canopy
-        keep = z > 1.0
-        P, z = P[keep], z[keep]
-    return P, z
+    return (x > ex0 + 8) & (x < ex1 - 8) & (y > ey0 + 8) & (y < ey1 - 8)
 
 
 _NOISE = {}
@@ -433,7 +464,6 @@ def forest_masks(x, y, cell=20.0, blur=60.0):
         T = _M.to_utm()
         nx, ny = int((WIN["w"] + 2000) / cell), int((WIN["h"] + 2000) / cell)
         gx, gy = np.meshgrid((np.arange(nx) + 0.5) * cell - 1000, (np.arange(ny) + 0.5) * cell - 1000)
-        grid = np.column_stack([gx.ravel(), gy.ravel()])
         masks = {k: np.zeros(gx.shape, bool) for k in ("broadleaved", "needleleaved", "mixed", "any")}
         osm = json.loads(_M.OSM.read_text(encoding="utf-8"))
         for e in osm["elements"]:
@@ -446,10 +476,19 @@ def forest_masks(x, y, cell=20.0, blur=60.0):
                     continue
                 px, py = T.transform([q["lon"] for q in g], [q["lat"] for q in g])
                 poly = np.column_stack([np.array(px) - WIN["x0"], np.array(py) - WIN["y0"]])
-                inside = MPath(poly).contains_points(grid).reshape(gx.shape)
-                masks["any"] |= inside
+                # only the grid cells of the polygon's bounding box (+1 cell): the same result, much faster on big
+                # windows with many patches than testing the whole grid for each one
+                i0 = max(0, int(np.floor((poly[:, 0].min() + 1000) / cell - 0.5)) - 1)
+                i1 = min(nx, int(np.ceil((poly[:, 0].max() + 1000) / cell - 0.5)) + 2)
+                j0 = max(0, int(np.floor((poly[:, 1].min() + 1000) / cell - 0.5)) - 1)
+                j1 = min(ny, int(np.ceil((poly[:, 1].max() + 1000) / cell - 0.5)) + 2)
+                if i0 >= i1 or j0 >= j1:
+                    continue
+                sub = np.column_stack([gx[j0:j1, i0:i1].ravel(), gy[j0:j1, i0:i1].ravel()])
+                inside = MPath(poly).contains_points(sub).reshape(j1 - j0, i1 - i0)
+                masks["any"][j0:j1, i0:i1] |= inside
                 if t.get("leaf_type") in masks:
-                    masks[t["leaf_type"]] |= inside
+                    masks[t["leaf_type"]][j0:j1, i0:i1] |= inside
         for k, m in masks.items():
             _FOREST[k] = gaussian_filter(m.astype(np.float32), blur / cell)
         _FOREST["_cell"] = cell
@@ -463,20 +502,68 @@ def species_for(x, y, z, rng, sample):
     e = 15.0
     north = (sample(x, y + e) - sample(x, y - e)) / (2 * e)            # >0: the slope rises to the north (sunny side)
     shade = smoothstep((-north - 0.05) / 0.25)                         # north-facing slope (shady side)
-    # weights per species: maps/<id>/config.py; optional arguments if the function declares them
-    params = inspect.signature(_M.C.tree_weights).parameters
+    # weights per species: tree_weights() of the config or biome + zones; optional arguments if the function declares them
+    params = inspect.signature(WEIGHTS).parameters
     kw = {}
     if "forest" in params:
         kw["forest"] = forest_masks(x, y)              # OSM forest patches by leaf type
     if "xy" in params:
         kw["xy"] = (np.asarray(x) + WIN["x0"], np.asarray(y) + WIN["y0"])   # UTM coordinates
-    w = _M.C.tree_weights(z, shade, smoothstep, **kw)
+    w = WEIGHTS(z, shade, smoothstep, **kw)
     names = list(w)
     W = np.stack([np.clip(w[k], 0, None) * (0.15 + 2.0 * stand_noise(k, x, y) ** 2) for k in names], 1)
     W = W / W.sum(1, keepdims=True)
     r = rng.random(len(x))[:, None]
     pick = (np.cumsum(W, 1) < r).sum(1)
     return np.array(names, object)[np.minimum(pick, len(names) - 1)]
+
+
+CROP_BAND = 300.0               # m from the carriageway: closer, every tree of an orchard; beyond, the usual density
+
+
+def use_crops():
+    """Orchards near the roads, or None. Adds the species of the crops to SPECIES (a species of the map keeps its model
+    and tint; the height is the crop's)."""
+    if not crops.active(_M.C):
+        return None
+    ps, orch = crops.map_layout()
+    for line in crops.describe(orch):
+        print(line)
+    for c in crops.TREES:
+        if c not in SPECIES and any(ps_[k].crop == c for ps_, k, _ in orch.cells):
+            SPECIES[c] = biomes.species_entry(c, getattr(_M.C, "SEASON", "autumn"))
+    return ps, orch
+
+
+def plant_crops(found, P, z, sp, sample):
+    """Replaces the scattered trees inside the orchards: up to CROP_BAND m from the road by one tree per crown, beyond by
+    the same points with the species of the crop. Returns (P, z, species,
+    number of crop trees, at the end of the arrays)."""
+    _, orch = found
+    x, y = P[:, 0], P[:, 1]
+    at = orch.crop_at(x, y)
+    inside = at != ""
+    out = np.zeros(len(P), bool)
+    if inside.any():
+        allp = np.vstack([np.array(s["pts"]) for s in NET["strokes"]])
+        allhw = np.concatenate([widthmap.halfwidths(s["ref"], s["pts"], HW[s["cls"]]) for s in NET["strokes"]])
+        d, i = cKDTree(allp).query(P[inside, :2])
+        out[np.flatnonzero(inside)[d - allhw[i] < CROP_BAND]] = True
+    sp = np.where(inside, at, sp)
+    new = orch.xy
+    keep = ~out
+    nz = sample(new[:, 0], new[:, 1]) if len(new) else np.zeros(0)
+    ok = nz > 1.0 if json.loads(_M.DEM_META.read_text(encoding="utf-8")).get("sea") else np.ones(len(new), bool)
+    ok &= on_terrain(new[:, 0], new[:, 1])
+    new, nz, ns = new[ok], nz[ok], orch.crop[ok]
+    print(f"orchards: {int(out.sum())} scattered trees replaced by {len(new)} of the crops")
+    if len(new):
+        allp = np.vstack([np.array(s["pts"]) for s in NET["strokes"]])
+        near = cKDTree(allp).query(new)[0] < NEAR
+        N = np.column_stack([new, near.astype(float)])
+    else:
+        N = np.zeros((0, 3))
+    return np.vstack([P[keep], N]), np.concatenate([z[keep], nz]), np.concatenate([sp[keep], ns]), len(new)
 
 
 def hedge_points(rng):
@@ -608,12 +695,18 @@ def bake_shadows(x, y, r):
 
 
 def main():
+    print(vegetation_source())
+    found = use_crops()                              # before the atlas: it adds the species of the crops
     cells = build_atlas()
     print("atlas:", {k: len(v) for k, v in cells.items()})
     sample = load_dem()
     P, z = place(sample)
     rng = np.random.default_rng(5)
     sp = species_for(P[:, 0], P[:, 1], z, rng, sample)
+    n_crop = 0
+    if found:
+        P, z, sp, n_crop = plant_crops(found, P, z, sp, sample)
+    i_crop = np.arange(len(P) - n_crop, len(P))
     Hp, Hs = hedge_points(rng)
     Rp, Rs, Rh = row_points(rng)
     import roundabouts
@@ -637,6 +730,8 @@ def main():
     base_h = np.array([SPECIES[s][3] for s in sp])
     far = P[:, 2] < 0.5
     height = base_h * rng.uniform(0.7, 1.25, len(P)) * np.where(far, 1.15, 1.0)
+    if n_crop:                                    # an orchard is of one age and pruned: the crop's height, little variation
+        height[i_crop] = np.array([crops.TREES[s]["h"] for s in sp[i_crop]]) * rng.uniform(0.85, 1.15, n_crop)
     if len(Hp):                                   # small scrub trees young; tree lines with their height
         height[-len(Hp):] = base_h[-len(Hp):] * Hh * rng.uniform(0.85, 1.15, len(Hp))
         # the scrub has leaves down to the ground and its sprite is very wide (~2.6 x height): half the width must not
@@ -656,6 +751,11 @@ def main():
         print(f"scrub: {int((low & (h_add < 0.5)).sum())} bushes too close to the asphalt removed, "
               f"{int((low & (cap < base_h[-len(Hp):] * 1.15)).sum())} lowered")
         P, z, sp, sp_id, height = P[keep], z[keep], sp[keep], sp_id[keep], height[keep]
+    import water
+    mid = water.mid_river(P[:, 0], P[:, 1])          # wide rivers: only near the banks
+    if mid.any():
+        print(f"rivers: {int(mid.sum())} trees farther than {water.TREE_MARGIN:.0f} m from a bank removed")
+        P, z, sp, sp_id, height = P[~mid], z[~mid], sp[~mid], sp_id[~mid], height[~mid]
     yaw = rng.uniform(0, np.pi, len(P))
     var = rng.integers(0, 1 << 30, len(P))
     np.savez_compressed(OUT / "instances.npz", x=P[:, 0], y=P[:, 1], z=z, h=height, yaw=yaw, sp=sp_id, var=var,
@@ -669,20 +769,68 @@ def main():
     from collections import Counter
     print(f"trees: {len(P)} (near {int(P[:, 2].sum())}, far {int((~P[:, 2].astype(bool)).sum())})",
           dict(Counter(sp)))
+    species_map(P, sp, _M.OUT / "trees_map.png", f"{len(P)} trees")
+
+
+def vegetation_source() -> str:
+    if CUSTOM:
+        return "custom vegetation: tree_weights() of config.py (TREE_BIOME and TREE_ZONES are ignored)"
+    zs = biomes.zones(_M.C)
+    how = "TREE_BIOME" if getattr(_M.C, "TREE_BIOME", None) else "no TREE_BIOME: proposed for the place"
+    return (f"biome {BIOME} ({how}), season {getattr(_M.C, 'SEASON', 'autumn')}"
+            + (f", {len(zs)} zone(s): " + ", ".join(z_.get("name") or z_["species"] for z_ in zs) if zs else ""))
+
+
+def species_map(P, sp, path, title):
+    """Map of the trees coloured by species (and the zones of TREE_ZONES, dashed)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(10, 10), dpi=110)
-    cols = getattr(_M.C, "TREE_COLORS", None) or {s_: plt.get_cmap("tab10")(i) for i, s_ in enumerate(SPECIES)}
+    cols = biomes.tree_colors(_M.C, SPECIES) or {s_: plt.get_cmap("tab10")(i) for i, s_ in enumerate(SPECIES)}
+    cols = dict(cols, **{s_: biomes.SPECIES[s_]["color"] for s_ in SPECIES if s_ not in cols and s_ in crops.TREES})
     for s_, c in cols.items():
         m = sp == s_
-        ax.scatter(P[m, 0], P[m, 1], s=0.05, c=c, label=s_)
+        ax.scatter(P[m, 0], P[m, 1], s=0.05, color=c, label=s_)
     for s in NET["strokes"]:
         p = np.array(s["pts"]); ax.plot(p[:, 0], p[:, 1], color="black", lw=0.6)
+    if crops.active(_M.C):                                    # parcels
+        for q in crops.map_layout()[0]:
+            ax.plot(*np.vstack([q.poly, q.poly[:1]]).T, color="#b06a00" if q.zone is None else "red", lw=0.5)
+    if not CUSTOM:
+        for z_ in biomes.zones(_M.C):
+            q = np.array(list(z_["poly"]) + [z_["poly"][0]], float)
+            ax.plot(q[:, 0] - WIN["x0"], q[:, 1] - WIN["y0"], "--", color="red", lw=0.8)
     ax.set_xlim(0, WIN["w"]); ax.set_ylim(0, WIN["h"]); ax.set_aspect("equal"); ax.legend(markerscale=60)
-    ax.set_title(f"{len(P)} trees")
-    fig.savefig(_M.OUT / "trees_map.png"); plt.close(fig)
+    ax.set_title(title)
+    fig.savefig(path); plt.close(fig)
+
+
+PREVIEW_PX = 125                 # px per km block in the preview (8 m): ~16 times fewer points than the build
+
+
+def preview():
+    """Placement and species only: nothing is written in build/ (out/trees_preview.png)."""
+    import time
+    t0 = time.time()
+    print(vegetation_source())
+    if not _M.OSM.exists():
+        raise SystemExit(f"no {_M.OSM.name} in {_M.OSM.parent}: run tools/fetch_osm.py --map {_M.MAP_ID} (GUI: Download OSM)")
+    found = use_crops()
+    sample = load_dem()
+    P, z = place(sample, m=PREVIEW_PX)
+    sp = species_for(P[:, 0], P[:, 1], z, np.random.default_rng(5), sample)
+    if found:
+        P, z, sp, _ = plant_crops(found, P, z, sp, sample)
+    from collections import Counter
+    n = Counter(sp.tolist())
+    print(f"trees: {len(P)}", ", ".join(f"{k} {v} ({100 * v / max(len(P), 1):.0f}%)" for k, v in n.most_common()))
+    _M.OUT.mkdir(parents=True, exist_ok=True)
+    species_map(P, sp, _M.OUT / "trees_preview.png", f"{len(P)} trees (preview) - " + (
+        "tree_weights()" if CUSTOM else f"biome {BIOME}, {getattr(_M.C, 'SEASON', 'autumn')}"))
+    print(f"out/trees_preview.png written ({time.time() - t0:.0f} s); without fence scrub, tree lines and roundabouts")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    preview() if "--preview" in sys.argv else main()

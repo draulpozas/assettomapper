@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AssettoMapper</title>
+<meta name="tok" content="__TOKEN__">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <b>AssettoMapper</b>
+  <select id="mapSel" title="choosing a map opens it"></select>
+  <button id="btnNewMap" title="close the open map and draw a new one">New map</button>
+  <button id="btnSave" disabled>Save</button>
+  <span id="dirty"></span>
+  <span id="ws" class="dim"></span>
+</header>
+<div id="steps"></div>
+<main>
+  <section id="left" class="view-map">
+    <div id="tabs"></div>
+    <div id="mapbar">
+      <button id="toolRect">Rectangle (area map)</button>
+      <button id="toolRoute">A → B (corridor map)</button>
+      <label>margin km <input id="margin" type="number" value="2" min="0" step="1" style="width:3.5em"></label>
+      <button id="toolClear">Clear</button>
+      <input id="goto" placeholder="go to: lat, lon" style="width:9em">
+      <button id="btnRedrawCancel">Cancel</button>
+      <span id="redrawHint" class="dim">draw the new window of the open map</span>
+    </div>
+    <div id="map"></div>
+    <div id="mapkey">
+      <label title="shaded relief of the downloaded DEM"><input type="checkbox" id="reliefOn"> relief <span id="reliefInfo" class="dim"></span></label>
+      <label id="shapeLabel"><input type="checkbox" id="shapeOn" checked> real shape</label>
+      <div id="shapeInfo" class="warn"></div>
+      <div id="legend" hidden></div>
+    </div>
+    <div id="newbar" hidden>
+      <b>New map:</b>
+      <input id="newId" placeholder="id (a-z 0-9 _)" size="16">
+      <input id="newName" placeholder="name" size="20">
+      <button id="btnNew">Create map</button>
+      <button id="btnUseWin" hidden>Use as window of the open map</button>
+      <span id="winInfo" class="dim"></span>
+    </div>
+    <div id="imgbox"><img id="img" alt=""><pre id="txtbox" hidden></pre></div>
+    <div id="buildbox">
+      <div id="pgText"></div>
+      <div id="pgSteps"></div>
+      <button id="pgResume" class="danger" hidden></button>
+      <div id="pgLast" class="dim"></div>
+      <div><canvas id="pgCanvas" title="mouse wheel: zoom · drag: move · double click: the whole map"></canvas></div>
+    </div>
+    <div id="notices">
+      <div id="warns"></div>
+      <div id="status"></div>
+    </div>
+    <div id="logbox" hidden>
+      <div id="logbar"><span id="logTitle">Output</span><button id="logToggle">Hide</button></div>
+      <pre id="log"></pre>
+    </div>
+    <div id="runbar">
+      <button data-act="check">build_track.py --check</button>
+      <button data-act="dryrun">rebuild -DryRun</button>
+      <span class="sep"></span>
+      <select id="fromSel"><option value="">chain from default</option></select>
+      <label title="-Full: the whole chain from network.py (no downloads)"><input type="checkbox" id="fullBox"> full</label>
+      <label title="-NoInstall: build without copying the track into AC"><input type="checkbox" id="noInstall"> don't install</label>
+      <button data-act="generate" class="danger">Generate…</button>
+      <button id="btnStop">Stop</button>
+    </div>
+  </section>
+  <section id="right">
+    <nav id="sidetabs" hidden></nav>
+    <div class="panel" data-tab="route" hidden>
+      <div id="routebar" hidden>
+        <p class="dim">Points of <code>ROUTE</code>: the road of a corridor map goes through them in order.</p>
+        <div class="row">
+          <button id="rtAdd">Add point</button>
+          <button id="rtDel">Delete point</button>
+          <button id="rtClear">Delete all</button>
+        </div>
+        <label class="row" title="Off: a parallel street can win over the main road (the route goes through towns)"><input type="checkbox" id="rtMain"> follow the main road</label>
+        <div class="row">
+          <button id="rtSave" disabled>Save route</button>
+          <button id="rtView">View route (network.py)</button>
+          <button id="rtWin" title="make the window the box around the points plus the margin (also smaller)">Fit window to the route</button>
+        </div>
+        <div id="rtInfo" class="dim"></div>
+      </div>
+    </div>
+    <div class="panel" data-tab="roads" hidden>
+      <div id="roadbar" hidden>
+        <div class="row"><label><input type="checkbox" id="candOn"> show candidates (click one to add or remove it)</label></div>
+        <div id="candInfo" class="dim"></div>
+        <button id="candDl" hidden>Download OSM</button>
+        <div id="candLegend" class="dim" hidden>
+          <span class="lg" style="border-color:#e08a00">candidate (ref)</span>
+          <span class="lg" style="border-color:#1a8a3a">street without a ref</span>
+          <span class="lg" style="border-color:#06c">in the config</span>
+          <span class="lg" style="border-color:#c22;border-style:dotted">excluded way</span>
+          <span class="lg" style="border-color:#999">already in network.json (street)</span>
+        </div>
+        <h4>Links (<code>LINKS</code>)</h4>
+        <div class="row"><span id="lkList"></span></div>
+        <div class="row">
+          <button id="lkAdd">New link</button>
+          name <input id="lkName" size="12" placeholder="name">
+        </div>
+        <div class="row">
+          <label><input type="checkbox" id="lkPad"> ends at a road end (pad)</label>
+          <button id="lkSave" disabled>Save link</button>
+          <button id="lkCancel" hidden>Cancel</button>
+        </div>
+        <div id="lkInfo" class="dim"></div>
+      </div>
+    </div>
+    <div class="panel" data-tab="starts" hidden>
+      <div id="layoutbar" hidden>
+        <p class="dim">Starts of <code>LAYOUTS</code> (★ = default; ☆ makes a start the default).</p>
+        <div class="row"><span id="lyList"></span></div>
+        <h4>Add a start</h4>
+        <div class="row">start <select id="lyStartSel"></select> <button id="lyPickStart" title="click the start on the map">Pick</button></div>
+        <div class="row">finish <select id="lyFinishSel"></select> <button id="lyPickFinish" title="click the finish on the map">Pick</button></div>
+        <div class="row">name <input id="lyName" placeholder="name" size="14"> <button id="lyAdd">Add start</button></div>
+        <div id="lyInfo" class="dim"></div>
+      </div>
+    </div>
+    <div class="panel" data-tab="veg" hidden>
+      <div id="vegbar" hidden>
+        <div id="vegInfo"></div>
+        <div class="row">
+          <button id="vegUse" hidden>Use proposed biome</button>
+          <button id="vegPreview" title="trees.py --preview: placement and species only, coarse (8 m), nothing written in build/. With CROPS: the orchards tree by tree">Preview species</button>
+        </div>
+        <div id="vegMissing" class="warn"></div>
+        <div id="vegSuggest" class="dim"></div>
+        <div id="znRow">
+          <h4>Zones (<code>TREE_ZONES</code>)</h4>
+          <div class="row"><span id="znList"></span></div>
+          <button id="znAdd">New zone</button>
+          <div id="znInfo" class="dim"></div>
+          <div id="znForm" class="edit" hidden>
+            <label>name <input id="znName" size="12"></label>
+            <label>species <select id="znSp"></select></label>
+            <label>weight <input id="znW" size="3" value="1.5" title="extra weight of the species inside the zone (the biome's weights are around 0.5–2)"></label>
+            <label>altitude <input id="znZ0" size="4" placeholder="min"> – <input id="znZ1" size="4" placeholder="max"> m</label>
+            <label>aspect <input id="znAsp" size="3" value="0" title="1 = more on north-facing (shady) slopes, -1 = more on the sunny side, 0 = any"></label>
+            <label>border <input id="znEdge" size="3" value="150" title="m of soft border"></label>
+            <div class="row">
+              <button id="znSave" disabled>Save zone</button>
+              <button id="znDel" hidden>Delete zone</button>
+              <button id="znCancel">Cancel</button>
+            </div>
+          </div>
+        </div>
+        <div id="czRow">
+          <h4>Crops (<code>CROPS</code>, <code>CROP_ZONES</code>)</h4>
+          <div id="czState" class="dim"></div>
+          <div class="row"><span id="czList"></span></div>
+          <button id="czAdd">New crop parcel</button>
+          <div id="czInfo" class="dim"></div>
+          <div id="czForm" class="edit" hidden>
+            <label>name <input id="czName" size="12"></label>
+            <label>crop <select id="czCrop"></select></label>
+            <label>spacing <input id="czS0" size="3" placeholder="rows"> × <input id="czS1" size="3" placeholder="in row"> m</label>
+            <label>angle <input id="czAng" size="3" title="direction of the rows, degrees from east towards north; empty = from the photo or the longest side">°</label>
+            <div class="row">
+              <button id="czSave" disabled>Save parcel</button>
+              <button id="czDel" hidden>Delete parcel</button>
+              <button id="czCancel">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="panel" data-tab="widths" hidden>
+      <div id="widthbar" hidden>
+        <div class="row"><label><input type="checkbox" id="wwOn"> show the widths on the map (click a stretch to correct it)</label></div>
+        <button id="wwMeasure" class="run" title="road_widths.py: measure the widths on the orthophoto again (rewrites widths.json)">Measure widths</button>
+        <div id="wwTools" hidden>
+          <div class="row"><span class="lg" style="border-color:#d7263d">&lt; 5 m</span><span class="lg" style="border-color:#f08a24">5–6</span><span class="lg" style="border-color:#e6c229">6–7</span><span class="lg" style="border-color:#2a9d4b">7–8.5</span><span class="lg" style="border-color:#2456c8">≥ 8.5 m</span></div>
+          <div class="dim">dashed = not measured; black outline = corrected by hand</div>
+          <h4>Corrections (<code>WIDTH_OVERRIDES</code>)</h4>
+          <div class="row"><span id="wwList"></span></div>
+          <div class="row">New: <button id="wwPick">Pick two points</button> width <input id="wwWidth" size="4" placeholder="class"> m <button id="wwAdd" disabled>Add</button></div>
+        </div>
+        <div id="wwInfo" class="dim"></div>
+      </div>
+    </div>
+    <div class="panel" data-tab="signs" hidden>
+      <div id="signbar" hidden>
+        <div class="row"><label><input type="checkbox" id="sgOn"> show the junctions with signs and their destinations (no build)</label></div>
+        <div id="sgInfo" class="dim"></div>
+        <div id="sgTools" hidden>
+          <h4>Towns shown besides the next one (<code>DIRECTION_TOWNS</code>)</h4>
+          <div class="row"><input id="sgFilter" placeholder="filter" size="12">
+            <button id="sgSave" disabled>Save DIRECTION_TOWNS</button>
+            <button id="sgRevert" disabled>Back to the saved ones</button></div>
+          <div id="sgTowns" class="scroll"></div>
+          <details><summary class="dim">where the roads go past the ends of the network</summary><pre id="sgLog" class="scroll"></pre></details>
+        </div>
+      </div>
+    </div>
+    <div class="panel" data-tab="previews" hidden>
+      <div id="pvbar" hidden>
+        <div id="pvList"></div>
+      </div>
+    </div>
+    <div class="panel" data-tab="rebuild" hidden>
+      <div id="buildbar" hidden>
+        <p class="dim">What each step of a rebuild does. A chain runs every step after the one it starts at. Without «from», it starts at trees (terrain with TREE_SHADOW); «full» starts at network. Choose them below the map.</p>
+        <div id="planSteps"></div>
+        <div id="planWarn" class="warn"></div>
+        <table id="planTable"></table>
+      </div>
+    </div>
+    <div class="panel" data-tab="general" hidden>
+      <div id="general"></div>
+      <div id="loopbar" class="opt">
+        <h4>AI loop</h4>
+        <div class="help">The closed circuit the AI drives. Mark points on the roads, in the order to drive them.</div>
+        <div id="loopInfo"></div>
+        <div class="row"><button id="loopAdd">Mark points</button> <button id="loopBoth" title="from A to B and back">There and back</button>
+          <button id="loopUndo">Undo point</button> <button id="loopClear">Clear</button></div>
+        <div class="row"><button id="loopSave">Save loop</button> <button id="loopDel">Remove loop</button></div>
+      </div>
+    </div>
+    <div class="panel" data-tab="config"><div id="mapactions" class="row" hidden><button id="btnFolder" title="open the map's folder in the file explorer">Open folder</button>
+      <button id="btnDelete" class="danger">Delete map…</button></div><div id="form"><p class="dim">Open or create a map.</p></div></div>
+  </section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/fine.js"></script>
+</body>
+</html>

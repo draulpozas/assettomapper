@@ -169,10 +169,10 @@ $env:ASSETTOMAPPER_WORKSPACE = $workspace          # the same workspace for ever
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
 $probe = "import sys; sys.argv=['x']; sys.path.insert(0, 'tools'); import mapcfg as M; " +
-         "g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(g('VINEYARDS')), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'))"
+         "import crops; g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(getattr(M.C, 'VINEYARDS', None) not in (None, False)), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'), int(crops.active(M.C)))"
 $flags = (& $py -c $probe).Trim().Split(" ")
 if ($LASTEXITCODE -ne 0) { Write-Host "Could not read the config of $Map" -ForegroundColor Red; exit 1 }
-$shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"
+$shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"; $crops = $flags[4] -eq "1"
 
 $build = @("tools\build_track.py"); if (-not $NoInstall) { $build += "--install" }
 $steps = @(
@@ -191,13 +191,14 @@ $steps = @(
 )
 if (-not $From) { $From = if ($Full) { "network" } elseif ($shadow) { "terrain" } else { "trees" } }
 # without a network change the vineyards do not change: they are only redone in the whole chain or when asked to start before trees
+# (with CROPS, also from trees: the crops decide where there are no vines)
 $run = @(); $on = $false
 foreach ($s in $steps) {
     if ($s.id -eq $From) { $on = $true }
     if (-not $on -or $s.skip) { continue }
     # the orthophoto and cadastre downloads are only part of the chain that starts at the downloads (they take long)
     if (@("ortho", "buildings") -contains $s.id -and @("osm", "dem", "horizon", "ortho", "buildings") -notcontains $From) { continue }
-    if ($s.id -eq "vines" -and @("trees", "build", "refmap") -contains $From) { continue }
+    if ($s.id -eq "vines" -and @("trees", "build", "refmap") -contains $From -and -not ($crops -and $From -eq "trees")) { continue }
     $run += $s
 }
 Write-Host ("Steps: " + (($run | ForEach-Object { $_.id }) -join " -> ") + $(if (-not ($run | Where-Object { $_.id -eq 'build' })) { "" } elseif ($NoInstall) { "  (not installed)" } else { "  + install in AC" }))
@@ -232,6 +233,7 @@ if (-not $sameRepo) {
 }
 # tools/build_registry.py reads this header and the "=== end:" / "FAILED in" lines: keep their format in step with it
 Out-Log "=== $Map from $From, $(Get-Date -Format 'yyyy-MM-dd HH:mm')  ($root, branch $branch$commitPart$mapsPart)"
+$w.WriteLine("Steps: " + (($run | ForEach-Object { $_.id }) -join " ") + $(if ($NoInstall) { " (not installed)" }))     # the GUI draws its progress from this log
 $gitNotes | ForEach-Object { $w.WriteLine($_) }
 if ($lockNote) { $w.WriteLine($lockNote) }
 $t0 = Get-Date

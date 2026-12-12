@@ -1,0 +1,405 @@
+"use strict";
+// Phase 5: road widths, direction signs, review tools, relief, rebuild options and the picture of a running build.
+// Loaded after app.js and using its globals (map, cur, ctls, tool, api, guard, status, el, $, runAction, …).
+
+const newPane = (name, z) => { map.createPane(name); map.getPane(name).style.zIndex = z; return name; };
+newPane("relief", 250); newPane("widths", 440); newPane("signs", 460);
+const fileUrl = (n) => `/api/map/${cur.id}/file/${n}?tok=${encodeURIComponent(TOK)}&t=${Date.now()}`;
+const mapAlive = (id) => cur && cur.id === id;            // the answer of a map that is no longer open is dropped
+
+// ------------------------------------------------------------------------------------------------------ widths
+let ww = null, wwLayer = [], wwPts = [];
+const WW_COL = [[5, "#d7263d"], [6, "#f08a24"], [7, "#e6c229"], [8.5, "#2a9d4b"], [99, "#2456c8"]];
+const wwColour = (w) => WW_COL.find(([max]) => w < max)[1];
+
+function wwClear() { wwLayer.forEach((l) => map.removeLayer(l)); wwLayer = []; }
+function wwReset() {
+  ww = null; wwPts = []; wwClear(); $("wwOn").checked = false; $("wwList").textContent = ""; $("wwInfo").textContent = "";
+  $("wwTools").hidden = true; if (tool === "wwadd") setTool(null);
+}
+async function wwLoad() {
+  if (!cur) return;
+  if (!$("wwOn").checked) { wwReset(); return; }
+  const id = cur.id;
+  $("wwInfo").textContent = "loading…";
+  try {
+    const r = await api(`/api/map/${id}/widths`);
+    if (!mapAlive(id)) return;
+    ww = r;
+  } catch (e) { wwReset(); throw e; }
+  $("wwTools").hidden = false;
+  wwDraw();
+}
+function wwDraw() {
+  wwClear();
+  if (!ww) return;
+  ww.strokes.forEach((s) => s.segments.forEach((g) => {
+    if (g.src === "manual") wwLayer.push(L.polyline(g.pts, { pane: "widths", color: "#000", weight: 10, opacity: 0.85, interactive: false }).addTo(map));
+    const l = L.polyline(g.pts, { pane: "widths", color: wwColour(g.w), weight: 6, opacity: 0.95, dashArray: g.src === "class" ? "7 6" : null })
+      .bindTooltip(`${s.ref || "?"}: ${g.w} m · ${g.src === "class" ? "width of its class (not measured)" : g.src === "manual" ? "corrected by hand" : "measured"} · ${g.km} km`, { sticky: true }).addTo(map);
+    l.on("click", (e) => {
+      if (tool) return;                                    // the click goes to the active tool (two points of a correction)
+      L.DomEvent.stopPropagation(e); wwPopup(s, g, e.latlng);
+    });
+    wwLayer.push(l);
+  }));
+  wwPts.forEach((p, i) => wwLayer.push(L.circleMarker(p, { pane: "widths", radius: 6, color: "#000", fillColor: "#fff", fillOpacity: 1 })
+    .bindTooltip(i ? "to" : "from", { permanent: true, direction: "top" }).addTo(map)));
+  const list = $("wwList"); list.textContent = "";
+  if (!ww.corrections.length) list.append(el("span", { className: "dim", textContent: "none " }));
+  ww.corrections.forEach((c) => {
+    const chip = el("span", { className: "chip" });
+    chip.append(el("a", { href: "#", className: "plain", textContent: `${c.road || "?"}: ${c.width == null ? "class width" : c.width + " m"}`, title: "show it on the map",
+      onclick: (ev) => { ev.preventDefault(); map.fitBounds(L.latLngBounds([c.frm, c.to]).pad(0.5), { maxZoom: 16 }); } }));
+    if (!c.applies) chip.append(el("span", { className: "warn", textContent: " (on no road)" }));
+    if (ww.editable) chip.append(" ", el("a", { href: "#", textContent: "×", title: "delete", onclick: (ev) => {
+      ev.preventDefault(); if (confirm("Delete this width correction?")) guard(() => wwOp({ op: "del", i: c.i }, "correction deleted")); } }));
+    list.append(chip);
+  });
+  const msgs = [];
+  if (!ww.measured) msgs.push("no widths.json yet: every road has the width of its class (Measure widths needs the orthophoto)");
+  else if (ww.stale) msgs.push("widths.json is older than network.json: measure again if the roads changed");
+  if (!ww.on) msgs.push("ROAD_WIDTHS = False: the measurements are not used");
+  if (ww.clamp) msgs.push(`WIDTH_CLAMP ${ww.clamp.join("–")} × class width limits the measurements`);
+  if (!ww.editable) msgs.push("WIDTH_OVERRIDES is code or has comments: edit it by hand in config.py");
+  else if (tool === "wwadd") msgs.push(wwPts.length < 2 ? `click the ${wwPts.length ? "END" : "START"} of the stretch on the road` : "type the width and press Add");
+  $("wwInfo").textContent = msgs.join(" · ");
+  $("wwPick").disabled = !ww.editable;
+  $("wwPick").style.fontWeight = tool === "wwadd" ? "bold" : "";
+  $("wwAdd").disabled = !(ww.editable && wwPts.length === 2);
+}
+// reload the map after a save without losing where the user was looking
+async function reopenHere() {
+  const c = map.getCenter(), z = map.getZoom();
+  await openMap(cur.id);
+  map.setView(c, z, { animate: false });
+}
+async function wwOp(body, msg) {
+  if (!confirmLoss()) return;
+  const r = await api(`/api/map/${cur.id}/widths`, body);
+  map.closePopup(); wwPts = []; if (tool === "wwadd") setTool(null);
+  await reopenHere();
+  $("wwOn").checked = true; await wwLoad();
+  status(`${msg}${r.road ? " on " + r.road : ""} (config.py only; previous file: config.py.bak). The build uses it from the terrain step on (-From terrain).`, "ok");
+}
+function wwPopup(s, g, latlng) {
+  const box = el("div", { className: "pop" });
+  box.append(el("b", { textContent: `${s.ref || "?"}: ${g.w} m` }),
+    el("div", { className: "dim", textContent: `${g.src === "manual" ? "corrected by hand" : g.src === "measured" ? "measured on the orthophoto" : "class width"} · ${g.km} km · class width ${s.default} m` }));
+  const w = el("input", { type: "text", value: g.w, title: "width in m; empty = the width of the class" });
+  box.append(el("div", {}, "width ", w, " m"));
+  if (g.src === "manual") {
+    box.append(popBtn("Change this correction", () => wwOp({ op: "set", i: g.n, width: w.value.trim() }, "width changed"), !ww.editable),
+      popBtn("Delete this correction", () => wwOp({ op: "del", i: g.n }, "correction deleted"), !ww.editable));
+  } else {
+    box.append(popBtn("Correct this stretch", () => wwOp({ op: "add", frm: g.pts[0], to: g.pts[g.pts.length - 1], width: w.value.trim() }, "correction added"), !ww.editable));
+  }
+  L.popup().setLatLng(latlng).setContent(box).openOn(map);
+}
+$("wwOn").onchange = () => guard(wwLoad);
+$("wwPick").onclick = () => { wwPts = []; setTool("wwadd"); wwDraw(); };
+$("wwAdd").onclick = () => guard(() => wwOp({ op: "add", frm: wwPts[0], to: wwPts[1], width: $("wwWidth").value.trim() }, "correction added"));
+$("wwMeasure").onclick = () => guard(async () => {
+  if (cur.has_widths && !confirm("road_widths.py rewrites widths.json (hand edits of that file are replaced; the previous file is kept as widths.json.bak). The corrections of WIDTH_OVERRIDES stay. Measure?")) return;
+  await runAction("widths");
+});
+map.on("click", (e) => {
+  if (tool !== "wwadd") return;
+  if (wwPts.length >= 2) wwPts = [];
+  wwPts.push([e.latlng.lat, e.latlng.lng]); wwDraw();
+});
+
+// ------------------------------------------------------------------------------------------- direction signs
+let sg = null, sgSel = new Set(), sgCands = null, sgLayer = [], sgSeq = 0;
+function sgClear() { sgLayer.forEach((l) => map.removeLayer(l)); sgLayer = []; }
+function sgReset() {
+  sg = null; sgCands = null; sgSel = new Set(); sgSeq++; sgClear();
+  $("sgOn").checked = false; $("sgInfo").textContent = ""; $("sgTowns").textContent = ""; $("sgTools").hidden = true;
+}
+const sgDirty = () => sg && JSON.stringify([...sgSel].sort()) !== JSON.stringify([...sg.saved].sort());
+async function sgLoad(preview) {
+  if (!cur) return;
+  if (!$("sgOn").checked) { sgReset(); return; }
+  const id = cur.id, seq = ++sgSeq;
+  $("sgInfo").textContent = "computing the signs… (a few seconds; up to a minute on a large map)";
+  const r = await api(`/api/map/${id}/signs`, { towns: preview ? [...sgSel] : null, candidates: !sgCands });
+  if (!mapAlive(id) || seq !== sgSeq) return;
+  sg = r;
+  if (r.candidates) sgCands = r.candidates;
+  if (!preview) sgSel = new Set(r.towns);
+  $("sgTools").hidden = false;
+  sgDraw(); sgList(); markDirty();
+}
+function sgDraw() {
+  sgClear();
+  if (!sg) return;
+  const near = map.getZoom() >= 13;
+  sg.junctions.forEach((j) => {
+    const text = j.branches.map((b) => `${b.ref || "?"} → ${b.dests.map(([n, km]) => `${n} ${km}`).join(", ")}`);
+    j.branches.forEach((b) => {
+      sgLayer.push(L.polyline(b.way, { pane: "signs", color: "#0a4", weight: 3, opacity: 0.8, interactive: false }).addTo(map));
+      const end = b.way[b.way.length - 1];
+      const tip = L.circleMarker(end, { pane: "signs", radius: 3, color: "#063", fillOpacity: 1, interactive: false }).addTo(map);
+      if (near) tip.bindTooltip(b.dests.map(([n, km]) => `${n} ${km}`).join("<br>"), { permanent: true, direction: "right", className: "dest" }).openTooltip();
+      sgLayer.push(tip);
+    });
+    const m = L.circleMarker(j.ll, { pane: "signs", radius: 8, color: "#063", fillColor: "#3c6", fillOpacity: 0.95 }).addTo(map);
+    m.bindTooltip(text.join("<br>"), { sticky: true });
+    m.on("click", (e) => {
+      if (tool) return;
+      L.DomEvent.stopPropagation(e);
+      const box = el("div", { className: "pop" });
+      box.append(el("b", { textContent: j.ring ? "Roundabout with signs" : "Junction with signs" }), ...text.map((t) => el("div", { textContent: t })));
+      L.popup().setLatLng(e.latlng).setContent(box).openOn(map);
+    });
+    sgLayer.push(m);
+  });
+  (sgCands || []).filter((t) => sgSel.has(t.name)).forEach((t) => sgLayer.push(L.circleMarker(t.ll, { pane: "signs", radius: 5, color: "#000", fillColor: "#fd0", fillOpacity: 1 })
+    .bindTooltip(t.name, { permanent: true, direction: "top" }).addTo(map)));
+  $("sgInfo").textContent = `${sg.junctions.length} junction(s) with signs` + (sgDirty() ? " — preview, not saved" : "") +
+    (sg.editable ? "" : " · DIRECTION_TOWNS is code or has comments: the preview works, edit it by hand in config.py") +
+    (near ? "" : " · zoom in to read the destinations");
+  $("sgLog").textContent = sg.log.join("\n");
+  $("sgSave").disabled = !(sg.editable && sgDirty());
+  $("sgRevert").disabled = !sgDirty();
+}
+function sgList() {
+  const box = $("sgTowns"); box.textContent = "";
+  if (!sg) return;
+  const q = $("sgFilter").value.trim().toLowerCase();
+  const rows = (sgCands || []).slice();
+  [...sgSel].filter((n) => !rows.some((t) => t.name === n)).forEach((n) => rows.unshift({ name: n, where: "not a town of the OSM data", branches: 0 }));
+  const t = el("table");
+  t.append(el("tr", {}, ...["", "town", "kind", "population", "where", "branches"].map((h) => el("th", { textContent: h }))));
+  rows.filter((r) => !q || r.name.toLowerCase().includes(q)).forEach((r) => {
+    const c = el("input", { type: "checkbox", checked: sgSel.has(r.name) });
+    c.onchange = () => { if (c.checked) sgSel.add(r.name); else sgSel.delete(r.name); guard(() => sgLoad(true)); };
+    const name = el("a", { href: "#", className: "plain", textContent: r.name, onclick: (ev) => { ev.preventDefault(); if (r.ll) map.setView(r.ll, Math.max(map.getZoom(), 11)); } });
+    t.append(el("tr", {}, el("td", {}, c), el("td", {}, name), el("td", { textContent: r.kind || "" }), el("td", { textContent: r.population || "" }),
+      el("td", { textContent: r.where }), el("td", { textContent: r.branches })));
+  });
+  box.append(t);
+}
+$("sgOn").onchange = () => guard(() => sgLoad(false));
+$("sgFilter").oninput = sgList;
+$("sgRevert").onclick = () => { sgSel = new Set(sg.saved); guard(() => sgLoad(true)); };
+$("sgSave").onclick = () => guard(async () => {
+  if (!confirmLoss()) return;
+  await api(`/api/map/${cur.id}/save`, { changes: { DIRECTION_TOWNS: JSON.stringify([...sgSel]) } });
+  await reopenHere();
+  $("sgOn").checked = true; await sgLoad(false);
+  status("DIRECTION_TOWNS saved (previous file: config.py.bak). The signs are made by the build.", "ok");
+});
+map.on("zoomend", () => sg && sgDraw());
+
+// ------------------------------------------------------------------------------------------------- relief
+let reliefLayer = null;
+function reliefClear() { if (reliefLayer) map.removeLayer(reliefLayer); reliefLayer = null; }
+async function reliefShow() {
+  reliefClear();
+  if (!cur || !$("reliefOn").checked) { $("reliefInfo").textContent = ""; return; }
+  const id = cur.id;
+  if (!cur.has_dem) { $("reliefInfo").textContent = "(no DEM yet)"; return; }
+  $("reliefInfo").textContent = "…";
+  const r = await api(`/api/map/${id}/relief`);
+  if (!mapAlive(id) || !$("reliefOn").checked) return;
+  reliefClear();
+  reliefLayer = L.imageOverlay(fileUrl("relief.png"), r.bounds, { pane: "relief", opacity: 0.6, interactive: false }).addTo(map);
+  $("reliefInfo").textContent = `${r.zmin}–${r.zmax} m`;
+}
+$("reliefOn").onchange = () => guard(reliefShow);
+
+// ------------------------------------------------------------------------------------------- review tools
+async function pvLoad() {
+  if (!cur) return;
+  const id = cur.id;
+  const r = await api(`/api/map/${id}/previews`);
+  if (!mapAlive(id)) return;
+  const box = $("pvList"); box.textContent = "";
+  r.tools.forEach((t) => {
+    const row = el("div", { className: "pvrow" });
+    row.append(el("button", { textContent: t.label, className: "run", disabled: !!t.missing.length, title: t.help,
+      onclick: () => guard(async () => { await runAction(t.act); }) }));
+    row.append(el("span", { className: "dim", textContent: (t.build ? " after a build · " : " no build · ") + t.help }));
+    if (t.missing.length) row.append(el("div", { className: "warn", textContent: "needs " + t.missing.join(", ") }));
+    if (t.files.length) {
+      const fs = el("div", { className: "files" });
+      t.files.forEach((f) => fs.append(el("a", { href: "#", textContent: f.name.replace(/\.(png|txt)$/, ""), title: `made ${f.when}`,
+        onclick: (ev) => { ev.preventDefault(); tab = "file:" + f.name; renderTabs(); } })));
+      row.append(el("div", { className: "dim", textContent: `made ${t.files[0].when}` }), fs);
+    }
+    box.append(row);
+  });
+  lockUI();
+}
+async function showFile(name) {
+  const txt = name.endsWith(".txt");
+  $("img").hidden = txt; $("txtbox").hidden = !txt;
+  if (txt) { const r = await fetch(fileUrl(name)); $("txtbox").textContent = await r.text(); }
+  else $("img").src = fileUrl(name);
+}
+
+// ------------------------------------------------------------------------------------------------- rebuild
+const buildOpts = () => ({ from: $("fromSel").value || undefined, full: $("fullBox").checked && !$("fromSel").value, no_install: $("noInstall").checked });
+let planSeq = 0;
+async function planLoad() {
+  if (!cur) return null;
+  const id = cur.id, seq = ++planSeq;
+  $("planSteps").textContent = "asking rebuild.ps1 -DryRun…";
+  const r = await api(`/api/map/${id}/plan`, buildOpts());
+  if (!mapAlive(id) || seq !== planSeq) return null;
+  $("planSteps").textContent = r.steps.length ? "Would run: " + r.steps.join(" → ") + (buildOpts().no_install ? " (not installed)" : r.steps.includes("build") ? " + install in AC" : "")
+    : r.lines.join(" ");
+  const warn = r.lines.filter((l) => /branches with changes|WARNING|repeat with -Force|no downloaded data/i.test(l));
+  $("planWarn").textContent = warn.join(" ");
+  const t = $("planTable"); t.textContent = "";
+  Object.entries(r.help).forEach(([step, help]) => {
+    const on = r.steps.includes(step);
+    t.append(el("tr", { className: on ? "on" : "off" }, el("td", { textContent: on ? "▶" : "" }), el("td", { textContent: step }), el("td", { textContent: help })));
+  });
+  return r;
+}
+["fromSel", "fullBox", "noInstall"].forEach((i) => $(i).addEventListener("change", () => {
+  $("fullBox").disabled = !!$("fromSel").value;
+  if (side === "rebuild") guard(planLoad);
+}));
+// text of the confirmation before Generate: the real steps, and what they overwrite
+async function confirmGenerate() {
+  const r = await planLoad();
+  if (!r) return false;
+  if (!r.steps.length) { alert(r.lines.join("\n")); return false; }
+  const b = buildOpts();
+  let msg = `Generate ${cur.id}: ${r.steps.join(" → ")}.\n` + (r.steps.includes("build") ? (b.no_install ? "Not installed in AC." : "The track is installed in AC.") : "") +
+    "\nIt can take from minutes to hours and loads the PC.";
+  if (r.steps.includes("network")) msg += "\nnetwork.json is made again (hand edits of it are lost).";
+  if (r.steps.includes("widths")) msg += "\nwidths.json is measured again (the previous one is kept as widths.json.bak; WIDTH_OVERRIDES stay).";
+  if (outdated().includes("network.json") && !r.steps.includes("network"))
+    msg += "\nWARNING: network.json changed after the last build, and this chain keeps the terrain of the old roads. Tick «full» instead.";
+  return confirm(msg + "\nContinue?");
+}
+
+// --------------------------------------------------------------------------------------- the build picture
+let pg = null, pgScene = { id: null, blocks: [], w: 0, h: 0, layers: {}, stamps: {} }, pgTimer = null, pgBusy = false;
+let pgView = { z: 1, x: 0, y: 0 }, pgDrag = null;      // zoom and offset of the picture
+function pgReset() { pgView = { z: 1, x: 0, y: 0 }; pg = null; pgScene = { id: null, blocks: [], w: 0, h: 0, layers: {}, stamps: {} }; clearTimeout(pgTimer); }
+async function pgPoll() {
+  clearTimeout(pgTimer);
+  if (!cur || pgBusy) { if (cur) pgTimer = setTimeout(pgPoll, 1000); return; }
+  pgBusy = true;
+  const id = cur.id;
+  try {
+    const r = await api(`/api/map/${id}/progress`);
+    if (mapAlive(id)) {
+      const want = Object.keys(r.layers).filter((k) => pgScene.id !== id || pgScene.stamps[k] !== r.layers[k]);
+      if (pgScene.id !== id || want.length) {
+        const s = await api(`/api/map/${id}/scene`, { want });
+        if (pgScene.id !== id) pgScene = { id, layers: {}, stamps: {} };
+        Object.assign(pgScene, { blocks: s.blocks, w: s.w, h: s.h });
+        Object.entries(s.layers).forEach(([k, v]) => { pgScene.layers[k] = v; pgScene.stamps[k] = r.layers[k]; });
+      }
+      if (mapAlive(id)) { pg = r; pgRender(); }
+    }
+  } catch (e) { $("pgText").textContent = e.message; } finally { pgBusy = false; }
+  // follow a command of this page, or a running build (also one started from a terminal), while the tab is open
+  const build = pg && (pg.run === "running" || pg.run === "starting");
+  if (mapAlive(id) && ((build && (tab === "progress" || pg.job)) || (jobRunning && tab === "progress"))) pgTimer = setTimeout(pgPoll, 2000);
+  if (jobRunning && build && jobAct === "generate") markJob(`generate ${id}`, true);
+}
+function pgRender() {
+  if (!pg || tab !== "progress") return;
+  const names = { starting: "starting…", running: "running", done: "finished" + (pg.installed ? " and installed in AC" : ""), failed: "FAILED", stopped: "stopped before the end", none: "" };
+  const now = (pg.steps || []).find((s) => s.status === "running");
+  $("pgText").textContent = pg.run === "none" ? "No rebuild of this map yet: the picture shows what is already on disk."
+    : `${names[pg.run]}` + (now ? ` — ${now.id}` : "") + (pg.pct !== undefined ? ` · about ${pg.pct} %` : "") + (pg.log ? ` · ${pg.log}` : "");
+  $("pgText").className = pg.run === "failed" || pg.run === "stopped" ? "warn" : "";
+  const st = $("pgSteps"); st.textContent = "";
+  (pg.steps || []).forEach((s) => st.append(el("span", { className: "step " + s.status, textContent: s.id + (s.minutes != null ? ` ${s.minutes}′` : "") })));
+  $("pgResume").hidden = !(pg.resume && (pg.run === "failed" || pg.run === "stopped"));
+  $("pgResume").textContent = `Continue from ${pg.resume}…`;
+  $("pgLast").textContent = pg.run === "none" ? "" : pg.last || "";
+  pgDraw();
+}
+function pgDraw() {
+  const cv = $("pgCanvas"), box = cv.parentElement;
+  const W = box.clientWidth, H = Math.max(120, $("buildbox").clientHeight - box.offsetTop - 6);
+  if (!W || !pgScene.w) return;
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#0e1418"; g.fillRect(0, 0, W, H);
+  const B = pgScene.blocks.length ? pgScene.blocks : [[0, 0, "far"], [Math.ceil(pgScene.w / 1000) - 1, Math.ceil(pgScene.h / 1000) - 1, "far"]];
+  const x0 = Math.min(0, ...B.map((b) => b[0] * 1000)), x1 = Math.max(pgScene.w, ...B.map((b) => b[0] * 1000 + 1000));
+  const y0 = Math.min(0, ...B.map((b) => b[1] * 1000)), y1 = Math.max(pgScene.h, ...B.map((b) => b[1] * 1000 + 1000));
+  const fit = Math.min(W / (x1 - x0), H / (y1 - y0)) * 0.96, k = fit * pgView.z;
+  const ox = ((W - (x1 - x0) * fit) / 2 - x0 * fit) * pgView.z + pgView.x, oy = ((H + (y1 - y0) * fit) / 2 + y0 * fit) * pgView.z + pgView.y;
+  const X = (x) => ox + x * k, Y = (y) => oy - y * k, s = 1000 * k;
+  const have = (name) => new Set((pg.blocks[name] || []).map((b) => b.join(",")));
+  const ortho = have("ortho"), terr = have("terrain"), marks = new Set(pg.marks || []);
+  const built = pg.run === "none" || pg.run === "done";
+  const land = marks.has("land") || built && pg.layers.signs;
+  const base = { detail: 0.22, mid: 0.14, far: 0.07 };
+  pgScene.blocks.forEach(([bx, by, lvl]) => {
+    const key = bx + "," + by, x = X(bx * 1000), y = Y((by + 1) * 1000);
+    let fill = `rgba(120,140,150,${base[lvl]})`;
+    if (ortho.has(key)) fill = lvl === "far" ? "#3b3a2e" : "#6e6748";
+    if (terr.has(key)) fill = lvl === "far" ? "#2e3f2a" : lvl === "mid" ? "#48602f" : "#5c7a37";
+    if (land && terr.has(key)) fill = lvl === "far" ? "#33492c" : lvl === "mid" ? "#557238" : "#6f9242";
+    g.fillStyle = fill; g.fillRect(x + 0.5, y + 0.5, s - 1, s - 1);
+  });
+  g.strokeStyle = "rgba(255,255,255,0.25)"; g.lineWidth = 1; g.setLineDash([4, 4]); g.strokeRect(X(0), Y(pgScene.h), pgScene.w * k, pgScene.h * k); g.setLineDash([]);
+  const L_ = (name) => (pg.layers[name] ? pgScene.layers[name] || [] : []);
+  const dots = (pts, colour, size) => { g.fillStyle = colour; pts.forEach(([x, y]) => g.fillRect(X(x) - size / 2, Y(y) - size / 2, size, size)); };
+  const line = (p) => { g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke(); };
+  g.strokeStyle = "#b07ab8"; g.lineWidth = 1; L_("vines").forEach(line);
+  dots(L_("trees"), "#1f3d17", Math.max(1.5, 14 * k));
+  g.lineCap = "round"; g.lineJoin = "round";
+  const roads = L_("roads"), paved = marks.has("asphalt") || built && pg.layers.signs;
+  if (paved) { g.strokeStyle = "#000"; g.lineWidth = 5; roads.forEach(line); }
+  g.strokeStyle = paved ? "#d8d8d8" : "#9aa"; g.lineWidth = paved ? 2.5 : 1.2; roads.forEach(line);
+  dots(L_("buildings"), "#e0b080", Math.max(1.5, 12 * k));
+  dots(L_("signs"), "#4aa8ff", 3);
+}
+$("pgCanvas").addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const z = Math.min(40, Math.max(1, pgView.z * (e.deltaY < 0 ? 1.25 : 0.8))), f = z / pgView.z;
+  pgView = z === 1 ? { z, x: 0, y: 0 } : { z, x: e.offsetX - (e.offsetX - pgView.x) * f, y: e.offsetY - (e.offsetY - pgView.y) * f };
+  if (pg) pgDraw();
+}, { passive: false });
+$("pgCanvas").onpointerdown = (e) => { pgDrag = [e.clientX - pgView.x, e.clientY - pgView.y]; $("pgCanvas").setPointerCapture(e.pointerId); };
+$("pgCanvas").onpointermove = (e) => { if (!pgDrag) return; pgView.x = e.clientX - pgDrag[0]; pgView.y = e.clientY - pgDrag[1]; if (pg) pgDraw(); };
+$("pgCanvas").onpointerup = $("pgCanvas").onpointercancel = () => (pgDrag = null);
+$("pgCanvas").ondblclick = () => { pgView = { z: 1, x: 0, y: 0 }; if (pg) pgDraw(); };
+$("pgResume").onclick = () => guard(async () => {
+  $("fromSel").value = pg.resume; $("fullBox").disabled = true;
+  if (pg.no_install) $("noInstall").checked = true;          // a reload unticks it: the run that stopped did not install
+  await runAction("generate");
+});
+window.addEventListener("resize", () => tab === "progress" && pgRender());
+
+// ------------------------------------------------------------------------------------------------- hooks
+// called by openMap (app.js) and after a command ends
+function loadFine() {
+  ["widthbar", "signbar", "pvbar", "buildbar"].forEach((i) => ($(i).hidden = false));
+  const same = pgScene.id === cur.id;
+  wwReset(); sgReset(); reliefClear(); if (!same) pgReset();
+  guard(reliefShow);
+  if (side === "previews") guard(pvLoad);
+  if (side === "rebuild") guard(planLoad);
+  pgPoll();
+}
+async function fineAfterJob(r) {
+  cur.has_widths = (await api(`/api/map/${cur.id}`)).has_widths;
+  if (r.title.startsWith("widths ") && r.code === 0) { $("wwOn").checked = true; await wwLoad(); }
+  if (r.title.startsWith("fetch_dem ")) await reliefShow();
+  if (side === "previews") await pvLoad();
+  pgPoll();
+}
+// after a reload of the page: go back to the map of the command that is still running and follow it
+async function fineResume() {
+  const r = await api("/api/jobs");
+  const j = r.jobs[0];
+  if (!j) return;
+  $("mapSel").value = j.map;
+  await openMap(j.map);
+  job = j.job; jobRunning = true; jobAct = j.action; $("log").textContent = ""; tab = j.action === "generate" ? "progress" : "map"; renderTabs(); poll(0); pgPoll();
+}
+guard(async () => { await loadMaps(); renderTabs(); renderSteps(); await fineResume(); });

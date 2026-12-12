@@ -23,7 +23,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 
 | Message / symptom | Cause | What to do |
 |---|---|---|
-| `retry 1: HTTP Error 504` / `502` / `429` / timeout / `Expecting value: line 1 column 1 (char 0)` (empty answer), from `fetch_osm.py` | the public Overpass servers are busy | it retries and switches servers by itself; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
+| `retry 3/8 on <server>: HTTP 504` / `502` / `429` / timeout / `empty answer` / `not JSON: …`, from `fetch_osm.py`; `not JSON: …` shows the start of the reply, e.g. «banned» (that server is then skipped) | the public Overpass servers are busy | it retries and switches servers by itself; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
 | `retry: HTTP Error 502: Bad Gateway`, repeated, from `horizon.py`; it may end with `could not download https://www.ign.es/…` | the IGN orthophoto WMS fails for a while with the big pieces of the ring (the script already retries them in 4 parts) | run `horizon.py` again: the pieces already downloaded are kept, and the second run usually works. With `rebuild.ps1`, go on with `-From horizon` |
 | A coastal map has no sea, and trees grow on the water | the elevation model was downloaded with AssettoMapper 0.1.0 (IGN) | download it again and rebuild: [the sea](data-sources.md#the-sea) |
 | `boundaries.json NOT downloaded: …` (the script ends with an error) | the Overpass servers kept failing (502/504 can last minutes) for the boundaries, the last of the three downloads; or they answered with no boundary at all (without their area database) | `osm.json` and `buildings.json` are saved: run `fetch_osm.py` again until it ends without that message. If the window really has no boundary (open sea), write `{"elements": []}` into `data/osm/boundaries.json` yourself: there will be no region signs, and the sign style uses `SIGN_STYLE_DEFAULT` |
@@ -52,6 +52,16 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `transition A -> B (UTM …): …stub…` where a stub is not wanted (or the opposite) | the automatic A→B rule chose a stub or a merge | `TRANSITIONS = [dict(at=(x, y), mode="merge"\|"stub"\|"none")]` |
 | A road changes name after merging two refs, and its markings or AI loop break | a merged stroke takes the name of its longest ref | use the new name in `MARKINGS`, `LOOP`, `LAYOUTS`; use `CENTER_RANGES`/`EDGE_RANGES` for the old part's lines |
 
+## Crops (`trees.py`)
+
+| Message / symptom | Cause | What to do |
+|---|---|---|
+| An orchard has the wrong trees | OSM says `landuse=orchard` without the tree, and the mapper chose the commonest named orchard of the map, or the biome's | `CROPS = dict(unknown="almendro")` for all of them, or a `CROP_ZONES` parcel for one |
+| An orchard of the photo has no trees | it is not in OSM, or the photo shows nothing there (young or grubbed-up trees) | draw it in `CROP_ZONES` |
+| `CROPS` / `CROP_ZONES` stops with an unknown crop or key | typo | the names are in [crops](config-reference.md#crops) |
+| An orchard mapped as a relation is missing in an old download | `fetch_osm.py` did not ask for those relations before | delete `data/osm/osm.json` and run it again |
+| Vines turned green after updating the mapper | the map has `SEASON = "summer"`: the vines now follow it | nothing; `"autumn"` keeps the red ones |
+
 ## Build (`build_track.py`)
 
 | Message / symptom | Cause | What to do |
@@ -69,7 +79,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `AI line with N points: AC does not load more than ~32k` | the AI loop is too long | shorten `LOOP` (< ~120 km) |
 | `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and run `build_track.py --install` (or `relayout.py --install`) again |
 | `FAILED in build (code -1073741510 …)` in `rebuild.ps1` | the process was closed (the window was closed, Ctrl+C, log-off) | resume with `rebuild.ps1 <id> -From build` |
-| `MemoryError`, or the build is killed on a very large window (> ~500 km²) | the vineyard detection and building mask work on grids of the whole window | `VINEYARDS = None` if there are no vines on the route; use a smaller window or corridor mode |
+| `MemoryError`, or the build is killed on a very large window (> ~500 km²) | the building mask works on a grid of the whole window (the vineyard detection no longer does) | use a smaller window or corridor mode |
 | `region signs: no panel in the catalogue (signs/regions/<code>.json) for …` | a border crossing whose region has no panel | add `signs/regions/<code>.json` (see [regions-and-signs.md](regions-and-signs.md)) or ignore it |
 | `region signs: no sign for lack of a coat of arms …` | the panel's image is missing | put the image in `maps/<id>/signs/` (only with a licence that allows it) |
 | `WARNING: atlas of 4096 x H: too many species/variants/tones` (trees) | too many species × variants for one atlas | fewer species, or `TREE_VARIATION = dict(tints=2, max_variants=3)` |
@@ -88,7 +98,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Lines on a road that has none (or the opposite) | `MARKINGS` default is edge + centre lines | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
 | Hills almost bare of trees, though the photo shows olive groves, cork oaks or scrub | a summer photo where the trees look brown, not green: the default tree test needs green | `CANOPY = "dry"` in the config, re-run `trees.py` and look at `out/trees_map.png` |
 | Trees on the road or in a lake | the road or water was added after `trees.py` ran | re-run `trees.py` (and `terrain_tex.py`) after network changes, then build |
-| Trees look too bright, the wrong colour, or semi-transparent in the distance | the species tint, or `TREE_ALPHA = "soft"` | adjust the tint in `TREE_SPECIES`; leave `TREE_ALPHA` unset |
+| Trees look too bright, the wrong colour, or semi-transparent in the distance | the species tint, or `TREE_ALPHA = "soft"` | adjust the tint in `TREE_SPECIES` (with a biome, an entry there replaces the biome's species of that name); leave `TREE_ALPHA` unset |
 | A bridge or tunnel where there is none, or a missing one | OSM tags | `STRUCTURES` (`kind="none"`, force `kind=`, or add with `start=`/`end=`) |
 | A wall where the hillside is gentle, or a missing wall | the DEM sees (or misses) a near-vertical cut | `WALLS = dict(remove=[(x, y)])` or `add=[dict(start=, end=, side=)]` |
 | A sign or warning at the wrong place, or a sign missing | automatic placement from the road geometry | see [regions-and-signs.md](regions-and-signs.md); `tools\sign_views.py` shows each sign close up |

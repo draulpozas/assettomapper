@@ -34,13 +34,16 @@ def fetch(bx, by):
         except Exception:
             pass
     x0, y0 = X0 + bx * 1000, Y0 + by * 1000
+    why = ""
     for attempt in range(5):
         try:
             data = _P.block(x0, y0, n)
             tmp = f.with_suffix(".part"); tmp.write_bytes(data); tmp.replace(f)
             return "new"
         except Exception as e:
+            why = str(e)
             time.sleep(3 * (attempt + 1))
+    print(f"  block {bx}_{by} failed after 5 tries: {why}", flush=True)
     return "failed"
 
 
@@ -66,6 +69,7 @@ def main():
     for rnd in range(3):
         if not res.get("failed"):
             break
+        print(f"{res['failed']} block(s) failed: waiting 60 s, then trying them again (round {rnd + 2} of 4)", flush=True)
         time.sleep(60)
         with ThreadPoolExecutor(3) as ex:
             r2 = list(ex.map(lambda t: fetch(*t), todo))

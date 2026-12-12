@@ -1,5 +1,5 @@
 # Whole chain of the test bench map (from the root of the copy):
-#   powershell -File maps\testbed\chain.ps1 [first step: synth|network|terrain|trees|build]
+#   powershell -File maps\testbed\chain.ps1 [first step: synth|network|terrain|trees|vines|build]
 param([string]$from = "synth")
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path "$PSScriptRoot\..\.."
@@ -11,6 +11,7 @@ $steps = @(
     @("network", "tools\network.py"),
     @("terrain", "tools\terrain_tex.py"),
     @("trees",   "tools\trees.py"),
+    @("vines",   "tools\vineyards.py"),
     @("build",   "tools\build_track.py", "--install")
 )
 $on = $false

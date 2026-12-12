@@ -77,15 +77,15 @@ sources reproject to the map's CRS.
 
 ### Adapt the template to the region
 
-The template is made for inland Spain (Castilian houses, holm oak and pine). Before the first build, decide each of
+The template is made for inland Spain (Castilian houses); its trees come from the biome proposed for the place. Before the first build, decide each of
 these for your region and write it in the config. Each option is described in
 [config-reference.md](config-reference.md); `None` turns an optional feature off.
 
 | Decide | Option | What it does | Default |
 |---|---|---|---|
 | Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish Mediterranean and southern coast: white render, blue or green shutters) or `"alpine"`. The template uses `"castilian"`. No style fits every coast: change colours with `dict(base="whitewashed", walls=…)`, see [config-reference.md](config-reference.md) | template: castilian |
-| Species | `TREE_SPECIES`, `tree_weights()` | which trees grow at each altitude and slope aspect. Replace the inland species (holm oak, oak, poplar) with those of your region | template |
-| Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | autumn |
+| Species | `TREE_BIOME`, `TREE_ZONES` | which trees grow at each altitude and slope aspect: the biome `new_map.py` proposed for the place ([list](config-reference.md#biomes)); zones for a wood the biome does not know (a chestnut grove…). Check it with `trees.py --preview` | proposed |
+| Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | summer (new maps) |
 | Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |
 | Bridges and tunnels | `STRUCTURES` | from OSM tags; entries add, remove or force one | on |
 | Cuts and retaining walls | `SLOPES`, `WALLS` | rock and earth faces where the slope is near vertical | on |
@@ -107,7 +107,8 @@ these for your region and write it in the config. Each option is described in
 
 The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
 `"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
-are detected in the photo only if you set `VINEYARDS`. Check `maps/_template/config.py` for the current defaults.
+are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Orchards come
+from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.md#crops). Check `maps/_template/config.py` for the current defaults.
 
 ## 2. Download OSM and the elevation model
 
@@ -211,8 +212,9 @@ important towns for the direction signs, if any:
 
 This lists the towns with their population and on how many junction branches each would appear. Put 0–3 of them in
 `DIRECTION_TOWNS`, for example the capital, a port or the town at the far end of the map. Leave the list empty if
-all the towns are alike. This step is optional. Direction signs only go at junctions with three or more branches
-leading to towns, so a network without such junctions prints `0 junctions with signs` and an empty list.
+all the towns are alike. This step is optional. Direction signs only go at junctions of three or more roads where at
+least two branches lead to a town (also one outside the network, down the road it goes on along), so a network without
+such junctions prints `0 junctions with signs` and an empty list.
 
 ## 4. Orthophoto and road widths
 
@@ -264,8 +266,8 @@ only to race against the AI (see the config reference).
 | Script | Time | Check in `out/` |
 |---|---|---|
 | `terrain_tex.py` | ~10 min | `build/tex/preview_*.png`: the photo graded to autumn (`SEASON = "summer"` keeps it as it is), with the roads erased |
-| `trees.py` | ~5 min | `trees_map.png`: tree density and species. Species, tints and heights are set in `TREE_SPECIES` and `tree_weights()` in the config. Bare hills where the photo shows brown trees and scrub: `CANOPY = "dry"` |
-| `vineyards.py` | ~10 min | `vines_map.png`. Vine rows are detected in the photo. Set `VINEYARDS = dict(max_z=…)` only where there are vineyards along the roads |
+| `trees.py` | ~5 min | `trees_map.png`: tree density and species. Species come from `TREE_BIOME` and `TREE_ZONES` (or your own `TREE_SPECIES` and `tree_weights()`); `trees.py --preview` shows them in seconds (`out/trees_preview.png`, coarse, nothing written in `build/`). Bare hills where the photo shows brown trees and scrub: `CANOPY = "dry"`. With `CROPS`, the log counts the orchards and how many trees come from the photo's crowns |
+| `vineyards.py` | ~10 min | `vines_map.png`. Vine rows are detected in the photo. With `VINEYARDS = "auto"` it skips itself if OSM has no vineyard plots near the roads; `None` turns it off, `dict(max_z=…)` forces it |
 
 Run all three again after any change to the network or the window: they avoid the roads.
 
