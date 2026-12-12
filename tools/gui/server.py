@@ -123,6 +123,15 @@ def window_polygon(cfg: dict) -> list | None:
 
 
 # ------------------------------------------------------------------------------------------------- writing
+def build_outdated(d: Path) -> list[str]:
+    """Files of the map written after its last build (the newest KN5): the track in AC does not have what they say."""
+    built = [f.stat().st_mtime for f in (d / "build/track").glob("*/*.kn5")]
+    if not built:
+        return []
+    last = max(built)
+    return [n for n in ("network.json", "widths.json", "config.py") if (d / n).exists() and (d / n).stat().st_mtime > last]
+
+
 def network_stale(d: Path, ns: dict) -> bool:
     """network.json is older than the road options of the config. With the fingerprint network.py stores in it, only
     a change of those options counts; a file without it (made by an older mapper) goes by the file dates."""
@@ -205,7 +214,7 @@ def map_payload(mid: str) -> dict:
                 has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(), **data_state(d),
                 links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")),
                 veg=veg_info(ns, stmts, d),
-                built=(d / "build/track").exists(), roads_chosen=any(ns.get(k) for k in ROAD_KEYS))
+                built=(d / "build/track").exists(), outdated=build_outdated(d), roads_chosen=any(ns.get(k) for k in ROAD_KEYS))
 
 
 def route_info(ns: dict, stmts: dict) -> dict:

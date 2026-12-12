@@ -273,6 +273,8 @@ async function confirmGenerate() {
     "\nIt can take from minutes to hours and loads the PC.";
   if (r.steps.includes("network")) msg += "\nnetwork.json is made again (hand edits of it are lost).";
   if (r.steps.includes("widths")) msg += "\nwidths.json is measured again (the previous one is kept as widths.json.bak; WIDTH_OVERRIDES stay).";
+  if (outdated().includes("network.json") && !r.steps.includes("network"))
+    msg += "\nWARNING: network.json changed after the last build, and this chain keeps the terrain of the old roads. Tick «full» instead.";
   return confirm(msg + "\nContinue?");
 }
 

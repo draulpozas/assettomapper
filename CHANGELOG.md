@@ -26,6 +26,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   street. On in corridor maps made with the GUI; existing maps do not change.
 - Wide rivers have no trees in the middle: only within `WATER["tree_margin"]` (4 m) of a bank. Rivers up to 8 m wide
   are as before.
+- GUI: the Build step is no longer green when the network, the widths or the config changed after the last build; after
+  a new network **full** is ticked.
 - New maps (`new_map.py`) start with `SEASON = "summer"`. Maps without `SEASON` stay as before (`"autumn"`).
 - `fetch_ortho.py` says which block failed and why, and that it waits before trying again.
 - `road_widths.py` keeps the previous `widths.json` as `widths.json.bak` when it changes.

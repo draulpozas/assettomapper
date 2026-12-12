@@ -406,7 +406,7 @@ async function openMap(id) {
   renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; $("lyStartSel").value = ""; $("lyFinishSel").value = "none"; loadRoute(); showNetwork(true); loadRoads(); loadVeg();
   status("opened " + id);
   if (typeof loadFine === "function") loadFine();
-  renderSide(); renderWarns(); renderSteps(); markDirty();
+  syncFull(); renderSide(); renderWarns(); renderSteps(); markDirty();
 }
 // the list shows the open map: choosing another one opens it
 $("mapSel").onchange = () => guard(async () => {
@@ -475,6 +475,15 @@ function markConfig() {                  // unsaved changes of the form show on 
 }
 
 // ------------------------------------------------------------------------------------------------ step bar
+const outdated = () => (cur && cur.built ? cur.outdated || [] : []);
+// a new network needs the whole chain: the default one keeps the terrain and widths of the old roads
+const outdatedNote = () => `${outdated().join(", ")} changed after the last build: generate again` +
+  (outdated().includes("network.json") ? " with «full» (ticked below the map)." : ".");
+let autoFull = false;
+function syncFull() {
+  const need = outdated().includes("network.json");
+  if (need) { $("fullBox").checked = true; autoFull = true; } else if (autoFull) { $("fullBox").checked = false; autoFull = false; }
+}
 // what there is to do, in order, and where each thing is done
 function stepList() {
   const corr = cur ? cur.corridor : null;
@@ -499,9 +508,9 @@ function stepList() {
     again("network"), has("has_network") && !!cur.stale, true);
   add("fetch_ortho", "Photo", has("has_ortho"), "Download the aerial photo.", again("fetch_ortho"), false, true);
   add("start", "Start", !!cur && cur.layouts.items.length > 0, "Add at least one start (Starts tab).", tabTo("starts"));
-  const ready = s.every((x) => x.done);
-  add("generate", "Build", has("built") && ready, "Generate the track (the Rebuild tab says what it will do).",
-    async () => { if (ready && !has("built")) await runAction("generate"); else setSide("rebuild"); }, has("built") && !ready, !has("built"));
+  const ready = s.every((x) => x.done), out = outdated();
+  add("generate", "Build", has("built") && ready && !out.length, out.length ? outdatedNote() : "Generate the track (the Rebuild tab says what it will do).",
+    async () => { if (ready && !has("built")) await runAction("generate"); else setSide("rebuild"); }, has("built") && (!ready || out.length > 0), !has("built"));
   return s;
 }
 function renderSteps() {
@@ -536,6 +545,7 @@ function renderWarns() {
   if (tool) add(`Tool active on the map: ${TOOL_NAMES[tool] || tool}`, el("button", { textContent: "Stop tool", onclick: () => setTool(null) }));
   if (!cur) return;
   if (building()) add(BUILDING_NOTE + ".");
+  else if (outdated().length && !cur.stale) add(outdatedNote());
   if (cur.stale) add("network.json is older than config.py: run the Network step again.");
   const out = outsideWindow();
   if (out) add(`${out} point(s) of the route outside the window (the dashed red box is how it would grow). Save offers to enlarge it.`);
@@ -570,7 +580,7 @@ async function poll(since) {
   else if (cur) {
     const p = await api("/api/map/" + cur.id); cur.images = p.images;
     if (r.title.startsWith("trees_preview ") && r.code === 0 && cur.images.includes("trees_preview.png")) tab = "trees_preview.png";
-    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; cur.built = p.built; cur.roads_chosen = p.roads_chosen; vegMissing(); renderWarns(); renderSteps(); $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
+    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; cur.built = p.built; cur.outdated = p.outdated; cur.roads_chosen = p.roads_chosen; syncFull(); vegMissing(); renderWarns(); renderSteps(); $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
     await fineAfterJob(r);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;
