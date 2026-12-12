@@ -15,6 +15,7 @@ Config (optional): WATER = dict(lakes=True, rivers=True, stream_reach=400, min_l
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 
 import numpy as np
 from matplotlib.path import Path as MPath
@@ -29,6 +30,8 @@ _W = _W or {}
 MIN_LAKE = float(_W.get("min_lake", 1500.0))        # minimum m² of a lake
 STREAM_REACH = float(_W.get("stream_reach", 400.0))  # streams only closer than this to a road
 WIDTH = {"river": 7.0, "stream": 2.5}
+# trees stand in a river or stream only this close to a bank (m): narrow ones keep them, the middle of a wide one is clear
+TREE_MARGIN = float(_W.get("tree_margin", 4.0))
 DEPTH = {"river": 0.9, "stream": 0.4}                # m of bed under the sheet
 ROAD_GAP = 7.0                                       # m free of water and bed on each side of a carriageway
 X0, Y0 = float(M.WIN["x0"]), float(M.WIN["y0"])
@@ -41,6 +44,32 @@ def _ways(d):
         if e.get("type") == "way" and "geometry" in e:
             g = np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - [X0, Y0]
             yield e, e.get("tags", {}), g
+
+
+def _width(t, kind):
+    """Width (m) of a river or stream: the OSM width tag if it is a number, or the usual one of its kind."""
+    w = str(t.get("width", ""))
+    return float(w) if w.replace(".", "", 1).isdigit() else WIDTH[kind]
+
+
+def mid_river(x, y):
+    """True on a river or stream farther than TREE_MARGIN from both banks: no trees there (trees.py)."""
+    x, y = np.ravel(x), np.ravel(y)
+    out = np.zeros(len(x), bool)
+    if not ON or not _W.get("rivers", True) or not len(x):
+        return out
+    lines = defaultdict(list)                        # width -> centreline points, one per metre
+    for e, t, g in _ways(json.loads(M.OSM.read_text(encoding="utf-8"))):
+        kind = t.get("waterway")
+        if kind not in WIDTH or len(g) < 2 or _width(t, kind) / 2 <= TREE_MARGIN:
+            continue
+        s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(g, axis=0), axis=1))]
+        u = np.arange(0, s[-1], 1.0)
+        lines[_width(t, kind)].append(np.column_stack([np.interp(u, s, g[:, 0]), np.interp(u, s, g[:, 1])]))
+    P = np.column_stack([x, y])
+    for w, parts in lines.items():
+        out |= cKDTree(np.vstack(parts)).query(P, distance_upper_bound=w / 2 - TREE_MARGIN)[0] < np.inf
+    return out
 
 
 def _terrain_ext(margin=30.0):
@@ -167,7 +196,7 @@ class Water:
         if z[0] < z[-1]:
             c, z = c[::-1], z[::-1]
         z = np.minimum.accumulate(z) - 0.25
-        w = float(t.get("width", WIDTH[kind])) if str(t.get("width", "")).replace(".", "", 1).isdigit() else WIDTH[kind]
+        w = _width(t, kind)
         self.rivers.append(dict(c=c, z=z, w=w, kind=kind, name=t.get("name", "")))
 
     def near_road(self, P, extra=0.0):

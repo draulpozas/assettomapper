@@ -751,6 +751,11 @@ def main():
         print(f"scrub: {int((low & (h_add < 0.5)).sum())} bushes too close to the asphalt removed, "
               f"{int((low & (cap < base_h[-len(Hp):] * 1.15)).sum())} lowered")
         P, z, sp, sp_id, height = P[keep], z[keep], sp[keep], sp_id[keep], height[keep]
+    import water
+    mid = water.mid_river(P[:, 0], P[:, 1])          # wide rivers: only near the banks
+    if mid.any():
+        print(f"rivers: {int(mid.sum())} trees farther than {water.TREE_MARGIN:.0f} m from a bank removed")
+        P, z, sp, sp_id, height = P[~mid], z[~mid], sp[~mid], sp_id[~mid], height[~mid]
     yaw = rng.uniform(0, np.pi, len(P))
     var = rng.integers(0, 1 << 30, len(P))
     np.savez_compressed(OUT / "instances.npz", x=P[:, 0], y=P[:, 1], z=z, h=height, yaw=yaw, sp=sp_id, var=var,

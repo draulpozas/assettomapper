@@ -80,6 +80,10 @@ markers joined by a dashed line.
   time and overwrites hand edits of `network.json`. Steps after it (widths, terrain, build) are not redone: use
   `rebuild.ps1 -Full`. When `network.json` is older than `config.py` the status line says so.
 
+**follow the main road** (`ROUTE["main_roads"]`, on in maps made with the GUI): by default a town or service street that runs
+beside the road can win over it, because streets are preferred so the route goes through towns. Tick it, **Save route** and
+run **View route** again.
+
 ## Starts (LAYOUTS)
 
 The tab **Starts** lists the starts of the open map (★ = `DEFAULT_LAYOUT`; green dot = start, red = finish on the

@@ -22,6 +22,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - GUI: while a command runs no other one can be started and the map cannot be changed; steps that cannot be run are
   disabled; the tab title shows what runs and how it ended; the build picture zooms and follows every command; ☆ sets
   the default start. Nothing of a map can be saved while it is being built.
+- `ROUTE` has `main_roads` (**follow the main road** in the Route tab): the path no longer leaves the road for a parallel
+  street. On in corridor maps made with the GUI; existing maps do not change.
+- Wide rivers have no trees in the middle: only within `WATER["tree_margin"]` (4 m) of a bank. Rivers up to 8 m wide
+  are as before.
 - New maps (`new_map.py`) start with `SEASON = "summer"`. Maps without `SEASON` stay as before (`"autumn"`).
 - `fetch_ortho.py` says which block failed and why, and that it waits before trying again.
 - `road_widths.py` keeps the previous `widths.json` as `widths.json.bak` when it changes.
