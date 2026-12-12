@@ -17,19 +17,25 @@ async function api(path, body) {
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
 }
-function status(msg, cls = "") { const s = $("status"); s.textContent = msg; s.className = cls; }
+function status(msg, cls = "") { const s = $("status"); s.textContent = msg; s.className = cls; }   // under the left view
 async function guard(fn) { try { return await fn(); } catch (e) { status(e.message, "err"); alert(e.message); } }
 
 // ------------------------------------------------------------------------------------------------ state
 let cur = null;            // payload of the open map
 let ctls = {};             // option name -> {get, set, orig, row}
-let pendingWindow = null;  // window drawn for the open map (not saved yet)
+let redraw = false;        // drawing a new window for the open (area) map
+let jobAct = null, logClosed = false;
 let proposal = null, proposalPoints = [];
-let job = null, tab = "log";
+let job = null, jobRunning = false, tab = "map";   // tab: view of the left column ("map", "progress" or a picture)
+let side = null;                                      // tab of the right panel (null until the first map is opened)
 
 // ------------------------------------------------------------------------------------------------- map
 const map = L.map("map").setView([40.4, -3.7], 6);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(map);
+// layers and legend sit on the map
+const key = L.control({ position: "topright" });
+key.onAdd = () => { const d = $("mapkey"); L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d); return d; };
+key.addTo(map);
 let curPoly = null, propPoly = null, drawRect = null, routeLine = null, markers = [];
 let tool = null, dragStart = null;
 
@@ -42,9 +48,11 @@ function setTool(t) {
   $("znAdd").style.fontWeight = tool === "znadd" && znKind === "zone" ? "bold" : "";
   $("czAdd").style.fontWeight = tool === "znadd" && znKind === "crop" ? "bold" : "";
   $("wwPick").style.fontWeight = tool === "wwadd" ? "bold" : "";
+  $("loopAdd").style.fontWeight = tool === "loopadd" ? "bold" : "";
   if (typeof drawLinks === "function" && cur) { drawLinks(); refreshLayoutUI(); }
   map.getContainer().style.cursor = tool ? "crosshair" : "";
   if (tool === "route") { clearProposal(); }
+  renderWarns();
 }
 $("toolRect").onclick = () => setTool("rect");
 $("toolRoute").onclick = () => setTool("route");
@@ -80,6 +88,7 @@ map.on("click", (e) => {
     const w = tool === "lystart" ? "start" : "finish";
     lyPick[w] = [e.latlng.lat, e.latlng.lng]; setTool(null); drawLayouts(); refreshLayoutUI(); return;
   }
+  if (tool === "loopadd") { loopPts.push([e.latlng.lat, e.latlng.lng]); guard(loopCalc); return; }
   if (tool === "linkadd") { lkPts.push([e.latlng.lat, e.latlng.lng]); drawLinks(); return; }
   if (tool === "znadd") { znPts.push([e.latlng.lat, e.latlng.lng]); drawZones(); return; }
   if (tool === "rtadd") { rtPts.push([e.latlng.lat, e.latlng.lng]); rtSel = rtPts.length - 1; rtDirty = true; drawRoute(); return; }
@@ -99,6 +108,8 @@ async function propose(body) {
   $("winInfo").textContent = proposal.note;
   $("newbar").hidden = false;
   $("btnUseWin").hidden = !(cur && proposal.mode === "area");
+  ["newId", "newName", "btnNew"].forEach((i) => ($(i).hidden = !!cur));
+  $("newbar").querySelector("b").hidden = !!cur;
   status("");
 }
 function showCurrent() {
@@ -114,18 +125,133 @@ $("btnNew").onclick = () => guard(async () => {
   if (!proposal) throw new Error("draw a rectangle or mark A and B first");
   const r = await api("/api/new", { id: $("newId").value.trim(), name: $("newName").value.trim(), window: proposal, points: proposalPoints });
   clearProposal(); setTool(null);
-  await loadMaps(r.id); await openMap(r.id);
+  await openMap(r.id); await loadMaps(r.id);
   status("created " + r.id, "ok");
 });
-$("btnUseWin").onclick = () => {
+$("btnUseWin").onclick = () => guard(async () => {
   if (!cur || !proposal) return;
-  if (!confirm("Changing the window of an existing map: the downloads (data/) belong to the old one. " +
-      "Delete data/ and download again after saving. Use it?")) return;
-  pendingWindow = { x0: proposal.x0, y0: proposal.y0, w: proposal.w, h: proposal.h, crs: proposal.crs };
-  ctls.WINDOW && ctls.WINDOW.show({ x0: proposal.x0, y0: proposal.y0, w: proposal.w, h: proposal.h });
-  ctls.CRS && ctls.CRS.show(proposal.crs);
-  status("window changed in the form: Save to write it", "ok");
-};
+  const p = proposal;
+  if (await saveAll({ window: { x0: p.x0, y0: p.y0, w: p.w, h: p.h, crs: p.crs }, note: p.note })) endRedraw();
+});
+function startRedraw() {
+  redraw = true; tab = "map"; renderTabs(); setTool(null); setTool("rect");
+}
+function endRedraw() { redraw = false; clearProposal(); setTool(null); renderTabs(); }
+$("btnRedrawCancel").onclick = endRedraw;
+
+// ------------------------------------------------------------------------------------- unsaved changes, dialogs
+function ask(text, buttons) {          // buttons [[value, label]…], the first is the recommended one; Esc = ""
+  return new Promise((res) => {
+    const d = el("dialog", { className: "ask" }, el("p", { textContent: text }));
+    const end = (v) => { d.close(); d.remove(); res(v); };
+    buttons.forEach(([v, t], i) => d.append(el("button", { textContent: t, className: i ? "" : "primary", onclick: () => end(v) })));
+    d.addEventListener("cancel", (e) => { e.preventDefault(); end(""); });
+    document.body.append(d); d.showModal();
+  });
+}
+const formDirty = () => !!cur && Object.keys(collectChanges()).length > 0;
+function unsaved() {                   // what would be lost by leaving the map
+  if (!cur) return [];
+  const out = [];
+  if (formDirty()) out.push("config");
+  if (rtDirty) out.push("route");
+  if (loopPts.length) out.push("AI loop");
+  if (znEdit !== null && znPts.length) out.push(znKind === "crop" ? "crop parcel being drawn" : "zone being drawn");
+  if (lkPts.length) out.push("link being drawn");
+  if (typeof sg !== "undefined" && sg && sgDirty()) out.push("direction towns");
+  return out;
+}
+function markDirty() {
+  const u = unsaved();
+  $("dirty").textContent = u.length ? "● not saved: " + u.join(", ") : "";
+  $("btnSave").disabled = building() || !(formDirty() || rtDirty);
+  $("btnSave").title = building() ? BUILDING_NOTE : "";
+  setTitle();
+}
+// the tab title says what runs and how the last command ended (until the next click or key)
+const JOB_NAMES = { fetch_osm: "map data", fetch_dem: "elevation", fetch_ortho: "photo", generate: "build", dryrun: "dry run", trees_preview: "species preview" };
+let jobMark = "";
+function setTitle() {
+  document.title = jobMark + (cur ? (unsaved().length ? "● " : "") + cur.id + " — " : "") + "AssettoMapper";
+}
+function markJob(title, running, code) {
+  const act = title.split(" ")[0], name = JOB_NAMES[act] || act;
+  const pct = act === "generate" && pg && pg.pct !== undefined ? ` ${pg.pct} %` : "";
+  jobMark = running ? `⏳ ${name}${pct} · ` : code ? `✗ ${name} failed · ` : `✓ ${name} done · `;
+  setTitle();
+}
+["pointerdown", "keydown"].forEach((ev) => window.addEventListener(ev, () => { if (jobMark && !jobRunning) { jobMark = ""; setTitle(); } }, true));
+const building = () => jobRunning && jobAct === "generate";
+const BUILDING_NOTE = "The map is being built: nothing can be saved until it ends (or you press Stop)";
+// while a command runs: no other command, and no other map
+function lockUI() {
+  markDirty(); $("rtSave").disabled = building() || !(rtDirty && cur && cur.route.editable);
+  const busy = jobRunning, why = "A command is running: wait for it or press Stop";
+  [$("mapSel"), $("btnNewMap"), $("btnDelete"), $("candDl"), $("pgResume"), ...document.querySelectorAll("[data-act], .run")].forEach((b) => {
+    if (b.dataset.title === undefined) b.dataset.title = b.title;
+    if (busy) { if (!b.disabled) { b.disabled = true; b.dataset.locked = "1"; } b.title = why; }
+    else if (b.dataset.locked) { b.disabled = false; delete b.dataset.locked; b.title = b.dataset.title; }
+    else if (b.title === why) b.title = b.dataset.title;
+  });
+}
+window.addEventListener("beforeunload", (e) => { if (unsaved().length) e.preventDefault(); });
+async function mayLeave() {
+  const u = unsaved();
+  if (!u.length) return true;
+  const canSave = formDirty() || rtDirty;
+  const v = await ask(`${cur.id} has changes that are not saved: ${u.join(", ")}.`,
+    [...(canSave ? [["save", "Save and continue"]] : []), ["drop", "Discard them"], ["", "Cancel"]]);
+  if (v === "save") return saveAll({});
+  return v === "drop";
+}
+
+// ------------------------------------------------------------------------------------------------ save
+const optValue = (n) => (cur.options.find((o) => o.name === n) || {}).value;
+const outsideWindow = () => (cur && cur.polygon ? rtPts.filter((p) => !pip(p, cur.polygon)).length : 0);
+// the window the route needs: the box of the points plus the margin; grown = never smaller than the present one
+async function routeWindow(grown) {
+  const p = await api("/api/window", { mode: "route", points: rtPts, margin: +$("margin").value });
+  const w = optValue("WINDOW");
+  if (grown && w && p.crs === optValue("CRS")) {
+    const x0 = Math.min(+w.x0, p.x0), y0 = Math.min(+w.y0, p.y0);
+    const x1 = Math.max(+w.x0 + +w.w, p.x0 + p.w), y1 = Math.max(+w.y0 + +w.h, p.y0 + p.h);
+    Object.assign(p, { x0, y0, w: x1 - x0, h: y1 - y0 });
+  }
+  return p;
+}
+const km = (p) => `${Math.round(p.w / 1000)} × ${Math.round(p.h / 1000)} km`;
+const DATA_NOTE = "Downloads that still fit are reused: photo blocks and building footprints, and also map data and elevation if the new window is inside the present one. The rest is downloaded again. The old files stay in _old/data_<date>: nothing is deleted.";
+// saves the form and the route (and a new window, if asked for or needed). false = cancelled
+async function saveAll({ window: win = null, note = "", fit = false }) {
+  const ch = collectChanges();
+  let route = rtDirty && cur.route.editable;
+  if (win) {
+    if (!(await ask(`Change the window of ${cur.id} to ${note || km(win)}?\n\n${DATA_NOTE}`, [["yes", "Change and save"], ["", "Cancel"]]))) return false;
+  } else if (fit) {
+    win = await routeWindow(false);
+    if (!(await ask(`Make the window ${km(win)} (the box of the route plus ${win.margin} km) and save?\n\n${DATA_NOTE}`, [["yes", "Change and save"], ["", "Cancel"]]))) return false;
+    route = cur.route.editable;
+  } else if (route && cur.corridor && rtPts.length > 1 && outsideWindow()) {
+    const p = await routeWindow(true);
+    const v = await ask(`${outsideWindow()} point(s) of the route are outside the window, so the road would be cut there.\n\nEnlarge the window to ${km(p)}? ${DATA_NOTE}`,
+      [["big", "Enlarge and save"], ["keep", "Save without enlarging"], ["", "Cancel"]]);
+    if (!v) return false;
+    if (v === "big") win = p;
+  }
+  if (!win && !route && !Object.keys(ch).length) { status("nothing to save"); return true; }
+  const done = [];
+  if (Object.keys(ch).length) done.push(...(await api(`/api/map/${cur.id}/save`, { changes: ch })).saved);
+  let moved = null, kept = [];
+  if (win) {
+    const r = await api(`/api/map/${cur.id}/window`, { window: win, points: route ? rtPts : null, main_roads: $("rtMain").checked });
+    done.push(...r.saved); moved = r.moved; kept = r.kept || [];
+    pgReset();
+  } else if (route) done.push(...(await api(`/api/map/${cur.id}/route`, { points: rtPts, main_roads: $("rtMain").checked })).saved);
+  rtDirty = false; setTool(null);
+  if (win) await openMap(cur.id); else await reopenHere();
+  status(done.length ? `saved ${[...new Set(done)].join(", ")}` + (moved ? (kept.length ? `; reused: ${kept.join(", ")}` : "") + `; the rest of the old downloads is in ${moved}` : " (previous file: config.py.bak)") : "no value differs from the file", "ok");
+  return true;
+}
 
 // ------------------------------------------------------------------------------------------------- form
 const norm = (v) => JSON.stringify(v);
@@ -226,86 +352,275 @@ function dictControl(o, dis) {
   return { node: box, get: read, show };
 }
 
+// General tab: [option, label, muted description, names of the values of a selector]
+const GENERAL = [
+  ["TRACK_NAME", "Track name"],
+  ["TRACK_NAME_SHORT", "Short name", "Shown in Content Manager and in the game."],
+  ["CITY", "Place", "Town or area of the track, shown in Content Manager."],
+  ["COUNTRY", "Country"],
+  ["UI_LANG", "Description language", "Language of the automatic sentences of the track description.", { en: "English", es: "Español" }],
+  ["SEASON", "Season", "Autumn regrades the colours of the photo and of the vegetation. After changing it, generate «from terrain».",
+    { summer: "Summer", autumn: "Autumn" }],
+  ["BUILDING_STYLE", "House style", "", { "": "Plain", castilian: "Castilian", rioja: "Rioja", sierra: "Sierra (central mountains)",
+    tuscan: "Tuscan", whitewashed: "Whitewashed (Mediterranean coast)", alpine: "Alpine" }],
+  ["BUILDINGS_SOURCE", "Buildings from", "The cadastre draws towns more completely but is a long download. Spain only; the Basque " +
+    "provinces and Navarre keep their own: Álava and Navarre need CATASTRO_SOURCE in Advanced config, Biscay and Gipuzkoa are not " +
+    "supported yet. After changing it, generate «from buildings».", { osm: "OpenStreetMap", catastro: "Cadastre (Spain)" }],
+  ["HORIZON", "Distant mountains", "Low-resolution relief and photo up to 15 km around. An extra download: after turning it on, " +
+    "generate «from horizon»."],
+  ["AI_LINE", "AI opponents", "Only needed to race against the AI."],
+  ["TRAFFIC", "Traffic", "CSP traffic: cars driving along the roads in every start."],
+];
+const GENERAL_NAMES = new Set(GENERAL.map((g) => g[0]));
+const HORIZON_DEFAULT = { km: 15, res: 50, px: 128 };
+// on/off over a dict option: the values the config already has are kept
+function onOffControl(o, byDefault) {
+  const i = el("input", { type: "checkbox", checked: !!o.value, disabled: !o.editable });
+  return { node: i, get: () => (i.checked ? o.value || byDefault : null), show: (x) => (i.checked = !!x) };
+}
+
+function addOption(parent, o, c, label, help) {
+  const row = el("div", { className: "opt" });
+  row.append(el("label", { className: GENERAL_NAMES.has(o.name) ? "n plain" : "n", textContent: label }));
+  if (o.kind === "bool" || c.node.type === "checkbox") row.append(" ");
+  row.append(c.node);
+  if (help) row.append(el("div", { className: "help", textContent: help }));
+  if (!o.editable) row.append(el("div", { className: "ro", textContent: o.reason }));
+  const orig = o.editable ? norm(c.get()) : null;
+  ctls[o.name] = { ...c, orig, row, o };
+  const mark = () => { row.classList.toggle("changed", o.editable && norm(c.get()) !== orig); markConfig(); };
+  row.addEventListener("input", mark); row.addEventListener("change", mark);
+  if (o.name === "CORRIDOR" || o.name === "HORIZON") { row.addEventListener("input", scheduleShape); row.addEventListener("change", scheduleShape); }
+  parent.append(row);
+}
+
+function renderGeneral() {
+  const box = $("general"); box.textContent = "";
+  const opt = (name) => cur.options.find((o) => o.name === name);
+  GENERAL.forEach(([name, label, help, names]) => {
+    const o = opt(name);
+    if (!o) return;
+    const c = name === "HORIZON" ? onOffControl(o, HORIZON_DEFAULT) : control(o);
+    if (names) c.node.querySelectorAll("option").forEach((x) => (x.textContent = names[x.value] ?? x.textContent));
+    if (name === "AI_LINE") {
+      help += cur.loop.exists ? " It drives the loop below." : " It needs a loop: mark it below.";
+      if (!cur.loop.exists && !c.get()) c.node.disabled = true;
+    }
+    addOption(box, o, c, label, help);
+  });
+}
+
 function renderForm() {
   const f = $("form"); f.textContent = ""; ctls = {};
+  renderGeneral();
   const by = {};
-  cur.options.forEach((o) => (by[o.group] = by[o.group] || []).push(o));
+  cur.options.forEach((o) => GENERAL_NAMES.has(o.name) || (by[o.group] = by[o.group] || []).push(o));
   if (cur.functions.length) f.append(el("p", { className: "dim", textContent: "Code in config.py, not editable here: " + cur.functions.join(", ") + "()" }));
   cur.groups.forEach((g, gi) => {
     if (!by[g]) return;
     const d = el("details", { open: gi < 2 }); d.append(el("summary", { textContent: g }));
-    by[g].forEach((o) => {
-      const c = control(o);
-      const row = el("div", { className: "opt" });
-      row.append(el("label", { className: "n", textContent: o.name + (o.in_file ? "" : " ·") }));
-      if (o.kind === "bool") row.append(" ");
-      row.append(c.node);
-      if (o.help) row.append(el("div", { className: "help", textContent: o.help }));
-      if (!o.editable) row.append(el("div", { className: "ro", textContent: o.reason }));
-      const orig = o.editable ? norm(c.get()) : null;
-      ctls[o.name] = { ...c, orig, row, o };
-      const mark = () => row.classList.toggle("changed", o.editable && norm(c.get()) !== orig);
-      row.addEventListener("input", mark); row.addEventListener("change", mark);
-      if (o.name === "CORRIDOR" || o.name === "HORIZON") { row.addEventListener("input", scheduleShape); row.addEventListener("change", scheduleShape); }
-      d.append(row);
-    });
+    by[g].forEach((o) => addOption(d, o, control(o), o.name + (o.in_file ? "" : " ·"), o.help));
     f.append(d);
   });
   const s = el("p", { className: "dim", textContent: "A dot after a name = not in config.py yet (default shown). Only changed options (yellow) are written." });
   f.append(s);
-  if (pendingWindow) { ctls.WINDOW.show(pendingWindow); ctls.CRS.show(pendingWindow.crs); }
 }
 
 function collectChanges() {
   const ch = {};
   Object.entries(ctls).forEach(([n, c]) => { if (c.o.editable && norm(c.get()) !== c.orig) ch[n] = c.get(); });
-  if (pendingWindow) { ch.WINDOW = { x0: pendingWindow.x0, y0: pendingWindow.y0, w: pendingWindow.w, h: pendingWindow.h }; ch.CRS = pendingWindow.crs; }
   return ch;
 }
 
-$("btnSave").onclick = () => guard(async () => {
-  if (!cur) return;
-  const ch = collectChanges();
-  if (!Object.keys(ch).length) { status("nothing changed"); return; }
-  const r = await api(`/api/map/${cur.id}/save`, { changes: ch });
-  pendingWindow = null;
-  await openMap(cur.id);
-  status(r.saved.length ? `saved ${r.saved.join(", ")} (previous file: ${r.backup})` : "no value differs from the file", "ok");
-});
+$("btnSave").onclick = () => guard(async () => { if (cur) await saveAll({}); });
 
 // ---------------------------------------------------------------------------------------------- maps, runs
 async function loadMaps(select) {
   const r = await api("/api/maps");
   $("ws").textContent = "workspace: " + r.workspace;
   const s = $("mapSel"); s.textContent = "";
-  r.maps.forEach((m) => s.append(el("option", { value: m.id, textContent: m.id + (m.built ? " ✓" : m.network ? " ·net" : m.osm ? " ·osm" : "") })));
-  if (select) s.value = select;
+  s.append(el("option", { value: "", textContent: "— open a map —" }));
+  r.maps.forEach((m) => s.append(el("option", { value: m.id, textContent: m.id + (m.built ? " (built)" : "") })));
+  s.value = cur ? cur.id : select || "";
 }
 async function openMap(id) {
+  const other = !cur || cur.id !== id;
   cur = await api("/api/map/" + id);
-  $("btnSave").disabled = false;
-  if (tab === "progress") { tab = "log"; renderTabs(); }   // the build picture hides the map, and a hidden map frames nothing
+  $("mapSel").value = id;
+  if (other) { redraw = false; clearProposal(); setTool(null); znEdit = null; znPts = []; lkPts = []; loopReset(); }
+  else if (loopPts.length) guard(loopCalc);
+  if (other && !jobRunning) $("log").textContent = "";     // the output of another map's command would mislead here
+  tab = "map"; renderTabs();                               // a hidden map frames nothing
+  if (side === null) side = cur.corridor ? "route" : "roads";
   renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; $("lyStartSel").value = ""; $("lyFinishSel").value = "none"; loadRoute(); showNetwork(true); loadRoads(); loadVeg();
   status("opened " + id);
   if (typeof loadFine === "function") loadFine();
+  syncFull(); renderSide(); renderWarns(); renderSteps(); markDirty();
 }
-$("btnOpen").onclick = () => guard(() => { pendingWindow = null; return openMap($("mapSel").value); });
+// the list shows the open map: choosing another one opens it
+$("mapSel").onchange = () => guard(async () => {
+  const id = $("mapSel").value;
+  if (!(await mayLeave())) { $("mapSel").value = cur ? cur.id : ""; return; }
+  if (id) await openMap(id); else closeMap();
+});
+function closeMap() {              // back to «new map»: nothing of a map left on screen
+  map.closePopup(); setTool(null);
+  cur = null; ctls = {}; side = null; redraw = false; tab = "map"; rtPts = []; rtSel = -1; rtDirty = false;
+  znEdit = null; znPts = []; lkPts = []; lyPick = { start: null, finish: null };
+  loopPts = []; loopNew = null;
+  [rtLayer, netLayer, lyLayer, lkLayer, shapeLayer, znLayer, loopLayer].forEach((a) => a.splice(0).forEach((l) => map.removeLayer(l)));
+  clearTimeout(shapeTimer); shapeSeq++; clearCandidates(); clearProposal(); growPreview(); wwReset(); sgReset(); reliefClear(); pgReset();
+  if (curPoly) map.removeLayer(curPoly);
+  curPoly = null;
+  if (!jobRunning) $("log").textContent = "";
+  $("legend").hidden = true; $("shapeInfo").textContent = ""; $("reliefInfo").textContent = "";
+  $("form").textContent = ""; $("form").append(el("p", { className: "dim", textContent: "Draw the new map on the left, or choose one in the list above." }));
+  $("mapSel").value = ""; status(""); renderTabs(); renderSide(); renderWarns(); renderSteps(); markDirty();
+}
+$("btnNewMap").onclick = () => guard(async () => { if (await mayLeave()) closeMap(); });
+$("btnFolder").onclick = () => guard(async () => { await api(`/api/map/${cur.id}/open`, {}); });
+$("btnDelete").onclick = () => guard(async () => {
+  const id = cur.id;
+  if (!(await ask(`Delete the map ${id}?\n\nIts whole folder (config, downloads, builds) goes to the Recycle Bin:\n${cur.path}\n\n` +
+    "The track installed in Assetto Corsa is NOT uninstalled: remove it in Content Manager if you do not want it.",
+    [["yes", "Delete map"], ["", "Cancel"]]))) return;
+  await api(`/api/map/${id}/delete`, { confirm: id });
+  closeMap();
+  await loadMaps();
+  status(`${id} deleted: its folder is in the Recycle Bin`, "ok");
+});
 
 function imgUrl(n) { return `/api/map/${cur.id}/img/${n}?tok=${encodeURIComponent(TOK)}&t=${Date.now()}`; }
 function renderTabs() {
   const t = $("tabs"); t.textContent = "";
-  ["log", ...(cur ? ["progress", ...cur.images] : []), ...(tab.startsWith("file:") ? [tab] : [])].forEach((n) => {
-    const b = el("button", { textContent: n === "log" ? "Log" : n === "progress" ? "Build picture" : n.replace("file:", "").replace(/\.(png|txt)$/, ""), className: n === tab ? "on" : "" });
+  ["map", ...(cur ? ["progress", ...cur.images] : []), ...(tab.startsWith("file:") ? [tab] : [])].forEach((n) => {
+    const b = el("button", { textContent: n === "map" ? "Map" : n === "progress" ? "Build" : n.replace("file:", "").replace(/\.(png|txt)$/, ""), className: n === tab ? "on" : "" });
     b.onclick = () => { tab = n; renderTabs(); if (n === "progress") pgPoll(); };
     t.append(b);
   });
-  $("log").hidden = tab !== "log"; $("buildbox").hidden = tab !== "progress"; $("imgbox").hidden = tab === "log" || tab === "progress";
-  const cls = $("left").className;                  // the build picture takes the column; a preview file, more of it
-  $("left").className = tab === "progress" ? "full" : tab.startsWith("file:") ? "tall" : "";
-  if (cls !== $("left").className) map.invalidateSize();
+  const view = tab === "map" ? "view-map" : tab === "progress" ? "view-build" : "view-img";
+  const cls = view + (cur ? " has-map" : "") + (redraw ? " redraw" : "");
+  if ($("left").className !== cls) { $("left").className = cls; if (view === "view-map") map.invalidateSize(); }
   if (cur && tab.startsWith("file:")) guard(() => showFile(tab.slice(5)));
-  else if (!$("imgbox").hidden && cur) { $("img").hidden = false; $("txtbox").hidden = true; $("img").src = imgUrl(tab); }
+  else if (view === "view-img" && cur) { $("img").hidden = false; $("txtbox").hidden = true; $("img").src = imgUrl(tab); }
   if (tab === "progress") pgRender();
+  renderLog();
+}
+// the map follows the size of its box (notices and log come and go under it)
+new ResizeObserver(() => { if ($("map").clientHeight) map.invalidateSize(); }).observe($("map"));
+
+// ------------------------------------------------------------------------------------- right panel: tabs
+const SIDE = [["general", "General", null], ["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Starts", "layoutbar"], ["veg", "Vegetation", "vegbar"],
+  ["widths", "Widths", "widthbar"], ["signs", "Signs", "signbar"], ["previews", "Previews", "pvbar"], ["rebuild", "Rebuild", "buildbar"], ["config", "Advanced config", null]];
+const MAP_TABS = ["route", "roads", "starts", "veg", "widths", "signs"];     // their tools work on the map
+function renderSide() {
+  const has = (box) => !box || !$(box).hidden;                  // a box is hidden when the map has no use for it
+  if (cur && !SIDE.some(([k, , box]) => k === side && has(box))) side = "roads";
+  const nav = $("sidetabs"); nav.textContent = ""; nav.hidden = !cur;
+  SIDE.forEach(([k, label, box]) => {
+    if (!cur || !has(box)) return;
+    const b = el("button", { textContent: label, className: k === side ? "on" : "", onclick: () => setSide(k) });
+    b.dataset.k = k;
+    nav.append(b);
+  });
+  document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.dataset.tab !== (cur ? side : "config")));
+  drawLoop();
+  $("mapactions").hidden = !cur;
+  markConfig();
+}
+function setSide(k) {
+  side = k; renderSide(); $("right").scrollTop = 0;
+  if (MAP_TABS.includes(k) && tab !== "map") { tab = "map"; renderTabs(); }
+  if (k === "previews") guard(pvLoad);
+  if (k === "rebuild") guard(planLoad);
+}
+function markConfig() {                  // unsaved changes of the form show on its tab, also while another one is open
+  if (cur) {
+    const changed = Object.keys(collectChanges());
+    [["general", "General"], ["config", "Advanced config"]].forEach(([k, label]) => {
+      const b = $("sidetabs").querySelector(`[data-k="${k}"]`);
+      if (b) b.textContent = changed.some((n) => GENERAL_NAMES.has(n) === (k === "general")) ? label + " •" : label;
+    });
+  }
+  markDirty();
+}
+
+// ------------------------------------------------------------------------------------------------ step bar
+const outdated = () => (cur && cur.built ? cur.outdated || [] : []);
+// a new network needs the whole chain: the default one keeps the terrain and widths of the old roads
+const outdatedNote = () => `${outdated().join(", ")} changed after the last build: generate again` +
+  (outdated().includes("network.json") ? " with «full» (ticked below the map)." : ".");
+let autoFull = false;
+function syncFull() {
+  const need = outdated().includes("network.json");
+  if (need) { $("fullBox").checked = true; autoFull = true; } else if (autoFull) { $("fullBox").checked = false; autoFull = false; }
+}
+// what there is to do, in order, and where each thing is done
+function stepList() {
+  const corr = cur ? cur.corridor : null;
+  const tabTo = (k) => () => setSide(k);
+  const again = (act) => async () => {
+    if (rtDirty) throw new Error("save the route first");
+    await runAction(act);
+  };
+  const has = (k) => !!cur && !!cur[k];
+  const s = [];
+  // runs = the step starts a command; a finished one of those cannot be clicked (nothing to do, and no work to undo)
+  const add = (id, name, done, hint, go, old = false, runs = false) => s.push({ id, name, done, hint, go, old, runs });
+  add("area", corr === false ? "Window" : corr ? "Points" : "Area", !!cur && (corr ? cur.route.points.length > 1 || !cur.route.editable : !!cur.polygon),
+    !cur ? "Draw a rectangle, or press A → B and click along a road; then give the map a name."
+      : corr ? "Add at least two points on the road (Route tab) and save. Click here to edit them." : "The window of the map. Click here to draw another one.",
+    corr ? tabTo("route") : startRedraw);
+  add("fetch_osm", "Map data", has("has_osm"), "Download the OpenStreetMap data.", again("fetch_osm"), false, true);
+  add("fetch_dem", "Elevation", has("has_dem"), "Download the elevation model.", again("fetch_dem"), false, true);
+  if (!corr) add("roads", "Roads", has("roads_chosen"), "Choose the roads: Roads tab → show candidates, and click the ones you want.", tabTo("roads"));
+  const net = has("has_network") && !cur.stale;
+  add("network", "Network", net, has("has_network") && cur.stale ? "The roads changed: make the network again." : "Turn the chosen roads into the network (network.py).",
+    again("network"), has("has_network") && !!cur.stale, true);
+  add("fetch_ortho", "Photo", has("has_ortho"), "Download the aerial photo.", again("fetch_ortho"), false, true);
+  add("start", "Start", !!cur && cur.layouts.items.length > 0, "Add at least one start (Starts tab).", tabTo("starts"));
+  const ready = s.every((x) => x.done), out = outdated();
+  add("generate", "Build", has("built") && ready && !out.length, out.length ? outdatedNote() : "Generate the track (the Rebuild tab says what it will do).",
+    async () => { if (ready && !has("built")) await runAction("generate"); else setSide("rebuild"); }, has("built") && (!ready || out.length > 0), !has("built"));
+  return s;
+}
+function renderSteps() {
+  const bar = $("steps"); bar.textContent = "";
+  const s = stepList(), now = s.find((x) => !x.done);
+  s.forEach((x, i) => {
+    if (i) bar.append(el("i"));
+    const cls = (x === now ? " now" : x.done ? " done" : x.old ? " old" : "") + (jobRunning && jobAct === x.id ? " running" : "");
+    const can = !!cur && !jobRunning && (x === now || (x.done && !x.runs));
+    const title = can || !cur ? x.hint : jobRunning ? "A command is running" : x.done ? "Done" : `First: ${now.name}`;
+    bar.append(el("button", { className: "st" + cls, disabled: !can, title, onclick: () => guard(x.go) },
+      el("span", { className: "n", textContent: x.done && x !== now ? "✓" : x.old && x !== now ? "↻" : i + 1 }), el("span", { textContent: x.name })));
+  });
+  bar.append(el("span", { id: "stepHint", textContent: jobRunning ? "Working… the output is under the map."
+    : now ? `Next: ${now.hint}` : "Built. Change what you like and generate again." }));
+  lockUI();
+}
+
+// ------------------------------------------------------------------------------------------------ output box
+function renderLog() {
+  $("logbox").hidden = !$("log").textContent && tab !== "progress";
+  $("logbox").classList.toggle("closed", logClosed);
+  $("logToggle").textContent = logClosed ? "Show" : "Hide";
+}
+$("logToggle").onclick = () => { logClosed = !logClosed; renderLog(); };
+new MutationObserver(renderLog).observe($("log"), { childList: true });
+
+// ------------------------------------------------------------------------------------- warnings under the map
+function renderWarns() {
+  const box = $("warns"); box.textContent = "";
+  const add = (...kids) => box.append(el("div", {}, ...kids));
+  if (tool) add(`Tool active on the map: ${TOOL_NAMES[tool] || tool}`, el("button", { textContent: "Stop tool", onclick: () => setTool(null) }));
+  if (!cur) return;
+  if (building()) add(BUILDING_NOTE + ".");
+  else if (outdated().length && !cur.stale) add(outdatedNote());
+  if (cur.loop.problem) add(`The AI loop does not fit the network: ${cur.loop.problem}. Mark it again in General.`);
+  if (cur.stale) add("network.json is older than config.py: run the Network step again.");
+  const out = outsideWindow();
+  if (out) add(`${out} point(s) of the route outside the window (the dashed red box is how it would grow). Save offers to enlarge it.`);
 }
 
 const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap"];
@@ -313,29 +628,31 @@ FROMS.forEach((f) => $("fromSel").append(el("option", { value: f, textContent: "
 
 async function runAction(act) {
   if (!cur) throw new Error("open a map first");
-  if (Object.keys(collectChanges()).length && !confirm("There are unsaved changes in the form: commands read config.py from disk. Run anyway?")) return;
+  if (jobRunning) throw new Error("a command is still running: wait for it or press Stop");
+  if ((formDirty() || rtDirty) && !confirm("There are unsaved changes: commands read config.py from disk. Run anyway?")) return;
   const body = { action: act, ...buildOpts() };
   if (act === "generate" && !(await confirmGenerate())) return;
   const r = await api(`/api/map/${cur.id}/run`, body);
-  job = r.job; tab = act === "generate" ? "progress" : "log"; renderTabs(); $("log").textContent = ""; poll(0);
-  if (act === "generate") pgPoll();
+  job = r.job; jobRunning = true; jobAct = act; logClosed = false; $("logTitle").textContent = "Output"; renderSteps(); renderWarns(); tab = act === "generate" ? "progress" : "map"; renderTabs(); $("log").textContent = ""; poll(0);
+  markJob(`${act} ${cur.id}`, true); pgPoll();
 }
 document.querySelectorAll("#runbar [data-act]").forEach((b) => (b.onclick = () => guard(() => runAction(b.dataset.act))));
 $("btnStop").onclick = () => job && api(`/api/job/${job}/stop`, {});
 
 async function poll(since) {
   let r;
-  try { r = await api(`/api/job/${job}?since=${since}`); } catch (e) { status(e.message, "err"); return; }
+  try { r = await api(`/api/job/${job}?since=${since}`); } catch (e) { status(e.message, "err"); jobRunning = false; renderSteps(); return; }
   const log = $("log");
   const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   if (r.lines.length) log.append(r.lines.join("\n") + "\n");
   if (stick) log.scrollTop = log.scrollHeight;
+  jobRunning = r.running; $("logTitle").textContent = "Output — " + r.title; renderSteps(); markJob(r.title, r.running, r.code); renderWarns();
   status(r.running ? `running: ${r.title}` : `finished: ${r.title} (exit ${r.code})`, r.running ? "" : r.code ? "err" : "ok");
   if (r.running) setTimeout(() => poll(r.next), 700);
   else if (cur) {
     const p = await api("/api/map/" + cur.id); cur.images = p.images;
     if (r.title.startsWith("trees_preview ") && r.code === 0 && cur.images.includes("trees_preview.png")) tab = "trees_preview.png";
-    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; vegMissing(); $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
+    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; cur.built = p.built; cur.outdated = p.outdated; cur.roads_chosen = p.roads_chosen; syncFull(); vegMissing(); renderWarns(); renderSteps(); $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
     await fineAfterJob(r);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;
@@ -347,6 +664,75 @@ async function poll(since) {
     }
   }
 }
+
+// ------------------------------------------------------------------------------------------------ AI loop
+let loopPts = [], loopNew = null, loopError = "", loopLayer = [], loopSeq = 0;
+function loopReset() { loopPts = []; loopNew = null; loopError = ""; loopSeq++; }
+function drawLoop() {
+  loopLayer.splice(0).forEach((l) => map.removeLayer(l));
+  if (!cur || side !== "general") return;
+  const L_ = cur.loop, ok = L_.editable && cur.has_network;
+  const line = loopNew ? loopNew.line : loopPts.length ? [] : L_.line;
+  if (line.length) loopLayer.push(L.polyline(line, { color: "#e0218a", weight: 4, opacity: 0.85, interactive: false }).addTo(map));
+  loopPts.forEach((p, i) => loopLayer.push(L.marker(p, { interactive: false,
+    icon: L.divIcon({ className: "loopPt", html: String(i + 1), iconSize: [18, 18] }) }).addTo(map)));
+  ["loopAdd", "loopBoth"].forEach((i) => ($(i).disabled = !ok));
+  $("loopBoth").hidden = !cur.corridor;
+  $("loopUndo").disabled = $("loopClear").disabled = !loopPts.length;
+  $("loopSave").disabled = !loopNew || building();
+  $("loopDel").disabled = !(L_.exists && L_.editable) || building();
+  const box = $("loopInfo"); box.textContent = "";
+  const add = (text, cls) => box.append(el("div", { textContent: text, className: cls || "" }));
+  if (!cur.has_network) add("Make the network first.", "dim");
+  else if (!L_.editable) add(L_.reason, "dim");
+  if (loopNew) {
+    add(`New loop, not saved: ${loopNew.km} km · ${loopNew.roads.join(" → ")}`);
+    loopNew.warnings.forEach((w) => add(w, "warn"));
+  } else if (loopError) add(loopError, "warn");
+  else if (loopPts.length) add("Add another point.", "dim");
+  else if (L_.problem) add(L_.problem, "warn");
+  else add(L_.exists ? `Saved loop: ${L_.km} km.` : "No loop yet.", "dim");
+}
+async function loopCalc(auto) {
+  const seq = ++loopSeq, id = cur.id;
+  loopNew = null; loopError = "";
+  if (auto || loopPts.length > 1) {
+    try {
+      const r = await api(`/api/map/${id}/loop`, auto ? { auto: true } : { points: loopPts });
+      if (seq !== loopSeq || !mapAlive(id)) return;
+      loopNew = r;
+      if (auto) loopPts = r.points;
+    } catch (e) {
+      if (seq !== loopSeq) return;
+      loopError = e.message;
+    }
+  }
+  drawLoop(); markDirty();
+}
+function loopTool() {
+  if (tool === "loopadd") { setTool(null); return; }
+  if (tab !== "map") { tab = "map"; renderTabs(); }
+  setTool("loopadd");
+}
+$("loopAdd").onclick = loopTool;
+$("loopBoth").onclick = () => { setTool(null); guard(() => loopCalc(true)); };
+$("loopUndo").onclick = () => { loopPts.pop(); guard(loopCalc); };
+$("loopClear").onclick = () => { loopReset(); drawLoop(); markDirty(); };
+$("loopSave").onclick = () => guard(async () => {
+  if (formDirty() || rtDirty) { alert("Save the other changes first."); return; }
+  const r = await api(`/api/map/${cur.id}/loop_save`, { points: loopPts });
+  setTool(null); loopReset();
+  await reopenHere();
+  status(`saved ${r.saved.join(", ")} (previous file: config.py.bak)`, "ok");
+});
+$("loopDel").onclick = () => guard(async () => {
+  if (formDirty() || rtDirty) { alert("Save the other changes first."); return; }
+  if (!confirm("Remove the AI loop? The AI line is switched off too.")) return;
+  const r = await api(`/api/map/${cur.id}/loop_save`, { remove: true });
+  setTool(null); loopReset();
+  await reopenHere();
+  status(`saved ${r.saved.join(", ")} (previous file: config.py.bak)`, "ok");
+});
 
 // ------------------------------------------------------------------------------------- ROUTE editor
 let rtPts = [], rtSel = -1, rtDirty = false, rtLayer = [], netLayer = [];
@@ -362,7 +748,8 @@ function loadRoute() {
   const rt = cur.route;
   rtPts = rt.points.map((p) => p.slice()); rtSel = -1; rtDirty = false;
   $("routebar").hidden = !(cur.corridor || rtPts.length);
-  ["rtAdd", "rtDel", "rtClear"].forEach((i) => ($(i).disabled = !rt.editable));
+  ["rtAdd", "rtDel", "rtClear", "rtMain"].forEach((i) => ($(i).disabled = !rt.editable));
+  $("rtMain").checked = rt.main_roads;
   drawRoute(true);
   $("layoutbar").hidden = false;
 }
@@ -398,14 +785,30 @@ function drawRoute(fit) {
   if (!cur.route.editable) msgs.push(cur.route.reason);
   else if (!rtPts.length) msgs.push("no points: ROUTE is empty. Use Add point and click on the road: first A, then B (and points between to force the way).");
   else msgs.push(`${rtPts.length} point(s)` + (rtDirty ? " — not saved" : ""));
-  if (out) msgs.push(`${out} point(s) (red) outside the window: the road beyond it is cut. Recalculate the window or move them.`);
+  if (out) msgs.push(`${out} point(s) (red) outside the window: saving offers to enlarge it.`);
   $("rtInfo").textContent = msgs.join(" · "); $("rtInfo").className = out ? "warn" : "dim";
-  $("rtWin").hidden = !(out || (cur.corridor && rtPts.length > 1 && rtDirty));
-  $("rtSave").disabled = !(rtDirty && cur.route.editable);
+  $("rtWin").hidden = !(cur.corridor && cur.route.editable && rtPts.length > 1);
+  $("rtSave").disabled = building() || !(rtDirty && cur.route.editable);
   refreshLayoutUI(); drawLayouts();
   if (cur.layouts_empty && cur.corridor) msgs.push("LAYOUTS is empty: the build needs a start");
   $("rtInfo").textContent = msgs.join(" · ");
+  renderWarns(); markDirty(); growPreview();
   if (typeof scheduleShape === "function") scheduleShape();
+}
+// how the window would grow to take the points that are outside
+let growLayer = null, growTimer = null;
+function growPreview() {
+  clearTimeout(growTimer);
+  if (growLayer) map.removeLayer(growLayer);
+  growLayer = null;
+  if (!cur || !cur.corridor || rtPts.length < 2 || !outsideWindow()) return;
+  const id = cur.id;
+  growTimer = setTimeout(async () => {
+    const p = await routeWindow(false).catch(() => null);
+    if (!p || !cur || cur.id !== id || !outsideWindow()) return;
+    if (growLayer) map.removeLayer(growLayer);
+    growLayer = L.rectangle(L.latLngBounds(cur.polygon).extend(L.latLngBounds(p.polygon)), { color: "#d22", weight: 2, dashArray: "8 6", fill: false, interactive: false }).addTo(map);
+  }, 350);
 }
 // ------------------------------------------------------------------------------------- LAYOUTS (starts)
 let lyPick = { start: null, finish: null }, lyLayer = [];
@@ -427,6 +830,7 @@ function refreshLayoutUI() {
   if (!L.items.length) list.append(el("span", { className: "warn", textContent: "none — the build needs at least one " }));
   L.items.forEach((x) => {
     const chip = el("span", { className: "chip", textContent: `${x.default ? "★ " : ""}${x.name} (${x.road}${x.finish ? ", timed" : ""}) ` });
+    if (!x.default) chip.append(el("a", { textContent: "☆", href: "#", className: "plain", title: "make it the default start", style: "margin-right:4px", onclick: (ev) => { ev.preventDefault(); guard(() => setDefaultLayout(x.id)); } }));
     if (ed && x.toward) chip.append(el("a", { textContent: "⇄", href: "#", title: "reverse the direction (free start: look the other way; timed stretch: swap start and finish)", style: "margin-right:4px", onclick: (ev) => { ev.preventDefault(); guard(() => flipLayout(x.id)); } }));
     if (ed) chip.append(el("a", { textContent: "×", href: "#", title: "delete", onclick: (ev) => { ev.preventDefault(); delLayout(x.id); } }));
     list.append(chip);
@@ -479,6 +883,12 @@ async function flipLayout(id) {
   await openMap(cur.id);
   status(`start "${id}" reversed`, "ok");
 }
+async function setDefaultLayout(id) {
+  if (rtDirty && !confirm("The route has unsaved changes that reopening will lose. Continue?")) return;
+  await api(`/api/map/${cur.id}/layout`, { default: id });
+  await openMap(cur.id);
+  status(`"${id}" is now the default start`, "ok");
+}
 const delLayout = (id) => guard(async () => {
   if (!confirm(`Delete the start "${id}"?`)) return;
   await api(`/api/map/${cur.id}/layout_del`, { id });
@@ -491,20 +901,11 @@ $("rtDel").onclick = () => {
   rtPts.splice(rtSel >= 0 ? rtSel : rtPts.length - 1, 1); rtSel = -1; rtDirty = true; drawRoute();
 };
 $("rtClear").onclick = () => { if (rtPts.length && confirm("Delete all the points of ROUTE?")) { rtPts = []; rtSel = -1; rtDirty = true; drawRoute(); } };
-$("rtSave").onclick = () => guard(async () => {
-  const r = await api(`/api/map/${cur.id}/route`, { points: rtPts });
-  setTool(null);
-  await openMap(cur.id);
-  status(r.saved.length ? `ROUTE saved (previous file: ${r.backup})` : "ROUTE unchanged", "ok");
-});
+$("rtSave").onclick = () => guard(() => saveAll({}));
+$("rtMain").onchange = () => { rtDirty = true; drawRoute(); };
 $("rtWin").onclick = () => guard(async () => {
   if (rtPts.length < 2) throw new Error("mark at least two points");
-  const p = await api("/api/window", { mode: "route", points: rtPts, margin: +$("margin").value });
-  if (!confirm(`New window ${p.note} (margin ${p.margin} km).\nThe downloads (data/) belong to the old window: delete data/ and download again after saving. Use it?`)) return;
-  pendingWindow = { x0: p.x0, y0: p.y0, w: p.w, h: p.h, crs: p.crs };
-  ctls.WINDOW && ctls.WINDOW.show({ x0: p.x0, y0: p.y0, w: p.w, h: p.h });
-  ctls.CRS && ctls.CRS.show(p.crs);
-  status("window changed in the form: Save to write it (then Save route if the points changed)", "ok");
+  await saveAll({ fit: true });
 });
 $("rtView").onclick = () => guard(async () => {
   if (rtDirty) throw new Error("save the route first (Save route)");
@@ -517,7 +918,8 @@ async function showNetwork(quiet) {
   try {
     const n = await api(`/api/map/${cur.id}/network`);
     n.lines.forEach((l) => netLayer.push(L.polyline(l.pts, { color: "#06c", weight: 5, opacity: 0.8 }).bindTooltip(`${l.ref || "?"} · ${l.km} km`).addTo(map)));
-    if (!quiet || n.stale) status(`network.json: ${n.lines.length} stroke(s), ${n.km} km` + (n.stale ? " — OLDER than config.py: run network.py again" : ""), n.stale ? "err" : "ok");
+    cur.stale = n.stale; renderWarns(); renderSteps();
+    if (!quiet) status(`network.json: ${n.lines.length} stroke(s), ${n.km} km`, "ok");
   } catch (e) { if (!quiet) status(e.message, "err"); }
 }
 
@@ -526,10 +928,10 @@ let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shap
 // candidates live in their own pane above the vector layers (window, network, links): otherwise one of those takes the click
 map.createPane("cand"); map.getPane("cand").style.zIndex = 450;
 const canvas = L.canvas({ padding: 0.3, pane: "cand" });
-const TOOL_NAMES = { wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", znadd: "New zone / New crop parcel" };
+const TOOL_NAMES = { wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", loopadd: "AI loop points", znadd: "New zone / New crop parcel" };
 
 function confirmLoss() {
-  const dirty = Object.keys(collectChanges()).length || rtDirty;
+  const dirty = formDirty() || rtDirty;
   return !dirty || confirm("There are unsaved changes (form or route): editing the roads reloads the map and loses them. Continue?");
 }
 async function roadsOp(path, body, msg) {
@@ -656,6 +1058,7 @@ function drawLinks() {
   $("lkCancel").hidden = !(tool === "linkadd" || lkPts.length);
   $("lkInfo").textContent = !lk.editable ? "LINKS is code or has comments: edit it by hand in config.py"
     : tool === "linkadd" ? `${lkPts.length} point(s): click along the road, in order (a new link with an existing name replaces it)` : "";
+  markDirty();
 }
 $("lkAdd").onclick = () => { lkPts = []; setTool("linkadd"); drawLinks(); };
 $("lkCancel").onclick = () => { lkPts = []; if (tool === "linkadd") setTool(null); drawLinks(); };
@@ -672,7 +1075,7 @@ $("shapeOn").onchange = () => scheduleShape();
 async function showShape() {
   const seq = ++shapeSeq;
   clearShape();
-  if (!cur || !$("shapeOn").checked) { $("shapeInfo").textContent = ""; styleWindow(false); return; }
+  if (!cur || !$("shapeOn").checked) { $("shapeInfo").textContent = ""; $("legend").hidden = true; styleWindow(false); return; }
   const body = {};
   ["CORRIDOR", "HORIZON"].forEach((n) => { if (ctls[n] && ctls[n].o.editable) body[n] = ctls[n].get(); });
   if (rtDirty) body.route = rtPts;
@@ -685,9 +1088,19 @@ async function showShape() {
   r.runs.forEach((x) => add(L.polygon(x.poly, { stroke: false, fillColor: col[x.level], fillOpacity: x.level === "far" ? 0.22 : 0.4, interactive: false })));
   r.wall.forEach((w) => add(L.polyline(w, { color: "#c22", weight: 2, interactive: false })));
   styleWindow(r.corridor && r.has_roads);
-  $("shapeInfo").textContent = r.note || "";
-  $("shapeInfo").className = r.approx ? "warn" : "dim";
-  if (r.corridor && r.has_roads) $("shapeInfo").append(el("span", { className: "dim", textContent: " · green = full detail, yellow = medium, grey = background; grey dashed = 1 km of terrain beyond the window" + (r.horizon ? "; faint dashed = HORIZON ring" : "") + (r.wall.length ? "; red = wall" : "") }));
+  $("shapeLabel").title = r.note || "";
+  $("shapeInfo").textContent = r.approx ? "approximate until the network is made" : "";
+  const lg = $("legend"); lg.textContent = "";
+  if (r.corridor && r.has_roads) {
+    const row = (style, text) => { const sw = el("s"); sw.style.cssText = style; lg.append(el("div", {}, sw, text)); };
+    row("background:#2a2;opacity:.6", "full detail");
+    row("background:#ec2;opacity:.6", "medium detail");
+    row("background:#889;opacity:.45", "background only");
+    row("border:1px dashed #888;background:#8881", "1 km beyond window");
+    if (r.wall.length) row("border-top:2px solid #c22;height:0", "wall");
+    if (r.horizon) row("border:1px dotted #789", "horizon");
+  }
+  lg.hidden = !lg.childElementCount;
 }
 function styleWindow(real) {            // the window rectangle is only the limit when the real shape is shown
   if (curPoly) curPoly.setStyle(real ? { fillOpacity: 0, weight: 1, dashArray: "6 4" } : { fillOpacity: 0.05, weight: 3, dashArray: null });
@@ -717,10 +1130,10 @@ function loadVeg() {
   const b = v.biomes.find((x) => x.id === v.effective);
   const sug = b && !v.custom ? Object.entries(b.suggest).filter(([k, x]) => ctls[k] && ctls[k].get() !== x) : [];
   $("vegSuggest").textContent = (b && !v.custom ? `species: ${b.species.join(", ")} (from ${b.source}). ` : "") +
-    (sug.length ? "Suggested with this biome: " + sug.map(([k, x]) => `${k} = "${x}"`).join(", ") + " (change it in the form)." : "");
+    (sug.length ? "Suggested with this biome: " + sug.map(([k, x]) => `${k} = "${x}"`).join(", ") + " (change it in Advanced config)." : "");
   const sel = $("znSp"); sel.textContent = ""; v.species.forEach((s) => sel.append(el("option", { value: s, textContent: s })));
   const cs = $("czCrop"); cs.textContent = ""; v.crops.forEach((s) => cs.append(el("option", { value: s, textContent: s === "none" ? "none (leave it alone)" : s })));
-  $("czState").textContent = v.crops_on ? "OSM crops on." : "OSM crops off (CROPS in the form); parcels drawn here count anyway.";
+  $("czState").textContent = v.crops_on ? "OSM crops on." : "OSM crops off (CROPS in Advanced config); parcels drawn here count anyway.";
   $("znForm").hidden = true; $("czForm").hidden = true;
   drawZones(); vegMissing();
 }
@@ -733,7 +1146,8 @@ function vegMissing() {
   const miss = previewMissing();
   if (!miss.length) return;
   box.append(`The preview needs: ${miss.map((m) => m[1]).join(", ")} `);
-  miss.forEach(([, , act, label]) => box.append(el("button", { textContent: label, onclick: () => guard(() => runAction(act)) })));
+  miss.forEach(([, , act, label]) => box.append(el("button", { textContent: label, className: "run", onclick: () => guard(() => runAction(act)) })));
+  lockUI();
 }
 function zoneForm(i) {
   const z = i >= 0 ? cur.veg.zones[i] : null;
@@ -820,6 +1234,7 @@ function drawZones() {
   $("znInfo").textContent = v.zones_error || (!ed ? "TREE_ZONES is code or has comments: edit it by hand in config.py"
     : busy ? `${znPts.length} point(s): click on the map to add corners (at least 3), drag to move, right-click a corner to delete it`
     : v.zones.length ? "click a zone on the map to edit it" : "");
+  markDirty();
 }
 $("znAdd").onclick = () => { if (znEdit !== null && tool === "znadd" && znKind === "zone") { $("znCancel").onclick(); return; } zoneForm(-1); };
 $("czAdd").onclick = () => { if (znEdit !== null && tool === "znadd" && znKind === "crop") { $("znCancel").onclick(); return; } cropForm(-1); };
@@ -852,14 +1267,14 @@ async function vegOp(body, msg, what = "zones") {
 $("vegUse").onclick = () => {
   const c = ctls.TREE_BIOME; if (!c) return;
   c.show(cur.veg.proposed); c.row.dispatchEvent(new Event("change"));
-  status(`TREE_BIOME = "${cur.veg.proposed}" in the form: Save to write it`, "ok");
+  status(`TREE_BIOME = "${cur.veg.proposed}" in Advanced config: Save to write it`, "ok");
 };
 $("vegPreview").onclick = () => guard(async () => {
   const miss = previewMissing();
   if (miss.length) {
-    tab = "log"; renderTabs();
+    tab = "map"; renderTabs();
     $("log").append(`Preview species: this map has no ${miss.map((m) => m[1]).join(", ")} yet. Run, in this order: ` +
-      miss.map((m) => m[3]).join(", ") + " (buttons in the Vegetation bar and below the map).\n");
+      miss.map((m) => m[3]).join(", ") + " (buttons in the Vegetation tab, or the step bar).\n");
     status("the preview needs " + miss.map((m) => m[1]).join(", "), "err");
     return;
   }

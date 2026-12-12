@@ -11,6 +11,7 @@ import math
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import threading
@@ -29,6 +30,7 @@ import biomes  # noqa: E402
 import candidates  # noqa: E402
 import configio  # noqa: E402
 import crops  # noqa: E402
+import loop  # noqa: E402
 import netinputs  # noqa: E402
 import previews  # noqa: E402
 import progress  # noqa: E402
@@ -123,6 +125,15 @@ def window_polygon(cfg: dict) -> list | None:
 
 
 # ------------------------------------------------------------------------------------------------- writing
+def build_outdated(d: Path) -> list[str]:
+    """Files of the map written after its last build (the newest KN5): the track in AC does not have what they say."""
+    built = [f.stat().st_mtime for f in (d / "build/track").glob("*/*.kn5")]
+    if not built:
+        return []
+    last = max(built)
+    return [n for n in ("network.json", "widths.json", "config.py") if (d / n).exists() and (d / n).stat().st_mtime > last]
+
+
 def network_stale(d: Path, ns: dict) -> bool:
     """network.json is older than the road options of the config. With the fingerprint network.py stores in it, only
     a change of those options counts; a file without it (made by an older mapper) goes by the file dates."""
@@ -204,7 +215,8 @@ def map_payload(mid: str) -> dict:
                 polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"), layouts=layouts_info(ns, stmts),
                 has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(), **data_state(d),
                 links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")),
-                veg=veg_info(ns, stmts, d))
+                veg=veg_info(ns, stmts, d), loop=loop_info(ns, stmts, d),
+                built=(d / "build/track").exists(), outdated=build_outdated(d), roads_chosen=any(ns.get(k) for k in ROAD_KEYS))
 
 
 def route_info(ns: dict, stmts: dict) -> dict:
@@ -217,7 +229,8 @@ def route_info(ns: dict, stmts: dict) -> dict:
     elif r is not None and not (isinstance(r, dict) and all(isinstance(p, (tuple, list)) and len(p) == 2 for p in r.get("points", []))):
         editable, why = False, "ROUTE is not dict(points=[(x, y), …]): edit it in config.py"
     pts = [list(p) for p in (r or {}).get("points", [])] if editable else []
-    out = dict(editable=editable, reason=why, points=[], inside=[], keys=sorted(k for k in (r or {}) if k != "points"))
+    out = dict(editable=editable, reason=why, points=[], inside=[], keys=sorted(k for k in (r or {}) if k != "points"),
+               main_roads=editable and bool((r or {}).get("main_roads")))
     try:
         tr = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
         w = ns["WINDOW"]
@@ -228,6 +241,14 @@ def route_info(ns: dict, stmts: dict) -> dict:
     except Exception:           # noqa: BLE001
         pass
     return out
+
+
+def _route_value(ns: dict, pts: list, body: dict):
+    """ROUTE with the new points (and main_roads, if it comes), keeping its other keys. None = nothing left to say."""
+    new = dict(ns.get("ROUTE") or {}, points=pts)
+    if "main_roads" in body and (body["main_roads"] or "main_roads" in new):
+        new["main_roads"] = bool(body["main_roads"])
+    return None if not pts and set(new) <= {"points", "main_roads"} else new
 
 
 def save_route(mid: str, body: dict) -> dict:
@@ -242,13 +263,159 @@ def save_route(mid: str, body: dict) -> dict:
         raise ConfigError(info["reason"])
     tr = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
     pts = [tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in body["points"]]
-    old = dict(ns.get("ROUTE") or {})
-    if not pts and not info["keys"]:
-        new = None
-    else:
-        new = dict(old, points=pts)
+    new = _route_value(ns, pts, body)
     saved = save_cfg(cfg, {"ROUTE": new}) if new != ns.get("ROUTE") else []
     return dict(saved=saved, backup=cfg.name + ".bak" if saved else None)
+
+
+def _snap_window(new: dict, old: dict) -> dict:
+    """The new window with its SW corner moved (outwards) to whole km from the old one, so that the 1 km blocks already
+    downloaded keep a number."""
+    out = {}
+    for k, size in (("x0", "w"), ("y0", "h")):
+        a = old[k] + math.floor((new[k] - old[k]) / 1000 + 1e-6) * 1000
+        out[k], out[size] = float(a), float(new[k] + new[size] - a)      # the far side stays where it was asked
+    return {k: out[k] for k in ("x0", "y0", "w", "h")}
+
+
+def _move_blocks(src: Path, dst: Path, rx, shift, keep) -> int:
+    """Moves <prefix><bx>_<by><ext> files into dst with their new numbers (those that keep(old, new) accepts)."""
+    n = 0
+    for f in sorted(src.rglob("*")) if src.is_dir() else []:
+        m = f.is_file() and rx.match(f.name)
+        if not m:
+            continue
+        old = (int(m[2]), int(m[3]))
+        new = (old[0] - shift[0], old[1] - shift[1])
+        if not keep(old, new):
+            continue
+        to = dst / f.parent.relative_to(src) / f"{m[1]}{new[0]}_{new[1]}{m[4]}"
+        to.parent.mkdir(parents=True, exist_ok=True)
+        f.rename(to)
+        n += 1
+    return n
+
+
+def _crop_dem(src: Path, dst: Path, old: dict, new: dict) -> bool:
+    """The DEM of a window inside the old one is a piece of the old DEM (window + 1 km, rows south to north)."""
+    import numpy as np
+    meta_f = src / "mdt05_meta.json"
+    if not (src / "mdt05.npy").exists() or not meta_f.exists():
+        return False
+    meta = json.loads(meta_f.read_text(encoding="utf-8"))
+    if any(abs(meta["window"][k] - old[k]) > 0.5 for k in ("x0", "y0", "w", "h")):
+        return False                                            # downloaded for another window
+    res = meta["res"]
+    c, r = (new["x0"] - old["x0"]) / res, (new["y0"] - old["y0"]) / res
+    if abs(c - round(c)) > 1e-6 or abs(r - round(r)) > 1e-6:
+        return False
+    c, r = int(round(c)), int(round(r))
+    nx, ny = int((new["w"] + 2000) / res), int((new["h"] + 2000) / res)
+    arrays = {}
+    for name in ("mdt05.npy", "sea.npy", "swiss_mask.npy"):
+        if (src / name).exists():
+            a = np.load(src / name)[r:r + ny, c:c + nx].copy()
+            if a.shape != (ny, nx):
+                return False
+            arrays[name] = a
+    dst.mkdir(parents=True, exist_ok=True)
+    for name, a in arrays.items():
+        np.save(dst / name, a)
+    sea = arrays.get("sea.npy")
+    meta.update(x0=new["x0"] - 1000 + res / 2, y0=new["y0"] - 1000 + res / 2, shape=[ny, nx], window=new,
+                sea=bool(sea is not None and sea.any()))
+    (dst / "mdt05_meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    return True
+
+
+def _carry_over(old_data: Path, data: Path, old: dict, new: dict) -> list[str]:
+    """Takes from the downloads of the old window what is still good for the new one (same CRS)."""
+    kept = []
+    shift = (int(round((new["x0"] - old["x0"]) / 1000)), int(round((new["y0"] - old["y0"]) / 1000)))
+    nbx, nby = math.ceil(new["w"] / 1000), math.ceil(new["h"] / 1000)
+    obx, oby = math.ceil(old["w"] / 1000), math.ceil(old["h"] / 1000)
+    ring = lambda b: -1 <= b[0] <= nbx and -1 <= b[1] <= nby
+    inside = lambda b, w, h: 0 <= b[0] < w and 0 <= b[1] < h
+    # a block of the old outer ring has a low resolution: not kept if it is now inside the window
+    n = _move_blocks(old_data / "pnoa", data / "pnoa", re.compile(r"^(blk_)(-?\d+)_(-?\d+)(\.jpg)$"), shift,
+                     lambda o, m: ring(m) and (inside(o, obx, oby) or not inside(m, nbx, nby)))
+    if n:
+        kept.append(f"{n} photo blocks")
+    n = _move_blocks(old_data / "catastro" / "tiles", data / "catastro" / "tiles", re.compile(r"^()(\d+)_(\d+)(\.json)$"),
+                     shift, lambda o, m: inside(m, nbx, nby))
+    if n:
+        kept.append(f"{n} building cells")
+    swiss = old_data / "dem" / "swissalti3d"                     # tiles named by their own coordinates
+    if swiss.is_dir():
+        (data / "dem").mkdir(parents=True, exist_ok=True)
+        swiss.rename(data / "dem" / swiss.name)
+        kept.append("swissALTI3D tiles")
+    if (new["x0"] >= old["x0"] - 0.5 and new["y0"] >= old["y0"] - 0.5 and new["x0"] + new["w"] <= old["x0"] + old["w"] + 0.5
+            and new["y0"] + new["h"] <= old["y0"] + old["h"] + 0.5):     # the new window is inside the old one
+        if (old_data / "osm").is_dir():
+            data.mkdir(exist_ok=True)
+            (old_data / "osm").rename(data / "osm")
+            kept.append("map data")
+        if _crop_dem(old_data / "dem", data / "dem", old, new):
+            kept.append("elevation")
+    return kept
+
+
+def save_window(mid: str, body: dict) -> dict:
+    """A new WINDOW (and CRS) of an existing map, with the points of ROUTE in one save if they come too. The downloads of
+    the old window do not fit the new one (the orthophoto blocks are numbered from its corner, and a file that exists is
+    not downloaded again): data/ is moved to _old/data_<date> (ignored by git), nothing is deleted, and what still fits the
+    new window is taken back from there (_carry_over)."""
+    from pyproj import Transformer
+    d = need_map(mid)
+    cfg = d / "config.py"
+    if any(j["map"] == mid for j in jobs_running()["jobs"]):
+        raise ConfigError("a command of this map is running: stop it or wait before changing the window")
+    src, ns = configio.load(cfg)
+    stmts = configio.scan(src)
+    for name in ("WINDOW", "CRS"):
+        if name in ns and not _plain(ns, stmts, name):
+            raise ConfigError(f"{name} is code or has comments inside: edit it in config.py")
+    w = body["window"]
+    changes = {"WINDOW": {k: float(w[k]) for k in ("x0", "y0", "w", "h")}, "CRS": str(w["crs"])}
+    old = ns.get("WINDOW") if changes["CRS"] == ns.get("CRS") else None
+    if old and ((d / "data/pnoa").is_dir() or (d / "data/catastro").is_dir()):
+        changes["WINDOW"] = _snap_window(changes["WINDOW"], old)
+    if changes["CRS"] == ns.get("CRS") and changes["WINDOW"] == ns.get("WINDOW"):
+        changes = {}
+    if body.get("points") is not None:
+        info = route_info(ns, stmts)
+        if not info["editable"]:
+            raise ConfigError(info["reason"])
+        tr = Transformer.from_crs("EPSG:4326", str(w["crs"]), always_xy=True)
+        pts = [tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in body["points"]]
+        new = _route_value(ns, pts, body)
+        if new != ns.get("ROUTE"):
+            changes["ROUTE"] = new
+    data, moved = d / "data", None
+    if "WINDOW" in changes and data.is_dir():
+        moved = d / "_old" / time.strftime("data_%Y%m%d-%H%M%S")
+        while moved.exists():
+            moved = moved.with_name(moved.name + "b")
+        try:
+            moved.parent.mkdir(exist_ok=True)
+            data.rename(moved)
+        except OSError as e:
+            raise ConfigError(f"data/ could not be renamed (open in another program?): {e}") from e
+    try:
+        saved = save_cfg(cfg, changes) if changes else []
+    except Exception:
+        if moved:
+            moved.rename(data)
+        raise
+    kept = []
+    if moved and old:
+        try:
+            kept = _carry_over(moved, data, old, changes["WINDOW"])
+        except Exception as e:          # noqa: BLE001  (what was not taken back is downloaded again)
+            print(f"window change of {mid}: could not reuse all of {moved}: {e}", flush=True)
+    return dict(saved=saved, backup=cfg.name + ".bak" if saved else None, moved=f"_old/{moved.name}" if moved else None,
+                kept=kept)
 
 
 def network_lines(mid: str) -> dict:
@@ -369,6 +536,15 @@ def add_layout(mid: str, body: dict) -> dict:
     return dict(saved=saved, id=lid, layout=lay, far=far)
 
 
+def set_default_layout(mid: str, lid: str) -> dict:
+    """DEFAULT_LAYOUT: the start the track opens with."""
+    cfg = need_map(mid) / "config.py"
+    ns = configio.load(cfg)[1]
+    if lid not in (ns.get("LAYOUTS") or {}):
+        raise ConfigError("no such layout")
+    return dict(saved=save_cfg(cfg, {"DEFAULT_LAYOUT": lid}))
+
+
 def delete_layout(mid: str, lid: str) -> dict:
     d = need_map(mid)
     cfg = d / "config.py"
@@ -383,6 +559,140 @@ def delete_layout(mid: str, lid: str) -> dict:
     if ns.get("DEFAULT_LAYOUT") == lid:
         changes["DEFAULT_LAYOUT"] = next(iter(old), "")
     return dict(saved=save_cfg(cfg, changes))
+
+# -------------------------------------------------------------------------------------------------- AI loop
+def _loop_net(d: Path):
+    """(net of network.json, function local polyline → [[lat, lon]], function [lat, lon] → local), or None."""
+    from pyproj import Transformer
+    f = d / "network.json"
+    if not f.exists():
+        return None
+    data = json.loads(f.read_text(encoding="utf-8"))
+    if not data.get("strokes"):
+        return None
+    net = loop.Net(data)
+    ns = configio.load(d / "config.py")[1]
+    inv = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+    fwd = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
+
+    def out(xy):
+        lon, lat = inv.transform(xy[:, 0] + net.x0, xy[:, 1] + net.y0)
+        return [[round(a, 6), round(b, 6)] for a, b in zip(lat.tolist(), lon.tolist())]
+
+    def local(p):
+        x, y = fwd.transform(float(p[1]), float(p[0]))
+        return [x - net.x0, y - net.y0]
+
+    return net, out, local
+
+
+def loop_info(ns: dict, stmts: dict, d: Path) -> dict:
+    """LOOP as the GUI shows it: whether it can be written here, the line on the map, or what is wrong with it."""
+    editable = not ("LOOP" in ns and ("LOOP" not in stmts or not stmts["LOOP"].plain))
+    info = dict(editable=editable, reason="" if editable else "LOOP is code or has comments inside: edit it in config.py",
+                exists=bool(ns.get("LOOP")), line=[], km=0.0, problem="")
+    net = _loop_net(d) if info["exists"] else None
+    if net:
+        try:
+            runs, m = loop.trace(net[0], ns["LOOP"])
+            info.update(line=net[1](loop.line(net[0], runs)), km=round(m / 1000, 1))
+        except loop.LoopError as e:
+            info["problem"] = str(e)
+    return info
+
+
+def _loop_warnings(ns: dict, net, runs) -> list[str]:
+    km = sum(loop._length(net, r) for r in runs) / 1000
+    out = [f"{km:.0f} km is more than an AI line can have ({loop.MAX_KM:.0f} km)."] if km > loop.MAX_KM else []
+    P = loop.line(net, runs)
+    far = []
+    for lay in (ns.get("LAYOUTS") or {}).values():
+        u = lay.get("utm")
+        if u and float(((P - [u[0] - net.x0, u[1] - net.y0]) ** 2).sum(1).min()) > 100.0 ** 2:
+            far.append(lay.get("name") or "?")
+    if far:
+        out.append(f"Starts away from the loop: {', '.join(far)}. The AI only drives the loop: no AI race from them.")
+    return out
+
+
+def loop_preview(mid: str, body: dict) -> dict:
+    """The loop through the clicked points (or A to B and back), without writing anything."""
+    d = need_map(mid)
+    got = _loop_net(d)
+    if not got:
+        raise ConfigError("there is no network yet: make it first")
+    net, out, local = got
+    try:
+        pts = loop.there_and_back(net) if body.get("auto") else [local(p) for p in body.get("points") or []]
+        runs = loop.solve(net, pts)
+        entries = loop.to_config(net, runs)
+    except loop.LoopError as e:
+        raise ConfigError(str(e)) from None
+    ns = configio.load(d / "config.py")[1]
+    return dict(points=out(np_array(pts)), line=out(loop.line(net, runs)), loop=entries,
+                km=round(sum(loop._length(net, r) for r in runs) / 1000, 1),
+                roads=[e[0] for e in entries], warnings=_loop_warnings(ns, net, runs))
+
+
+def np_array(v):
+    import numpy as np
+    return np.asarray(v, float)
+
+
+def loop_save(mid: str, body: dict) -> dict:
+    """Write LOOP and AI_LINE: the loop through the points, or none of both with `remove`."""
+    d = need_map(mid)
+    cfg = d / "config.py"
+    src, ns = configio.load(cfg)
+    if not loop_info(ns, configio.scan(src), d)["editable"]:
+        raise ConfigError("LOOP is code or has comments inside: edit it in config.py")
+    if body.get("remove"):
+        return dict(saved=save_cfg(cfg, {"LOOP": [], "AI_LINE": False}))
+    got = loop_preview(mid, body)
+    return dict(saved=save_cfg(cfg, {"LOOP": got["loop"], "AI_LINE": True}), km=got["km"])
+
+
+# ---------------------------------------------------------------------------------------------- the map's folder
+def open_folder(mid: str) -> dict:
+    """The folder of the map in the file explorer of this PC."""
+    d = need_map(mid)
+    os.startfile(d)                                     # noqa: S606  (the mapper runs on Windows)
+    return dict(path=str(d))
+
+
+def _recycle(path: Path) -> None:
+    """Folder to the Recycle Bin; Windows asks first if it is too big for it and would be erased for good."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCT(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", ctypes.c_void_p), ("pTo", ctypes.c_void_p),
+                    ("fFlags", wintypes.WORD), ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p),
+                    ("lpszProgressTitle", wintypes.LPCWSTR)]
+
+    names = ctypes.create_unicode_buffer(str(path) + "\0")      # a list of names: ends with two nulls
+    op = SHFILEOPSTRUCT(None, 3, ctypes.addressof(names), None,   # FO_DELETE
+                        0x0040 | 0x0010 | 0x0400 | 0x4000,       # to the bin, no questions, no error boxes, warn before erasing
+                        False, None, None)
+    code = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    if code or op.fAnyOperationsAborted or path.exists():
+        raise ConfigError(f"the folder could not be deleted (code {code}): close the programs that have it open. {path}")
+
+
+def delete_map(mid: str, body: dict) -> dict:
+    """The folder of the map to the Recycle Bin. The track installed in Assetto Corsa stays."""
+    d = need_map(mid)
+    if body.get("confirm") != mid:
+        raise ConfigError("the deletion was not confirmed")
+    if d.resolve() == (ROOT / "maps" / "testbed").resolve():
+        raise ConfigError("testbed is part of the mapper: it is not deleted from here")
+    if d.is_symlink() or os.path.isjunction(d):
+        raise ConfigError(f"{d} is a link to another folder: delete it by hand")
+    if any(j["map"] == mid for j in jobs_running()["jobs"]):
+        raise ConfigError("a command of this map is running: stop it or wait before deleting the map")
+    _recycle(d)
+    return dict(deleted=mid)
+
 
 # ----------------------------------------------------------------------------------- roads, links, shape (phase 2)
 def _need_plain(ns: dict, stmts: dict, name: str) -> None:
@@ -524,8 +834,21 @@ def dem_median(d: Path) -> float | None:
 
 def data_state(d: Path) -> dict:
     """Which downloads a map has (DEM, orthophoto blocks)."""
+    return dict(has_dem=(d / "data/dem/mdt05.npy").exists(), has_widths=(d / "widths.json").exists(), has_ortho=_has_ortho(d))
+
+
+def _has_ortho(d: Path) -> bool:
+    """All the blocks fetch_ortho.py asks for (the window + 1 km) are there."""
     p = d / "data" / "pnoa"
-    return dict(has_dem=(d / "data/dem/mdt05.npy").exists(), has_widths=(d / "widths.json").exists(), has_ortho=p.is_dir() and any(p.glob("blk_*.jpg")))
+    if not p.is_dir():
+        return False
+    try:
+        w = configio.load(d / "config.py")[1]["WINDOW"]
+        nbx, nby = math.ceil(w["w"] / 1000), math.ceil(w["h"] / 1000)
+    except Exception:           # noqa: BLE001  (a config without a plain WINDOW: any block counts)
+        return any(p.glob("blk_*.jpg"))
+    names = {f.name for f in p.glob("blk_*.jpg")}
+    return all(f"blk_{bx}_{by}.jpg" in names for bx in range(-1, nbx + 1) for by in range(-1, nby + 1))
 
 
 def preview_missing(d: Path) -> list[str]:
@@ -835,7 +1158,7 @@ def new_map(body: dict) -> dict:
         from pyproj import Transformer
         tr = Transformer.from_crs("EPSG:4326", win["crs"], always_xy=True)
         xy = [tr.transform(lon, lat) for lat, lon in body["points"]]
-        save_cfg(need_map(mid) / "config.py", {"ROUTE": dict(points=[(round(x), round(y)) for x, y in xy])})
+        save_cfg(need_map(mid) / "config.py", {"ROUTE": dict(points=[(round(x), round(y)) for x, y in xy], main_roads=True)})
     return dict(id=mid, log=r.stdout.strip())
 
 
@@ -863,9 +1186,12 @@ JOBS: dict[str, Job] = {}
 JOBS_LOCK = threading.Lock()
 
 
+ROAD_KEYS = ("ROUTE", "INCLUDE", "WAY_INCLUDE", "LINKS", "SYNTH_ROADS")
+
+
 def has_roads(mid: str) -> bool:
     ns = configio.load(need_map(mid) / "config.py")[1]
-    return any(ns.get(k) for k in ("ROUTE", "INCLUDE", "WAY_INCLUDE", "LINKS", "SYNTH_ROADS"))
+    return any(ns.get(k) for k in ROAD_KEYS)
 
 
 def rebuild_cmd(mid: str, body: dict, dry: bool) -> list[str]:
@@ -977,6 +1303,18 @@ def stop_job(jid: str) -> dict:
     return {}
 
 
+# requests that write config.py, widths.json or data/: refused while the map is being built (rebuild.ps1 reads the
+# config again at each step, so a change in the middle would give a build that matches neither)
+WRITES = {"save", "window", "route", "layout", "layout_del", "layout_flip", "roads", "links", "zones", "crop_zones", "widths", "loop_save", "delete"}
+
+
+def refuse_while_building(mid: str) -> None:
+    """Also a build started from a terminal or from another GUI (its log is held open)."""
+    mine = any(j.code is None and j.title == f"generate {mid}" for j in list(JOBS.values()))
+    if mine or progress.state(need_map(mid))["run"] == "running":
+        raise ConfigError(f"{mid} is being built: nothing can be saved until the build ends (or you press Stop)")
+
+
 # ------------------------------------------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
     server_version = "AssettoMapperGUI"
@@ -1022,6 +1360,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n) or b"{}")
         parts = p.strip("/").split("/")[1:]
         try:
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] in WRITES:
+                refuse_while_building(parts[1])
             if method == "GET" and parts == ["maps"]:
                 return self._json(dict(maps=list_maps(), workspace=str(WORKSPACE)))
             if method == "GET" and len(parts) == 2 and parts[0] == "map":
@@ -1031,8 +1371,19 @@ class Handler(BaseHTTPRequestHandler):
                 if parts[3] not in IMAGES or not (d / "out" / parts[3]).exists():
                     return self._send(404, b"no image", "text/plain")
                 return self._send(200, (d / "out" / parts[3]).read_bytes(), "image/png")
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "window":
+                return self._json(save_window(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout":
-                return self._json(add_layout(parts[1], body))
+                return self._json(set_default_layout(parts[1], body["default"]) if "default" in body else
+                                  add_layout(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "open":
+                return self._json(open_folder(parts[1]))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "delete":
+                return self._json(delete_map(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "loop":
+                return self._json(loop_preview(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "loop_save":
+                return self._json(loop_save(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout_del":
                 return self._json(delete_layout(parts[1], body["id"]))
             if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "candidates":
@@ -1103,8 +1454,18 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 8765
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{port}/"
+    # Windows lets a second server take a port in use: the one already there is opened instead
+    with socket.socket() as probe:
+        probe.settimeout(0.5)
+        busy = probe.connect_ex(("127.0.0.1", port)) == 0
+    if busy:
+        print(f"Something is already running at {url} (a GUI started before?): opening it. Close its window to start "
+              "another one, or use -Port.", flush=True)
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(url)
+        return
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"AssettoMapper GUI at {url}  (workspace {WORKSPACE})  — Ctrl+C to stop", flush=True)
     if "--no-browser" not in sys.argv:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()

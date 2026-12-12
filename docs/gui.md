@@ -4,19 +4,51 @@ A small web app to create a map, set its options and run the cheap checks withou
 a Python server on your PC (standard library plus `pyproj`) and a Leaflet map in the browser. Nothing is installed
 and nothing leaves the PC except the map tiles and the Leaflet library, which the browser loads from the internet.
 
+Double-click **`AssettoMapper.exe`** in the root of the repository: a console window shows the address and the browser
+opens; closing that window stops it. It only runs `tools\gui.ps1`, which you can also run yourself:
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\gui.ps1
 ```
+
+The `.exe` is built from `tools\launcher\AssettoMapper.cs` with `tools\launcher\build.ps1`. It is not signed, so Windows
+may ask before running a downloaded copy (**More info** → **Run anyway**).
 
 It opens `http://127.0.0.1:8765/` (`-Port` and `-NoBrowser` change that). It uses the same workspace as every other
 script ([install.md](install.md#optional-maps-in-another-folder)). `config.py` stays the only source of truth: the GUI
 reads it and writes it back, so you can mix GUI edits and hand edits.
 
+## The window
+
+- **Header**: the list of maps always shows the open one (choosing another opens it), **New map** closes it to draw a new
+  one, and **Save** saves the form and the route. Unsaved changes are named next to it (`● not saved: route, config`), and
+  leaving the map asks whether to save or discard them.
+- **Step bar**: what a map needs, in order: Window or Points, Map data (`fetch_osm.py`), Elevation (`fetch_dem.py`), Roads
+  (area maps), Network (`network.py`), Photo (`fetch_ortho.py`), Start, Build. Green = done, orange = next (with a line that
+  says what to do), yellow ↻ = done but out of date, grey = it needs an earlier step. Only the next step can be run; a
+  finished step is clickable when it just opens something (the window, a tab), never to run a command again. While a
+  command runs, the steps, the other command buttons, the list of maps and **New map** are disabled (**Stop** to
+  abandon it), and the tab title says what runs (`⏳ photo`) and then how it ended (`✓ photo done`, `✗ … failed`).
+  While a map is being built, also from a terminal, nothing of it can be saved: `rebuild.ps1` reads `config.py` again at
+  each step.
+- **Left**: one view at a time, chosen with the buttons above it. **Map** is where you create and edit; under the map are
+  warnings, the last message and, after a command, its output (**Hide** / **Show**). **Build** is the build picture with
+  the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,
+  `trees_preview`…).
+- **On the map**: the box at the top right switches the shaded relief and the real shape, with the legend of its colours.
+- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Widths**, **Signs**,
+  **Previews**, **Rebuild** and **Advanced config** (the rest of the options of `config.py` as a form; a dot on the tab =
+  unsaved changes).
+  Opening a tab with map tools brings the map back. A map tool that is still active is named under the map, with
+  **Stop tool**.
+
 ## New map
+
+The drawing buttons are there while no map is open (press **New map** to close the open one).
 
 1. On the map, press **Rectangle** and drag, or press **A → B** and click the points of a road (at least two).
    - Rectangle: the window snaps to whole km in the UTM zone of the place (EPSG:25830 for all of Spain, as
-     `new_map.py` does). The orange polygon is the real window; the text above the map gives its size.
+     `new_map.py` does). The orange polygon is the real window; the text under the map, next to the id, gives its size.
    - A → B: corridor map (`CORRIDOR`); the window is the box around the points plus the margin, and the points are
      written as `ROUTE = dict(points=[(x, y), …])` (UTM, to the metre). `network.py` follows OSM roads through them,
      so click on the road; a point is snapped to the nearest road node. Add more points where the road makes a big
@@ -35,7 +67,7 @@ example `SLOPES = dict()`) is left as it is: an empty field means the default an
 
 ## Route points of an open map (A → B)
 
-With a corridor map open (or any map that has `ROUTE`), the bar above the map edits the points of `ROUTE`: numbered
+With a corridor map open (or any map that has `ROUTE`), the tab **Route** edits the points of `ROUTE`: numbered
 markers joined by a dashed line.
 
 - **Add point**: click on the map to add at the end, or click on the line to insert between two points.
@@ -43,17 +75,25 @@ markers joined by a dashed line.
   **Delete all** empties the route (`ROUTE = None`).
 - **Save route** rewrites `ROUTE = dict(points=[...])` and keeps its other keys (`prefer`, `pad_end`, `pad_start`,
   `split_refs`). If `ROUTE` is code or has comments inside, it is read-only here, like any other option.
-- A red marker is outside `WINDOW`: the road beyond it would be cut. The window is never changed by itself;
-  **Recalculate window** proposes the box around the points plus the margin, asks, and puts it in the form (Save
-  writes it; the `data/` of the old window must be downloaded again).
+- A red marker is outside `WINDOW`: the road beyond it would be cut. A dashed red box on the map shows how the window
+  would grow, and saving offers **Enlarge and save** (window and route in one step) or **Save without enlarging**.
+  **Fit window to the route** also makes it smaller. When the window changes, the downloads of the old one do not fit (the
+  orthophoto blocks are numbered from its corner), so `data/` is moved to `_old/data_<date>` (nothing is deleted) and what still fits
+  is taken back: the photo blocks and building footprints of the area both windows cover and, when the new window is
+  inside the old one, also the map data and the elevation. For that, the south-west corner of the new window moves
+  outwards to whole km from the old one. Then follow the step bar again for what is missing.
 - **View route (network.py)** runs `network.py` and draws the resulting strokes (blue, with ref and km) over the map.
   Save the route first. `network.py` keeps no cache: it rebuilds `network.json` and `out/network.png` from `osm.json` each
   time and overwrites hand edits of `network.json`. Steps after it (widths, terrain, build) are not redone: use
   `rebuild.ps1 -Full`. When `network.json` is older than `config.py` the status line says so.
 
+**follow the main road** (`ROUTE["main_roads"]`, on in maps made with the GUI): by default a town or service street that runs
+beside the road can win over it, because streets are preferred so the route goes through towns. Tick it, **Save route** and
+run **View route** again.
+
 ## Starts (LAYOUTS)
 
-The bar «Starts (LAYOUTS)» lists the starts of the open map (★ = `DEFAULT_LAYOUT`; green dot = start, red = finish on the
+The tab **Starts** lists the starts of the open map (★ = `DEFAULT_LAYOUT`; green dot = start, red = finish on the
 map). The build stops without at least one.
 
 - **Automatic**: in a corridor map, when `network.py` finishes from **View route** and `LAYOUTS` is empty, the GUI adds
@@ -63,13 +103,14 @@ map). The build stops without at least one.
   `network.py`): the start is moved to the nearest road point, `road` is the ref of that road (`ruta` if none),
   `toward` is ~60 m ahead (towards the finish or the end of the route) and `finish` is the nearest road point. The first start
   also becomes `DEFAULT_LAYOUT`. The message says if a point was more than 100 m from the road.
+- **☆** makes a start the default one (`DEFAULT_LAYOUT`), also when `LAYOUTS` is code.
 - **×** deletes a start (and moves `DEFAULT_LAYOUT` to another one).
 - If `LAYOUTS` is code or has comments inside it is read-only here. The log warns before `--check`, `-DryRun` and Generate
   when `LAYOUTS` is empty. Fine details (`desc`, `finish_toward`, `via`) are edited in the `LAYOUTS` field of the form.
 
 ## Choosing the roads
 
-The bar **Roads** works on any open map. It needs `data/osm/osm.json` (if it is missing the bar says so and offers
+The tab **Roads** works on any open map. It needs `data/osm/osm.json` (if it is missing the tab says so and offers
 **Download OSM**).
 
 - **Show candidates** draws the paved OSM roads of the window, as `candidates_map.py` does but on the map: orange dashed =
@@ -102,7 +143,7 @@ it: a free start looks the other way along the road; a timed stretch swaps start
 
 ## Real shape of the map
 
-With **real shape of the map** on, the map draws what the build generates instead of the bare window rectangle:
+With **real shape of the map** on (tab **Roads**), the map draws what the build generates instead of the bare window rectangle:
 
 - corridor map: the 1 km blocks of the window and of the 1 km ring around it, by the quality that `CORRIDOR` gives them:
   green = full detail (`detail` m from the roads, 2048 px/km, trees and houses), yellow = medium (`mid`, 1024 px/km, 20 m
@@ -117,15 +158,15 @@ edit it. All-sea blocks (`SEA_PX`) and the 250 m terrain tiles are not drawn. Th
 
 ## Vegetation
 
-The bar **Vegetation** says where the species of the trees come from ([biomes](config-reference.md#biomes)):
+The tab **Vegetation** says where the species of the trees come from ([biomes](config-reference.md#biomes)):
 
-- **Biome**: the `TREE_BIOME` of the config, or, if there is none, the one proposed for the place. The bar gives the proposal and
+- **Biome**: the `TREE_BIOME` of the config, or, if there is none, the one proposed for the place. The tab gives the proposal and
   why (the area the centre falls in; with the DEM downloaded, also the median altitude: above 1600 m it proposes
-  `generic_mountains`). **Use proposed biome** puts it in the `TREE_BIOME` selector of the form (Save writes it). The species of
+  `generic_mountains`). **Use proposed biome** puts it in the `TREE_BIOME` selector of **Advanced config** (Save writes it). The species of
   the biome and the options it suggests (`SEASON = "summer"`, `CANOPY = "dry"` for the Mediterranean ones) are listed, never
   changed by themselves.
 - **Custom vegetation**: when `config.py` has its own `tree_weights()` (every map made before the biomes), that function decides
-  and the bar says so; biome and zones are ignored, and the GUI does not touch the function.
+  and the tab says so; biome and zones are ignored, and the GUI does not touch the function.
 - **Zones** (`TREE_ZONES`): green dashed polygons. **New zone**, click the corners on the map (at least 3; drag a corner to move
   it, right-click it to delete it), fill species, weight, altitude band (empty = no limit), aspect (1 = more on north-facing
   slopes, -1 = on the sunny side, 0 = any) and border, and **Save zone**. Click a zone to edit or delete it. Changing the biome
@@ -134,23 +175,23 @@ The bar **Vegetation** says where the species of the trees come from ([biomes](c
 - **Preview species** runs `trees.py --preview` (save first): tree placement and species only, coarse (8 m instead of 2 m, so
   fewer trees next to the roads), without fence scrub, tree lines or roundabout bushes, and nothing written in `build/`. The result
   opens in the **trees_preview** tab: trees coloured by species, zones dashed in red. It needs OSM, the DEM, `network.json` and
-  the orthophoto: while one is missing the bar says which and shows the button that makes it (Download OSM / DEM, network.py,
+  the orthophoto: while one is missing the tab says which and shows the button that makes it (Download OSM / DEM, network.py,
   Download ortho), and «Preview species» only writes that in the log. A few seconds on a small map; 15–60 s on the large ones (Albacete 14 s, Elba 31 s, Entrepinos 60 s), against
   minutes for the full step.
 
-- **Crops** (`CROPS`, `CROP_ZONES`): the bar says if the crops of OSM are on (the `CROPS` selector of the form: Auto, No, Manual).
+- **Crops** (`CROPS`, `CROP_ZONES`): the tab says if the crops of OSM are on (the `CROPS` selector in **Advanced config**: Auto, No, Manual).
   **New crop parcel** draws one by hand like a zone: corners on the map, the crop, and optionally spacing and angle (empty =
   measured in the photo). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
   species** shows the orchards tree by tree. See [crops](config-reference.md#crops).
 
 ## Road widths
 
-Panel «Road widths». **Show the widths on the map** colours every road of `network.json` by the width the build will use:
+Tab **Widths**. **Show the widths on the map** colours every road of `network.json` by the width the build will use:
 measured (`widths.json`), the width of the road class (dashed) or a correction of yours (black outline).
 
 - Click a stretch: the popup says its width and where it comes from. Type a width and **Correct this stretch**.
 - A stretch of your own: **Pick two points** on one road, type the width (empty = the width of the class) and **Add**.
-- A correction is listed above the map; × deletes it.
+- A correction is listed in the tab; × deletes it.
 
 Corrections are written to `WIDTH_OVERRIDES` in `config.py`, never to `widths.json`, so measuring again keeps them. They
 take effect from the terrain step (`-From terrain`). When `WIDTH_OVERRIDES` is code or has comments inside it is read-only
@@ -159,7 +200,7 @@ here. **Measure widths** runs `road_widths.py`, which rewrites `widths.json` (it
 
 ## Direction signs
 
-Panel «Direction signs and DIRECTION_TOWNS». **Show the junctions with signs** runs `direction_signs.py` over
+Tab **Signs**. **Show the junctions with signs** runs `direction_signs.py` over
 `network.json` (no build; up to a minute on a large map) and draws each junction with its destinations: zoom in to read
 them. The table lists the candidate towns (kind, population, where they are, how many branches lead to them). Ticking
 towns previews the signs; **Save DIRECTION_TOWNS** writes the choice, **Back to the saved ones** discards it.
@@ -175,18 +216,37 @@ and reports each one left in `out/` are listed with their date and open in a tab
 
 ## Rebuild and the build picture
 
-Panel «Rebuild: what each step does» asks `rebuild.ps1 -DryRun` which steps the current options would run (the «from»
+Tab **Rebuild** asks `rebuild.ps1 -DryRun` which steps the current options would run (the «from»
 selector, **full**, **don't install**) and says what each step redoes. A chain runs every step after the one it starts
 at. **Generate…** shows the same list, and what it overwrites, before it starts.
 
-The **Build picture** tab fills the real shape of the map while the build runs: orthophoto blocks, terrain blocks,
+The **Build** view fills the real shape of the map while the build runs: orthophoto blocks, terrain blocks,
 roads, trees, vine rows, buildings and signs, from the log and the files of `build/`. It also follows a rebuild started
 from a terminal, and recovers after a reload of the page. If a step fails or the run stops, the step shows in red and
 **Continue from …** starts again there (it keeps «don't install» of the run that stopped).
 
+**Build** in the step bar stops being green when `network.json`, `widths.json` or `config.py` are newer than the last build,
+and a note under the map names them. After a new network **full** comes ticked: without it the build keeps the terrain and
+widths of the old roads.
+
+The picture follows any command while it is open. The mouse wheel zooms it, dragging moves it and a double click shows
+the whole map again.
+
 ## Open, edit, save
 
-**Open** loads `config.py` into the form on the right, grouped as in [config-reference.md](config-reference.md).
+At the top of **Advanced config**, **Open folder** shows the map's folder in the file explorer and **Delete map…** sends
+it to the Recycle Bin after asking. The track installed in Assetto Corsa is not uninstalled.
+
+**Open** loads `config.py` into two forms. **General** has the basic settings under plain names: track name, short name,
+place, country, description language, season, house style, where the buildings come from, distant mountains
+(`HORIZON`), AI opponents, the AI loop (below) and traffic. Some need the build to start at an earlier step, and their
+description says which. **Advanced config** has the other options, grouped as in [config-reference.md](config-reference.md).
+
+**AI loop** (under General) writes `LOOP`, the closed circuit the AI drives. **Mark points** and click on the roads in
+the order to drive them: the GUI joins them by the shortest way a car can take, without turning back in the middle of a
+road (only on the turning pad of a map end) and draws it with its length. On a map with `CORRIDOR`, **There and back**
+does it alone between the two ends. **Save loop** writes `LOOP` and `AI_LINE = True`; **Remove loop** empties both.
+Starts away from the loop are named: the AI cannot race from them. A `LOOP` written with code or comments is only drawn.
 Changed options turn yellow. **Save** writes only those. What the writer does:
 
 - It rewrites the value of each changed assignment in place (with `tokenize`, like `migrate_config.py`). Comments,
@@ -199,8 +259,8 @@ Changed options turn yellow. **Save** writes only those. What the writer does:
   the end of the file under `# ---- added by the GUI` only if you change them.
 - Before writing it checks that the new text loads and that nothing else changed; if not, nothing is written.
 - Options that take a nested value (`INCLUDE`, `LAYOUTS`, `MARKINGS`…) are edited as Python text.
-- The window and CRS are not typed in: draw a new rectangle and press **Use as window of the open map**. The
-  downloads of the old window do not match: delete `data/` and download again.
+- The window and CRS are not typed in. In an area map, click the **Window** step, draw the new rectangle and press **Use
+  as window of the open map**; `data/` is moved to `_old/`, as above.
 
 `VINEYARDS` has three states: **Auto** (`"auto"`: only if OSM has vineyard parcels by the chosen roads), **No**
 (`None`) and **Manual** (`max_z`, `south_of`). The preview `out/vines_map.png` appears under it once `vineyards.py` has run.
@@ -208,14 +268,14 @@ Changed options turn yellow. **Save** writes only those. What the writer does:
 
 ## Run
 
-The buttons run the scripts of [new-map.md](new-map.md) for the open map, at BelowNormal priority, and show their
-output in the log. One command at a time; **Stop** kills it.
+The step bar and the buttons under the map run the scripts of [new-map.md](new-map.md) for the open map, at BelowNormal
+priority, and show their output. One command at a time; **Stop** kills it.
 
-| Button | Runs |
+| Step or button | Runs |
 |---|---|
-| Download OSM / DEM | `fetch_osm.py`, `fetch_dem.py` |
-| network.py | `network.py` (then the **network** tab shows `out/network.png`) |
-| Download ortho | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs `network.py` first (the block resolution depends on the roads) |
+| Map data / Elevation | `fetch_osm.py`, `fetch_dem.py` |
+| Network | `network.py` (then the **network** view shows `out/network.png`) |
+| Photo | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs the network first (the block resolution depends on the roads) |
 | build_track.py --check | profiles and junction report only, no mesh |
 | rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
 | Generate… | `rebuild.ps1 <id> [-From …] [-Full] [-NoInstall]`: the real build, installed in AC unless «don't install». Asks first; 10–30 min |

@@ -86,6 +86,8 @@ DEFAULT_LAYOUT = ""    # id of the start that goes at the root of the track
 # leaf type of the OSM forests). new_map.py proposes one from the place; list them with tools\biomes.py:
 # spain_interior, spain_gredos, spain_guadarrama, spain_rioja, spain_mediterranean, italy_tuscan, generic_mountains, generic
 TREE_BIOME = "{{BIOME}}"
+# "summer" keeps the colours of the orthophoto, with green vines and leaves; "autumn" grades them
+SEASON = "summer"
 # special zones on top of the biome (a chestnut grove, a beech wood…): extra weight for one species inside a polygon,
 # dict(name=, species=, weight=1.0, poly=[(x, y) UTM, …], z=(min m, max m) or None, aspect=0 (1 = shady side,
 # -1 = sunny side), edge=150 m of soft border)

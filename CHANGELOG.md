@@ -7,7 +7,37 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- `AssettoMapper.exe` in the root starts the GUI and opens it in the browser.
+- GUI: open the map's folder and delete a map, at the top of Advanced config.
+
 ### Changed
+- A `LOOP` stretch takes, among the roads of that name, the one nearest to its two points (before: the last one).
+- GUI: the AI loop (`LOOP`) is made by marking points on the roads, or there and back on a corridor map.
+- GUI: a **General** tab with the basic settings under plain names (names, country, season, buildings, distant
+  mountains, AI, traffic…); the other options are in **Advanced config**, the former Config tab.
+- GUI layout: the panels that were above the map and the config form are tabs of a narrower right panel; the left side
+  shows either the map, with warnings and messages under it, or the build picture with the log under it. The log of a
+  command is cleared when another map is opened.
+- GUI: a step bar says what is done and what comes next, and runs the downloads (they are no longer buttons under the
+  map); the list of maps shows and opens the open map, unsaved changes are named in the header and leaving them asks;
+  the drawing tools show only for a new map; the command output can be hidden; relief and real shape are switched on the
+  map, with a legend.
+- GUI: saving a route with points outside the window offers to enlarge it; a change of window moves `data/` to
+  `_old/data_<date>`.
+- GUI: a new window keeps the downloads that still fit (photo blocks, building footprints and, when it is smaller, map
+  data and elevation); the photo step is done only when every block is there.
+- GUI: while a command runs no other one can be started and the map cannot be changed; steps that cannot be run are
+  disabled; the tab title shows what runs and how it ended; the build picture zooms and follows every command; ☆ sets
+  the default start. Nothing of a map can be saved while it is being built.
+- `ROUTE` has `main_roads` (**follow the main road** in the Route tab): the path no longer leaves the road for a parallel
+  street. On in corridor maps made with the GUI; existing maps do not change.
+- Wide rivers have no trees in the middle: only within `WATER["tree_margin"]` (4 m) of a bank. Rivers up to 8 m wide
+  are as before.
+- GUI: the Build step is no longer green when the network, the widths or the config changed after the last build; after
+  a new network **full** is ticked.
+- New maps (`new_map.py`) start with `SEASON = "summer"`. Maps without `SEASON` stay as before (`"autumn"`).
+- `fetch_ortho.py` says which block failed and why, and that it waits before trying again.
 - `road_widths.py` keeps the previous `widths.json` as `widths.json.bak` when it changes.
 - `network.py` stores in `network.json` a fingerprint of the road options it used, so the GUI reports it as out of date
   only when those options change.

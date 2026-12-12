@@ -48,7 +48,7 @@ These have no default. The template sets all of them.
 | `X_CUT` | `{}` | ref → maximum local x: cut a road before the window edge |
 | `CUT` | `{}` | ref → `dict(x0=, x1=, y0=, y1=)` in local m (any of the keys): box the road is trimmed to |
 | `SEGMENT` | `{}` | stroke → `[(x, y) start, (x, y) waypoints…, (x, y) end]`: keep only that stretch. Cut ends become map ends with a turning pad; an end on a junction or at the real end of the road is not cut |
-| `ROUTE` | `None` | `dict(points=[(x, y)…], prefer=[refs], pad_end=True, pad_start=False, split_refs=False)`: find the path through OSM between the points, respecting one-way roads, preferring `prefer` refs and through-town streets. `split_refs=True`: one stroke per ref (needed when the route closes on itself) The stretches take the name of their OSM `ref` (or of the `prefer` ref being followed); one without a `ref` is called `ruta`: run `network.py` to see the names, they are the `road` of `LAYOUTS` and `LOOP`. Put the points on the road, not beside it: a point off the route causes the warning `passes again where it already went`. Example: [new-map.md](new-map.md#example-a-corridor-map-with-route-and-a-timed-layout) |
+| `ROUTE` | `None` | `dict(points=[(x, y)…], prefer=[refs], pad_end=True, pad_start=False, split_refs=False, main_roads=False)`: find the path through OSM between the points, respecting one-way roads, preferring `prefer` refs and through-town streets. `main_roads=True`: main roads are not penalised, so the path does not leave them for a parallel street (and takes a bypass instead of the town centre); maps made with the GUI have it. `split_refs=True`: one stroke per ref (needed when the route closes on itself) The stretches take the name of their OSM `ref` (or of the `prefer` ref being followed); one without a `ref` is called `ruta`: run `network.py` to see the names, they are the `road` of `LAYOUTS` and `LOOP`. Put the points on the road, not beside it: a point off the route causes the warning `passes again where it already went`. Example: [new-map.md](new-map.md#example-a-corridor-map-with-route-and-a-timed-layout) |
 | `LINKS` | `{}` | name → `[(x, y)…]` or `dict(points=[…], pad=True)`: links without a code in area maps; the shortest OSM path through the points is added with that name. `pad=True`: the last point is a road end with a turning pad |
 | `TRANSITION_AUTO` | `False` (template: `True`) | where the route passes from road A to road B at an OSM junction, draw a 40 m **stub** of the road that carries on (with a turning pad and barrier) or merge A and B into one **curve**, by the turn angle. Log: `transition A -> B (UTM …)` |
 | `TRANSITIONS` | `[]` | `[dict(at=(x, y), mode="stub"\|"merge"\|"none", len=m, radius=m)]`: force the transition within 40 m of a point |
@@ -109,7 +109,7 @@ See [data-sources.md](data-sources.md).
 | `BRIDGE_STYLE` | `"concrete"` | `"concrete"` or `"stone"` |
 | `SLOPES` | `{}` (on) | cut and fill faces with their own texture: `dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058")` or `None`. Old name: `TALUD` |
 | `WALLS` | `{}` (on) | retaining and supporting walls where the DEM is near-vertical by the road: `dict(auto=True, rise=3.0, min_len=20, style="stone", add=[dict(start=, end=, side="up"\|"down")], remove=[(x, y)])` or `None` |
-| `WATER` | `{}` (on) | lakes, rivers, streams and dams from OSM: `dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500)` or `None` |
+| `WATER` | `{}` (on) | lakes, rivers, streams and dams from OSM: `dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500, tree_margin=4)` or `None`. `tree_margin`: trees stay in a river or stream only this close to a bank (m), so the middle of a wide river is clear (`trees.py`) |
 | `VIEWPOINTS` | `{}` (on) | drivable lay-bys on OSM car parks by the road: `dict(max_dist=25, min_area=30, max_area=2500, max_area_open=5000, add=[[(x, y)…]], remove=[(x, y)])` or `None`. Car parks of `min_area` to `max_area` m² everywhere; up to `max_area_open` m² outside built-up areas (not in `landuse=residential`, not near a place node, fewer than 8 buildings within 100 m) or with a `tourism=viewpoint` within 150 m |
 
 ## Signs
@@ -145,7 +145,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `TREE_ALPHA` | `"sharp"` | `"soft"` = the old averaged alpha of the tree atlas |
 | `TREE_COLORS` | `None` (with a biome: the catalogue's) | species → colour on `out/trees_map.png` |
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
-| `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
+| `SEASON` | `"autumn"` (template: `"summer"`) | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` (template: `"auto"`) | Vine rows detected in the photo. `"auto"`: only if OSM has `landuse=vineyard` plots within reach of the roads (otherwise the step is skipped), with `max_z` taken from the height of those plots (95th percentile + 30 m). `dict(max_z=m, south_of=[(x, y)…] or None)`: always on, below `max_z` (left out: measured as in `"auto"`, or unlimited if there are no plots) and south of a ridge line. `None` / `False`: off. Rows are only detected in the strip next to the roads |
 | `CROPS` | `None` (template: `"auto"`) | [orchards](#crops) of OSM near the roads, tree by tree. `"auto"`: all of them; `dict(unknown="olivo")`: the same, saying what the orchards without a tree name are (a tree crop, or `"none"` = leave them alone); `None` / `False`: off |
 | `CROP_ZONES` | `[]` | parcels drawn by hand: `[dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]`. They win over OSM and count with any `CROPS`, also `None`. `crop="none"`: leave the OSM parcel there alone. `spacing` and `angle` (rows, from east towards north) are measured in the photo if left out, or typical ones if it shows nothing |
@@ -207,7 +207,7 @@ photo. With some biomes the GUI suggests `SEASON = "summer"` and `CANOPY = "dry"
 |---|---|---|
 | `LAYOUTS` | *required* | id → `dict(name, utm=(x, y) village centre, road=through road, toward=(x, y) direction, desc)`. With `finish=(x, y)` (and optional `finish_toward`, `via=[(x, y)…]`) the layout is a timed run from A to B At least one is required: `build_track.py` stops if `LAYOUTS` is empty |
 | `AI_LINE` | `True` (template: `False`) | build the AC AI line (`fast_lane.ai`). Only needed to race the AI; it is the slowest and most fragile part of the build |
-| `LOOP` | `None` | AI loop: `[(road, (x, y) entry, (x, y) exit), …]` closed. Linear map: `[(road, A, B), (road, B, A)]`. Keep it under ~30 000 points (≈120 km) |
+| `LOOP` | `None` | AI loop: `[(road, (x, y) entry, (x, y) exit), …]` closed. `road` is its name; of several with that name, the one nearest to both points is taken. Linear map: `[(road, A, B), (road, B, A)]`. Keep it under ~30 000 points (≈120 km) |
 | `TRAFFIC` | `True` (template: `False`) | CSP traffic (`traffic.json`) in every layout |
 
 ## Tools and test maps

@@ -84,14 +84,22 @@ def _uturn(sg, nx):
     return np.vstack([bez(P0, sg["t"][-1], E, t)[1:-1], arc, bez(F, -t, P2, nx["t"][0])[1:-1]])
 
 
+def loop_road(strokes, ref, p_in, p_out):
+    """The road of a LOOP stretch: of those with that name, the one passing nearest to both its points (several roads can
+    share a name)."""
+    cand = [st for st in strokes if st.ref == ref]
+    if not cand:
+        raise KeyError(f"LOOP names the road {ref}, which is not in the network")
+    return min(cand, key=lambda st: float(st.tree.query(_loc(p_in))[0] + st.tree.query(_loc(p_out))[0]))
+
+
 def loop_path(strokes, nodes):
     """Loop points every STEP m in the right lane: dict with xy, z, t, hw, cls, s.
     At each junction the change from one road to another is a Bézier curve through the inside of the junction (not a
     chord leaving the asphalt) and the height of each point is that of the real surface of the carriageway it is on."""
-    by_ref = {st.ref: st for st in strokes}
     segs = []
     for ref, p_in, p_out in LOOP:
-        st = by_ref[ref]
+        st = loop_road(strokes, ref, p_in, p_out)
         a = int(st.tree.query(_loc(p_in))[1]); b = int(st.tree.query(_loc(p_out))[1])
         idx = np.arange(a, b + 1) if b >= a else np.arange(a, b - 1, -1)
         trim = 6                                            # 12 m: the join is a curve through the junction
@@ -129,7 +137,7 @@ def loop_path(strokes, nodes):
     P = np.column_stack([X, Y])
     # height: that of the loop carriageway the point is on (that of the nearest centreline relative to its width; at
     # Y forks the two carriageways may overlap at different heights)
-    loop_st = [by_ref[r] for r, _, _ in LOOP]
+    loop_st = [sg["st"] for sg in segs]
     Z = np.full(len(P), np.nan); best = np.full(len(P), np.inf)
     for st in loop_st:
         dd, jj = st.tree.query(P)
