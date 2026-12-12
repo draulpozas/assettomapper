@@ -12,15 +12,56 @@ species and options. The other files there are generated:
 | `build/` | intermediate files and the built track (`build/track/<TRACK_ID>/`) | no |
 | `out/` | diagnostic images and reports, to check each step | no |
 
-Every script takes `--map <id>`. Without it, it uses the active map: the environment variable `ASSETTOMAPPER_MAP`,
-or else the id written in `maps/active.txt` (`new_map.py --activate` writes it). The commands below use the
-active map.
-
 There are two kinds of map:
 
 - **Area map**: a rectangle (10 × 10 km is a good start) with the roads you choose inside it.
 - **Single-road map (corridor mode)**: one road from A to B. Full detail is kept only near the road and the rest of
   the window is a cheap background. See [Single-road maps](#single-road-maps-corridor-mode).
+
+## In the app
+
+Start `AssettoMapper.exe` ([install.md](install.md#6-start-the-app)). The step bar at the top shows what the map needs, in
+order: green is done, orange is next. Every tab is described in [gui.md](gui.md).
+
+1. **Draw the map.** Press **New map**, then **Rectangle** and drag, or **A → B** and click along a road. Type an id and a
+   name, and press **Create map**. For an area, choose one that closes at least one loop of interesting road, for example
+   a pass plus the valley below it, with the main villages a few hundred metres inside the edges. 10 × 10 km is a good
+   start.
+2. **Outside Spain**, choose the data sources before downloading: `DEM_SOURCE` and `ORTHO` in **Advanced config**, and
+   **Save**. See [data-sources.md](data-sources.md).
+3. **Map data** and **Elevation**: click each step. The map data takes a few minutes, or more when the public servers are
+   busy; lines such as `retry 1: HTTP Error 504` are normal.
+4. **Roads.** In an area map, open the **Roads** tab, tick **show candidates** and click the roads you want. Village
+   streets and unnumbered roads can be joined with **New link**. In an A → B map the road comes from the points: correct
+   them in the **Route** tab.
+5. **Network**: click the step and look at the blue roads on the map. A missing road goes back to step 4. If an A → B
+   route takes the wrong way, add a point on the right road where it goes wrong.
+6. **Photo**: the longest download (15–40 minutes for 10 × 10 km). It can be stopped and continued.
+7. **Start**: add at least one in the **Starts** tab, best inside a village. A → B maps get a timed one by themselves.
+8. **Options.** In **General**: the place, the season, the style of the houses, distant mountains, AI and traffic. In
+   **Vegetation**: the biome, and **Preview species**. In **Signs**, if you like, the important towns. Press **Save**.
+   What each option changes, and which ones depend on the region: [Adapt the template to the
+   region](#adapt-the-template-to-the-region).
+9. **Build.** Tick **full** the first time, so the road widths are measured on the photo, and press **Generate…**. With
+   *distant mountains* on, choose **from horizon** instead; with the cadastre, **from buildings** (both: **from
+   horizon**): those chains also do their extra downloads. It takes 10–30 minutes, plus those downloads, and installs the
+   track into AC.
+10. **Drive it**, and correct what you do not like: see [Test in the game](#8-test-in-the-game-and-iterate). After a
+    change, the **Build** step says when the track is out of date, and the **Rebuild** tab what each step redoes.
+
+If a build fails, the step shows in red and **Continue from …** starts again there. Find the message in
+[troubleshooting.md](troubleshooting.md).
+
+## The same steps as commands
+
+The rest of this page is the same work with the scripts and a text editor, for AI agents, for automating it, and for
+understanding what each step does and what to check. The app runs these same scripts and writes the same `config.py`, so
+you can go from one way to the other at any point. Do not edit a config by hand while the app has unsaved changes to it,
+and open the map again in the app after editing it.
+
+Every script takes `--map <id>`. Without it, it uses the active map: the environment variable `ASSETTOMAPPER_MAP`,
+or else the id written in `maps/active.txt` (`new_map.py --activate` writes it). The commands below use the
+active map.
 
 ## 1. Choose the place and create the map
 
@@ -326,6 +367,8 @@ Covers: put a 16:9 screenshot per layout in `maps/<id>/covers/<layout>.jpg`. It 
 for the CSP loading screen.
 
 ## What to re-run after a change
+
+In the app, choose the step with **from** next to **Generate…** (or tick **full**).
 
 | You changed | Re-run |
 |---|---|

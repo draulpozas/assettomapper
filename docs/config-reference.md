@@ -2,7 +2,8 @@
 
 Each map has one `maps/<id>/config.py`, a plain Python file read by `tools/mapcfg.py`. A new map starts as a copy of
 `maps/_template/config.py`, which already has every required option and sensible values for the optional ones.
-`maps/testbed/config.py` is a small, complete example.
+`maps/testbed/config.py` is a small, complete example. The GUI ([gui.md](gui.md)) shows these same options, under the same names, in
+**Advanced config**; the basic ones are in **General** under plain names.
 
 Rules for all options:
 

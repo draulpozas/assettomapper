@@ -19,8 +19,9 @@ ground texture (an aerial orthophoto). Then it generates the rest:
 - road signs in the style of each country;
 - start points, an optional AI line and CSP traffic.
 
-You choose a window on the map, a list of roads and a few options in one `config.py` per map. The scripts do the
-rest and install the track into Assetto Corsa.
+You do it in a local web app: draw the area (or a road from A to B) on a map, choose the roads and a few options, and
+press a button. It downloads the data, builds the track and installs it into Assetto Corsa. Each map is one plain
+`config.py`, so it can also be made from the command line or by an AI coding agent.
 
 [![CI](https://github.com/draulpozas/assettomapper/actions/workflows/ci.yml/badge.svg)](https://github.com/draulpozas/assettomapper/actions/workflows/ci.yml)
 
@@ -58,9 +59,14 @@ copy settings.example.json settings.json      # then edit ac_root (your AC folde
 `fetch_assets.py` downloads the CC0 textures and the tree sprite pack (about 300 MB, from the
 [release](https://github.com/draulpozas/assettomapper/releases)). The details are in [docs/install.md](docs/install.md).
 
-## First map in two minutes
+## Start
 
-`testbed` is an invented, flat 2 × 2 km test map. It needs no downloads:
+Double-click **`AssettoMapper.exe`** in the root of the repository. The app opens in the browser; closing the console
+window stops it. It needs the installation above: the `.exe` is only a launcher, and has to stay in its folder.
+
+## Check it with the test map
+
+`testbed` is an invented, flat 2 × 2 km map. It needs no downloads, and takes about two minutes:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
@@ -71,24 +77,32 @@ It generates the data, builds the track and installs it in AC (replacing `conten
 
 ## A map of a real place
 
-```powershell
-.venv\Scripts\python.exe tools\new_map.py my_valley --center 40.85 -4.05 --size 10 8 --name "My valley" --activate
-.venv\Scripts\python.exe tools\fetch_osm.py
-.venv\Scripts\python.exe tools\fetch_dem.py
-.venv\Scripts\python.exe tools\candidates_map.py      # choose the roads, write them into maps\my_valley\config.py
-```
+In the app:
 
-[docs/new-map.md](docs/new-map.md) walks through every step: roads, orthophoto, textures, trees, build and test in
-the game.
+1. Press **New map**, draw a rectangle (or press **A → B** and click along a road), and give the map a name.
+2. Follow the step bar at the top: map data, elevation, roads, network, photo and start. It always says what comes next.
+3. Set the season, the style of the houses and the other basics in the **General** tab, and press **Save**.
+4. Press **Generate…**. When it ends, the track is in Content Manager.
+
+[docs/new-map.md](docs/new-map.md) walks through it. A first map takes from half an hour to a few hours, mostly
+downloads.
+
+## With an AI agent or the command line
+
+Everything the app does is a script in `tools/` and an option in the map's `config.py`, and the two ways can be mixed on
+the same map. [AGENTS.md](AGENTS.md) tells a coding agent (Claude Code, Codex, Cursor…) how to work here; for a chat
+without access to the repository, give it [docs/llms-full.txt](docs/llms-full.txt), the whole documentation in one file.
+The same steps as commands are in [docs/new-map.md](docs/new-map.md#the-same-steps-as-commands). An agent is most useful
+for what the app does not do: options that are code, odd junctions, and finding out why something looks wrong in the game.
 
 ## Documentation
 
 | | |
 |---|---|
 | [docs/install.md](docs/install.md) | Installation and settings |
-| [docs/quickstart.md](docs/quickstart.md) | The test map in one minute |
-| [docs/new-map.md](docs/new-map.md) | A new map, step by step (area or single road) |
-| [docs/gui.md](docs/gui.md) | The local web GUI: draw the window, edit the config, run the checks |
+| [docs/quickstart.md](docs/quickstart.md) | The test map in two minutes |
+| [docs/new-map.md](docs/new-map.md) | A new map, step by step, in the app and as commands |
+| [docs/gui.md](docs/gui.md) | The app in detail: every tab and what it writes |
 | [docs/config-reference.md](docs/config-reference.md) | Every option of a map's `config.py` |
 | [docs/pipeline.md](docs/pipeline.md) | The scripts, their order, inputs, outputs and times |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Problems by symptom: log message → cause → what to change |
@@ -134,6 +148,9 @@ AssettoMapper builds Assetto Corsa tracks (for Content Manager + Custom Shaders 
 It then generates the road surfaces, junctions, structures, vegetation, villages, signs, layouts and an optional AI
 line. It runs on Windows, with Python 3.13 scripts in `tools/` and a few PowerShell files.
 
+People normally use it through the local web GUI (`AssettoMapper.exe`, [docs/gui.md](docs/gui.md)). An agent uses the scripts
+and edits `config.py`; both work on the same files.
+
 ## Layout: one folder per map
 
 ```
@@ -148,6 +165,7 @@ assets/             shared CC0 textures, tree sprites, optional models; not in g
 fonts/              Liberation Sans Bold (SIL OFL 1.1) for signs and markings
 signs/regions/      catalogue of region sign panels (<ISO code>.json) and the free coats of arms
 docs/               user documentation; docs/llms-full.txt is generated by tools/build_llms_txt.py
+AssettoMapper.exe   starts the GUI (tools/gui.ps1); built from tools/launcher/
 settings.json       this PC: ac_root (AC folder), blender (optional); copy of settings.example.json, not in git
 ```
 
@@ -173,6 +191,21 @@ copy settings.example.json settings.json       # set ac_root
 
 Always run Python as `.venv\Scripts\python.exe`, from the repository root. Details: [docs/install.md](docs/install.md).
 
+## Sharing a map with the GUI
+
+The user may have the same map open in the GUI while you work on it.
+
+- **Keep the config editable from the GUI.** It only rewrites plain values (numbers, text, lists, tuples, dicts, `dict(…)`).
+  A value computed by code, or with a comment inside it, becomes read-only there. Put comments above the option, not
+  inside its value, and use code only when plain data cannot say it.
+- **Do not edit `config.py` while the map is being built** (from the GUI or a terminal): `rebuild.ps1` reads it again at each
+  step. A `rebuild_*.log` that is still growing means a build is running.
+- After editing a config, tell the user to open the map again in the GUI: an open page shows the old values.
+- The GUI server listens on port 8765. To try changes to `tools/gui/`, start your own on another port
+  (`tools\gui.ps1 -Port 8770 -NoBrowser`) on copies of the maps, and do not stop the user's.
+- When you explain something to a user of the GUI, name the tab or button as well as the option
+  ([docs/new-map.md](docs/new-map.md#in-the-app), [docs/gui.md](docs/gui.md)).
+
 ## Checking a change
 
 A full build of a real map takes 10–30 minutes and loads the whole PC.
@@ -180,6 +213,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - **Test changes to `tools/` on `testbed`** (about 2 minutes; it replaces `content\tracks\testbed` in AC):
   `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1 [step]`. For visual changes, compare
   `tools\kn5_preview.py --map testbed --tag before` with `--tag after` (needs Blender).
+- For changes to `tools/gui/` or the config writer, run `tools\gui\selftest.py`, `selftest_roads.py` and `selftest_veg.py`
+  (they work on copies), and try the page with real clicks. A new config option also needs a line in `tools/gui/schema.py`.
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
 - **Check without a build whenever possible:**
@@ -242,12 +277,13 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `reference_map.py`, `candidates_map.py` | Maps for the user: reference map after a build, candidate roads before choosing. |
 | `junction_views.py`, `struct_views.py`, `sign_views.py`, `kn5_preview.py`, `blender_preview.py` | Review the built KN5 without AC: junction checks, structures, signs, Blender previews. |
 | `rebuild.ps1`, `build_registry.py` | One-command rebuild with a log, resumable. The registry of builds in `BUILDS.txt`. |
-| `gui.ps1`, `gui/` | Local web GUI: window on a Leaflet map, form for `config.py` (`configio.py` rewrites only the changed plain assignments), runs the checks with the log on screen. `gui/selftest.py` checks the writer on copies of configs. |
+| `gui.ps1`, `gui/`, `launcher/` | Local web GUI: `server.py` (HTTP, jobs), `configio.py` (rewrites only the changed plain assignments), `schema.py` (options of the form), `candidates.py`, `loop.py`, `shape.py`, `progress.py` and the `*_view.py` files (what is drawn on the map), `static/` (the page). `gui/selftest*.py` check it on copies of configs. `launcher/` is the source of `AssettoMapper.exe`. |
+| `netinputs.py` | Fingerprint of the road options stored in `network.json`, to know when it is out of date. |
 | `build_llms_txt.py` | Generates `docs/llms-full.txt` and checks that the config reference covers every option. |
 
 ## Where to read more
 
-- [docs/new-map.md](docs/new-map.md): the steps of a new map, and what to look at after each one.
+- [docs/new-map.md](docs/new-map.md): the steps of a new map, in the GUI and as commands, and what to look at after each one.
 - [docs/config-reference.md](docs/config-reference.md): every option.
 - [docs/troubleshooting.md](docs/troubleshooting.md): log messages → cause → fix.
 - [docs/ac-csp-notes.md](docs/ac-csp-notes.md): AC/CSP behaviour, and the junction and terrain rules.
@@ -356,6 +392,18 @@ powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 
 The last line should be `=== end <time>`. The track `testbed` then appears in Content Manager.
 
+## 6. Start the app
+
+Double-click `AssettoMapper.exe` in the root of the repository, or run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\gui.ps1
+```
+
+It opens `http://127.0.0.1:8765/` in the browser. The console window has to stay open while you use it. If it says
+`Python environment not found`, step 2 is missing. The `.exe` is not signed: if Windows asks, choose **More info** →
+**Run anyway**, or use the command. Now make your first map: [new-map.md](new-map.md).
+
 ## Optional: maps in another folder
 
 By default the maps live in `maps/` inside the repository, and git ignores every map except `_template` and
@@ -375,6 +423,8 @@ another commit, `rebuild.ps1` warns, on screen and in the log, and builds anyway
 version.
 
 ## Updating
+
+Close the app first, and start it again afterwards.
 
 ```powershell
 git pull
@@ -461,7 +511,7 @@ rebuild, and render again with `--tag after` to compare. This is the normal way 
 
 ## What next
 
-- A map of a real place: [new-map.md](new-map.md).
+- A map of a real place, in the app (`AssettoMapper.exe`): [new-map.md](new-map.md).
 - What each option of `config.py` does: [config-reference.md](config-reference.md). `maps/testbed/config.py`
   is a small, complete example.
 
@@ -484,15 +534,56 @@ species and options. The other files there are generated:
 | `build/` | intermediate files and the built track (`build/track/<TRACK_ID>/`) | no |
 | `out/` | diagnostic images and reports, to check each step | no |
 
-Every script takes `--map <id>`. Without it, it uses the active map: the environment variable `ASSETTOMAPPER_MAP`,
-or else the id written in `maps/active.txt` (`new_map.py --activate` writes it). The commands below use the
-active map.
-
 There are two kinds of map:
 
 - **Area map**: a rectangle (10 × 10 km is a good start) with the roads you choose inside it.
 - **Single-road map (corridor mode)**: one road from A to B. Full detail is kept only near the road and the rest of
   the window is a cheap background. See [Single-road maps](#single-road-maps-corridor-mode).
+
+## In the app
+
+Start `AssettoMapper.exe` ([install.md](install.md#6-start-the-app)). The step bar at the top shows what the map needs, in
+order: green is done, orange is next. Every tab is described in [gui.md](gui.md).
+
+1. **Draw the map.** Press **New map**, then **Rectangle** and drag, or **A → B** and click along a road. Type an id and a
+   name, and press **Create map**. For an area, choose one that closes at least one loop of interesting road, for example
+   a pass plus the valley below it, with the main villages a few hundred metres inside the edges. 10 × 10 km is a good
+   start.
+2. **Outside Spain**, choose the data sources before downloading: `DEM_SOURCE` and `ORTHO` in **Advanced config**, and
+   **Save**. See [data-sources.md](data-sources.md).
+3. **Map data** and **Elevation**: click each step. The map data takes a few minutes, or more when the public servers are
+   busy; lines such as `retry 1: HTTP Error 504` are normal.
+4. **Roads.** In an area map, open the **Roads** tab, tick **show candidates** and click the roads you want. Village
+   streets and unnumbered roads can be joined with **New link**. In an A → B map the road comes from the points: correct
+   them in the **Route** tab.
+5. **Network**: click the step and look at the blue roads on the map. A missing road goes back to step 4. If an A → B
+   route takes the wrong way, add a point on the right road where it goes wrong.
+6. **Photo**: the longest download (15–40 minutes for 10 × 10 km). It can be stopped and continued.
+7. **Start**: add at least one in the **Starts** tab, best inside a village. A → B maps get a timed one by themselves.
+8. **Options.** In **General**: the place, the season, the style of the houses, distant mountains, AI and traffic. In
+   **Vegetation**: the biome, and **Preview species**. In **Signs**, if you like, the important towns. Press **Save**.
+   What each option changes, and which ones depend on the region: [Adapt the template to the
+   region](#adapt-the-template-to-the-region).
+9. **Build.** Tick **full** the first time, so the road widths are measured on the photo, and press **Generate…**. With
+   *distant mountains* on, choose **from horizon** instead; with the cadastre, **from buildings** (both: **from
+   horizon**): those chains also do their extra downloads. It takes 10–30 minutes, plus those downloads, and installs the
+   track into AC.
+10. **Drive it**, and correct what you do not like: see [Test in the game](#8-test-in-the-game-and-iterate). After a
+    change, the **Build** step says when the track is out of date, and the **Rebuild** tab what each step redoes.
+
+If a build fails, the step shows in red and **Continue from …** starts again there. Find the message in
+[troubleshooting.md](troubleshooting.md).
+
+## The same steps as commands
+
+The rest of this page is the same work with the scripts and a text editor, for AI agents, for automating it, and for
+understanding what each step does and what to check. The app runs these same scripts and writes the same `config.py`, so
+you can go from one way to the other at any point. Do not edit a config by hand while the app has unsaved changes to it,
+and open the map again in the app after editing it.
+
+Every script takes `--map <id>`. Without it, it uses the active map: the environment variable `ASSETTOMAPPER_MAP`,
+or else the id written in `maps/active.txt` (`new_map.py --activate` writes it). The commands below use the
+active map.
 
 ## 1. Choose the place and create the map
 
@@ -799,6 +890,8 @@ for the CSP loading screen.
 
 ## What to re-run after a change
 
+In the app, choose the step with **from** next to **Generate…** (or tick **full**).
+
 | You changed | Re-run |
 |---|---|
 | `WINDOW` | everything, from `fetch_osm.py` (delete `data/`) |
@@ -877,11 +970,13 @@ the `road` of the layout.
 FILE: docs/gui.md
 ====================================================================================================
 
-# The local GUI
+# The app (local web GUI)
 
-A small web app to create a map, set its options and run the cheap checks without editing `config.py` by hand. It is
-a Python server on your PC (standard library plus `pyproj`) and a Leaflet map in the browser. Nothing is installed
-and nothing leaves the PC except the map tiles and the Leaflet library, which the browser loads from the internet.
+The normal way to use AssettoMapper: a small web app to create a map, choose its roads and options, build it and install it,
+without editing `config.py` by hand. This page describes every part of it; for a first map, follow
+[new-map.md](new-map.md#in-the-app). It is a Python server on your PC (standard library plus the packages of the mapper) and
+a Leaflet map in the browser. The browser loads the map tiles and the Leaflet library from the internet, and the download
+steps ask the data services for the area of the map; nothing else leaves the PC.
 
 Double-click **`AssettoMapper.exe`** in the root of the repository: a console window shows the address and the browser
 opens; closing that window stops it. It only runs `tools\gui.ps1`, which you can also run yourself:
@@ -1022,7 +1117,7 @@ it: a free start looks the other way along the road; a timed stretch swaps start
 
 ## Real shape of the map
 
-With **real shape of the map** on (tab **Roads**), the map draws what the build generates instead of the bare window rectangle:
+With **real shape** on (the box at the top right of the map), the map draws what the build generates instead of the bare window rectangle:
 
 - corridor map: the 1 km blocks of the window and of the 1 km ring around it, by the quality that `CORRIDOR` gives them:
   green = full detail (`detail` m from the roads, 2048 px/km, trees and houses), yellow = medium (`mid`, 1024 px/km, 20 m
@@ -1090,7 +1185,7 @@ The review tools of the mapper as buttons: `--check`, the reference map, the jun
 junctions and structures, and the sign views (Blender). A button says what is missing when it cannot run. The pictures
 and reports each one left in `out/` are listed with their date and open in a tab.
 
-**Shaded relief** (next to the window buttons) draws the downloaded DEM under the roads. It is made once
+**Shaded relief** (the box at the top right of the map) draws the downloaded DEM under the roads. It is made once
 (`out/relief.png`) and again only when the DEM is newer.
 
 ## Rebuild and the build picture
@@ -1185,7 +1280,8 @@ FILE: docs/config-reference.md
 
 Each map has one `maps/<id>/config.py`, a plain Python file read by `tools/mapcfg.py`. A new map starts as a copy of
 `maps/_template/config.py`, which already has every required option and sensible values for the optional ones.
-`maps/testbed/config.py` is a small, complete example.
+`maps/testbed/config.py` is a small, complete example. The GUI ([gui.md](gui.md)) shows these same options, under the same names, in
+**Advanced config**; the basic ones are in **General** under plain names.
 
 Rules for all options:
 
@@ -1588,6 +1684,17 @@ in `maps/<id>/config.py` followed by re-running the steps in
 
 **After every build**, whatever happened, check the lines in
 [pipeline.md → Build log lines](pipeline.md#build-log-lines-to-read-every-time).
+
+## The app
+
+| Message / symptom | Cause | What to do |
+|---|---|---|
+| `Python environment not found` | the `.venv` was not created | [install.md](install.md), step 2 |
+| `AssettoMapper.exe has to stay in the AssettoMapper folder` | the `.exe` was moved or copied elsewhere | put it back in the root of the repository; use a shortcut on the desktop |
+| My maps are not in the list | another workspace: the maps are looked for in `maps\` of the folder in `"workspace"` (`settings.json`), or of the repository | see [install.md](install.md#optional-maps-in-another-folder) |
+| An option is grey: "edit it in config.py" | its value is code or has a comment inside | edit it by hand, or leave it as a plain value |
+| Nothing can be saved | the map is being built | wait for the build to end, or press **Stop** |
+| The build stops: `There are branches with changes to this map …` | the maps are in a git repository and another branch has newer changes to this map | merge them, or run `tools\rebuild.ps1 <id> -Force` from a terminal |
 
 ## Setup and running scripts
 

@@ -7,6 +7,17 @@ in `maps/<id>/config.py` followed by re-running the steps in
 **After every build**, whatever happened, check the lines in
 [pipeline.md → Build log lines](pipeline.md#build-log-lines-to-read-every-time).
 
+## The app
+
+| Message / symptom | Cause | What to do |
+|---|---|---|
+| `Python environment not found` | the `.venv` was not created | [install.md](install.md), step 2 |
+| `AssettoMapper.exe has to stay in the AssettoMapper folder` | the `.exe` was moved or copied elsewhere | put it back in the root of the repository; use a shortcut on the desktop |
+| My maps are not in the list | another workspace: the maps are looked for in `maps\` of the folder in `"workspace"` (`settings.json`), or of the repository | see [install.md](install.md#optional-maps-in-another-folder) |
+| An option is grey: "edit it in config.py" | its value is code or has a comment inside | edit it by hand, or leave it as a plain value |
+| Nothing can be saved | the map is being built | wait for the build to end, or press **Stop** |
+| The build stops: `There are branches with changes to this map …` | the maps are in a git repository and another branch has newer changes to this map | merge them, or run `tools\rebuild.ps1 <id> -Force` from a terminal |
+
 ## Setup and running scripts
 
 | Message / symptom | Cause | What to do |

@@ -67,6 +67,6 @@ rebuild, and render again with `--tag after` to compare. This is the normal way 
 
 ## What next
 
-- A map of a real place: [new-map.md](new-map.md).
+- A map of a real place, in the app (`AssettoMapper.exe`): [new-map.md](new-map.md).
 - What each option of `config.py` does: [config-reference.md](config-reference.md). `maps/testbed/config.py`
   is a small, complete example.

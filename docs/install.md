@@ -95,6 +95,18 @@ powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
 
 The last line should be `=== end <time>`. The track `testbed` then appears in Content Manager.
 
+## 6. Start the app
+
+Double-click `AssettoMapper.exe` in the root of the repository, or run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\gui.ps1
+```
+
+It opens `http://127.0.0.1:8765/` in the browser. The console window has to stay open while you use it. If it says
+`Python environment not found`, step 2 is missing. The `.exe` is not signed: if Windows asks, choose **More info** →
+**Run anyway**, or use the command. Now make your first map: [new-map.md](new-map.md).
+
 ## Optional: maps in another folder
 
 By default the maps live in `maps/` inside the repository, and git ignores every map except `_template` and
@@ -114,6 +126,8 @@ another commit, `rebuild.ps1` warns, on screen and in the log, and builds anyway
 version.
 
 ## Updating
+
+Close the app first, and start it again afterwards.
 
 ```powershell
 git pull

@@ -1,8 +1,10 @@
-# The local GUI
+# The app (local web GUI)
 
-A small web app to create a map, set its options and run the cheap checks without editing `config.py` by hand. It is
-a Python server on your PC (standard library plus `pyproj`) and a Leaflet map in the browser. Nothing is installed
-and nothing leaves the PC except the map tiles and the Leaflet library, which the browser loads from the internet.
+The normal way to use AssettoMapper: a small web app to create a map, choose its roads and options, build it and install it,
+without editing `config.py` by hand. This page describes every part of it; for a first map, follow
+[new-map.md](new-map.md#in-the-app). It is a Python server on your PC (standard library plus the packages of the mapper) and
+a Leaflet map in the browser. The browser loads the map tiles and the Leaflet library from the internet, and the download
+steps ask the data services for the area of the map; nothing else leaves the PC.
 
 Double-click **`AssettoMapper.exe`** in the root of the repository: a console window shows the address and the browser
 opens; closing that window stops it. It only runs `tools\gui.ps1`, which you can also run yourself:
@@ -143,7 +145,7 @@ it: a free start looks the other way along the road; a timed stretch swaps start
 
 ## Real shape of the map
 
-With **real shape of the map** on (tab **Roads**), the map draws what the build generates instead of the bare window rectangle:
+With **real shape** on (the box at the top right of the map), the map draws what the build generates instead of the bare window rectangle:
 
 - corridor map: the 1 km blocks of the window and of the 1 km ring around it, by the quality that `CORRIDOR` gives them:
   green = full detail (`detail` m from the roads, 2048 px/km, trees and houses), yellow = medium (`mid`, 1024 px/km, 20 m
@@ -211,7 +213,7 @@ The review tools of the mapper as buttons: `--check`, the reference map, the jun
 junctions and structures, and the sign views (Blender). A button says what is missing when it cannot run. The pictures
 and reports each one left in `out/` are listed with their date and open in a tab.
 
-**Shaded relief** (next to the window buttons) draws the downloaded DEM under the roads. It is made once
+**Shaded relief** (the box at the top right of the map) draws the downloaded DEM under the roads. It is made once
 (`out/relief.png`) and again only when the DEM is newer.
 
 ## Rebuild and the build picture

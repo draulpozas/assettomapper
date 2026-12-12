@@ -10,8 +10,9 @@ ground texture (an aerial orthophoto). Then it generates the rest:
 - road signs in the style of each country;
 - start points, an optional AI line and CSP traffic.
 
-You choose a window on the map, a list of roads and a few options in one `config.py` per map. The scripts do the
-rest and install the track into Assetto Corsa.
+You do it in a local web app: draw the area (or a road from A to B) on a map, choose the roads and a few options, and
+press a button. It downloads the data, builds the track and installs it into Assetto Corsa. Each map is one plain
+`config.py`, so it can also be made from the command line or by an AI coding agent.
 
 [![CI](https://github.com/draulpozas/assettomapper/actions/workflows/ci.yml/badge.svg)](https://github.com/draulpozas/assettomapper/actions/workflows/ci.yml)
 
@@ -49,9 +50,14 @@ copy settings.example.json settings.json      # then edit ac_root (your AC folde
 `fetch_assets.py` downloads the CC0 textures and the tree sprite pack (about 300 MB, from the
 [release](https://github.com/draulpozas/assettomapper/releases)). The details are in [docs/install.md](docs/install.md).
 
-## First map in two minutes
+## Start
 
-`testbed` is an invented, flat 2 × 2 km test map. It needs no downloads:
+Double-click **`AssettoMapper.exe`** in the root of the repository. The app opens in the browser; closing the console
+window stops it. It needs the installation above: the `.exe` is only a launcher, and has to stay in its folder.
+
+## Check it with the test map
+
+`testbed` is an invented, flat 2 × 2 km map. It needs no downloads, and takes about two minutes:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
@@ -62,24 +68,32 @@ It generates the data, builds the track and installs it in AC (replacing `conten
 
 ## A map of a real place
 
-```powershell
-.venv\Scripts\python.exe tools\new_map.py my_valley --center 40.85 -4.05 --size 10 8 --name "My valley" --activate
-.venv\Scripts\python.exe tools\fetch_osm.py
-.venv\Scripts\python.exe tools\fetch_dem.py
-.venv\Scripts\python.exe tools\candidates_map.py      # choose the roads, write them into maps\my_valley\config.py
-```
+In the app:
 
-[docs/new-map.md](docs/new-map.md) walks through every step: roads, orthophoto, textures, trees, build and test in
-the game.
+1. Press **New map**, draw a rectangle (or press **A → B** and click along a road), and give the map a name.
+2. Follow the step bar at the top: map data, elevation, roads, network, photo and start. It always says what comes next.
+3. Set the season, the style of the houses and the other basics in the **General** tab, and press **Save**.
+4. Press **Generate…**. When it ends, the track is in Content Manager.
+
+[docs/new-map.md](docs/new-map.md) walks through it. A first map takes from half an hour to a few hours, mostly
+downloads.
+
+## With an AI agent or the command line
+
+Everything the app does is a script in `tools/` and an option in the map's `config.py`, and the two ways can be mixed on
+the same map. [AGENTS.md](AGENTS.md) tells a coding agent (Claude Code, Codex, Cursor…) how to work here; for a chat
+without access to the repository, give it [docs/llms-full.txt](docs/llms-full.txt), the whole documentation in one file.
+The same steps as commands are in [docs/new-map.md](docs/new-map.md#the-same-steps-as-commands). An agent is most useful
+for what the app does not do: options that are code, odd junctions, and finding out why something looks wrong in the game.
 
 ## Documentation
 
 | | |
 |---|---|
 | [docs/install.md](docs/install.md) | Installation and settings |
-| [docs/quickstart.md](docs/quickstart.md) | The test map in one minute |
-| [docs/new-map.md](docs/new-map.md) | A new map, step by step (area or single road) |
-| [docs/gui.md](docs/gui.md) | The local web GUI: draw the window, edit the config, run the checks |
+| [docs/quickstart.md](docs/quickstart.md) | The test map in two minutes |
+| [docs/new-map.md](docs/new-map.md) | A new map, step by step, in the app and as commands |
+| [docs/gui.md](docs/gui.md) | The app in detail: every tab and what it writes |
 | [docs/config-reference.md](docs/config-reference.md) | Every option of a map's `config.py` |
 | [docs/pipeline.md](docs/pipeline.md) | The scripts, their order, inputs, outputs and times |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Problems by symptom: log message → cause → what to change |

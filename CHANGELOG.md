@@ -7,105 +7,64 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+The mapper is now used through a local web app. Scripts and configs work as before.
+
 ### Added
-- `AssettoMapper.exe` in the root starts the GUI and opens it in the browser.
-- GUI: open the map's folder and delete a map, at the top of Advanced config.
+- **The app** (`AssettoMapper.exe`, or `tools\gui.ps1`; code in `tools/gui/`), described in [docs/gui.md](docs/gui.md):
+  - create a map by drawing a rectangle or clicking a road from A to B; a step bar says what comes next and runs the
+    downloads;
+  - choose roads, links, route points, starts and the AI loop on the map;
+  - the basic options under plain names (**General**) and all the others (**Advanced config**). Saving rewrites only the
+    plain values that changed: comments and code in `config.py` stay as they are;
+  - vegetation zones, crop parcels, road widths and the towns of the direction signs, drawn on the map; species preview,
+    shaded relief and the review tools with their pictures;
+  - build with the options of `rebuild.ps1`, a picture of the map that fills in meanwhile, and **Continue from …** after a
+    failure;
+  - a change of window keeps the downloads that still fit, and moves the rest to `_old/`;
+  - open the folder of a map, or send the map to the Recycle Bin.
+- Vegetation biomes (`tools/biomes.py`): `TREE_BIOME` chooses the species, their tints for `SEASON` and their weights by
+  altitude, slope aspect and OSM leaf type (`spain_interior`, `spain_gredos`, `spain_guadarrama`, `spain_rioja`,
+  `spain_mediterranean`, `italy_tuscan`, `generic_mountains`, `generic`). `TREE_ZONES` adds weight to a species inside a polygon.
+  `new_map.py` writes the biome proposed for the place (`--biome` chooses another). A config with its own `tree_weights()`
+  keeps it. See [config-reference.md](docs/config-reference.md#biomes).
+- Orchards (`tools/crops.py`): `CROPS = "auto"` plants the olive, almond, fruit, citrus and avocado orchards of OSM with a
+  tree on each crown seen in the photo. `CROP_ZONES` draws parcels by hand. On in new maps; maps without the option do not
+  change. See [config-reference.md](docs/config-reference.md#crops).
+- `VINEYARDS = "auto"` (new maps): vine rows only where OSM has vineyard plots near the roads, with `max_z` taken from their
+  height. `dict(...)` forces the vineyard (`max_z` can now be left out); `None` / `False` turns it off.
+- `ROUTE["main_roads"]`: the path does not leave the main road for a parallel street. Off by default; on in corridor maps
+  made in the app.
+- `trees.py --preview`: placement and species only, in seconds, to `out/trees_preview.png`.
+- `direction_signs.py --json` and `--towns`.
 
 ### Changed
-- A `LOOP` stretch takes, among the roads of that name, the one nearest to its two points (before: the last one).
-- GUI: the AI loop (`LOOP`) is made by marking points on the roads, or there and back on a corridor map.
-- GUI: a **General** tab with the basic settings under plain names (names, country, season, buildings, distant
-  mountains, AI, traffic…); the other options are in **Advanced config**, the former Config tab.
-- GUI layout: the panels that were above the map and the config form are tabs of a narrower right panel; the left side
-  shows either the map, with warnings and messages under it, or the build picture with the log under it. The log of a
-  command is cleared when another map is opened.
-- GUI: a step bar says what is done and what comes next, and runs the downloads (they are no longer buttons under the
-  map); the list of maps shows and opens the open map, unsaved changes are named in the header and leaving them asks;
-  the drawing tools show only for a new map; the command output can be hidden; relief and real shape are switched on the
-  map, with a legend.
-- GUI: saving a route with points outside the window offers to enlarge it; a change of window moves `data/` to
-  `_old/data_<date>`.
-- GUI: a new window keeps the downloads that still fit (photo blocks, building footprints and, when it is smaller, map
-  data and elevation); the photo step is done only when every block is there.
-- GUI: while a command runs no other one can be started and the map cannot be changed; steps that cannot be run are
-  disabled; the tab title shows what runs and how it ended; the build picture zooms and follows every command; ☆ sets
-  the default start. Nothing of a map can be saved while it is being built.
-- `ROUTE` has `main_roads` (**follow the main road** in the Route tab): the path no longer leaves the road for a parallel
-  street. On in corridor maps made with the GUI; existing maps do not change.
-- Wide rivers have no trees in the middle: only within `WATER["tree_margin"]` (4 m) of a bank. Rivers up to 8 m wide
-  are as before.
-- GUI: the Build step is no longer green when the network, the widths or the config changed after the last build; after
-  a new network **full** is ticked.
-- New maps (`new_map.py`) start with `SEASON = "summer"`. Maps without `SEASON` stay as before (`"autumn"`).
-- `fetch_ortho.py` says which block failed and why, and that it waits before trying again.
-- `road_widths.py` keeps the previous `widths.json` as `widths.json.bak` when it changes.
-- `network.py` stores in `network.json` a fingerprint of the road options it used, so the GUI reports it as out of date
-  only when those options change.
-- `rebuild.ps1` writes the planned steps in its log (`Steps: …`).
-- GUI: saving one entry of `LAYOUTS`, `LINKS` or another dict or list rewrites only that entry.
-- `SEASON = "summer"`: the vine rows are green (they were always autumn red). Maps in autumn do not change.
-- `fetch_osm.py` also asks for orchards and farmland with `trees` or `crop` mapped as relations (new downloads only).
-- Direction signs: a road of the network that goes on in reality (past the edge of the map or a road left out) is a
-  branch towards the towns it leads to, even outside the network. They are found in `osm.json` (window + 3 km; no new
-  download). The log lists what each end leads to.
-- Direction signs: a junction of three or more roads gets signs when two of its branches have a destination (it needed
-  three). Its advance signs draw the other roads too, without names. Two arms to the same junction side by side (a road
-  that overlaps itself, or a split carriageway) count once.
 
-### Added
-- GUI: road widths on the map, corrected by hand into `WIDTH_OVERRIDES`; the junctions with direction signs and their
-  destinations, and `DIRECTION_TOWNS` chosen from the candidates; shaded relief of the DEM; the review tools as buttons
-  with their pictures; a table of what each rebuild step redoes; and a picture of the map that fills in while it builds,
-  with «Continue from» after a failure.
-- `direction_signs.py --json` and `--towns`.
-- Local web GUI (`tools\gui.ps1`, code in `tools/gui/`): draw the window as a rectangle in whole km (or an A→B stretch for
-  a corridor map), create a map, edit the options of its `config.py` in a form and save them (only the changed plain
-  values are rewritten, comments and code stay as they are), and run the downloads, `network.py`,
-  `build_track.py --check` and `rebuild.ps1` with the log on screen. See [docs/gui.md](docs/gui.md).
-- GUI corridor maps are created with `ROUTE = dict(points=[(x, y), …])` (the A→B points in UTM), so `network.py` finds the
-  road. `network.py` stops with a clear message when the config selects no roads (instead of a traceback in
-  `cluster_nodes`), and the GUI warns in the log before running a step on such a config.
-- GUI: the A→B points of `ROUTE` of an open map can be added, inserted, dragged and deleted on the map and saved (other keys of `ROUTE` are kept); points outside `WINDOW` are flagged; «View route» runs `network.py` and draws the result.
-- GUI: switching an option from Off to On (`CORRIDOR`, `HORIZON`, `TREES_FAR`, `TREE_SHADOW`…) fills its fields with the real defaults, and Save writes the whole dict.
-- GUI: starts (`LAYOUTS`) are added with selectors and buttons from the route points or clicks on the map (free or timed A→B, snapped to the roads of `network.json`) and deleted with ×; a corridor map gets the first→last point layout automatically after `network.py`; the log warns when `LAYOUTS` is empty (the build stops without it).
-- `fetch_osm.py`: each Overpass retry says the server, the reason (HTTP code, empty answer, or the start of a non-JSON
-  reply such as «banned») and the wait; a server that answers banned / 403 is not used again in that download; when the
-  retries run out the message says nothing was lost and to run it again later.
-- GUI: choosing the roads on the map. Candidates from `osm.json` (numbered roads and streets without a ref) are drawn like
-  `candidates_map.py` does; a click adds or removes them (`INCLUDE`, `WAY_INCLUDE`, `WAY_EXCLUDE`; refused when the option is code or
-  has comments) or, in a route map, adds the point as a `ROUTE` waypoint. Links (`LINKS`) are drawn by clicking points. Each start
-  shows its direction as an arrow, and ⇄ reverses it. «Real shape of the map» draws the 1 km blocks by quality (`CORRIDOR` detail,
-  medium, background, the wall and the `HORIZON` ring) from `network.json` (or the `ROUTE` points before it exists) instead of the
-  window rectangle. `tools/gui/selftest_roads.py` checks it, including the block quality against `corridor.block_px`.
-- `VINEYARDS = "auto"` (the template's default): vine rows only where OSM has `landuse=vineyard` plots near the
-  roads, otherwise `vineyards.py` skips itself. `max_z` comes from the height of those plots. `dict(...)` forces the
-  vineyard (`max_z` can now be left out), `None` / `False` turns it off. `rebuild.ps1` runs the step for any
-  value except `None` / `False`.
-- Vegetation biomes (`tools/biomes.py`): `TREE_BIOME` chooses the tree species, their tints for `SEASON` (autumn / summer) and
-  their weights by altitude, slope aspect and OSM leaf type, taken from the maps that had them (`spain_interior`,
-  `spain_gredos`, `spain_guadarrama`, `spain_rioja`, `spain_mediterranean`, `italy_tuscan`, `generic_mountains`) plus `generic`.
-  `TREE_ZONES` adds weight to a species inside a polygon (altitude band, preferred aspect, soft border); `TREE_SPECIES`
-  replaces or adds species of the biome. A config with its own `tree_weights()` keeps it and nothing changes (checked: the
-  same species, tree by tree, on every existing map). The template now has `TREE_BIOME` and `TREE_ZONES = []` instead of a
-  copy of `tree_weights()`; `new_map.py` writes the biome proposed for the place (`--biome` chooses another).
-  See [config-reference.md](docs/config-reference.md#biomes).
-- Orchards (`tools/crops.py`): `CROPS = "auto"` (the template's default; maps without the option do not change) plants the
-  olive, almond, fruit, citrus and avocado orchards of OSM with a tree on each crown seen in the photo. `CROP_ZONES` draws
-  parcels by hand. Orchards without a tree name take the commonest named crop of the map, or the biome's. No scattered trees
-  or vine rows inside them. See [config-reference.md](docs/config-reference.md#crops).
-- GUI: `CROPS` in the form, and crop parcels drawn and edited on the map; «Preview species» shows the crops.
-- `trees.py --preview`: tree placement and species only, coarse and without writing in `build/`, to
-  `out/trees_preview.png` (3 s on a small map, 60 s on the largest).
-- GUI: «Download ortho» button (`fetch_ortho.py`, any `ORTHO` provider). «Preview species» says which data the map still lacks (OSM,
-  DEM, `network.json`, orthophoto) with the button to get it, and `trees.py` stops with a clear message instead of a traceback.
-- GUI: «Vegetation» bar with the biome of the map and the proposed one, «custom vegetation» when `tree_weights()` rules, zones
-  drawn and edited on the map (`TREE_ZONES`) and «Preview species». `tools/gui/selftest_veg.py` checks it.
+**These change existing maps when they are rebuilt:**
+- Direction signs: a road that goes on in reality past the end of the network is a branch towards the towns it leads to.
+  A junction of three or more roads gets signs when two of its branches have a destination (before: three).
+- Wide rivers have no trees in the middle: only within `WATER["tree_margin"]` (4 m) of a bank. Rivers up to 8 m wide are
+  as before.
+- `SEASON = "summer"`: the vine rows are green (they were always autumn red).
+- A `LOOP` stretch takes, among the roads of that name, the one nearest to its two points (before: the last one).
+
+**Other changes:**
+- New maps (`new_map.py`) start with `SEASON = "summer"`. Maps without `SEASON` stay in autumn.
+- `network.py` stores in `network.json` a fingerprint of the road options it used, and stops with a clear message when the
+  config selects no roads.
+- `road_widths.py` keeps the previous `widths.json` as `widths.json.bak` when it changes.
+- `rebuild.ps1` writes the planned steps in its log (`Steps: …`), and with `CROPS` also redoes the vineyard from `trees`.
+- `fetch_osm.py` says the server, the reason and the wait of each retry, drops a server that answers banned / 403, and also
+  asks for orchards and farmland mapped as relations (new downloads only). `fetch_ortho.py` says which block failed and why.
+- `trees.py` names the data a map still lacks instead of ending in a traceback.
+- The release assets are still those of 0.1.0.
 
 ### Fixed
-- `trees.py`: the OSM forest patches by leaf type (`forest=` of the species weights) are tested only in each patch's bounding
-  box instead of the whole window: the same masks, 466 s → 3 s on Entrepinos, 65 s → 1 s on Elba and Sierra Norte.
-- `vineyards.py` built its mask with grids of the whole window (more than 16 GB on a 42 x 27 km window); it now only
-  paints the strip next to the roads. The output is identical.
+- `trees.py`: the forest patches of OSM are tested only in their bounding box: the same trees, in seconds instead of
+  minutes on large maps.
+- `vineyards.py` needed more than 16 GB of memory on very large windows; it now only works on the strip next to the roads.
+  The output is identical.
 
 ## [0.1.2] - 2026-12-10
 
@@ -188,7 +147,8 @@ First public version.
 - `assettomapper-sprites.zip`: tree sprites, required (installed by `tools/fetch_assets.py`).
 - `assettomapper-procedural.zip`: procedural tree models, optional (only to re-render sprites).
 
-[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/draulpozas/assettomapper/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/draulpozas/assettomapper/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/draulpozas/assettomapper/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/draulpozas/assettomapper/releases/tag/v0.1.0
