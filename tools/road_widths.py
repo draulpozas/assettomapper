@@ -233,9 +233,15 @@ def main():
             tr[-1][1] += 1
         print(f"{st['ref']:16} {s[-1] / 1000:5.2f} km  measurements every ~{GROUP:.0f} m: {meas}")
         print(f"{'':16} stretches: " + ", ".join(f"{w:.1f} m ×{n}" for w, n in tr) + f"  (default {default:.1f} m)")
-    OUT.write_text(json.dumps(dict(_doc="Asphalt width (m) measured on the orthophoto by tools/road_widths.py: "
+    text = json.dumps(dict(_doc="Asphalt width (m) measured on the orthophoto by tools/road_widths.py: "
                                         "road -> [[x, y, width], ...] UTM, one point per ~500 m with the width of its "
-                                        "stretch. Can be edited by hand.", widths=out), ensure_ascii=False), encoding="utf-8")
+                                        "stretch. Rewritten by every run: lasting corrections go in WIDTH_OVERRIDES "
+                                        "(config.py).", widths=out), ensure_ascii=False)
+    if OUT.exists() and OUT.read_text(encoding="utf-8") != text:     # it may hold hand edits
+        bak = OUT.with_name(OUT.name + ".bak")
+        bak.write_bytes(OUT.read_bytes())
+        print(f"previous widths kept in {bak}")
+    OUT.write_text(text, encoding="utf-8")
     print(f"written {OUT}")
     nc = 6; nr = int(np.ceil(len(diag) / nc))
     fig, axs = plt.subplots(nr, nc, figsize=(18, 2.6 * nr), squeeze=False)

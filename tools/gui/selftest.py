@@ -6,11 +6,13 @@ Without arguments it uses the maps of the workspace. For each config.py it check
   2. saving with no changes leaves the file byte for byte identical;
   3. rewriting every editable option with its own value (all in one save) changes nothing that is read back;
   4. one real change per option kind: only that value differs afterwards, comments and code are intact.
+And once, on a made-up config: changing one entry of a dict or list rewrites that entry's lines only.
 """
 from __future__ import annotations
 
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -79,10 +81,45 @@ def check(cfg: Path) -> list[str]:
     return msgs
 
 
+ENTRIES = '''LAYOUTS = {
+    "a": dict(name="A", utm=(1, 2), road="R", toward=(3, 4), desc="d"),
+    'b': dict(name="B", utm=(5, 6), road='R', toward=(7, 8),
+              desc="e"),
+}
+LINKS = {"x": [(1, 2), (3, 4)],
+         "y": [(5, 6), (7, 8)]}
+W = [
+    dict(road="a", width=5.0),
+]
+'''
+
+
+def check_entries() -> list[str]:
+    ns = configio.run_source(ENTRIES)
+    lay, links, w = ns["LAYOUTS"], ns["LINKS"], ns["W"]
+    cases = [("LAYOUTS", dict(lay, a=dict(lay["a"], toward=(9, 9))), 1, 1),       # name, new value, lines out, lines in
+             ("LAYOUTS", dict(lay, c=dict(name="C", utm=(1, 1), road="R", toward=(2, 2))), 0, 1),
+             ("LAYOUTS", {"a": lay["a"]}, 2, 0),
+             ("LINKS", dict(links, z=[(9, 9), (8, 8)]), 1, 2),
+             ("W", w + [dict(road="b", width=None)], 0, 1)]
+    msgs = []
+    for name, new, gone, added in cases:
+        out = configio.apply(ENTRIES, {name: new})
+        configio.verify(ENTRIES, out, {name: new})
+        a, b = ENTRIES.splitlines(), out.splitlines()
+        lost, got = sum((Counter(a) - Counter(b)).values()), sum((Counter(b) - Counter(a)).values())
+        if lost > gone or got > added:
+            msgs.append(f"entries of {name}: {lost} lines removed and {got} written, expected {gone} and {added}")
+    return msgs
+
+
 def main():
     from workspace import MAPS
     bases = [Path(a) for a in sys.argv[1:]] or [MAPS]
     bad = 0
+    for m in check_entries():
+        print("   FAIL", m)
+        bad += 1
     for base in bases:
         for cfg in sorted(base.glob("*/config.py")):
             if cfg.parent.name.startswith("_"):

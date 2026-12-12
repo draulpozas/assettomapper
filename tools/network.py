@@ -18,6 +18,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
 import mapcfg as M
+import netinputs
 
 OSM = M.OSM
 OUT_JSON = M.NETWORK
@@ -1106,6 +1107,7 @@ def main():
     data = dict(
         _doc="Road network. Local coordinates in m from the SW corner of the window "
              "(map CRS, see 'window'). 'ends': junction id, 'mapend' (edge) or null (real end of the road).",
+        inputs=netinputs.fingerprint(M.C),     # options of config.py this network was made from
         window=dict(x0=WIN_X0, y0=WIN_Y0, w=WIN_W, h=WIN_H),
         sections=SECTIONS,
         nodes=[dict(id=i, x=round(float(p[0]), 2), y=round(float(p[1]), 2)) for i, p in enumerate(nodes)],

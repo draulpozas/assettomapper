@@ -41,6 +41,7 @@ function setTool(t) {
   $("lkAdd").style.fontWeight = tool === "linkadd" ? "bold" : "";
   $("znAdd").style.fontWeight = tool === "znadd" && znKind === "zone" ? "bold" : "";
   $("czAdd").style.fontWeight = tool === "znadd" && znKind === "crop" ? "bold" : "";
+  $("wwPick").style.fontWeight = tool === "wwadd" ? "bold" : "";
   if (typeof drawLinks === "function" && cur) { drawLinks(); refreshLayoutUI(); }
   map.getContainer().style.cursor = tool ? "crosshair" : "";
   if (tool === "route") { clearProposal(); }
@@ -283,21 +284,28 @@ async function loadMaps(select) {
 async function openMap(id) {
   cur = await api("/api/map/" + id);
   $("btnSave").disabled = false;
+  if (tab === "progress") { tab = "log"; renderTabs(); }   // the build picture hides the map, and a hidden map frames nothing
   renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; $("lyStartSel").value = ""; $("lyFinishSel").value = "none"; loadRoute(); showNetwork(true); loadRoads(); loadVeg();
   status("opened " + id);
+  if (typeof loadFine === "function") loadFine();
 }
 $("btnOpen").onclick = () => guard(() => { pendingWindow = null; return openMap($("mapSel").value); });
 
 function imgUrl(n) { return `/api/map/${cur.id}/img/${n}?tok=${encodeURIComponent(TOK)}&t=${Date.now()}`; }
 function renderTabs() {
   const t = $("tabs"); t.textContent = "";
-  ["log", ...(cur ? cur.images : [])].forEach((n) => {
-    const b = el("button", { textContent: n === "log" ? "Log" : n.replace(".png", ""), className: n === tab ? "on" : "" });
-    b.onclick = () => { tab = n; renderTabs(); };
+  ["log", ...(cur ? ["progress", ...cur.images] : []), ...(tab.startsWith("file:") ? [tab] : [])].forEach((n) => {
+    const b = el("button", { textContent: n === "log" ? "Log" : n === "progress" ? "Build picture" : n.replace("file:", "").replace(/\.(png|txt)$/, ""), className: n === tab ? "on" : "" });
+    b.onclick = () => { tab = n; renderTabs(); if (n === "progress") pgPoll(); };
     t.append(b);
   });
-  $("log").hidden = tab !== "log"; $("imgbox").hidden = tab === "log";
-  if (tab !== "log" && cur) $("img").src = imgUrl(tab);
+  $("log").hidden = tab !== "log"; $("buildbox").hidden = tab !== "progress"; $("imgbox").hidden = tab === "log" || tab === "progress";
+  const cls = $("left").className;                  // the build picture takes the column; a preview file, more of it
+  $("left").className = tab === "progress" ? "full" : tab.startsWith("file:") ? "tall" : "";
+  if (cls !== $("left").className) map.invalidateSize();
+  if (cur && tab.startsWith("file:")) guard(() => showFile(tab.slice(5)));
+  else if (!$("imgbox").hidden && cur) { $("img").hidden = false; $("txtbox").hidden = true; $("img").src = imgUrl(tab); }
+  if (tab === "progress") pgRender();
 }
 
 const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap"];
@@ -306,10 +314,11 @@ FROMS.forEach((f) => $("fromSel").append(el("option", { value: f, textContent: "
 async function runAction(act) {
   if (!cur) throw new Error("open a map first");
   if (Object.keys(collectChanges()).length && !confirm("There are unsaved changes in the form: commands read config.py from disk. Run anyway?")) return;
-  const body = { action: act, from: $("fromSel").value || undefined, no_install: $("noInstall").checked };
-  if (act === "generate" && !confirm(`Generate ${cur.id}: this compiles the track and installs it in AC (10–30 min, loads the PC). Continue?`)) return;
+  const body = { action: act, ...buildOpts() };
+  if (act === "generate" && !(await confirmGenerate())) return;
   const r = await api(`/api/map/${cur.id}/run`, body);
-  job = r.job; tab = "log"; renderTabs(); $("log").textContent = ""; poll(0);
+  job = r.job; tab = act === "generate" ? "progress" : "log"; renderTabs(); $("log").textContent = ""; poll(0);
+  if (act === "generate") pgPoll();
 }
 document.querySelectorAll("#runbar [data-act]").forEach((b) => (b.onclick = () => guard(() => runAction(b.dataset.act))));
 $("btnStop").onclick = () => job && api(`/api/job/${job}/stop`, {});
@@ -327,6 +336,7 @@ async function poll(since) {
     const p = await api("/api/map/" + cur.id); cur.images = p.images;
     if (r.title.startsWith("trees_preview ") && r.code === 0 && cur.images.includes("trees_preview.png")) tab = "trees_preview.png";
     cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; vegMissing(); $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
+    await fineAfterJob(r);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;
       if (cur.layouts.items.length === 0 && cur.layouts.editable && rtPts.length > 1 && !rtDirty) {   // first start: A → B of the route
@@ -516,7 +526,7 @@ let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shap
 // candidates live in their own pane above the vector layers (window, network, links): otherwise one of those takes the click
 map.createPane("cand"); map.getPane("cand").style.zIndex = 450;
 const canvas = L.canvas({ padding: 0.3, pane: "cand" });
-const TOOL_NAMES = { rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", znadd: "New zone / New crop parcel" };
+const TOOL_NAMES = { wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", znadd: "New zone / New crop parcel" };
 
 function confirmLoss() {
   const dirty = Object.keys(collectChanges()).length || rtDirty;
@@ -855,5 +865,3 @@ $("vegPreview").onclick = () => guard(async () => {
   }
   await runAction("trees_preview");
 });
-
-guard(() => loadMaps());

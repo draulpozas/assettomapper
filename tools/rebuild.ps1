@@ -233,6 +233,7 @@ if (-not $sameRepo) {
 }
 # tools/build_registry.py reads this header and the "=== end:" / "FAILED in" lines: keep their format in step with it
 Out-Log "=== $Map from $From, $(Get-Date -Format 'yyyy-MM-dd HH:mm')  ($root, branch $branch$commitPart$mapsPart)"
+$w.WriteLine("Steps: " + (($run | ForEach-Object { $_.id }) -join " ") + $(if ($NoInstall) { " (not installed)" }))     # the GUI draws its progress from this log
 $gitNotes | ForEach-Object { $w.WriteLine($_) }
 if ($lockNote) { $w.WriteLine($lockNote) }
 $t0 = Get-Date

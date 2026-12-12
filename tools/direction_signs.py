@@ -624,10 +624,10 @@ def meshes(arrows, A, L):
     return plates, posts
 
 
-if __name__ == "__main__":     # lists the junctions with signs over network.json (--candidates: candidates for important places)
-    import sys
+# ------------------------------------------------------------------------------ command line (and the GUI)
+def _strokes_of_network():
+    """network.json as the strokes junctions() takes (no profiles: no build needed), and the towns of each."""
     from types import SimpleNamespace
-    from scipy.spatial import cKDTree
     import signs as sg
     net = _M.network()
     sts = []
@@ -640,38 +640,93 @@ if __name__ == "__main__":     # lists the junctions with signs over network.jso
                                    keep=np.ones(len(s), bool)))
     town_of = sg._town_rows(sts)
     places, _ = sg.towns()
-    W = _M.WIN
-    if "--candidates" in sys.argv:                 # candidates for DIRECTION_TOWNS, to choose with the user
-        import json
-        pop = {}
-        for e in json.loads(_M.OSM.read_text(encoding="utf-8"))["elements"]:
-            t = e.get("tags", {})
-            if e["type"] == "node" and "name" in t and t.get("place") in ("city", "town", "village"):
-                try:
-                    pop.setdefault(t["name"], int(str(t.get("population", "0")).replace(".", "").split(";")[0] or 0))
-                except ValueError:
-                    pop.setdefault(t["name"], 0)
-        kinds = _place_kinds()
-        on_net = set(_anchors(sts, town_of, places))
-        _M.C.DIRECTION_TOWNS = list(pop)
-        MAX_DESTS = 99
-        beyond = set()
+    return sts, town_of, places
+
+
+def candidates(sts, town_of, places):
+    """(number of junctions with signs, rows) of the towns that could go in DIRECTION_TOWNS, biggest first. Row:
+    name, kind, population, c (local), on (on the network), d (m from it), beyond (past a road end), branches."""
+    global MAX_DESTS
+    import json
+    pop = {}
+    for e in json.loads(_M.OSM.read_text(encoding="utf-8"))["elements"]:
+        t = e.get("tags", {})
+        if e["type"] == "node" and "name" in t and t.get("place") in ("city", "town", "village"):
+            try:
+                pop.setdefault(t["name"], int(str(t.get("population", "0")).replace(".", "").split(";")[0] or 0))
+            except ValueError:
+                pop.setdefault(t["name"], 0)
+    kinds = _place_kinds()
+    on_net = set(_anchors(sts, town_of, places))
+    had, saved = getattr(_M.C, "DIRECTION_TOWNS", None), MAX_DESTS
+    _M.C.DIRECTION_TOWNS, MAX_DESTS = list(pop), 99
+    beyond = set()
+    try:
         js = junctions(sts, town_of, places, log=lambda *a: None, beyond=beyond)
-        n_br = {n: 0 for n in pop}
+    finally:
+        _M.C.DIRECTION_TOWNS, MAX_DESTS = had, saved
+    n_br = {n: 0 for n in pop}
+    for j in js:
+        for b in j["branches"]:
+            for n, _ in b["dests"][1:]:
+                n_br[n] = n_br.get(n, 0) + 1
+    rows = []
+    for n in sorted(pop, key=lambda n: -pop[n]):
+        c = kinds[n][1]
+        d = min(float(np.hypot(*(st.xy[int(st.tree.query(c)[1])] - c))) for st in sts)
+        rows.append(dict(name=n, kind=kinds[n][0], population=pop[n], c=c, on=n in on_net, d=d, beyond=n in beyond,
+                         branches=n_br.get(n, 0)))
+    return len(js), rows
+
+
+def _where(r):
+    return "on the network" if r["on"] else f"{r['d']:.0f} m from the network" + (
+        " (past a road end)" if r["beyond"] else "" if r["d"] <= FAR_ANCHOR else " (no sign)")
+
+
+def main(argv):
+    """Lists the junctions with signs over network.json. --candidates: candidates for important places. --towns: a JSON
+    list used instead of DIRECTION_TOWNS. --json: the result as one JSON line (the last one), for the GUI."""
+    import json
+    W = _M.WIN
+    as_json = "--json" in argv
+    if "--towns" in argv:
+        _M.C.DIRECTION_TOWNS = list(json.loads(argv[argv.index("--towns") + 1]))
+    sts, town_of, places = _strokes_of_network()
+    utm = lambda p: [round(float(p[0] + W["x0"]), 1), round(float(p[1] + W["y0"]), 1)]     # noqa: E731
+    if "--candidates" in argv:                     # candidates for DIRECTION_TOWNS, to choose with the user
+        n, rows = candidates(sts, town_of, places)
+        if as_json:
+            print(json.dumps(dict(junctions=n, towns=[dict(name=r["name"], kind=r["kind"], population=r["population"],
+                                                           where=_where(r), utm=utm(r["c"]), branches=r["branches"])
+                                                      for r in rows])))
+            return
+        print(f"{n} junctions with signs. Candidates (OSM population; branches = in how many it would appear as important):")
+        for r in rows:
+            print(f"  {r['kind']:8} {r['name']:28} {r['population']:>7}  {_where(r):28} branches {r['branches']}")
+        return
+    notes = []
+    js = junctions(sts, town_of, places, log=notes.append if as_json else print)
+    if as_json:
+        out = []
         for j in js:
+            br = []
             for b in j["branches"]:
-                for n, _ in b["dests"][1:]:
-                    n_br[n] = n_br.get(n, 0) + 1
-        print(f"{len(js)} junctions with signs. Candidates (OSM population; branches = in how many it would appear as important):")
-        for n in sorted(pop, key=lambda n: -pop[n]):
-            c = kinds[n][1]
-            d = min(float(np.hypot(*(st.xy[int(st.tree.query(c)[1])] - c))) for st in sts)
-            where = "on the network" if n in on_net else f"{d:.0f} m from the network" + (
-                " (past a road end)" if n in beyond else "" if d <= FAR_ANCHOR else " (no sign)")
-            print(f"  {kinds[n][0]:8} {n:28} {pop[n]:>7}  {where:28} branches {n_br.get(n, 0)}")
-        sys.exit()
-    for j in junctions(sts, town_of, places):
+                st = sts[b["k"]]                    # ~150 m of the branch, to draw where it goes
+                i1 = int(np.clip(b["i"] + b["dr"] * 75, 0, len(st.xy) - 1))
+                step = max(1, abs(i1 - b["i"]) // 15)
+                way = [utm(st.xy[i]) for i in range(b["i"], i1, b["dr"] * step)] + [utm(st.xy[i1])]
+                br.append(dict(ref=b["ref"], dests=b["dests"], way=way))
+            out.append(dict(utm=utm(j["pos"]), ring=bool(j["ring"]), branches=br))
+        print(json.dumps(dict(junctions=out, log=notes)))
+        return
+    for j in js:
         x, y = j["pos"] + (W["x0"], W["y0"])
         print(f"junction UTM ({x:.0f}, {y:.0f})" + (" roundabout" if j["ring"] else ""))
         for b in j["branches"]:
             print(f"    {b['ref']:12} -> " + ", ".join(f"{n} {km}" for n, km in b["dests"]))
+
+
+if __name__ == "__main__":
+    import sys
+    main(sys.argv[1:])

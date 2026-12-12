@@ -24,6 +24,8 @@
       <label>margin km <input id="margin" type="number" value="2" min="0" step="1" style="width:3.5em"></label>
       <button id="toolClear">Clear</button>
       <input id="goto" placeholder="go to: lat, lon" style="width:9em">
+      <label title="shaded relief of the downloaded DEM"><input type="checkbox" id="reliefOn"> relief</label>
+      <span id="reliefInfo" class="dim"></span>
       <span id="winInfo" class="dim"></span>
     </div>
     <div id="routebar" hidden>
@@ -109,6 +111,41 @@
         </div>
       </div>
     </div>
+    <details id="widthbar" class="bar" hidden>
+      <summary>Road widths</summary>
+      <label><input type="checkbox" id="wwOn"> show the widths on the map (click a stretch to correct it)</label>
+      <button id="wwMeasure" title="road_widths.py: measure the widths on the orthophoto again (rewrites widths.json)">Measure widths</button>
+      <div id="wwTools" hidden>
+        <span class="lg" style="border-color:#d7263d">&lt; 5 m</span><span class="lg" style="border-color:#f08a24">5–6</span><span class="lg" style="border-color:#e6c229">6–7</span><span class="lg" style="border-color:#2a9d4b">7–8.5</span><span class="lg" style="border-color:#2456c8">≥ 8.5 m</span>
+        <span class="dim">dashed = not measured; black outline = corrected by hand</span>
+        <div>Corrections (<code>WIDTH_OVERRIDES</code>): <span id="wwList"></span></div>
+        <div>New: <button id="wwPick">Pick two points</button> width <input id="wwWidth" size="4" placeholder="class"> m <button id="wwAdd" disabled>Add</button></div>
+      </div>
+      <div id="wwInfo" class="dim"></div>
+    </details>
+    <details id="signbar" class="bar" hidden>
+      <summary>Direction signs and DIRECTION_TOWNS</summary>
+      <label><input type="checkbox" id="sgOn"> show the junctions with signs and their destinations (no build)</label>
+      <span id="sgInfo" class="dim"></span>
+      <div id="sgTools" hidden>
+        Towns shown besides the next one: <input id="sgFilter" placeholder="filter" size="12">
+        <button id="sgSave" disabled>Save DIRECTION_TOWNS</button>
+        <button id="sgRevert" disabled>Back to the saved ones</button>
+        <div id="sgTowns" class="scroll"></div>
+        <details><summary class="dim">where the roads go past the ends of the network</summary><pre id="sgLog" class="scroll"></pre></details>
+      </div>
+    </details>
+    <details id="pvbar" class="bar" hidden>
+      <summary>Previews and checks</summary>
+      <div id="pvList" class="scroll"></div>
+    </details>
+    <details id="buildbar" class="bar" hidden>
+      <summary>Rebuild: what each step does</summary>
+      <div id="planSteps"></div>
+      <div id="planWarn" class="warn"></div>
+      <div class="scroll"><table id="planTable"></table></div>
+      <div class="dim">A chain runs every step after the one it starts at. Without «from», it starts at trees (terrain with TREE_SHADOW); «full» starts at network. Choose them below the map.</div>
+    </details>
     <div id="map"></div>
     <div id="newbar" hidden>
       <b>New map:</b>
@@ -126,17 +163,26 @@
       <button data-act="dryrun">rebuild -DryRun</button>
       <span class="sep"></span>
       <select id="fromSel"><option value="">chain from default</option></select>
-      <label><input type="checkbox" id="noInstall"> don't install</label>
+      <label title="-Full: the whole chain from network.py (no downloads)"><input type="checkbox" id="fullBox"> full</label>
+      <label title="-NoInstall: build without copying the track into AC"><input type="checkbox" id="noInstall"> don't install</label>
       <button data-act="generate" class="danger">Generate…</button>
       <button id="btnStop">Stop</button>
     </div>
     <div id="tabs"></div>
     <pre id="log"></pre>
-    <div id="imgbox" hidden><img id="img" alt=""></div>
+    <div id="imgbox" hidden><img id="img" alt=""><pre id="txtbox" hidden></pre></div>
+    <div id="buildbox" hidden>
+      <div id="pgText"></div>
+      <div id="pgSteps"></div>
+      <button id="pgResume" class="danger" hidden></button>
+      <div id="pgLast" class="dim"></div>
+      <div><canvas id="pgCanvas"></canvas></div>
+    </div>
   </section>
   <section id="right"><div id="form"><p class="dim">Open or create a map.</p></div></section>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/fine.js"></script>
 </body>
 </html>
