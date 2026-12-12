@@ -204,7 +204,8 @@ def map_payload(mid: str) -> dict:
                 polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"), layouts=layouts_info(ns, stmts),
                 has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(), **data_state(d),
                 links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")),
-                veg=veg_info(ns, stmts, d))
+                veg=veg_info(ns, stmts, d),
+                built=(d / "build/track").exists(), roads_chosen=any(ns.get(k) for k in ROAD_KEYS))
 
 
 def route_info(ns: dict, stmts: dict) -> dict:
@@ -249,6 +250,49 @@ def save_route(mid: str, body: dict) -> dict:
         new = dict(old, points=pts)
     saved = save_cfg(cfg, {"ROUTE": new}) if new != ns.get("ROUTE") else []
     return dict(saved=saved, backup=cfg.name + ".bak" if saved else None)
+
+
+def save_window(mid: str, body: dict) -> dict:
+    """A new WINDOW (and CRS) of an existing map, with the points of ROUTE in one save if they come too. The downloads of
+    the old window do not fit the new one (the orthophoto blocks are numbered from its corner, and a file that exists is
+    not downloaded again): data/ is renamed to data_old_<date>, nothing is deleted."""
+    from pyproj import Transformer
+    d = need_map(mid)
+    cfg = d / "config.py"
+    if any(j["map"] == mid for j in jobs_running()["jobs"]):
+        raise ConfigError("a command of this map is running: stop it or wait before changing the window")
+    src, ns = configio.load(cfg)
+    stmts = configio.scan(src)
+    for name in ("WINDOW", "CRS"):
+        if name in ns and not _plain(ns, stmts, name):
+            raise ConfigError(f"{name} is code or has comments inside: edit it in config.py")
+    w = body["window"]
+    changes = {"WINDOW": {k: float(w[k]) for k in ("x0", "y0", "w", "h")}, "CRS": str(w["crs"])}
+    if changes["CRS"] == ns.get("CRS") and changes["WINDOW"] == ns.get("WINDOW"):
+        changes = {}
+    if body.get("points") is not None:
+        info = route_info(ns, stmts)
+        if not info["editable"]:
+            raise ConfigError(info["reason"])
+        tr = Transformer.from_crs("EPSG:4326", str(w["crs"]), always_xy=True)
+        pts = [tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in body["points"]]
+        new = dict(ns.get("ROUTE") or {}, points=pts)
+        if new != ns.get("ROUTE"):
+            changes["ROUTE"] = new
+    data, moved = d / "data", None
+    if "WINDOW" in changes and data.is_dir():
+        moved = d / time.strftime("data_old_%Y%m%d-%H%M%S")
+        try:
+            data.rename(moved)
+        except OSError as e:
+            raise ConfigError(f"data/ could not be renamed (open in another program?): {e}") from e
+    try:
+        saved = save_cfg(cfg, changes) if changes else []
+    except Exception:
+        if moved:
+            moved.rename(data)
+        raise
+    return dict(saved=saved, backup=cfg.name + ".bak" if saved else None, moved=moved.name if moved else None)
 
 
 def network_lines(mid: str) -> dict:
@@ -863,9 +907,12 @@ JOBS: dict[str, Job] = {}
 JOBS_LOCK = threading.Lock()
 
 
+ROAD_KEYS = ("ROUTE", "INCLUDE", "WAY_INCLUDE", "LINKS", "SYNTH_ROADS")
+
+
 def has_roads(mid: str) -> bool:
     ns = configio.load(need_map(mid) / "config.py")[1]
-    return any(ns.get(k) for k in ("ROUTE", "INCLUDE", "WAY_INCLUDE", "LINKS", "SYNTH_ROADS"))
+    return any(ns.get(k) for k in ROAD_KEYS)
 
 
 def rebuild_cmd(mid: str, body: dict, dry: bool) -> list[str]:
@@ -1031,6 +1078,8 @@ class Handler(BaseHTTPRequestHandler):
                 if parts[3] not in IMAGES or not (d / "out" / parts[3]).exists():
                     return self._send(404, b"no image", "text/plain")
                 return self._send(200, (d / "out" / parts[3]).read_bytes(), "image/png")
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "window":
+                return self._json(save_window(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout":
                 return self._json(add_layout(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout_del":

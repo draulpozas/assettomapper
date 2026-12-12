@@ -10,11 +10,13 @@
 <body>
 <header>
   <b>AssettoMapper</b>
-  <select id="mapSel"></select>
-  <button id="btnOpen">Open</button>
+  <select id="mapSel" title="choosing a map opens it"></select>
+  <button id="btnNewMap" title="close the open map and draw a new one">New map</button>
   <button id="btnSave" disabled>Save</button>
+  <span id="dirty"></span>
   <span id="ws" class="dim"></span>
 </header>
+<div id="steps"></div>
 <main>
   <section id="left" class="view-map">
     <div id="tabs"></div>
@@ -24,10 +26,16 @@
       <label>margin km <input id="margin" type="number" value="2" min="0" step="1" style="width:3.5em"></label>
       <button id="toolClear">Clear</button>
       <input id="goto" placeholder="go to: lat, lon" style="width:9em">
-      <label title="shaded relief of the downloaded DEM"><input type="checkbox" id="reliefOn"> relief</label>
-      <span id="reliefInfo" class="dim"></span>
+      <button id="btnRedrawCancel">Cancel</button>
+      <span id="redrawHint" class="dim">draw the new window of the open map</span>
     </div>
     <div id="map"></div>
+    <div id="mapkey">
+      <label title="shaded relief of the downloaded DEM"><input type="checkbox" id="reliefOn"> relief <span id="reliefInfo" class="dim"></span></label>
+      <label id="shapeLabel"><input type="checkbox" id="shapeOn" checked> real shape</label>
+      <div id="shapeInfo" class="warn"></div>
+      <div id="legend" hidden></div>
+    </div>
     <div id="newbar" hidden>
       <b>New map:</b>
       <input id="newId" placeholder="id (a-z 0-9 _)" size="16">
@@ -48,12 +56,11 @@
       <div id="warns"></div>
       <div id="status"></div>
     </div>
-    <pre id="log"></pre>
+    <div id="logbox" hidden>
+      <div id="logbar"><span id="logTitle">Output</span><button id="logToggle">Hide</button></div>
+      <pre id="log"></pre>
+    </div>
     <div id="runbar">
-      <button data-act="fetch_osm">1. Download OSM</button>
-      <button data-act="fetch_dem">2. Download DEM</button>
-      <button data-act="network">3. network.py</button>
-      <button data-act="fetch_ortho" title="fetch_ortho.py: the orthophoto of ORTHO (IGN PNOA by default) in 1 km blocks; a corridor map needs network.py first">4. Download ortho</button>
       <button data-act="check">build_track.py --check</button>
       <button data-act="dryrun">rebuild -DryRun</button>
       <span class="sep"></span>
@@ -77,7 +84,7 @@
         <div class="row">
           <button id="rtSave" disabled>Save route</button>
           <button id="rtView">View route (network.py)</button>
-          <button id="rtWin" hidden>Recalculate window</button>
+          <button id="rtWin" title="make the window the box around the points plus the margin (also smaller)">Fit window to the route</button>
         </div>
         <div id="rtInfo" class="dim"></div>
       </div>
@@ -94,8 +101,6 @@
           <span class="lg" style="border-color:#c22;border-style:dotted">excluded way</span>
           <span class="lg" style="border-color:#999">already in network.json (street)</span>
         </div>
-        <div class="row"><label><input type="checkbox" id="shapeOn" checked> real shape of the map</label></div>
-        <div id="shapeInfo" class="dim"></div>
         <h4>Links (<code>LINKS</code>)</h4>
         <div class="row"><span id="lkList"></span></div>
         <div class="row">

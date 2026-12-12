@@ -8,7 +8,12 @@ main { flex: 1; display: flex; min-height: 0; }
 #right { flex: 0 0 clamp(300px, 30vw, 440px); overflow-y: auto; border-left: 1px solid #ccc; background: #fafafa; }
 #mapbar, #newbar, #runbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 8px; background: #eef1f3; }
 #map { flex: 1 1 0; min-height: 160px; }
-#log { flex: 0 1 auto; max-height: 20vh; min-height: 40px; margin: 0; padding: 6px; background: #111; color: #ddd; overflow: auto; font: 12px Consolas, monospace; white-space: pre-wrap; }
+#logbox { flex: 0 1 auto; max-height: 24vh; display: flex; flex-direction: column; min-height: 0; background: #111; }
+#logbar { display: flex; justify-content: space-between; align-items: center; padding: 1px 6px; background: #2b3a42; color: #dde; font-size: 12px; }
+#logbar button { font: inherit; }
+#log { flex: 1 1 auto; min-height: 0; margin: 0; padding: 6px; color: #ddd; overflow: auto; font: 12px Consolas, monospace; white-space: pre-wrap; }
+#logbox.closed { max-height: none; flex: 0 0 auto; }
+#logbox.closed > #log { display: none; }
 #imgbox { flex: 1 1 0; min-height: 0; overflow: auto; background: #333; text-align: center; }
 #imgbox img { max-width: 100%; }
 #tabs { display: flex; gap: 2px; padding: 2px 8px; background: #dde3e6; }
@@ -35,7 +40,7 @@ summary { cursor: pointer; padding: 4px 8px; font-weight: 600; background: #e8ed
 #warns div, #status { padding: 1px 8px; }
 #warns div { color: #8a4600; background: #fff3dc; border-bottom: 1px solid #f0e0bd; }
 #warns button { margin-left: 6px; font: inherit; }
-#status:empty, #log:empty { display: none; }
+#status:empty { display: none; }
 #status.err { color: #b00; } #status.ok { color: #1a6b2a; }
 [hidden] { display: none !important; }
 .warn { color: #b50; }
@@ -77,8 +82,38 @@ a.plain { color: inherit; font-weight: normal; text-decoration: underline dotted
 .step.warning { background: #8a7a20; color: #fff; } .step.failed { background: #b03030; color: #fff; }
 /* the left column shows one view: the map, the build picture or a picture / report */
 #left.view-map > #imgbox, #left.view-map > #buildbox { display: none; }
-#left.view-build > #mapbar, #left.view-build > #map, #left.view-build > #newbar, #left.view-build > #imgbox, #left.view-build > #warns { display: none; }
-#left.view-img > #mapbar, #left.view-img > #map, #left.view-img > #newbar, #left.view-img > #buildbox, #left.view-img > #log { display: none; }
-#left.view-build > #log { flex: 0 0 32%; max-height: none; }
-#left.view-build > #log:empty { display: block; }
+#left.view-build > #mapbar, #left.view-build > #map, #left.view-build > #newbar, #left.view-build > #imgbox { display: none; }
+#left.view-img > #mapbar, #left.view-img > #map, #left.view-img > #newbar, #left.view-img > #buildbox, #left.view-img > #logbox { display: none; }
+#left.view-build > #logbox:not(.closed) { flex: 0 0 32%; max-height: none; }
+/* the drawing tools only while a new map is made (or a new window of the open one) */
+#left.has-map:not(.redraw) > #mapbar { display: none; }
+#left:not(.redraw) #btnRedrawCancel, #left:not(.redraw) #redrawHint { display: none; }
+#left.redraw #toolRoute, #left.redraw > #mapbar label { display: none; }
 #left:not(.view-map) #warns { display: none; }
+
+/* step bar */
+#steps { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; padding: 4px 10px; background: #fff; border-bottom: 1px solid #ccc; }
+#steps button.st { display: flex; align-items: center; gap: 5px; border: 0; background: none; padding: 2px 4px; font: inherit; color: #889; }
+#steps button.st:disabled { opacity: 1; cursor: default; }
+#steps .n { width: 20px; height: 20px; border-radius: 50%; background: #dde3e6; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold; }
+#steps .done { color: #2a6a35; } #steps .done .n { background: #2e7d3a; color: #fff; }
+#steps .old { color: #8a6a00; } #steps .old .n { background: #c9a227; color: #fff; }
+#steps .now { color: #222; font-weight: bold; } #steps .now .n { background: #e8801a; color: #fff; box-shadow: 0 0 0 3px #fbe0c2; }
+#steps .running .n { animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .35; } }
+#steps i { width: 14px; height: 2px; background: #ccd3d7; }
+#stepHint { flex: 1 1 200px; padding-left: 10px; color: #555; }
+/* header */
+#dirty { color: #ffd479; font-weight: bold; white-space: nowrap; }
+#btnSave:not(:disabled) { background: #e8801a; color: #fff; border: 1px solid #a85a10; font-weight: bold; }
+/* box over the map: layers and legend */
+#mapkey { background: rgba(255,255,255,.92); border: 1px solid #bbb; border-radius: 4px; padding: 3px 7px; font-size: 12px; max-width: 220px; }
+#mapkey label { display: block; }
+#legend div { display: flex; align-items: center; gap: 5px; }
+#legend s { width: 12px; height: 10px; display: inline-block; text-decoration: none; }
+dialog.ask { max-width: 440px; border: 1px solid #999; border-radius: 6px; }
+dialog.ask p { white-space: pre-line; margin-top: 0; }
+dialog.ask button { font: inherit; margin-right: 8px; padding: 3px 10px; }
+dialog.ask button.primary { background: #e8801a; color: #fff; border: 1px solid #a85a10; font-weight: bold; }
+#mapkey, #steps { user-select: none; }
+header button { white-space: nowrap; }

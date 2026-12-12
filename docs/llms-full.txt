@@ -893,16 +893,26 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
 
 ## The window
 
+- **Header**: the list of maps always shows the open one (choosing another opens it), **New map** closes it to draw a new
+  one, and **Save** saves the form and the route. Unsaved changes are named next to it (`● not saved: route, config`), and
+  leaving the map asks whether to save or discard them.
+- **Step bar**: what a map needs, in order: Window or Points, Map data (`fetch_osm.py`), Elevation (`fetch_dem.py`), Roads
+  (area maps), Network (`network.py`), Photo (`fetch_ortho.py`), Start, Build. Green = done, orange = next (with a line that
+  says what to do), yellow ↻ = done but out of date. Clicking a step runs it or opens its tab; a finished download or
+  network asks before running again.
 - **Left**: one view at a time, chosen with the buttons above it. **Map** is where you create and edit; under the map are
-  the warnings about the open map (something not downloaded yet, `network.json` out of date, no start…), the last message
-  and, after a command, its output. **Build** is the build picture with the log under it; **Generate…** switches to it.
-  The other buttons are pictures and reports (`network`, `trees_preview`…). The run buttons stay at the bottom.
+  warnings, the last message and, after a command, its output (**Hide** / **Show**). **Build** is the build picture with
+  the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,
+  `trees_preview`…).
+- **On the map**: the box at the top right switches the shaded relief and the real shape, with the legend of its colours.
 - **Right**: the tabs **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Widths**, **Signs**,
   **Previews**, **Rebuild** and **Config** (the options of `config.py` as a form; a dot on the tab = unsaved changes).
   Opening a tab with map tools brings the map back. A map tool that is still active is named under the map, with
   **Stop tool**.
 
 ## New map
+
+The drawing buttons are there while no map is open (press **New map** to close the open one).
 
 1. On the map, press **Rectangle** and drag, or press **A → B** and click the points of a road (at least two).
    - Rectangle: the window snaps to whole km in the UTM zone of the place (EPSG:25830 for all of Spain, as
@@ -933,9 +943,11 @@ markers joined by a dashed line.
   **Delete all** empties the route (`ROUTE = None`).
 - **Save route** rewrites `ROUTE = dict(points=[...])` and keeps its other keys (`prefer`, `pad_end`, `pad_start`,
   `split_refs`). If `ROUTE` is code or has comments inside, it is read-only here, like any other option.
-- A red marker is outside `WINDOW`: the road beyond it would be cut. The window is never changed by itself;
-  **Recalculate window** proposes the box around the points plus the margin, asks, and puts it in the form (Save
-  writes it; the `data/` of the old window must be downloaded again).
+- A red marker is outside `WINDOW`: the road beyond it would be cut. A dashed red box on the map shows how the window
+  would grow, and saving offers **Enlarge and save** (window and route in one step) or **Save without enlarging**.
+  **Fit window to the route** also makes it smaller. When the window changes, the downloads of the old one do not fit (the
+  orthophoto blocks are numbered from its corner), so `data/` is renamed to `data_old_<date>`: nothing is deleted, delete
+  it when you no longer need it. Then follow the step bar again.
 - **View route (network.py)** runs `network.py` and draws the resulting strokes (blue, with ref and km) over the map.
   Save the route first. `network.py` keeps no cache: it rebuilds `network.json` and `out/network.png` from `osm.json` each
   time and overwrites hand edits of `network.json`. Steps after it (widths, terrain, build) are not redone: use
@@ -1089,8 +1101,8 @@ Changed options turn yellow. **Save** writes only those. What the writer does:
   the end of the file under `# ---- added by the GUI` only if you change them.
 - Before writing it checks that the new text loads and that nothing else changed; if not, nothing is written.
 - Options that take a nested value (`INCLUDE`, `LAYOUTS`, `MARKINGS`…) are edited as Python text.
-- The window and CRS are not typed in: draw a new rectangle and press **Use as window of the open map**. The
-  downloads of the old window do not match: delete `data/` and download again.
+- The window and CRS are not typed in. In an area map, click the **Window** step, draw the new rectangle and press **Use
+  as window of the open map**; `data/` is renamed to `data_old_<date>`, as above.
 
 `VINEYARDS` has three states: **Auto** (`"auto"`: only if OSM has vineyard parcels by the chosen roads), **No**
 (`None`) and **Manual** (`max_z`, `south_of`). The preview `out/vines_map.png` appears under it once `vineyards.py` has run.
@@ -1098,14 +1110,14 @@ Changed options turn yellow. **Save** writes only those. What the writer does:
 
 ## Run
 
-The buttons run the scripts of [new-map.md](new-map.md) for the open map, at BelowNormal priority, and show their
-output in the log. One command at a time; **Stop** kills it.
+The step bar and the buttons under the map run the scripts of [new-map.md](new-map.md) for the open map, at BelowNormal
+priority, and show their output. One command at a time; **Stop** kills it.
 
-| Button | Runs |
+| Step or button | Runs |
 |---|---|
-| Download OSM / DEM | `fetch_osm.py`, `fetch_dem.py` |
-| network.py | `network.py` (then the **network** tab shows `out/network.png`) |
-| Download ortho | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs `network.py` first (the block resolution depends on the roads) |
+| Map data / Elevation | `fetch_osm.py`, `fetch_dem.py` |
+| Network | `network.py` (then the **network** view shows `out/network.png`) |
+| Photo | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs the network first (the block resolution depends on the roads) |
 | build_track.py --check | profiles and junction report only, no mesh |
 | rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
 | Generate… | `rebuild.ps1 <id> [-From …] [-Full] [-NoInstall]`: the real build, installed in AC unless «don't install». Asks first; 10–30 min |

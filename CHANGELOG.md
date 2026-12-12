@@ -11,6 +11,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - GUI layout: the panels that were above the map and the config form are tabs of a narrower right panel; the left side
   shows either the map, with warnings and messages under it, or the build picture with the log under it. The log of a
   command is cleared when another map is opened.
+- GUI: a step bar says what is done and what comes next, and runs the downloads (they are no longer buttons under the
+  map); the list of maps shows and opens the open map, unsaved changes are named in the header and leaving them asks;
+  the drawing tools show only for a new map; the command output can be hidden; relief and real shape are switched on the
+  map, with a legend.
+- GUI: saving a route with points outside the window offers to enlarge it; a change of window renames `data/` to
+  `data_old_<date>`.
 - `road_widths.py` keeps the previous `widths.json` as `widths.json.bak` when it changes.
 - `network.py` stores in `network.json` a fingerprint of the road options it used, so the GUI reports it as out of date
   only when those options change.

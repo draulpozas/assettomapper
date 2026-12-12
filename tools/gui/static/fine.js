@@ -128,7 +128,7 @@ async function sgLoad(preview) {
   if (r.candidates) sgCands = r.candidates;
   if (!preview) sgSel = new Set(r.towns);
   $("sgTools").hidden = false;
-  sgDraw(); sgList();
+  sgDraw(); sgList(); markDirty();
 }
 function sgDraw() {
   sgClear();
@@ -384,6 +384,6 @@ async function fineResume() {
   if (!j) return;
   $("mapSel").value = j.map;
   await openMap(j.map);
-  job = j.job; jobRunning = true; $("log").textContent = ""; tab = j.action === "generate" ? "progress" : "map"; renderTabs(); poll(0); pgPoll();
+  job = j.job; jobRunning = true; jobAct = j.action; $("log").textContent = ""; tab = j.action === "generate" ? "progress" : "map"; renderTabs(); poll(0); pgPoll();
 }
-guard(async () => { await loadMaps(); await fineResume(); });
+guard(async () => { await loadMaps(); renderTabs(); renderSteps(); await fineResume(); });
