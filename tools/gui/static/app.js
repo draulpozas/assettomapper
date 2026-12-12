@@ -190,7 +190,7 @@ async function routeWindow(grown) {
   return p;
 }
 const km = (p) => `${Math.round(p.w / 1000)} × ${Math.round(p.h / 1000)} km`;
-const DATA_NOTE = "The downloads of the present window do not fit the new one: data/ is renamed to data_old_<date> (nothing is deleted) and OSM, elevation and photo are downloaded again.";
+const DATA_NOTE = "The downloads of the present window do not fit the new one: data/ is moved to _old/data_<date> (nothing is deleted) and OSM, elevation and photo are downloaded again.";
 // saves the form and the route (and a new window, if asked for or needed). false = cancelled
 async function saveAll({ window: win = null, note = "", fit = false }) {
   const ch = collectChanges();

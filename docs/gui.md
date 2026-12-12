@@ -67,7 +67,7 @@ markers joined by a dashed line.
 - A red marker is outside `WINDOW`: the road beyond it would be cut. A dashed red box on the map shows how the window
   would grow, and saving offers **Enlarge and save** (window and route in one step) or **Save without enlarging**.
   **Fit window to the route** also makes it smaller. When the window changes, the downloads of the old one do not fit (the
-  orthophoto blocks are numbered from its corner), so `data/` is renamed to `data_old_<date>`: nothing is deleted, delete
+  orthophoto blocks are numbered from its corner), so `data/` is moved to `_old/data_<date>`: nothing is deleted, delete
   it when you no longer need it. Then follow the step bar again.
 - **View route (network.py)** runs `network.py` and draws the resulting strokes (blue, with ref and km) over the map.
   Save the route first. `network.py` keeps no cache: it rebuilds `network.json` and `out/network.png` from `osm.json` each
@@ -223,7 +223,7 @@ Changed options turn yellow. **Save** writes only those. What the writer does:
 - Before writing it checks that the new text loads and that nothing else changed; if not, nothing is written.
 - Options that take a nested value (`INCLUDE`, `LAYOUTS`, `MARKINGS`…) are edited as Python text.
 - The window and CRS are not typed in. In an area map, click the **Window** step, draw the new rectangle and press **Use
-  as window of the open map**; `data/` is renamed to `data_old_<date>`, as above.
+  as window of the open map**; `data/` is moved to `_old/`, as above.
 
 `VINEYARDS` has three states: **Auto** (`"auto"`: only if OSM has vineyard parcels by the chosen roads), **No**
 (`None`) and **Manual** (`max_z`, `south_of`). The preview `out/vines_map.png` appears under it once `vineyards.py` has run.

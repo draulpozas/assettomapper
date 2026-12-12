@@ -15,8 +15,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   map); the list of maps shows and opens the open map, unsaved changes are named in the header and leaving them asks;
   the drawing tools show only for a new map; the command output can be hidden; relief and real shape are switched on the
   map, with a legend.
-- GUI: saving a route with points outside the window offers to enlarge it; a change of window renames `data/` to
-  `data_old_<date>`.
+- GUI: saving a route with points outside the window offers to enlarge it; a change of window moves `data/` to
+  `_old/data_<date>`.
 - `road_widths.py` keeps the previous `widths.json` as `widths.json.bak` when it changes.
 - `network.py` stores in `network.json` a fingerprint of the road options it used, so the GUI reports it as out of date
   only when those options change.

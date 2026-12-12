@@ -255,7 +255,7 @@ def save_route(mid: str, body: dict) -> dict:
 def save_window(mid: str, body: dict) -> dict:
     """A new WINDOW (and CRS) of an existing map, with the points of ROUTE in one save if they come too. The downloads of
     the old window do not fit the new one (the orthophoto blocks are numbered from its corner, and a file that exists is
-    not downloaded again): data/ is renamed to data_old_<date>, nothing is deleted."""
+    not downloaded again): data/ is moved to _old/data_<date> (ignored by git), nothing is deleted."""
     from pyproj import Transformer
     d = need_map(mid)
     cfg = d / "config.py"
@@ -281,8 +281,9 @@ def save_window(mid: str, body: dict) -> dict:
             changes["ROUTE"] = new
     data, moved = d / "data", None
     if "WINDOW" in changes and data.is_dir():
-        moved = d / time.strftime("data_old_%Y%m%d-%H%M%S")
+        moved = d / "_old" / time.strftime("data_%Y%m%d-%H%M%S")
         try:
+            moved.parent.mkdir(exist_ok=True)
             data.rename(moved)
         except OSError as e:
             raise ConfigError(f"data/ could not be renamed (open in another program?): {e}") from e
@@ -292,7 +293,7 @@ def save_window(mid: str, body: dict) -> dict:
         if moved:
             moved.rename(data)
         raise
-    return dict(saved=saved, backup=cfg.name + ".bak" if saved else None, moved=moved.name if moved else None)
+    return dict(saved=saved, backup=cfg.name + ".bak" if saved else None, moved=f"_old/{moved.name}" if moved else None)
 
 
 def network_lines(mid: str) -> dict:
