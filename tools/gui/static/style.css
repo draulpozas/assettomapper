@@ -30,6 +30,8 @@ summary { cursor: pointer; padding: 4px 8px; font-weight: 600; background: #e8ed
 .opt.changed { background: #fff6d8; }
 .opt label.n { font-family: Consolas, monospace; font-weight: 600; }
 .opt label.plain { font-family: inherit; }
+#mapactions { padding: 6px 8px; }
+#mapactions .danger { margin-left: 8px; }
 .loopPt { background: #e0218a; color: #fff; border-radius: 9px; text-align: center; font: bold 11px/18px sans-serif; }
 #loopbar h4 { margin: 4px 0 2px; }
 #loopbar .row { margin-top: 4px; }
@@ -116,7 +118,7 @@ a.plain { color: inherit; font-weight: normal; text-decoration: underline dotted
 #legend div { display: flex; align-items: center; gap: 5px; }
 #legend s { width: 12px; height: 10px; display: inline-block; text-decoration: none; }
 dialog.ask { max-width: 440px; border: 1px solid #999; border-radius: 6px; }
-dialog.ask p { white-space: pre-line; margin-top: 0; }
+dialog.ask p { white-space: pre-line; overflow-wrap: anywhere; margin-top: 0; }
 dialog.ask button { font: inherit; margin-right: 8px; padding: 3px 10px; }
 dialog.ask button.primary { background: #e8801a; color: #fff; border: 1px solid #a85a10; font-weight: bold; }
 #mapkey, #steps { user-select: none; }

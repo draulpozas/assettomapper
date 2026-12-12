@@ -187,7 +187,7 @@ const BUILDING_NOTE = "The map is being built: nothing can be saved until it end
 function lockUI() {
   markDirty(); $("rtSave").disabled = building() || !(rtDirty && cur && cur.route.editable);
   const busy = jobRunning, why = "A command is running: wait for it or press Stop";
-  [$("mapSel"), $("btnNewMap"), $("candDl"), $("pgResume"), ...document.querySelectorAll("[data-act], .run")].forEach((b) => {
+  [$("mapSel"), $("btnNewMap"), $("btnDelete"), $("candDl"), $("pgResume"), ...document.querySelectorAll("[data-act], .run")].forEach((b) => {
     if (b.dataset.title === undefined) b.dataset.title = b.title;
     if (busy) { if (!b.disabled) { b.disabled = true; b.dataset.locked = "1"; } b.title = why; }
     else if (b.dataset.locked) { b.disabled = false; delete b.dataset.locked; b.title = b.dataset.title; }
@@ -478,6 +478,17 @@ function closeMap() {              // back to «new map»: nothing of a map left
   $("mapSel").value = ""; status(""); renderTabs(); renderSide(); renderWarns(); renderSteps(); markDirty();
 }
 $("btnNewMap").onclick = () => guard(async () => { if (await mayLeave()) closeMap(); });
+$("btnFolder").onclick = () => guard(async () => { await api(`/api/map/${cur.id}/open`, {}); });
+$("btnDelete").onclick = () => guard(async () => {
+  const id = cur.id;
+  if (!(await ask(`Delete the map ${id}?\n\nIts whole folder (config, downloads, builds) goes to the Recycle Bin:\n${cur.path}\n\n` +
+    "The track installed in Assetto Corsa is NOT uninstalled: remove it in Content Manager if you do not want it.",
+    [["yes", "Delete map"], ["", "Cancel"]]))) return;
+  await api(`/api/map/${id}/delete`, { confirm: id });
+  closeMap();
+  await loadMaps();
+  status(`${id} deleted: its folder is in the Recycle Bin`, "ok");
+});
 
 function imgUrl(n) { return `/api/map/${cur.id}/img/${n}?tok=${encodeURIComponent(TOK)}&t=${Date.now()}`; }
 function renderTabs() {
@@ -514,6 +525,7 @@ function renderSide() {
   });
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.dataset.tab !== (cur ? side : "config")));
   drawLoop();
+  $("mapactions").hidden = !cur;
   markConfig();
 }
 function setSide(k) {

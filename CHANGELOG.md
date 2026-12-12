@@ -7,6 +7,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- `AssettoMapper.exe` in the root starts the GUI and opens it in the browser.
+- GUI: open the map's folder and delete a map, at the top of Advanced config.
+
 ### Changed
 - A `LOOP` stretch takes, among the roads of that name, the one nearest to its two points (before: the last one).
 - GUI: the AI loop (`LOOP`) is made by marking points on the roads, or there and back on a corridor map.

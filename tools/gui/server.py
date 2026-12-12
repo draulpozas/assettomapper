@@ -11,6 +11,7 @@ import math
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import threading
@@ -651,6 +652,48 @@ def loop_save(mid: str, body: dict) -> dict:
     return dict(saved=save_cfg(cfg, {"LOOP": got["loop"], "AI_LINE": True}), km=got["km"])
 
 
+# ---------------------------------------------------------------------------------------------- the map's folder
+def open_folder(mid: str) -> dict:
+    """The folder of the map in the file explorer of this PC."""
+    d = need_map(mid)
+    os.startfile(d)                                     # noqa: S606  (the mapper runs on Windows)
+    return dict(path=str(d))
+
+
+def _recycle(path: Path) -> None:
+    """Folder to the Recycle Bin; Windows asks first if it is too big for it and would be erased for good."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCT(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", ctypes.c_void_p), ("pTo", ctypes.c_void_p),
+                    ("fFlags", wintypes.WORD), ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p),
+                    ("lpszProgressTitle", wintypes.LPCWSTR)]
+
+    names = ctypes.create_unicode_buffer(str(path) + "\0")      # a list of names: ends with two nulls
+    op = SHFILEOPSTRUCT(None, 3, ctypes.addressof(names), None,   # FO_DELETE
+                        0x0040 | 0x0010 | 0x0400 | 0x4000,       # to the bin, no questions, no error boxes, warn before erasing
+                        False, None, None)
+    code = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    if code or op.fAnyOperationsAborted or path.exists():
+        raise ConfigError(f"the folder could not be deleted (code {code}): close the programs that have it open. {path}")
+
+
+def delete_map(mid: str, body: dict) -> dict:
+    """The folder of the map to the Recycle Bin. The track installed in Assetto Corsa stays."""
+    d = need_map(mid)
+    if body.get("confirm") != mid:
+        raise ConfigError("the deletion was not confirmed")
+    if d.resolve() == (ROOT / "maps" / "testbed").resolve():
+        raise ConfigError("testbed is part of the mapper: it is not deleted from here")
+    if d.is_symlink() or os.path.isjunction(d):
+        raise ConfigError(f"{d} is a link to another folder: delete it by hand")
+    if any(j["map"] == mid for j in jobs_running()["jobs"]):
+        raise ConfigError("a command of this map is running: stop it or wait before deleting the map")
+    _recycle(d)
+    return dict(deleted=mid)
+
+
 # ----------------------------------------------------------------------------------- roads, links, shape (phase 2)
 def _need_plain(ns: dict, stmts: dict, name: str) -> None:
     if name in ns and (name not in stmts or not stmts[name].plain):
@@ -1262,7 +1305,7 @@ def stop_job(jid: str) -> dict:
 
 # requests that write config.py, widths.json or data/: refused while the map is being built (rebuild.ps1 reads the
 # config again at each step, so a change in the middle would give a build that matches neither)
-WRITES = {"save", "window", "route", "layout", "layout_del", "layout_flip", "roads", "links", "zones", "crop_zones", "widths", "loop_save"}
+WRITES = {"save", "window", "route", "layout", "layout_del", "layout_flip", "roads", "links", "zones", "crop_zones", "widths", "loop_save", "delete"}
 
 
 def refuse_while_building(mid: str) -> None:
@@ -1333,6 +1376,10 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout":
                 return self._json(set_default_layout(parts[1], body["default"]) if "default" in body else
                                   add_layout(parts[1], body))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "open":
+                return self._json(open_folder(parts[1]))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "delete":
+                return self._json(delete_map(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "loop":
                 return self._json(loop_preview(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "loop_save":
@@ -1407,8 +1454,18 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else 8765
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{port}/"
+    # Windows lets a second server take a port in use: the one already there is opened instead
+    with socket.socket() as probe:
+        probe.settimeout(0.5)
+        busy = probe.connect_ex(("127.0.0.1", port)) == 0
+    if busy:
+        print(f"Something is already running at {url} (a GUI started before?): opening it. Close its window to start "
+              "another one, or use -Port.", flush=True)
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(url)
+        return
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"AssettoMapper GUI at {url}  (workspace {WORKSPACE})  — Ctrl+C to stop", flush=True)
     if "--no-browser" not in sys.argv:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()

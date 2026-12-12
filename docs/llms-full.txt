@@ -883,9 +883,15 @@ A small web app to create a map, set its options and run the cheap checks withou
 a Python server on your PC (standard library plus `pyproj`) and a Leaflet map in the browser. Nothing is installed
 and nothing leaves the PC except the map tiles and the Leaflet library, which the browser loads from the internet.
 
+Double-click **`AssettoMapper.exe`** in the root of the repository: a console window shows the address and the browser
+opens; closing that window stops it. It only runs `tools\gui.ps1`, which you can also run yourself:
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\gui.ps1
 ```
+
+The `.exe` is built from `tools\launcher\AssettoMapper.cs` with `tools\launcher\build.ps1`. It is not signed, so Windows
+may ask before running a downloaded copy (**More info** → **Run anyway**).
 
 It opens `http://127.0.0.1:8765/` (`-Port` and `-NoBrowser` change that). It uses the same workspace as every other
 script ([install.md](install.md#optional-maps-in-another-folder)). `config.py` stays the only source of truth: the GUI
@@ -1106,6 +1112,9 @@ The picture follows any command while it is open. The mouse wheel zooms it, drag
 the whole map again.
 
 ## Open, edit, save
+
+At the top of **Advanced config**, **Open folder** shows the map's folder in the file explorer and **Delete map…** sends
+it to the Recycle Bin after asking. The track installed in Assetto Corsa is not uninstalled.
 
 **Open** loads `config.py` into two forms. **General** has the basic settings under plain names: track name, short name,
 place, country, description language, season, house style, where the buildings come from, distant mountains
