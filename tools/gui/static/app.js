@@ -91,7 +91,7 @@ const proposeRoute = () => propose({ mode: "route", points: proposalPoints, marg
 async function propose(body) {
   proposal = await api("/api/window", body);
   if (propPoly) map.removeLayer(propPoly);
-  propPoly = L.polygon(proposal.polygon, { color: "#e80", fillOpacity: 0.08 }).addTo(map);
+  propPoly = L.polygon(proposal.polygon, { color: "#e80", fillOpacity: 0.08, interactive: false }).addTo(map);
   $("winInfo").textContent = proposal.note;
   $("newbar").hidden = false;
   $("btnUseWin").hidden = !(cur && proposal.mode === "area");
@@ -101,7 +101,7 @@ function showCurrent() {
   if (curPoly) map.removeLayer(curPoly);
   curPoly = null;
   if (cur && cur.polygon) {
-    curPoly = L.polygon(cur.polygon, { color: "#27a", fillOpacity: 0.05 }).addTo(map);
+    curPoly = L.polygon(cur.polygon, { color: "#27a", fillOpacity: 0.05, interactive: false }).addTo(map);
     map.fitBounds(curPoly.getBounds().pad(0.2));
   }
 }
@@ -499,7 +499,10 @@ async function showNetwork(quiet) {
 
 // ------------------------------------------------------------------------------- roads: candidates, LINKS, shape (phase 2)
 let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shapeTimer = null, shapeSeq = 0;
-const canvas = L.canvas({ padding: 0.3 });
+// candidates live in their own pane above the vector layers (window, network, links): otherwise one of those takes the click
+map.createPane("cand"); map.getPane("cand").style.zIndex = 450;
+const canvas = L.canvas({ padding: 0.3, pane: "cand" });
+const TOOL_NAMES = { rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link" };
 
 function confirmLoss() {
   const dirty = Object.keys(collectChanges()).length || rtDirty;
@@ -543,7 +546,9 @@ async function loadCandidates() {
   };
   const add = (kind, c, label) => c.ways.forEach((w) => {
     const l = L.polyline(w.pts, { renderer: canvas, ...style(kind, c, w) }).bindTooltip(label(c) + (w.oneway ? " (one way)" : "") + ` · ${w.hw} · way ${w.id}`, { sticky: true }).addTo(map);
-    l.on("click", (e) => { if (tool) return; L.DomEvent.stopPropagation(e); candPopup(kind, c, w, e.latlng, ed); });
+    l.on("click", (e) => {
+      if (tool) { status(`The tool «${TOOL_NAMES[tool] || tool}» is active, so this click went to it and no popup opens: press its button again (or Clear) to use the candidates`); return; }
+      L.DomEvent.stopPropagation(e); candPopup(kind, c, w, e.latlng, ed); });
     candLayer.push(l);
   });
   cand.refs.forEach((c) => add("ref", c, (x) => `${x.ref} · ${x.km} km` + (x.name && x.name !== x.ref ? ` → ${x.name}` : "")));
