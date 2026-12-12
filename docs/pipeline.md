@@ -72,6 +72,10 @@ starts at `terrain` if the config has `TREE_SHADOW`.
 - `-Force`: go on even if another git branch has changes to this map that this copy does not have. Without it, the
   script warns and stops.
 
+`road_widths.py` rewrites `widths.json` and keeps the previous one as `widths.json.bak`; fixed widths belong in
+`WIDTH_OVERRIDES`. `network.py` stores in `network.json` a fingerprint (`inputs`) of the road options it was made from,
+which the GUI uses to say when it is out of date.
+
 It runs at BelowNormal priority, so the PC stays usable, and stops at the first failure. It writes
 `maps/<id>/rebuild_<date>.log` and records the build in `BUILDS.txt` (`-Registry` only refreshes that file). With
 the maps in another folder (`workspace`, see [install.md](install.md#optional-maps-in-another-folder)), the log and
@@ -88,6 +92,8 @@ disk.
 - `build_track.py --check`: vertical profiles and the junction report only, in seconds to minutes.
 - `rebuild.ps1 <id> -DryRun`.
 - `direction_signs.py`, `region_signs.py`, `pass_signs.py`: list the signs over `network.json`.
+  `direction_signs.py --json` prints the junctions, destinations and candidate towns as JSON; `--towns '["A","B"]'` tries
+  a `DIRECTION_TOWNS` list without saving it.
 
 ## What `build_track.py` does, in order
 

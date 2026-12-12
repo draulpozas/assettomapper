@@ -49,3 +49,25 @@ summary { cursor: pointer; padding: 4px 8px; font-weight: 600; background: #e8ed
 #znForm input { font: inherit; }
 .zn-pt { background: #2a2; color: #fff; border: 2px solid #fff; border-radius: 50%; width: 14px; height: 14px; box-shadow: 0 0 3px #000; }
 .arrow { color: #080; font-size: 18px; line-height: 18px; text-shadow: 0 0 2px #fff, 0 0 2px #fff; width: 18px; height: 18px; text-align: center; }
+.bar { padding: 2px 8px; margin: 0; flex: 0 0 auto; }
+.bar summary { background: none; padding: 1px 0; }
+.scroll { max-height: 22vh; overflow: auto; }
+.bar table { border-collapse: collapse; font-size: 12px; }
+.bar td, .bar th { padding: 0 6px; text-align: left; vertical-align: top; }
+#planTable tr.off { color: #99a; } #planTable tr.on { font-weight: 600; }
+a.plain { color: inherit; font-weight: normal; text-decoration: underline dotted; }
+.chip a.plain { color: #224; font-weight: normal; }
+.leaflet-tooltip.dest { font-size: 11px; line-height: 1.2; padding: 1px 4px; }
+.pvrow { border-top: 1px solid #ddd; padding: 3px 0; }
+.files a { margin-right: 8px; }
+#txtbox { text-align: left; color: #ddd; font: 12px Consolas, monospace; padding: 6px; margin: 0; }
+#buildbox { flex: 1 1 30%; min-height: 0; overflow: auto; background: #1b2328; color: #dde; padding: 4px 8px; }
+#buildbox canvas { display: block; }
+#pgLast { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: Consolas, monospace; }
+.step { display: inline-block; padding: 0 6px; margin: 1px 3px 1px 0; border-radius: 3px; background: #333f47; color: #aab; }
+.step.running { background: #b07a10; color: #fff; } .step.done { background: #2e7d3a; color: #fff; }
+.step.warning { background: #8a7a20; color: #fff; } .step.failed { background: #b03030; color: #fff; }
+#left.tall #map { flex: 1 1 15%; min-height: 120px; }
+#left.tall #imgbox { flex: 1 1 60%; }
+#left.full > :not(#runbar):not(#tabs):not(#buildbox) { display: none !important; }
+#left.full #buildbox { flex: 1 1 100%; }

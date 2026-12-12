@@ -8,6 +8,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Changed
+- `road_widths.py` keeps the previous `widths.json` as `widths.json.bak` when it changes.
+- `network.py` stores in `network.json` a fingerprint of the road options it used, so the GUI reports it as out of date
+  only when those options change.
+- `rebuild.ps1` writes the planned steps in its log (`Steps: …`).
+- GUI: saving one entry of `LAYOUTS`, `LINKS` or another dict or list rewrites only that entry.
 - `SEASON = "summer"`: the vine rows are green (they were always autumn red). Maps in autumn do not change.
 - `fetch_osm.py` also asks for orchards and farmland with `trees` or `crop` mapped as relations (new downloads only).
 - Direction signs: a road of the network that goes on in reality (past the edge of the map or a road left out) is a
@@ -18,6 +23,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   that overlaps itself, or a split carriageway) count once.
 
 ### Added
+- GUI: road widths on the map, corrected by hand into `WIDTH_OVERRIDES`; the junctions with direction signs and their
+  destinations, and `DIRECTION_TOWNS` chosen from the candidates; shaded relief of the DEM; the review tools as buttons
+  with their pictures; a table of what each rebuild step redoes; and a picture of the map that fills in while it builds,
+  with «Continue from» after a failure.
+- `direction_signs.py --json` and `--towns`.
 - Local web GUI (`tools\gui.ps1`, code in `tools/gui/`): draw the window as a rectangle in whole km (or an A→B stretch for
   a corridor map), create a map, edit the options of its `config.py` in a form and save them (only the changed plain
   values are rewritten, comments and code stay as they are), and run the downloads, `network.py`,

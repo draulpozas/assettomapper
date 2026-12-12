@@ -29,14 +29,21 @@ import biomes  # noqa: E402
 import candidates  # noqa: E402
 import configio  # noqa: E402
 import crops  # noqa: E402
+import netinputs  # noqa: E402
+import previews  # noqa: E402
+import progress  # noqa: E402
+import relief  # noqa: E402
 import shape  # noqa: E402
+import signs_view  # noqa: E402
+import widths_view  # noqa: E402
 import schema  # noqa: E402
 from configio import ConfigError  # noqa: E402
 from workspace import MAPS, WORKSPACE, map_dir  # noqa: E402
 
 TOKEN = secrets.token_urlsafe(16)
 ID_RE = re.compile(r"[a-z0-9_]+$")
-IMAGES = ["network.png", "vines_map.png", "trees_preview.png", "trees_map.png", "widths.png", "reference_map.png"]
+IMAGES = ["network.png", "structures.png", "junctions.png", "vines_map.png", "trees_preview.png", "trees_map.png",
+          "widths.png", "reference_map.png"]
 FROM_STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap"]
 PY_ACTIONS = {                  # action -> script and fixed arguments
     "fetch_osm": ["tools/fetch_osm.py"],
@@ -46,7 +53,17 @@ PY_ACTIONS = {                  # action -> script and fixed arguments
     "check": ["tools/build_track.py", "--check"],
     "vineyards": ["tools/vineyards.py"],
     "trees_preview": ["tools/trees.py", "--preview"],
+    "widths": ["tools/road_widths.py"],
+    **{t["act"]: t["cmd"] for t in previews.TOOLS},
 }
+STEP_HELP = dict(
+    osm="download OSM: roads, land use, towns, buildings", dem="download the elevation model",
+    horizon="horizon ring of far relief and photo (only with HORIZON)", network="network.json from OSM and the config",
+    ortho="download the orthophoto blocks that are missing (only when the chain starts at osm, dem, horizon or ortho)",
+    buildings="download the cadastre (only with BUILDINGS_SOURCE = catastro)",
+    widths="measure the road widths again: widths.json is rewritten (WIDTH_OVERRIDES stay)",
+    terrain="terrain textures from the orthophoto", trees="place the trees", vines="detect the vine rows (only with VINEYARDS)",
+    build="the track itself: meshes, signs, layouts, AI line", refmap="reference map of the built track")
 
 
 # ------------------------------------------------------------------------------------------------ geometry
@@ -103,6 +120,37 @@ def window_polygon(cfg: dict) -> list | None:
         return [list(reversed(inv.transform(x, y))) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
     except Exception:           # noqa: BLE001
         return None
+
+
+# ------------------------------------------------------------------------------------------------- writing
+def network_stale(d: Path, ns: dict) -> bool:
+    """network.json is older than the road options of the config. With the fingerprint network.py stores in it, only
+    a change of those options counts; a file without it (made by an older mapper) goes by the file dates."""
+    f = d / "network.json"
+    if not f.exists():
+        return False
+    made_from = json.loads(f.read_text(encoding="utf-8")).get("inputs")
+    if made_from:
+        return netinputs.fingerprint(ns) != made_from
+    return (d / "config.py").stat().st_mtime > f.stat().st_mtime
+
+
+def save_cfg(cfg: Path, changes: dict) -> list[str]:
+    """configio.save. A network.json that is fresh but has no fingerprint (older mapper) gets the one of the config
+    before this save, so that saving anything but a road option does not report it as out of date. Its file date
+    stays: widths.json and the build files are compared with it."""
+    net = cfg.parent / "network.json"
+    before = None
+    if net.exists() and cfg.stat().st_mtime <= net.stat().st_mtime:
+        before = netinputs.fingerprint(configio.load(cfg)[1])
+    saved = configio.save(cfg, changes)
+    if saved and before is not None:
+        data = json.loads(net.read_text(encoding="utf-8"))
+        if "inputs" not in data:
+            st = net.stat()
+            net.write_text(json.dumps(dict(data, inputs=before), ensure_ascii=False), encoding="utf-8")
+            os.utime(net, ns=(st.st_atime_ns, st.st_mtime_ns))
+    return saved
 
 
 # ---------------------------------------------------------------------------------------------------- maps
@@ -199,7 +247,7 @@ def save_route(mid: str, body: dict) -> dict:
         new = None
     else:
         new = dict(old, points=pts)
-    saved = configio.save(cfg, {"ROUTE": new}) if new != ns.get("ROUTE") else []
+    saved = save_cfg(cfg, {"ROUTE": new}) if new != ns.get("ROUTE") else []
     return dict(saved=saved, backup=cfg.name + ".bak" if saved else None)
 
 
@@ -222,7 +270,7 @@ def network_lines(mid: str) -> dict:
         lines.append(dict(ref=s["ref"], km=round(s["length"] / 1000, 2),
                           pts=[[round(a, 6), round(b, 6)] for a, b in zip(lat, lon)]))
     return dict(lines=lines, km=round(sum(s["length"] for s in data["strokes"]) / 1000, 1),
-                stale=(d / "config.py").stat().st_mtime > f.stat().st_mtime)
+                stale=network_stale(d, ns))
 
 
 def layouts_info(ns: dict, stmts: dict) -> dict:
@@ -317,7 +365,7 @@ def add_layout(mid: str, body: dict) -> dict:
     changes = {"LAYOUTS": dict(old, **{lid: lay})}
     if not ns.get("DEFAULT_LAYOUT") or ns.get("DEFAULT_LAYOUT") not in old:
         changes["DEFAULT_LAYOUT"] = lid
-    saved = configio.save(cfg, changes)
+    saved = save_cfg(cfg, changes)
     return dict(saved=saved, id=lid, layout=lay, far=far)
 
 
@@ -334,7 +382,7 @@ def delete_layout(mid: str, lid: str) -> dict:
     changes = {"LAYOUTS": old}
     if ns.get("DEFAULT_LAYOUT") == lid:
         changes["DEFAULT_LAYOUT"] = next(iter(old), "")
-    return dict(saved=configio.save(cfg, changes))
+    return dict(saved=save_cfg(cfg, changes))
 
 # ----------------------------------------------------------------------------------- roads, links, shape (phase 2)
 def _need_plain(ns: dict, stmts: dict, name: str) -> None:
@@ -425,7 +473,7 @@ def edit_roads_cfg(cfg: Path, body: dict) -> dict:
         changes = {"WAY_EXCLUDE": set(cur) if isinstance(old, (set, frozenset)) else tuple(sorted(cur))}
     else:
         raise ConfigError("unknown op")
-    return dict(saved=configio.save(cfg, changes))
+    return dict(saved=save_cfg(cfg, changes))
 
 
 def edit_roads(mid: str, body: dict) -> dict:
@@ -453,7 +501,7 @@ def edit_links_cfg(cfg: Path, body: dict) -> dict:
         tr = Transformer.from_crs("EPSG:4326", ns["CRS"], always_xy=True)
         xy = [tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in pts]
         lk[name] = dict(points=xy, pad=True) if body.get("pad") else xy
-    return dict(saved=configio.save(cfg, {"LINKS": lk}))
+    return dict(saved=save_cfg(cfg, {"LINKS": lk}))
 
 
 def edit_links(mid: str, body: dict) -> dict:
@@ -477,7 +525,7 @@ def dem_median(d: Path) -> float | None:
 def data_state(d: Path) -> dict:
     """Which downloads a map has (DEM, orthophoto blocks)."""
     p = d / "data" / "pnoa"
-    return dict(has_dem=(d / "data/dem/mdt05.npy").exists(), has_ortho=p.is_dir() and any(p.glob("blk_*.jpg")))
+    return dict(has_dem=(d / "data/dem/mdt05.npy").exists(), has_widths=(d / "widths.json").exists(), has_ortho=p.is_dir() and any(p.glob("blk_*.jpg")))
 
 
 def preview_missing(d: Path) -> list[str]:
@@ -556,7 +604,7 @@ def edit_zones_cfg(cfg: Path, body: dict) -> dict:
         raise ConfigError("no such zone")
     if body.get("op") == "del":
         del zs[int(i)]
-        return dict(saved=configio.save(cfg, {"TREE_ZONES": zs}))
+        return dict(saved=save_cfg(cfg, {"TREE_ZONES": zs}))
     pts = body.get("points") or []
     if len(pts) < 3:
         raise ConfigError("a zone needs at least three points")
@@ -582,7 +630,7 @@ def edit_zones_cfg(cfg: Path, body: dict) -> dict:
         zs.append(zn)
     else:
         zs[int(i)] = zn
-    return dict(saved=configio.save(cfg, {"TREE_ZONES": zs}))
+    return dict(saved=save_cfg(cfg, {"TREE_ZONES": zs}))
 
 
 def edit_crop_zones_cfg(cfg: Path, body: dict) -> dict:
@@ -599,7 +647,7 @@ def edit_crop_zones_cfg(cfg: Path, body: dict) -> dict:
         if i is None:
             raise ConfigError("no such parcel")
         del zs[int(i)]
-        return dict(saved=configio.save(cfg, {"CROP_ZONES": zs}))
+        return dict(saved=save_cfg(cfg, {"CROP_ZONES": zs}))
     pts = body.get("points") or []
     if len(pts) < 3:
         raise ConfigError("a parcel needs at least three points")
@@ -627,7 +675,7 @@ def edit_crop_zones_cfg(cfg: Path, body: dict) -> dict:
         zs.append(z)
     else:
         zs[int(i)] = z
-    return dict(saved=configio.save(cfg, {"CROP_ZONES": zs}))
+    return dict(saved=save_cfg(cfg, {"CROP_ZONES": zs}))
 
 
 def edit_crop_zones(mid: str, body: dict) -> dict:
@@ -679,7 +727,7 @@ def flip_layout(mid: str, lid: str) -> dict:
             raise ConfigError("the start is at the end of the road: there is no other way to face")
         new = dict(lay, toward=(round(float(far[0])), round(float(far[1]))))
     old[lid] = dict(lay, **{k: v for k, v in new.items() if k in ("utm", "toward", "finish", "road")})
-    return dict(saved=configio.save(cfg, {"LAYOUTS": old}), layout=old[lid])
+    return dict(saved=save_cfg(cfg, {"LAYOUTS": old}), layout=old[lid])
 
 
 def map_shape(mid: str, body: dict) -> dict:
@@ -756,7 +804,7 @@ def save_map(mid: str, changes: dict) -> dict:
         if name not in ns and (new == o["default"]):
             continue
         final[name] = new
-    saved = configio.save(cfg, final)
+    saved = save_cfg(cfg, final)
     return dict(saved=saved, backup=str(cfg.name + ".bak") if saved else None)
 
 
@@ -787,7 +835,7 @@ def new_map(body: dict) -> dict:
         from pyproj import Transformer
         tr = Transformer.from_crs("EPSG:4326", win["crs"], always_xy=True)
         xy = [tr.transform(lon, lat) for lat, lon in body["points"]]
-        configio.save(need_map(mid) / "config.py", {"ROUTE": dict(points=[(round(x), round(y)) for x, y in xy])})
+        save_cfg(need_map(mid) / "config.py", {"ROUTE": dict(points=[(round(x), round(y)) for x, y in xy])})
     return dict(id=mid, log=r.stdout.strip())
 
 
@@ -795,6 +843,7 @@ def new_map(body: dict) -> dict:
 class Job:
     def __init__(self, jid, title, cmd, cwd):
         self.id, self.title, self.lines, self.code = jid, title, [], None
+        self.started = time.time()
         self.lock = threading.Lock()
         self.proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1"),
@@ -819,6 +868,66 @@ def has_roads(mid: str) -> bool:
     return any(ns.get(k) for k in ("ROUTE", "INCLUDE", "WAY_INCLUDE", "LINKS", "SYNTH_ROADS"))
 
 
+def rebuild_cmd(mid: str, body: dict, dry: bool) -> list[str]:
+    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tools" / "rebuild.ps1"), mid]
+    frm = body.get("from")
+    if frm:
+        if frm not in FROM_STEPS:
+            raise ConfigError("bad step")
+        cmd += ["-From", frm]
+    if body.get("full"):
+        cmd.append("-Full")
+    if body.get("no_install"):
+        cmd.append("-NoInstall")
+    if dry:
+        cmd.append("-DryRun")
+    return cmd
+
+
+def plan(mid: str, body: dict) -> dict:
+    """What rebuild.ps1 would run with these options (-DryRun), and its warnings."""
+    need_map(mid)
+    r = subprocess.run(rebuild_cmd(mid, body, True), cwd=ROOT, capture_output=True, timeout=120,
+                       creationflags=0x08000000 if os.name == "nt" else 0, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    lines = (r.stdout + r.stderr).decode("utf-8", "replace").splitlines()
+    steps = next((x[7:].split("  (")[0].split("  +")[0] for x in lines if x.startswith("Steps: ")), "")
+    return dict(steps=[s.strip() for s in steps.split("->") if s.strip()], lines=lines, ok=r.returncode == 0, help=STEP_HELP)
+
+
+def jobs_running() -> dict:
+    return dict(jobs=[dict(job=j.id, title=j.title, action=j.title.split(" ")[0], map=j.title.split(" ")[-1])
+                      for j in JOBS.values() if j.code is None])
+
+
+def map_progress(mid: str) -> dict:
+    d = need_map(mid)
+    job = next((j for j in reversed(list(JOBS.values())) if j.title == f"generate {mid}"), None)
+    live = job is not None and job.code is None
+    st = progress.state(d, since=job.started if live else None, starting=live)
+    return dict(st, **progress.layers(d, st), job=job.id if live else None)
+
+
+def map_scene(mid: str, body: dict) -> dict:
+    d = need_map(mid)
+    return progress.scene(d, configio.load(d / "config.py")[1], [str(w) for w in body.get("want", [])])
+
+
+def map_widths(mid: str) -> dict:
+    d = need_map(mid)
+    src, ns = configio.load(d / "config.py")
+    return widths_view.info(d, ns, configio.scan(src))
+
+
+def map_relief(mid: str) -> dict:
+    d = need_map(mid)
+    return relief.make(d, configio.load(d / "config.py")[1])
+
+
+def map_previews(mid: str) -> dict:
+    d = need_map(mid)
+    return previews.listing(d, configio.load(d / "config.py")[1])
+
+
 def start_job(mid: str, body: dict) -> dict:
     need_map(mid)
     action = body.get("action")
@@ -831,18 +940,7 @@ def start_job(mid: str, body: dict) -> dict:
             s = PY_ACTIONS[action]
             cmd = [sys.executable, "-u", str(ROOT / s[0]), *s[1:], "--map", mid]
         elif action in ("dryrun", "generate"):
-            cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tools" / "rebuild.ps1"), mid]
-            frm = body.get("from")
-            if frm:
-                if frm not in FROM_STEPS:
-                    raise ConfigError("bad step")
-                cmd += ["-From", frm]
-            if body.get("full"):
-                cmd.append("-Full")
-            if action == "dryrun":
-                cmd.append("-DryRun")
-            elif body.get("no_install"):
-                cmd.append("-NoInstall")
+            cmd = rebuild_cmd(mid, body, action == "dryrun")
         else:
             raise ConfigError("unknown action")
         jid = secrets.token_hex(4)
@@ -955,6 +1053,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(network_lines(parts[1]))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "route":
                 return self._json(save_route(parts[1], body))
+            if method == "GET" and parts == ["jobs"]:
+                return self._json(jobs_running())
+            if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "widths":
+                return self._json(map_widths(parts[1]))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "widths":
+                return self._json(widths_view.edit(need_map(parts[1]), body, save_cfg))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "signs":
+                return self._json(signs_view.info(need_map(parts[1]), parts[1], body))
+            if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "relief":
+                return self._json(map_relief(parts[1]))
+            if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "previews":
+                return self._json(map_previews(parts[1]))
+            if method == "GET" and len(parts) in (4, 5) and parts[0] == "map" and parts[2] == "file":
+                f = previews.file_path(need_map(parts[1]), parts[3:])
+                if f is None:
+                    return self._send(404, b"no such file", "text/plain")
+                return self._send(200, f.read_bytes(), "image/png" if f.suffix == ".png" else "text/plain; charset=utf-8")
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "plan":
+                return self._json(plan(parts[1], body))
+            if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "progress":
+                return self._json(map_progress(parts[1]))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "scene":
+                return self._json(map_scene(parts[1], body))
             if method == "GET" and len(parts) == 2 and parts[0] == "job":
                 return self._json(job_state(parts[1], int(parse_qs(u.query).get("since", ["0"])[0])))
             if method == "POST" and parts == ["window"]:
