@@ -900,6 +900,15 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
 2. Type an id (lower case, digits, `_`) and a name, and press **Create map**. It runs `new_map.py` and, for a
    rectangle, writes the exact window you drew.
 
+### Switching an option on
+
+Options that are `None` when off (`CORRIDOR`, `HORIZON`, `TREES_FAR`, `TREE_VARIATION`, `TREE_SHADOW`, `VINEYARDS` in
+Manual…) are a selector Off / On. Switching to On fills every field with the value the mapper really uses (see
+[config-reference.md](config-reference.md)), and Save writes the **complete** `dict(...)`, so the config is valid without
+typing anything; change what you want. Fields with no default (`VINEYARDS` `max_z`, `south_of`; `CORRIDOR` `wall`) stay empty
+and are not written. Switching off and on again without saving keeps what you typed. An option that is already on (for
+example `SLOPES = dict()`) is left as it is: an empty field means the default and is not written.
+
 ## Route points of an open map (A → B)
 
 With a corridor map open (or any map that has `ROUTE`), the bar above the map edits the points of `ROUTE`: numbered

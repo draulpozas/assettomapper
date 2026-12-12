@@ -256,11 +256,15 @@ def decode(o: dict, raw, current):
             return "auto"
         known = {f["key"]: f for f in o["fields"]}
         out = {key: v for key, v in (current.items() if isinstance(current, dict) else []) if key not in known or key in raw}
+        out_before = set(out)
         for key, f in known.items():
             val = raw.get(key)
             if val is None or val == "":
                 out.pop(key, None)
             else:
                 out[key] = _field_dec(f, val, f"{n}.{key}")
+                if key not in out_before and f["type"] == "num" and isinstance(f["default"], float) and isinstance(out[key], int) \
+                        and not isinstance(out[key], bool):
+                    out[key] = float(out[key])      # a field switched on from its default (the browser sends 50 for 50.0)
         return out
     raise ConfigError(f"{n}: unknown kind {k}")

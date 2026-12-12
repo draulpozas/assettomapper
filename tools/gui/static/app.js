@@ -180,7 +180,16 @@ function dictControl(o, dis) {
     grid.append(el("label", { textContent: f.key }), i);
   });
   const sync = () => (grid.hidden = mode.value !== "manual" && !(!o.nullable && !o.auto));
-  mode.onchange = sync;
+  // Off/Auto -> On: fill the fields with the real defaults (what the mapper uses), so the saved dict is complete and valid.
+  // Fields the user already typed in (also before switching off) are kept.
+  const fillDefaults = () => o.fields.forEach((f) => {
+    const i = ins[f.key];
+    if (f.default == null || i.dataset.touched || i.value !== "") return;
+    i.value = f.type === "bool" ? String(f.default) : f.default;
+  });
+  mode.onchange = () => { if (mode.value === "manual") fillDefaults(); sync(); };
+  grid.addEventListener("input", (e) => (e.target.dataset.touched = "1"));
+  grid.addEventListener("change", (e) => (e.target.dataset.touched = "1"));
   if (o.nullable || o.auto) box.append(mode);
   box.append(grid); sync();
   const read = () => {

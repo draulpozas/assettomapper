@@ -16,6 +16,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   road. `network.py` stops with a clear message when the config selects no roads (instead of a traceback in
   `cluster_nodes`), and the GUI warns in the log before running a step on such a config.
 - GUI: the A→B points of `ROUTE` of an open map can be added, inserted, dragged and deleted on the map and saved (other keys of `ROUTE` are kept); points outside `WINDOW` are flagged; «View route» runs `network.py` and draws the result.
+- GUI: switching an option from Off to On (`CORRIDOR`, `HORIZON`, `TREES_FAR`, `TREE_SHADOW`…) fills its fields with the real defaults, and Save writes the whole dict.
 - `fetch_osm.py`: each Overpass retry says the server, the reason (HTTP code, empty answer, or the start of a non-JSON
   reply such as «banned») and the wait; a server that answers banned / 403 is not used again in that download; when the
   retries run out the message says nothing was lost and to run it again later.
