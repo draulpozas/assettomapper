@@ -40,11 +40,13 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   copy of `tree_weights()`; `new_map.py` writes the biome proposed for the place (`--biome` chooses another).
   See [config-reference.md](docs/config-reference.md#biomes).
 - `trees.py --preview`: tree placement and species only, coarse and without writing in `build/`, to
-  `out/trees_preview.png` (seconds on a small map).
+  `out/trees_preview.png` (3 s on a small map, 60 s on the largest).
 - GUI: «Vegetation» bar with the biome of the map and the proposed one, «custom vegetation» when `tree_weights()` rules, zones
   drawn and edited on the map (`TREE_ZONES`) and «Preview species». `tools/gui/selftest_veg.py` checks it.
 
 ### Fixed
+- `trees.py`: the OSM forest patches by leaf type (`forest=` of the species weights) are tested only in each patch's bounding
+  box instead of the whole window: the same masks, 466 s → 3 s on Entrepinos, 65 s → 1 s on Elba and Sierra Norte.
 - `vineyards.py` built its mask with grids of the whole window (more than 16 GB on a 42 x 27 km window); it now only
   paints the strip next to the roads. The output is identical.
 

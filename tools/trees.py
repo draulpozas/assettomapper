@@ -451,7 +451,6 @@ def forest_masks(x, y, cell=20.0, blur=60.0):
         T = _M.to_utm()
         nx, ny = int((WIN["w"] + 2000) / cell), int((WIN["h"] + 2000) / cell)
         gx, gy = np.meshgrid((np.arange(nx) + 0.5) * cell - 1000, (np.arange(ny) + 0.5) * cell - 1000)
-        grid = np.column_stack([gx.ravel(), gy.ravel()])
         masks = {k: np.zeros(gx.shape, bool) for k in ("broadleaved", "needleleaved", "mixed", "any")}
         osm = json.loads(_M.OSM.read_text(encoding="utf-8"))
         for e in osm["elements"]:
@@ -464,10 +463,19 @@ def forest_masks(x, y, cell=20.0, blur=60.0):
                     continue
                 px, py = T.transform([q["lon"] for q in g], [q["lat"] for q in g])
                 poly = np.column_stack([np.array(px) - WIN["x0"], np.array(py) - WIN["y0"]])
-                inside = MPath(poly).contains_points(grid).reshape(gx.shape)
-                masks["any"] |= inside
+                # only the grid cells of the polygon's bounding box (+1 cell): the same result, much faster on big
+                # windows with many patches than testing the whole grid for each one
+                i0 = max(0, int(np.floor((poly[:, 0].min() + 1000) / cell - 0.5)) - 1)
+                i1 = min(nx, int(np.ceil((poly[:, 0].max() + 1000) / cell - 0.5)) + 2)
+                j0 = max(0, int(np.floor((poly[:, 1].min() + 1000) / cell - 0.5)) - 1)
+                j1 = min(ny, int(np.ceil((poly[:, 1].max() + 1000) / cell - 0.5)) + 2)
+                if i0 >= i1 or j0 >= j1:
+                    continue
+                sub = np.column_stack([gx[j0:j1, i0:i1].ravel(), gy[j0:j1, i0:i1].ravel()])
+                inside = MPath(poly).contains_points(sub).reshape(j1 - j0, i1 - i0)
+                masks["any"][j0:j1, i0:i1] |= inside
                 if t.get("leaf_type") in masks:
-                    masks[t["leaf_type"]] |= inside
+                    masks[t["leaf_type"]][j0:j1, i0:i1] |= inside
         for k, m in masks.items():
             _FOREST[k] = gaussian_filter(m.astype(np.float32), blur / cell)
         _FOREST["_cell"] = cell

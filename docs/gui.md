@@ -134,7 +134,8 @@ The bar **Vegetation** says where the species of the trees come from ([biomes](c
 - **Preview species** runs `trees.py --preview` (save first): tree placement and species only, coarse (8 m instead of 2 m, so
   fewer trees next to the roads), without fence scrub, tree lines or roundabout bushes, and nothing written in `build/`. The result
   opens in the **trees_preview** tab: trees coloured by species, zones dashed in red. It needs `network.json`, the DEM and the
-  orthophoto. Seconds on a small map; a minute or more on a large one.
+  orthophoto. A few seconds on a small map; 15–60 s on the large ones (Albacete 14 s, Elba 31 s, Entrepinos 60 s), against
+  minutes for the full step.
 
 ## Open, edit, save
 
