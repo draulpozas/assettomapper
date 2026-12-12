@@ -293,6 +293,8 @@ def build_atlas():
 
 # ------------------------------------------------------------------------------ placement
 def load_dem():
+    if not _M.DEM_NPY.exists() or not _M.DEM_META.exists():
+        raise SystemExit(f"no DEM in {_M.DEM}: run tools/fetch_dem.py --map {_M.MAP_ID} (GUI: Download DEM)")
     meta = json.loads(_M.DEM_META.read_text(encoding="utf-8"))
     h = gaussian_filter(np.load(_M.DEM_NPY), 1.2)
     def sample(lx, ly):
@@ -304,7 +306,11 @@ def load_dem():
 def canopy(bx, by, m=500, fast=False):
     """Canopy probability per pixel (1000/m m) from the block's orthophoto. fast: the JPEG is decoded at a reduced
     scale (preview only)."""
-    src = Image.open(PNOA / f"blk_{bx}_{by}.jpg")
+    f = PNOA / f"blk_{bx}_{by}.jpg"
+    if not f.exists():
+        what = "no orthophoto" if not any(PNOA.glob("blk_*.jpg")) else f"orthophoto block {f.name} missing"
+        raise SystemExit(f"{what} in {PNOA}: run tools/fetch_ortho.py --map {_M.MAP_ID} (GUI: Download ortho)")
+    src = Image.open(f)
     if fast:
         src.draft("RGB", (2 * m, 2 * m))
     src = src.convert("RGB")
@@ -737,6 +743,8 @@ def preview():
     import time
     t0 = time.time()
     print(vegetation_source())
+    if not _M.OSM.exists():
+        raise SystemExit(f"no {_M.OSM.name} in {_M.OSM.parent}: run tools/fetch_osm.py --map {_M.MAP_ID} (GUI: Download OSM)")
     sample = load_dem()
     P, z = place(sample, m=PREVIEW_PX)
     sp = species_for(P[:, 0], P[:, 1], z, np.random.default_rng(5), sample)

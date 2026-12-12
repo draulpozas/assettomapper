@@ -76,6 +76,7 @@
       <span id="vegInfo"></span>
       <button id="vegUse" hidden>Use proposed biome</button>
       <button id="vegPreview" title="trees.py --preview: placement and species only, coarse (8 m), nothing written in build/">Preview species</button>
+      <span id="vegMissing" class="warn"></span>
       <div id="vegSuggest" class="dim"></div>
       <div id="znRow">
         Zones (<code>TREE_ZONES</code>): <span id="znList"></span>
@@ -106,6 +107,7 @@
       <button data-act="fetch_osm">1. Download OSM</button>
       <button data-act="fetch_dem">2. Download DEM</button>
       <button data-act="network">3. network.py</button>
+      <button data-act="fetch_ortho" title="fetch_ortho.py: the orthophoto of ORTHO (IGN PNOA by default) in 1 km blocks; a corridor map needs network.py first">4. Download ortho</button>
       <button data-act="check">build_track.py --check</button>
       <button data-act="dryrun">rebuild -DryRun</button>
       <span class="sep"></span>

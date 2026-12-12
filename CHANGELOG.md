@@ -41,6 +41,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   See [config-reference.md](docs/config-reference.md#biomes).
 - `trees.py --preview`: tree placement and species only, coarse and without writing in `build/`, to
   `out/trees_preview.png` (3 s on a small map, 60 s on the largest).
+- GUI: «Download ortho» button (`fetch_ortho.py`, any `ORTHO` provider). «Preview species» says which data the map still lacks (OSM,
+  DEM, `network.json`, orthophoto) with the button to get it, and `trees.py` stops with a clear message instead of a traceback.
 - GUI: «Vegetation» bar with the biome of the map and the proposed one, «custom vegetation» when `tree_weights()` rules, zones
   drawn and edited on the map (`TREE_ZONES`) and «Preview species». `tools/gui/selftest_veg.py` checks it.
 
