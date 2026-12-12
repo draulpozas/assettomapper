@@ -69,7 +69,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `AI line with N points: AC does not load more than ~32k` | the AI loop is too long | shorten `LOOP` (< ~120 km) |
 | `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and run `build_track.py --install` (or `relayout.py --install`) again |
 | `FAILED in build (code -1073741510 …)` in `rebuild.ps1` | the process was closed (the window was closed, Ctrl+C, log-off) | resume with `rebuild.ps1 <id> -From build` |
-| `MemoryError`, or the build is killed on a very large window (> ~500 km²) | the vineyard detection and building mask work on grids of the whole window | `VINEYARDS = None` if there are no vines on the route; use a smaller window or corridor mode |
+| `MemoryError`, or the build is killed on a very large window (> ~500 km²) | the building mask works on a grid of the whole window (the vineyard detection no longer does) | use a smaller window or corridor mode |
 | `region signs: no panel in the catalogue (signs/regions/<code>.json) for …` | a border crossing whose region has no panel | add `signs/regions/<code>.json` (see [regions-and-signs.md](regions-and-signs.md)) or ignore it |
 | `region signs: no sign for lack of a coat of arms …` | the panel's image is missing | put the image in `maps/<id>/signs/` (only with a licence that allows it) |
 | `WARNING: atlas of 4096 x H: too many species/variants/tones` (trees) | too many species × variants for one atlas | fewer species, or `TREE_VARIATION = dict(tints=2, max_variants=3)` |

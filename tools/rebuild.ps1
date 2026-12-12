@@ -169,7 +169,7 @@ $env:ASSETTOMAPPER_WORKSPACE = $workspace          # the same workspace for ever
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
 $probe = "import sys; sys.argv=['x']; sys.path.insert(0, 'tools'); import mapcfg as M; " +
-         "g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(g('VINEYARDS')), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'))"
+         "g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(getattr(M.C, 'VINEYARDS', None) not in (None, False)), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'))"
 $flags = (& $py -c $probe).Trim().Split(" ")
 if ($LASTEXITCODE -ne 0) { Write-Host "Could not read the config of $Map" -ForegroundColor Red; exit 1 }
 $shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"

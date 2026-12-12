@@ -21,6 +21,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - `fetch_osm.py`: each Overpass retry says the server, the reason (HTTP code, empty answer, or the start of a non-JSON
   reply such as «banned») and the wait; a server that answers banned / 403 is not used again in that download; when the
   retries run out the message says nothing was lost and to run it again later.
+- `VINEYARDS = "auto"` (the template's default): vine rows only where OSM has `landuse=vineyard` plots near the
+  roads, otherwise `vineyards.py` skips itself. `max_z` comes from the height of those plots. `dict(...)` forces the
+  vineyard (`max_z` can now be left out), `None` / `False` turns it off. `rebuild.ps1` runs the step for any
+  value except `None` / `False`.
+
+### Fixed
+- `vineyards.py` built its mask with grids of the whole window (more than 16 GB on a 42 x 27 km window); it now only
+  paints the strip next to the roads. The output is identical.
 
 ## [0.1.2] - 2026-12-10
 
