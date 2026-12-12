@@ -902,6 +902,8 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
   finished step is clickable when it just opens something (the window, a tab), never to run a command again. While a
   command runs, the steps, the other command buttons, the list of maps and **New map** are disabled (**Stop** to
   abandon it), and the tab title says what runs (`⏳ photo`) and then how it ended (`✓ photo done`, `✗ … failed`).
+  While a map is being built, also from a terminal, nothing of it can be saved: `rebuild.ps1` reads `config.py` again at
+  each step.
 - **Left**: one view at a time, chosen with the buttons above it. **Map** is where you create and edit; under the map are
   warnings, the last message and, after a command, its output (**Hide** / **Show**). **Build** is the build picture with
   the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,

@@ -161,7 +161,8 @@ function unsaved() {                   // what would be lost by leaving the map
 function markDirty() {
   const u = unsaved();
   $("dirty").textContent = u.length ? "● not saved: " + u.join(", ") : "";
-  $("btnSave").disabled = !(formDirty() || rtDirty);
+  $("btnSave").disabled = building() || !(formDirty() || rtDirty);
+  $("btnSave").title = building() ? BUILDING_NOTE : "";
   setTitle();
 }
 // the tab title says what runs and how the last command ended (until the next click or key)
@@ -177,8 +178,11 @@ function markJob(title, running, code) {
   setTitle();
 }
 ["pointerdown", "keydown"].forEach((ev) => window.addEventListener(ev, () => { if (jobMark && !jobRunning) { jobMark = ""; setTitle(); } }, true));
+const building = () => jobRunning && jobAct === "generate";
+const BUILDING_NOTE = "The map is being built: nothing can be saved until it ends (or you press Stop)";
 // while a command runs: no other command, and no other map
 function lockUI() {
+  markDirty(); $("rtSave").disabled = building() || !(rtDirty && cur && cur.route.editable);
   const busy = jobRunning, why = "A command is running: wait for it or press Stop";
   [$("mapSel"), $("btnNewMap"), $("candDl"), $("pgResume"), ...document.querySelectorAll("[data-act], .run")].forEach((b) => {
     if (b.dataset.title === undefined) b.dataset.title = b.title;
@@ -531,6 +535,7 @@ function renderWarns() {
   const add = (...kids) => box.append(el("div", {}, ...kids));
   if (tool) add(`Tool active on the map: ${TOOL_NAMES[tool] || tool}`, el("button", { textContent: "Stop tool", onclick: () => setTool(null) }));
   if (!cur) return;
+  if (building()) add(BUILDING_NOTE + ".");
   if (cur.stale) add("network.json is older than config.py: run the Network step again.");
   const out = outsideWindow();
   if (out) add(`${out} point(s) of the route outside the window (the dashed red box is how it would grow). Save offers to enlarge it.`);
@@ -546,7 +551,7 @@ async function runAction(act) {
   const body = { action: act, ...buildOpts() };
   if (act === "generate" && !(await confirmGenerate())) return;
   const r = await api(`/api/map/${cur.id}/run`, body);
-  job = r.job; jobRunning = true; jobAct = act; logClosed = false; $("logTitle").textContent = "Output"; renderSteps(); tab = act === "generate" ? "progress" : "map"; renderTabs(); $("log").textContent = ""; poll(0);
+  job = r.job; jobRunning = true; jobAct = act; logClosed = false; $("logTitle").textContent = "Output"; renderSteps(); renderWarns(); tab = act === "generate" ? "progress" : "map"; renderTabs(); $("log").textContent = ""; poll(0);
   markJob(`${act} ${cur.id}`, true); pgPoll();
 }
 document.querySelectorAll("#runbar [data-act]").forEach((b) => (b.onclick = () => guard(() => runAction(b.dataset.act))));
@@ -559,7 +564,7 @@ async function poll(since) {
   const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   if (r.lines.length) log.append(r.lines.join("\n") + "\n");
   if (stick) log.scrollTop = log.scrollHeight;
-  jobRunning = r.running; $("logTitle").textContent = "Output — " + r.title; renderSteps(); markJob(r.title, r.running, r.code);
+  jobRunning = r.running; $("logTitle").textContent = "Output — " + r.title; renderSteps(); markJob(r.title, r.running, r.code); renderWarns();
   status(r.running ? `running: ${r.title}` : `finished: ${r.title} (exit ${r.code})`, r.running ? "" : r.code ? "err" : "ok");
   if (r.running) setTimeout(() => poll(r.next), 700);
   else if (cur) {
@@ -631,7 +636,7 @@ function drawRoute(fit) {
   if (out) msgs.push(`${out} point(s) (red) outside the window: saving offers to enlarge it.`);
   $("rtInfo").textContent = msgs.join(" · "); $("rtInfo").className = out ? "warn" : "dim";
   $("rtWin").hidden = !(cur.corridor && cur.route.editable && rtPts.length > 1);
-  $("rtSave").disabled = !(rtDirty && cur.route.editable);
+  $("rtSave").disabled = building() || !(rtDirty && cur.route.editable);
   refreshLayoutUI(); drawLayouts();
   if (cur.layouts_empty && cur.corridor) msgs.push("LAYOUTS is empty: the build needs a start");
   $("rtInfo").textContent = msgs.join(" · ");

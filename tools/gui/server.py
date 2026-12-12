@@ -1153,6 +1153,18 @@ def stop_job(jid: str) -> dict:
     return {}
 
 
+# requests that write config.py, widths.json or data/: refused while the map is being built (rebuild.ps1 reads the
+# config again at each step, so a change in the middle would give a build that matches neither)
+WRITES = {"save", "window", "route", "layout", "layout_del", "layout_flip", "roads", "links", "zones", "crop_zones", "widths"}
+
+
+def refuse_while_building(mid: str) -> None:
+    """Also a build started from a terminal or from another GUI (its log is held open)."""
+    mine = any(j.code is None and j.title == f"generate {mid}" for j in list(JOBS.values()))
+    if mine or progress.state(need_map(mid))["run"] == "running":
+        raise ConfigError(f"{mid} is being built: nothing can be saved until the build ends (or you press Stop)")
+
+
 # ------------------------------------------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
     server_version = "AssettoMapperGUI"
@@ -1198,6 +1210,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n) or b"{}")
         parts = p.strip("/").split("/")[1:]
         try:
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] in WRITES:
+                refuse_while_building(parts[1])
             if method == "GET" and parts == ["maps"]:
                 return self._json(dict(maps=list_maps(), workspace=str(WORKSPACE)))
             if method == "GET" and len(parts) == 2 and parts[0] == "map":
