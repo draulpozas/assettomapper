@@ -153,7 +153,7 @@ def map_payload(mid: str) -> dict:
     imgs = [n for n in IMAGES if (d / "out" / n).exists()]
     return dict(id=mid, path=str(d), options=opts, groups=schema.GROUPS, functions=funcs, images=imgs,
                 polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"), layouts=layouts_info(ns, stmts),
-                has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(),
+                has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(), **data_state(d),
                 links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")),
                 veg=veg_info(ns, stmts, d))
 
@@ -473,6 +473,27 @@ def dem_median(d: Path) -> float | None:
     return float(np.median(v)) if v.size else None
 
 
+def data_state(d: Path) -> dict:
+    """Which downloads a map has (DEM, orthophoto blocks)."""
+    p = d / "data" / "pnoa"
+    return dict(has_dem=(d / "data/dem/mdt05.npy").exists(), has_ortho=p.is_dir() and any(p.glob("blk_*.jpg")))
+
+
+def preview_missing(d: Path) -> list[str]:
+    """What trees.py --preview needs and the map does not have yet, each with the step that makes it."""
+    st = data_state(d)
+    out = []
+    if not (d / "data/osm/osm.json").exists():
+        out.append("OSM (Download OSM)")
+    if not st["has_dem"]:
+        out.append("the DEM (Download DEM)")
+    if not (d / "network.json").exists():
+        out.append("network.json (network.py)")
+    if not st["has_ortho"]:
+        out.append("the orthophoto (Download ortho)")
+    return out
+
+
 def veg_info(ns: dict, stmts: dict, d: Path) -> dict:
     """Biome of the map, the proposed one, the zones (lat/lon) and whether tree_weights() rules."""
     from pyproj import Transformer
@@ -735,6 +756,8 @@ def start_job(mid: str, body: dict) -> dict:
     with JOBS_LOCK:
         if any(j.code is None for j in JOBS.values()):
             raise ConfigError("another command is still running")
+        if action == "trees_preview" and (miss := preview_missing(need_map(mid))):
+            raise ConfigError("the species preview needs " + ", ".join(miss) + ": run those first (buttons below the map)")
         if action in PY_ACTIONS:
             s = PY_ACTIONS[action]
             cmd = [sys.executable, "-u", str(ROOT / s[0]), *s[1:], "--map", mid]

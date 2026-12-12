@@ -324,7 +324,8 @@ async function poll(since) {
   if (r.running) setTimeout(() => poll(r.next), 700);
   else if (cur) {
     const p = await api("/api/map/" + cur.id); cur.images = p.images;
-    if (r.title.startsWith("trees_preview ") && r.code === 0 && cur.images.includes("trees_preview.png")) tab = "trees_preview.png"; cur.has_network = p.has_network; cur.has_osm = p.has_osm; $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
+    if (r.title.startsWith("trees_preview ") && r.code === 0 && cur.images.includes("trees_preview.png")) tab = "trees_preview.png";
+    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; vegMissing(); $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;
       if (cur.layouts.items.length === 0 && cur.layouts.editable && rtPts.length > 1 && !rtDirty) {   // first start: A → B of the route
@@ -707,7 +708,18 @@ function loadVeg() {
     (sug.length ? "Suggested with this biome: " + sug.map(([k, x]) => `${k} = "${x}"`).join(", ") + " (change it in the form)." : "");
   const sel = $("znSp"); sel.textContent = ""; v.species.forEach((s) => sel.append(el("option", { value: s, textContent: s })));
   $("znForm").hidden = true;
-  drawZones();
+  drawZones(); vegMissing();
+}
+// what «Preview species» needs and the map lacks, each with the button that makes it
+const VEG_NEEDS = [["has_osm", "OSM", "fetch_osm", "Download OSM"], ["has_dem", "DEM", "fetch_dem", "Download DEM"],
+  ["has_network", "network.json", "network", "network.py"], ["has_ortho", "orthophoto", "fetch_ortho", "Download ortho"]];
+function previewMissing() { return cur ? VEG_NEEDS.filter(([k]) => !cur[k]) : []; }
+function vegMissing() {
+  const box = $("vegMissing"); box.textContent = "";
+  const miss = previewMissing();
+  if (!miss.length) return;
+  box.append(`The preview needs: ${miss.map((m) => m[1]).join(", ")} `);
+  miss.forEach(([, , act, label]) => box.append(el("button", { textContent: label, onclick: () => guard(() => runAction(act)) })));
 }
 function zoneForm(i) {
   const z = i >= 0 ? cur.veg.zones[i] : null;
@@ -779,6 +791,16 @@ $("vegUse").onclick = () => {
   c.show(cur.veg.proposed); c.row.dispatchEvent(new Event("change"));
   status(`TREE_BIOME = "${cur.veg.proposed}" in the form: Save to write it`, "ok");
 };
-$("vegPreview").onclick = () => guard(async () => { await runAction("trees_preview"); });
+$("vegPreview").onclick = () => guard(async () => {
+  const miss = previewMissing();
+  if (miss.length) {
+    tab = "log"; renderTabs();
+    $("log").append(`Preview species: this map has no ${miss.map((m) => m[1]).join(", ")} yet. Run, in this order: ` +
+      miss.map((m) => m[3]).join(", ") + " (buttons in the Vegetation bar and below the map).\n");
+    status("the preview needs " + miss.map((m) => m[1]).join(", "), "err");
+    return;
+  }
+  await runAction("trees_preview");
+});
 
 guard(() => loadMaps());

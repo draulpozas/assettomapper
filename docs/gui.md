@@ -133,8 +133,9 @@ The bar **Vegetation** says where the species of the trees come from ([biomes](c
   the map (unsaved form changes are lost; it asks).
 - **Preview species** runs `trees.py --preview` (save first): tree placement and species only, coarse (8 m instead of 2 m, so
   fewer trees next to the roads), without fence scrub, tree lines or roundabout bushes, and nothing written in `build/`. The result
-  opens in the **trees_preview** tab: trees coloured by species, zones dashed in red. It needs `network.json`, the DEM and the
-  orthophoto. A few seconds on a small map; 15–60 s on the large ones (Albacete 14 s, Elba 31 s, Entrepinos 60 s), against
+  opens in the **trees_preview** tab: trees coloured by species, zones dashed in red. It needs OSM, the DEM, `network.json` and
+  the orthophoto: while one is missing the bar says which and shows the button that makes it (Download OSM / DEM, network.py,
+  Download ortho), and «Preview species» only writes that in the log. A few seconds on a small map; 15–60 s on the large ones (Albacete 14 s, Elba 31 s, Entrepinos 60 s), against
   minutes for the full step.
 
 ## Open, edit, save
@@ -165,6 +166,7 @@ output in the log. One command at a time; **Stop** kills it.
 |---|---|
 | Download OSM / DEM | `fetch_osm.py`, `fetch_dem.py` |
 | network.py | `network.py` (then the **network** tab shows `out/network.png`) |
+| Download ortho | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs `network.py` first (the block resolution depends on the roads) |
 | build_track.py --check | profiles and junction report only, no mesh |
 | rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
 | Generate… | `rebuild.ps1 <id> [-From …] [-NoInstall]`: the real build, installed in AC. Asks first; 10–30 min |
