@@ -145,7 +145,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `TREE_ALPHA` | `"sharp"` | `"soft"` = the old averaged alpha of the tree atlas |
 | `TREE_COLORS` | `None` (with a biome: the catalogue's) | species → colour on `out/trees_map.png` |
 | `TREE_ROWS` | `[]` | tree lines: `[dict(road=, frm=(x, y), to=(x, y), species=, every=9.0, offset=3.0, side_point=(x, y))]` |
-| `SEASON` | `"autumn"` | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
+| `SEASON` | `"autumn"` (template: `"summer"`) | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` (template: `"auto"`) | Vine rows detected in the photo. `"auto"`: only if OSM has `landuse=vineyard` plots within reach of the roads (otherwise the step is skipped), with `max_z` taken from the height of those plots (95th percentile + 30 m). `dict(max_z=m, south_of=[(x, y)…] or None)`: always on, below `max_z` (left out: measured as in `"auto"`, or unlimited if there are no plots) and south of a ridge line. `None` / `False`: off. Rows are only detected in the strip next to the roads |
 | `CROPS` | `None` (template: `"auto"`) | [orchards](#crops) of OSM near the roads, tree by tree. `"auto"`: all of them; `dict(unknown="olivo")`: the same, saying what the orchards without a tree name are (a tree crop, or `"none"` = leave them alone); `None` / `False`: off |
 | `CROP_ZONES` | `[]` | parcels drawn by hand: `[dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]`. They win over OSM and count with any `CROPS`, also `None`. `crop="none"`: leave the OSM parcel there alone. `spacing` and `angle` (rows, from east towards north) are measured in the photo if left out, or typical ones if it shows nothing |

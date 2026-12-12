@@ -19,8 +19,10 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
   leaving the map asks whether to save or discard them.
 - **Step bar**: what a map needs, in order: Window or Points, Map data (`fetch_osm.py`), Elevation (`fetch_dem.py`), Roads
   (area maps), Network (`network.py`), Photo (`fetch_ortho.py`), Start, Build. Green = done, orange = next (with a line that
-  says what to do), yellow ↻ = done but out of date. Clicking a step runs it or opens its tab; a finished download or
-  network asks before running again.
+  says what to do), yellow ↻ = done but out of date, grey = it needs an earlier step. Only the next step can be run; a
+  finished step is clickable when it just opens something (the window, a tab), never to run a command again. While a
+  command runs, the steps, the other command buttons, the list of maps and **New map** are disabled (**Stop** to
+  abandon it), and the tab title says what runs (`⏳ photo`) and then how it ended (`✓ photo done`, `✗ … failed`).
 - **Left**: one view at a time, chosen with the buttons above it. **Map** is where you create and edit; under the map are
   warnings, the last message and, after a command, its output (**Hide** / **Show**). **Build** is the build picture with
   the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,
@@ -67,8 +69,10 @@ markers joined by a dashed line.
 - A red marker is outside `WINDOW`: the road beyond it would be cut. A dashed red box on the map shows how the window
   would grow, and saving offers **Enlarge and save** (window and route in one step) or **Save without enlarging**.
   **Fit window to the route** also makes it smaller. When the window changes, the downloads of the old one do not fit (the
-  orthophoto blocks are numbered from its corner), so `data/` is moved to `_old/data_<date>`: nothing is deleted, delete
-  it when you no longer need it. Then follow the step bar again.
+  orthophoto blocks are numbered from its corner), so `data/` is moved to `_old/data_<date>` (nothing is deleted) and what still fits
+  is taken back: the photo blocks and building footprints of the area both windows cover and, when the new window is
+  inside the old one, also the map data and the elevation. For that, the south-west corner of the new window moves
+  outwards to whole km from the old one. Then follow the step bar again for what is missing.
 - **View route (network.py)** runs `network.py` and draws the resulting strokes (blue, with ref and km) over the map.
   Save the route first. `network.py` keeps no cache: it rebuilds `network.json` and `out/network.png` from `osm.json` each
   time and overwrites hand edits of `network.json`. Steps after it (widths, terrain, build) are not redone: use
@@ -86,6 +90,7 @@ map). The build stops without at least one.
   `network.py`): the start is moved to the nearest road point, `road` is the ref of that road (`ruta` if none),
   `toward` is ~60 m ahead (towards the finish or the end of the route) and `finish` is the nearest road point. The first start
   also becomes `DEFAULT_LAYOUT`. The message says if a point was more than 100 m from the road.
+- **☆** makes a start the default one (`DEFAULT_LAYOUT`), also when `LAYOUTS` is code.
 - **×** deletes a start (and moves `DEFAULT_LAYOUT` to another one).
 - If `LAYOUTS` is code or has comments inside it is read-only here. The log warns before `--check`, `-DryRun` and Generate
   when `LAYOUTS` is empty. Fine details (`desc`, `finish_toward`, `via`) are edited in the `LAYOUTS` field of the form.
@@ -206,6 +211,9 @@ The **Build** view fills the real shape of the map while the build runs: orthoph
 roads, trees, vine rows, buildings and signs, from the log and the files of `build/`. It also follows a rebuild started
 from a terminal, and recovers after a reload of the page. If a step fails or the run stops, the step shows in red and
 **Continue from …** starts again there (it keeps «don't install» of the run that stopped).
+
+The picture follows any command while it is open. The mouse wheel zooms it, dragging moves it and a double click shows
+the whole map again.
 
 ## Open, edit, save
 

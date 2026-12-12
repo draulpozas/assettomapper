@@ -50,7 +50,7 @@
       <div id="pgSteps"></div>
       <button id="pgResume" class="danger" hidden></button>
       <div id="pgLast" class="dim"></div>
-      <div><canvas id="pgCanvas"></canvas></div>
+      <div><canvas id="pgCanvas" title="mouse wheel: zoom · drag: move · double click: the whole map"></canvas></div>
     </div>
     <div id="notices">
       <div id="warns"></div>
@@ -117,7 +117,7 @@
     </div>
     <div class="panel" data-tab="starts" hidden>
       <div id="layoutbar" hidden>
-        <p class="dim">Starts of <code>LAYOUTS</code> (★ = default).</p>
+        <p class="dim">Starts of <code>LAYOUTS</code> (★ = default; ☆ makes a start the default).</p>
         <div class="row"><span id="lyList"></span></div>
         <h4>Add a start</h4>
         <div class="row">start <select id="lyStartSel"></select> <button id="lyPickStart" title="click the start on the map">Pick</button></div>
@@ -177,7 +177,7 @@
     <div class="panel" data-tab="widths" hidden>
       <div id="widthbar" hidden>
         <div class="row"><label><input type="checkbox" id="wwOn"> show the widths on the map (click a stretch to correct it)</label></div>
-        <button id="wwMeasure" title="road_widths.py: measure the widths on the orthophoto again (rewrites widths.json)">Measure widths</button>
+        <button id="wwMeasure" class="run" title="road_widths.py: measure the widths on the orthophoto again (rewrites widths.json)">Measure widths</button>
         <div id="wwTools" hidden>
           <div class="row"><span class="lg" style="border-color:#d7263d">&lt; 5 m</span><span class="lg" style="border-color:#f08a24">5–6</span><span class="lg" style="border-color:#e6c229">6–7</span><span class="lg" style="border-color:#2a9d4b">7–8.5</span><span class="lg" style="border-color:#2456c8">≥ 8.5 m</span></div>
           <div class="dim">dashed = not measured; black outline = corrected by hand</div>

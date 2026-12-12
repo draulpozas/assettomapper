@@ -218,7 +218,7 @@ async function pvLoad() {
   const box = $("pvList"); box.textContent = "";
   r.tools.forEach((t) => {
     const row = el("div", { className: "pvrow" });
-    row.append(el("button", { textContent: t.label, disabled: !!t.missing.length, title: t.help,
+    row.append(el("button", { textContent: t.label, className: "run", disabled: !!t.missing.length, title: t.help,
       onclick: () => guard(async () => { await runAction(t.act); }) }));
     row.append(el("span", { className: "dim", textContent: (t.build ? " after a build · " : " no build · ") + t.help }));
     if (t.missing.length) row.append(el("div", { className: "warn", textContent: "needs " + t.missing.join(", ") }));
@@ -230,6 +230,7 @@ async function pvLoad() {
     }
     box.append(row);
   });
+  lockUI();
 }
 async function showFile(name) {
   const txt = name.endsWith(".txt");
@@ -277,7 +278,8 @@ async function confirmGenerate() {
 
 // --------------------------------------------------------------------------------------- the build picture
 let pg = null, pgScene = { id: null, blocks: [], w: 0, h: 0, layers: {}, stamps: {} }, pgTimer = null, pgBusy = false;
-function pgReset() { pg = null; pgScene = { id: null, blocks: [], w: 0, h: 0, layers: {}, stamps: {} }; clearTimeout(pgTimer); }
+let pgView = { z: 1, x: 0, y: 0 }, pgDrag = null;      // zoom and offset of the picture
+function pgReset() { pgView = { z: 1, x: 0, y: 0 }; pg = null; pgScene = { id: null, blocks: [], w: 0, h: 0, layers: {}, stamps: {} }; clearTimeout(pgTimer); }
 async function pgPoll() {
   clearTimeout(pgTimer);
   if (!cur || pgBusy) { if (cur) pgTimer = setTimeout(pgPoll, 1000); return; }
@@ -296,8 +298,10 @@ async function pgPoll() {
       if (mapAlive(id)) { pg = r; pgRender(); }
     }
   } catch (e) { $("pgText").textContent = e.message; } finally { pgBusy = false; }
-  // follow a running build (also one started from a terminal) while the tab is open
-  if (mapAlive(id) && pg && (pg.run === "running" || pg.run === "starting") && (tab === "progress" || pg.job)) pgTimer = setTimeout(pgPoll, 2000);
+  // follow a command of this page, or a running build (also one started from a terminal), while the tab is open
+  const build = pg && (pg.run === "running" || pg.run === "starting");
+  if (mapAlive(id) && ((build && (tab === "progress" || pg.job)) || (jobRunning && tab === "progress"))) pgTimer = setTimeout(pgPoll, 2000);
+  if (jobRunning && build && jobAct === "generate") markJob(`generate ${id}`, true);
 }
 function pgRender() {
   if (!pg || tab !== "progress") return;
@@ -323,8 +327,8 @@ function pgDraw() {
   const B = pgScene.blocks.length ? pgScene.blocks : [[0, 0, "far"], [Math.ceil(pgScene.w / 1000) - 1, Math.ceil(pgScene.h / 1000) - 1, "far"]];
   const x0 = Math.min(0, ...B.map((b) => b[0] * 1000)), x1 = Math.max(pgScene.w, ...B.map((b) => b[0] * 1000 + 1000));
   const y0 = Math.min(0, ...B.map((b) => b[1] * 1000)), y1 = Math.max(pgScene.h, ...B.map((b) => b[1] * 1000 + 1000));
-  const k = Math.min(W / (x1 - x0), H / (y1 - y0)) * 0.96;
-  const ox = (W - (x1 - x0) * k) / 2 - x0 * k, oy = (H + (y1 - y0) * k) / 2 + y0 * k;
+  const fit = Math.min(W / (x1 - x0), H / (y1 - y0)) * 0.96, k = fit * pgView.z;
+  const ox = ((W - (x1 - x0) * fit) / 2 - x0 * fit) * pgView.z + pgView.x, oy = ((H + (y1 - y0) * fit) / 2 + y0 * fit) * pgView.z + pgView.y;
   const X = (x) => ox + x * k, Y = (y) => oy - y * k, s = 1000 * k;
   const have = (name) => new Set((pg.blocks[name] || []).map((b) => b.join(",")));
   const ortho = have("ortho"), terr = have("terrain"), marks = new Set(pg.marks || []);
@@ -352,6 +356,16 @@ function pgDraw() {
   dots(L_("buildings"), "#e0b080", Math.max(1.5, 12 * k));
   dots(L_("signs"), "#4aa8ff", 3);
 }
+$("pgCanvas").addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const z = Math.min(40, Math.max(1, pgView.z * (e.deltaY < 0 ? 1.25 : 0.8))), f = z / pgView.z;
+  pgView = z === 1 ? { z, x: 0, y: 0 } : { z, x: e.offsetX - (e.offsetX - pgView.x) * f, y: e.offsetY - (e.offsetY - pgView.y) * f };
+  if (pg) pgDraw();
+}, { passive: false });
+$("pgCanvas").onpointerdown = (e) => { pgDrag = [e.clientX - pgView.x, e.clientY - pgView.y]; $("pgCanvas").setPointerCapture(e.pointerId); };
+$("pgCanvas").onpointermove = (e) => { if (!pgDrag) return; pgView.x = e.clientX - pgDrag[0]; pgView.y = e.clientY - pgDrag[1]; if (pg) pgDraw(); };
+$("pgCanvas").onpointerup = $("pgCanvas").onpointercancel = () => (pgDrag = null);
+$("pgCanvas").ondblclick = () => { pgView = { z: 1, x: 0, y: 0 }; if (pg) pgDraw(); };
 $("pgResume").onclick = () => guard(async () => {
   $("fromSel").value = pg.resume; $("fullBox").disabled = true;
   if (pg.no_install) $("noInstall").checked = true;          // a reload unticks it: the run that stopped did not install

@@ -162,7 +162,30 @@ function markDirty() {
   const u = unsaved();
   $("dirty").textContent = u.length ? "● not saved: " + u.join(", ") : "";
   $("btnSave").disabled = !(formDirty() || rtDirty);
-  document.title = (cur ? (u.length ? "● " : "") + cur.id + " — " : "") + "AssettoMapper";
+  setTitle();
+}
+// the tab title says what runs and how the last command ended (until the next click or key)
+const JOB_NAMES = { fetch_osm: "map data", fetch_dem: "elevation", fetch_ortho: "photo", generate: "build", dryrun: "dry run", trees_preview: "species preview" };
+let jobMark = "";
+function setTitle() {
+  document.title = jobMark + (cur ? (unsaved().length ? "● " : "") + cur.id + " — " : "") + "AssettoMapper";
+}
+function markJob(title, running, code) {
+  const act = title.split(" ")[0], name = JOB_NAMES[act] || act;
+  const pct = act === "generate" && pg && pg.pct !== undefined ? ` ${pg.pct} %` : "";
+  jobMark = running ? `⏳ ${name}${pct} · ` : code ? `✗ ${name} failed · ` : `✓ ${name} done · `;
+  setTitle();
+}
+["pointerdown", "keydown"].forEach((ev) => window.addEventListener(ev, () => { if (jobMark && !jobRunning) { jobMark = ""; setTitle(); } }, true));
+// while a command runs: no other command, and no other map
+function lockUI() {
+  const busy = jobRunning, why = "A command is running: wait for it or press Stop";
+  [$("mapSel"), $("btnNewMap"), $("candDl"), $("pgResume"), ...document.querySelectorAll("[data-act], .run")].forEach((b) => {
+    if (b.dataset.title === undefined) b.dataset.title = b.title;
+    if (busy) { if (!b.disabled) { b.disabled = true; b.dataset.locked = "1"; } b.title = why; }
+    else if (b.dataset.locked) { b.disabled = false; delete b.dataset.locked; b.title = b.dataset.title; }
+    else if (b.title === why) b.title = b.dataset.title;
+  });
 }
 window.addEventListener("beforeunload", (e) => { if (unsaved().length) e.preventDefault(); });
 async function mayLeave() {
@@ -190,7 +213,7 @@ async function routeWindow(grown) {
   return p;
 }
 const km = (p) => `${Math.round(p.w / 1000)} × ${Math.round(p.h / 1000)} km`;
-const DATA_NOTE = "The downloads of the present window do not fit the new one: data/ is moved to _old/data_<date> (nothing is deleted) and OSM, elevation and photo are downloaded again.";
+const DATA_NOTE = "Downloads that still fit are reused: photo blocks and building footprints, and also map data and elevation if the new window is inside the present one. The rest is downloaded again. The old files stay in _old/data_<date>: nothing is deleted.";
 // saves the form and the route (and a new window, if asked for or needed). false = cancelled
 async function saveAll({ window: win = null, note = "", fit = false }) {
   const ch = collectChanges();
@@ -211,15 +234,15 @@ async function saveAll({ window: win = null, note = "", fit = false }) {
   if (!win && !route && !Object.keys(ch).length) { status("nothing to save"); return true; }
   const done = [];
   if (Object.keys(ch).length) done.push(...(await api(`/api/map/${cur.id}/save`, { changes: ch })).saved);
-  let moved = null;
+  let moved = null, kept = [];
   if (win) {
     const r = await api(`/api/map/${cur.id}/window`, { window: win, points: route ? rtPts : null });
-    done.push(...r.saved); moved = r.moved;
+    done.push(...r.saved); moved = r.moved; kept = r.kept || [];
     pgReset();
   } else if (route) done.push(...(await api(`/api/map/${cur.id}/route`, { points: rtPts })).saved);
   rtDirty = false; setTool(null);
   if (win) await openMap(cur.id); else await reopenHere();
-  status(done.length ? `saved ${[...new Set(done)].join(", ")}` + (moved ? `; old downloads in ${moved}` : " (previous file: config.py.bak)") : "no value differs from the file", "ok");
+  status(done.length ? `saved ${[...new Set(done)].join(", ")}` + (moved ? (kept.length ? `; reused: ${kept.join(", ")}` : "") + `; the rest of the old downloads is in ${moved}` : " (previous file: config.py.bak)") : "no value differs from the file", "ok");
   return true;
 }
 
@@ -452,29 +475,29 @@ function markConfig() {                  // unsaved changes of the form show on 
 function stepList() {
   const corr = cur ? cur.corridor : null;
   const tabTo = (k) => () => setSide(k);
-  const again = (act, what) => async () => {
+  const again = (act) => async () => {
     if (rtDirty) throw new Error("save the route first");
-    if (what && !(await ask(what, [["yes", "Run it again"], ["", "Cancel"]]))) return;
     await runAction(act);
   };
   const has = (k) => !!cur && !!cur[k];
   const s = [];
-  const add = (id, name, done, hint, go, old = false) => s.push({ id, name, done, hint, go, old });
+  // runs = the step starts a command; a finished one of those cannot be clicked (nothing to do, and no work to undo)
+  const add = (id, name, done, hint, go, old = false, runs = false) => s.push({ id, name, done, hint, go, old, runs });
   add("area", corr === false ? "Window" : corr ? "Points" : "Area", !!cur && (corr ? cur.route.points.length > 1 || !cur.route.editable : !!cur.polygon),
     !cur ? "Draw a rectangle, or press A → B and click along a road; then give the map a name."
       : corr ? "Add at least two points on the road (Route tab) and save. Click here to edit them." : "The window of the map. Click here to draw another one.",
     corr ? tabTo("route") : startRedraw);
-  add("fetch_osm", "Map data", has("has_osm"), "Download the OpenStreetMap data.", again("fetch_osm", has("has_osm") && "Download OSM again? Files already there are kept."));
-  add("fetch_dem", "Elevation", has("has_dem"), "Download the elevation model.", again("fetch_dem", has("has_dem") && "Download the elevation model again?"));
+  add("fetch_osm", "Map data", has("has_osm"), "Download the OpenStreetMap data.", again("fetch_osm"), false, true);
+  add("fetch_dem", "Elevation", has("has_dem"), "Download the elevation model.", again("fetch_dem"), false, true);
   if (!corr) add("roads", "Roads", has("roads_chosen"), "Choose the roads: Roads tab → show candidates, and click the ones you want.", tabTo("roads"));
   const net = has("has_network") && !cur.stale;
   add("network", "Network", net, has("has_network") && cur.stale ? "The roads changed: make the network again." : "Turn the chosen roads into the network (network.py).",
-    again("network", net && "Make network.json again? Hand edits of it are lost."), has("has_network") && !!cur.stale);
-  add("fetch_ortho", "Photo", has("has_ortho"), "Download the aerial photo.", again("fetch_ortho", has("has_ortho") && "Download the photo again? Blocks already there are kept."));
+    again("network"), has("has_network") && !!cur.stale, true);
+  add("fetch_ortho", "Photo", has("has_ortho"), "Download the aerial photo.", again("fetch_ortho"), false, true);
   add("start", "Start", !!cur && cur.layouts.items.length > 0, "Add at least one start (Starts tab).", tabTo("starts"));
   const ready = s.every((x) => x.done);
   add("generate", "Build", has("built") && ready, "Generate the track (the Rebuild tab says what it will do).",
-    async () => { if (ready && !has("built")) await runAction("generate"); else setSide("rebuild"); }, has("built") && !ready);
+    async () => { if (ready && !has("built")) await runAction("generate"); else setSide("rebuild"); }, has("built") && !ready, !has("built"));
   return s;
 }
 function renderSteps() {
@@ -483,11 +506,14 @@ function renderSteps() {
   s.forEach((x, i) => {
     if (i) bar.append(el("i"));
     const cls = (x === now ? " now" : x.done ? " done" : x.old ? " old" : "") + (jobRunning && jobAct === x.id ? " running" : "");
-    bar.append(el("button", { className: "st" + cls, disabled: !cur, title: x.hint, onclick: () => guard(x.go) },
+    const can = !!cur && !jobRunning && (x === now || (x.done && !x.runs));
+    const title = can || !cur ? x.hint : jobRunning ? "A command is running" : x.done ? "Done" : `First: ${now.name}`;
+    bar.append(el("button", { className: "st" + cls, disabled: !can, title, onclick: () => guard(x.go) },
       el("span", { className: "n", textContent: x.done && x !== now ? "✓" : x.old && x !== now ? "↻" : i + 1 }), el("span", { textContent: x.name })));
   });
   bar.append(el("span", { id: "stepHint", textContent: jobRunning ? "Working… the output is under the map."
     : now ? `Next: ${now.hint}` : "Built. Change what you like and generate again." }));
+  lockUI();
 }
 
 // ------------------------------------------------------------------------------------------------ output box
@@ -515,24 +541,25 @@ FROMS.forEach((f) => $("fromSel").append(el("option", { value: f, textContent: "
 
 async function runAction(act) {
   if (!cur) throw new Error("open a map first");
+  if (jobRunning) throw new Error("a command is still running: wait for it or press Stop");
   if ((formDirty() || rtDirty) && !confirm("There are unsaved changes: commands read config.py from disk. Run anyway?")) return;
   const body = { action: act, ...buildOpts() };
   if (act === "generate" && !(await confirmGenerate())) return;
   const r = await api(`/api/map/${cur.id}/run`, body);
   job = r.job; jobRunning = true; jobAct = act; logClosed = false; $("logTitle").textContent = "Output"; renderSteps(); tab = act === "generate" ? "progress" : "map"; renderTabs(); $("log").textContent = ""; poll(0);
-  if (act === "generate") pgPoll();
+  markJob(`${act} ${cur.id}`, true); pgPoll();
 }
 document.querySelectorAll("#runbar [data-act]").forEach((b) => (b.onclick = () => guard(() => runAction(b.dataset.act))));
 $("btnStop").onclick = () => job && api(`/api/job/${job}/stop`, {});
 
 async function poll(since) {
   let r;
-  try { r = await api(`/api/job/${job}?since=${since}`); } catch (e) { status(e.message, "err"); return; }
+  try { r = await api(`/api/job/${job}?since=${since}`); } catch (e) { status(e.message, "err"); jobRunning = false; renderSteps(); return; }
   const log = $("log");
   const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   if (r.lines.length) log.append(r.lines.join("\n") + "\n");
   if (stick) log.scrollTop = log.scrollHeight;
-  jobRunning = r.running; $("logTitle").textContent = "Output — " + r.title; renderSteps();
+  jobRunning = r.running; $("logTitle").textContent = "Output — " + r.title; renderSteps(); markJob(r.title, r.running, r.code);
   status(r.running ? `running: ${r.title}` : `finished: ${r.title} (exit ${r.code})`, r.running ? "" : r.code ? "err" : "ok");
   if (r.running) setTimeout(() => poll(r.next), 700);
   else if (cur) {
@@ -646,6 +673,7 @@ function refreshLayoutUI() {
   if (!L.items.length) list.append(el("span", { className: "warn", textContent: "none — the build needs at least one " }));
   L.items.forEach((x) => {
     const chip = el("span", { className: "chip", textContent: `${x.default ? "★ " : ""}${x.name} (${x.road}${x.finish ? ", timed" : ""}) ` });
+    if (!x.default) chip.append(el("a", { textContent: "☆", href: "#", className: "plain", title: "make it the default start", style: "margin-right:4px", onclick: (ev) => { ev.preventDefault(); guard(() => setDefaultLayout(x.id)); } }));
     if (ed && x.toward) chip.append(el("a", { textContent: "⇄", href: "#", title: "reverse the direction (free start: look the other way; timed stretch: swap start and finish)", style: "margin-right:4px", onclick: (ev) => { ev.preventDefault(); guard(() => flipLayout(x.id)); } }));
     if (ed) chip.append(el("a", { textContent: "×", href: "#", title: "delete", onclick: (ev) => { ev.preventDefault(); delLayout(x.id); } }));
     list.append(chip);
@@ -697,6 +725,12 @@ async function flipLayout(id) {
   await api(`/api/map/${cur.id}/layout_flip`, { id });
   await openMap(cur.id);
   status(`start "${id}" reversed`, "ok");
+}
+async function setDefaultLayout(id) {
+  if (rtDirty && !confirm("The route has unsaved changes that reopening will lose. Continue?")) return;
+  await api(`/api/map/${cur.id}/layout`, { default: id });
+  await openMap(cur.id);
+  status(`"${id}" is now the default start`, "ok");
 }
 const delLayout = (id) => guard(async () => {
   if (!confirm(`Delete the start "${id}"?`)) return;
@@ -954,7 +988,8 @@ function vegMissing() {
   const miss = previewMissing();
   if (!miss.length) return;
   box.append(`The preview needs: ${miss.map((m) => m[1]).join(", ")} `);
-  miss.forEach(([, , act, label]) => box.append(el("button", { textContent: label, onclick: () => guard(() => runAction(act)) })));
+  miss.forEach(([, , act, label]) => box.append(el("button", { textContent: label, className: "run", onclick: () => guard(() => runAction(act)) })));
+  lockUI();
 }
 function zoneForm(i) {
   const z = i >= 0 ? cur.veg.zones[i] : null;

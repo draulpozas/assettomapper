@@ -85,7 +85,7 @@ these for your region and write it in the config. Each option is described in
 |---|---|---|---|
 | Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish Mediterranean and southern coast: white render, blue or green shutters) or `"alpine"`. The template uses `"castilian"`. No style fits every coast: change colours with `dict(base="whitewashed", walls=…)`, see [config-reference.md](config-reference.md) | template: castilian |
 | Species | `TREE_BIOME`, `TREE_ZONES` | which trees grow at each altitude and slope aspect: the biome `new_map.py` proposed for the place ([list](config-reference.md#biomes)); zones for a wood the biome does not know (a chestnut grove…). Check it with `trees.py --preview` | proposed |
-| Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | autumn |
+| Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | summer (new maps) |
 | Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |
 | Bridges and tunnels | `STRUCTURES` | from OSM tags; entries add, remove or force one | on |
 | Cuts and retaining walls | `SLOPES`, `WALLS` | rock and earth faces where the slope is near vertical | on |

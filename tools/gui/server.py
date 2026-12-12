@@ -252,10 +252,104 @@ def save_route(mid: str, body: dict) -> dict:
     return dict(saved=saved, backup=cfg.name + ".bak" if saved else None)
 
 
+def _snap_window(new: dict, old: dict) -> dict:
+    """The new window with its SW corner moved (outwards) to whole km from the old one, so that the 1 km blocks already
+    downloaded keep a number."""
+    out = {}
+    for k, size in (("x0", "w"), ("y0", "h")):
+        a = old[k] + math.floor((new[k] - old[k]) / 1000 + 1e-6) * 1000
+        out[k], out[size] = float(a), float(new[k] + new[size] - a)      # the far side stays where it was asked
+    return {k: out[k] for k in ("x0", "y0", "w", "h")}
+
+
+def _move_blocks(src: Path, dst: Path, rx, shift, keep) -> int:
+    """Moves <prefix><bx>_<by><ext> files into dst with their new numbers (those that keep(old, new) accepts)."""
+    n = 0
+    for f in sorted(src.rglob("*")) if src.is_dir() else []:
+        m = f.is_file() and rx.match(f.name)
+        if not m:
+            continue
+        old = (int(m[2]), int(m[3]))
+        new = (old[0] - shift[0], old[1] - shift[1])
+        if not keep(old, new):
+            continue
+        to = dst / f.parent.relative_to(src) / f"{m[1]}{new[0]}_{new[1]}{m[4]}"
+        to.parent.mkdir(parents=True, exist_ok=True)
+        f.rename(to)
+        n += 1
+    return n
+
+
+def _crop_dem(src: Path, dst: Path, old: dict, new: dict) -> bool:
+    """The DEM of a window inside the old one is a piece of the old DEM (window + 1 km, rows south to north)."""
+    import numpy as np
+    meta_f = src / "mdt05_meta.json"
+    if not (src / "mdt05.npy").exists() or not meta_f.exists():
+        return False
+    meta = json.loads(meta_f.read_text(encoding="utf-8"))
+    if any(abs(meta["window"][k] - old[k]) > 0.5 for k in ("x0", "y0", "w", "h")):
+        return False                                            # downloaded for another window
+    res = meta["res"]
+    c, r = (new["x0"] - old["x0"]) / res, (new["y0"] - old["y0"]) / res
+    if abs(c - round(c)) > 1e-6 or abs(r - round(r)) > 1e-6:
+        return False
+    c, r = int(round(c)), int(round(r))
+    nx, ny = int((new["w"] + 2000) / res), int((new["h"] + 2000) / res)
+    arrays = {}
+    for name in ("mdt05.npy", "sea.npy", "swiss_mask.npy"):
+        if (src / name).exists():
+            a = np.load(src / name)[r:r + ny, c:c + nx].copy()
+            if a.shape != (ny, nx):
+                return False
+            arrays[name] = a
+    dst.mkdir(parents=True, exist_ok=True)
+    for name, a in arrays.items():
+        np.save(dst / name, a)
+    sea = arrays.get("sea.npy")
+    meta.update(x0=new["x0"] - 1000 + res / 2, y0=new["y0"] - 1000 + res / 2, shape=[ny, nx], window=new,
+                sea=bool(sea is not None and sea.any()))
+    (dst / "mdt05_meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    return True
+
+
+def _carry_over(old_data: Path, data: Path, old: dict, new: dict) -> list[str]:
+    """Takes from the downloads of the old window what is still good for the new one (same CRS)."""
+    kept = []
+    shift = (int(round((new["x0"] - old["x0"]) / 1000)), int(round((new["y0"] - old["y0"]) / 1000)))
+    nbx, nby = math.ceil(new["w"] / 1000), math.ceil(new["h"] / 1000)
+    obx, oby = math.ceil(old["w"] / 1000), math.ceil(old["h"] / 1000)
+    ring = lambda b: -1 <= b[0] <= nbx and -1 <= b[1] <= nby
+    inside = lambda b, w, h: 0 <= b[0] < w and 0 <= b[1] < h
+    # a block of the old outer ring has a low resolution: not kept if it is now inside the window
+    n = _move_blocks(old_data / "pnoa", data / "pnoa", re.compile(r"^(blk_)(-?\d+)_(-?\d+)(\.jpg)$"), shift,
+                     lambda o, m: ring(m) and (inside(o, obx, oby) or not inside(m, nbx, nby)))
+    if n:
+        kept.append(f"{n} photo blocks")
+    n = _move_blocks(old_data / "catastro" / "tiles", data / "catastro" / "tiles", re.compile(r"^()(\d+)_(\d+)(\.json)$"),
+                     shift, lambda o, m: inside(m, nbx, nby))
+    if n:
+        kept.append(f"{n} building cells")
+    swiss = old_data / "dem" / "swissalti3d"                     # tiles named by their own coordinates
+    if swiss.is_dir():
+        (data / "dem").mkdir(parents=True, exist_ok=True)
+        swiss.rename(data / "dem" / swiss.name)
+        kept.append("swissALTI3D tiles")
+    if (new["x0"] >= old["x0"] - 0.5 and new["y0"] >= old["y0"] - 0.5 and new["x0"] + new["w"] <= old["x0"] + old["w"] + 0.5
+            and new["y0"] + new["h"] <= old["y0"] + old["h"] + 0.5):     # the new window is inside the old one
+        if (old_data / "osm").is_dir():
+            data.mkdir(exist_ok=True)
+            (old_data / "osm").rename(data / "osm")
+            kept.append("map data")
+        if _crop_dem(old_data / "dem", data / "dem", old, new):
+            kept.append("elevation")
+    return kept
+
+
 def save_window(mid: str, body: dict) -> dict:
     """A new WINDOW (and CRS) of an existing map, with the points of ROUTE in one save if they come too. The downloads of
     the old window do not fit the new one (the orthophoto blocks are numbered from its corner, and a file that exists is
-    not downloaded again): data/ is moved to _old/data_<date> (ignored by git), nothing is deleted."""
+    not downloaded again): data/ is moved to _old/data_<date> (ignored by git), nothing is deleted, and what still fits the
+    new window is taken back from there (_carry_over)."""
     from pyproj import Transformer
     d = need_map(mid)
     cfg = d / "config.py"
@@ -268,6 +362,9 @@ def save_window(mid: str, body: dict) -> dict:
             raise ConfigError(f"{name} is code or has comments inside: edit it in config.py")
     w = body["window"]
     changes = {"WINDOW": {k: float(w[k]) for k in ("x0", "y0", "w", "h")}, "CRS": str(w["crs"])}
+    old = ns.get("WINDOW") if changes["CRS"] == ns.get("CRS") else None
+    if old and ((d / "data/pnoa").is_dir() or (d / "data/catastro").is_dir()):
+        changes["WINDOW"] = _snap_window(changes["WINDOW"], old)
     if changes["CRS"] == ns.get("CRS") and changes["WINDOW"] == ns.get("WINDOW"):
         changes = {}
     if body.get("points") is not None:
@@ -282,6 +379,8 @@ def save_window(mid: str, body: dict) -> dict:
     data, moved = d / "data", None
     if "WINDOW" in changes and data.is_dir():
         moved = d / "_old" / time.strftime("data_%Y%m%d-%H%M%S")
+        while moved.exists():
+            moved = moved.with_name(moved.name + "b")
         try:
             moved.parent.mkdir(exist_ok=True)
             data.rename(moved)
@@ -293,7 +392,14 @@ def save_window(mid: str, body: dict) -> dict:
         if moved:
             moved.rename(data)
         raise
-    return dict(saved=saved, backup=cfg.name + ".bak" if saved else None, moved=f"_old/{moved.name}" if moved else None)
+    kept = []
+    if moved and old:
+        try:
+            kept = _carry_over(moved, data, old, changes["WINDOW"])
+        except Exception as e:          # noqa: BLE001  (what was not taken back is downloaded again)
+            print(f"window change of {mid}: could not reuse all of {moved}: {e}", flush=True)
+    return dict(saved=saved, backup=cfg.name + ".bak" if saved else None, moved=f"_old/{moved.name}" if moved else None,
+                kept=kept)
 
 
 def network_lines(mid: str) -> dict:
@@ -412,6 +518,15 @@ def add_layout(mid: str, body: dict) -> dict:
         changes["DEFAULT_LAYOUT"] = lid
     saved = save_cfg(cfg, changes)
     return dict(saved=saved, id=lid, layout=lay, far=far)
+
+
+def set_default_layout(mid: str, lid: str) -> dict:
+    """DEFAULT_LAYOUT: the start the track opens with."""
+    cfg = need_map(mid) / "config.py"
+    ns = configio.load(cfg)[1]
+    if lid not in (ns.get("LAYOUTS") or {}):
+        raise ConfigError("no such layout")
+    return dict(saved=save_cfg(cfg, {"DEFAULT_LAYOUT": lid}))
 
 
 def delete_layout(mid: str, lid: str) -> dict:
@@ -569,8 +684,21 @@ def dem_median(d: Path) -> float | None:
 
 def data_state(d: Path) -> dict:
     """Which downloads a map has (DEM, orthophoto blocks)."""
+    return dict(has_dem=(d / "data/dem/mdt05.npy").exists(), has_widths=(d / "widths.json").exists(), has_ortho=_has_ortho(d))
+
+
+def _has_ortho(d: Path) -> bool:
+    """All the blocks fetch_ortho.py asks for (the window + 1 km) are there."""
     p = d / "data" / "pnoa"
-    return dict(has_dem=(d / "data/dem/mdt05.npy").exists(), has_widths=(d / "widths.json").exists(), has_ortho=p.is_dir() and any(p.glob("blk_*.jpg")))
+    if not p.is_dir():
+        return False
+    try:
+        w = configio.load(d / "config.py")[1]["WINDOW"]
+        nbx, nby = math.ceil(w["w"] / 1000), math.ceil(w["h"] / 1000)
+    except Exception:           # noqa: BLE001  (a config without a plain WINDOW: any block counts)
+        return any(p.glob("blk_*.jpg"))
+    names = {f.name for f in p.glob("blk_*.jpg")}
+    return all(f"blk_{bx}_{by}.jpg" in names for bx in range(-1, nbx + 1) for by in range(-1, nby + 1))
 
 
 def preview_missing(d: Path) -> list[str]:
@@ -1082,7 +1210,8 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "window":
                 return self._json(save_window(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout":
-                return self._json(add_layout(parts[1], body))
+                return self._json(set_default_layout(parts[1], body["default"]) if "default" in body else
+                                  add_layout(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout_del":
                 return self._json(delete_layout(parts[1], body["id"]))
             if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "candidates":

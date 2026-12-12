@@ -17,6 +17,13 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   map, with a legend.
 - GUI: saving a route with points outside the window offers to enlarge it; a change of window moves `data/` to
   `_old/data_<date>`.
+- GUI: a new window keeps the downloads that still fit (photo blocks, building footprints and, when it is smaller, map
+  data and elevation); the photo step is done only when every block is there.
+- GUI: while a command runs no other one can be started and the map cannot be changed; steps that cannot be run are
+  disabled; the tab title shows what runs and how it ended; the build picture zooms and follows every command; ☆ sets
+  the default start.
+- New maps (`new_map.py`) start with `SEASON = "summer"`. Maps without `SEASON` stay as before (`"autumn"`).
+- `fetch_ortho.py` says which block failed and why, and that it waits before trying again.
 - `road_widths.py` keeps the previous `widths.json` as `widths.json.bak` when it changes.
 - `network.py` stores in `network.json` a fingerprint of the road options it used, so the GUI reports it as out of date
   only when those options change.
