@@ -8,6 +8,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Changed
+- A `LOOP` stretch takes, among the roads of that name, the one nearest to its two points (before: the last one).
 - GUI: the AI loop (`LOOP`) is made by marking points on the roads, or there and back on a corridor map.
 - GUI: a **General** tab with the basic settings under plain names (names, country, season, buildings, distant
   mountains, AI, traffic…); the other options are in **Advanced config**, the former Config tab.

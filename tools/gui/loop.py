@@ -17,6 +17,7 @@ LOOSE = 12.0        # m: an end without a junction this close to another road jo
 REACH = 30.0        # m: the same for the end of a road at a junction
 MIN_RUN = 30.0      # m: shorter stretches are left to the join of their neighbours (the build trims 12 m each side)
 MAX_TURN = 150.0    # degrees: a sharper change of heading at a junction is not driven
+KEEP = 16           # points a stretch keeps when its ends are moved in (the build trims 6 at each)
 U_COST = 20.0       # m added for turning round on a pad
 MAX_KM = 120.0      # AI line: 30 000 points of 4 m (layouts.MAX_AI_POINTS)
 
@@ -34,7 +35,15 @@ class Net:
         self.s = [np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))] for p in self.xy]
         self.one_way = self._rings([bool(s.get("ring")) for s in data["strokes"]])
         self.groups = self._junctions({n["id"]: (n["x"], n["y"]) for n in data["nodes"]})
-        self.by_ref = {r: k for k, r in enumerate(self.ref)}            # what tools/layouts.py picks for a name
+
+    def road_of(self, ref: str, p_in, p_out) -> int:
+        """The road tools/layouts.py takes for a LOOP stretch (points in UTM): of those with that name, the one nearest
+        to both points."""
+        q_in, q_out = (np.array([p[0] - self.x0, p[1] - self.y0], float) for p in (p_in, p_out))
+        cand = [k for k, r in enumerate(self.ref) if r == ref]
+        if not cand:
+            raise KeyError(ref)
+        return min(cand, key=lambda k: self.near(k, q_in)[1] + self.near(k, q_out)[1])
 
     def near(self, k: int, q) -> tuple[int, float]:
         d = np.hypot(*(self.xy[k] - q).T)
@@ -228,12 +237,21 @@ def there_and_back(net: Net) -> list:
 
 
 def to_config(net: Net, runs) -> list[tuple]:
-    bad = sorted({net.ref[k] or "(no name)" for k, _, _ in runs if net.by_ref[net.ref[k]] != k})
-    if bad:
-        raise LoopError(f"several roads are called {', '.join(bad)}: LOOP names the roads, so the build would take another "
-                        "one; go round it, or give the roads different names")
     utm = lambda k, i: (int(round(net.x0 + net.xy[k][i][0])), int(round(net.y0 + net.xy[k][i][1])))
-    return [(net.ref[k], utm(k, a), utm(k, b)) for k, a, b in runs]
+    out = []
+    for k, a, b in runs:
+        ref, step = net.ref[k], 1 if b > a else -1
+        # roads of the same name with the same two ends (the halves of a roundabout): the points are taken a little
+        # way into the road, so that only the one meant passes by both
+        for inset in range(max(0, (abs(b - a) - KEEP) // 2) + 1):
+            p_in, p_out = utm(k, a + step * inset), utm(k, b - step * inset)
+            if net.road_of(ref, p_in, p_out) == k:
+                break
+        else:
+            raise LoopError(f"two roads called {ref or '(no name)'} run too close together to be told apart: go round "
+                            "them, or give them different names")
+        out.append((ref, p_in, p_out))
+    return out
 
 
 def trace(net: Net, loop: list) -> tuple[list, float]:
@@ -242,7 +260,7 @@ def trace(net: Net, loop: list) -> tuple[list, float]:
     for e in loop:
         try:
             ref, p_in, p_out = e
-            k = net.by_ref[ref]
+            k = net.road_of(ref, p_in, p_out)
             q_in = np.array([p_in[0] - net.x0, p_in[1] - net.y0], float)
             q_out = np.array([p_out[0] - net.x0, p_out[1] - net.y0], float)
         except KeyError:

@@ -207,7 +207,7 @@ photo. With some biomes the GUI suggests `SEASON = "summer"` and `CANOPY = "dry"
 |---|---|---|
 | `LAYOUTS` | *required* | id → `dict(name, utm=(x, y) village centre, road=through road, toward=(x, y) direction, desc)`. With `finish=(x, y)` (and optional `finish_toward`, `via=[(x, y)…]`) the layout is a timed run from A to B At least one is required: `build_track.py` stops if `LAYOUTS` is empty |
 | `AI_LINE` | `True` (template: `False`) | build the AC AI line (`fast_lane.ai`). Only needed to race the AI; it is the slowest and most fragile part of the build |
-| `LOOP` | `None` | AI loop: `[(road, (x, y) entry, (x, y) exit), …]` closed. Linear map: `[(road, A, B), (road, B, A)]`. Keep it under ~30 000 points (≈120 km) |
+| `LOOP` | `None` | AI loop: `[(road, (x, y) entry, (x, y) exit), …]` closed. `road` is its name; of several with that name, the one nearest to both points is taken. Linear map: `[(road, A, B), (road, B, A)]`. Keep it under ~30 000 points (≈120 km) |
 | `TRAFFIC` | `True` (template: `False`) | CSP traffic (`traffic.json`) in every layout |
 
 ## Tools and test maps
