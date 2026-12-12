@@ -31,9 +31,15 @@ whole map. When no boundary of a known country is found, the build log says
   "series of curves" sign with a length plate is used for groups of 3 or more curves. The maximum open-road speed is
   90 km/h for es and it, and 80 km/h for ch (`SIGN_VMAX`); in towns it is 50 km/h.
 - **Chevron panels** on the outside of curves with a radius under 90 m.
-- **Direction signs** at junctions where the branches lead to towns: an advance sign with the junction drawn at its
-  real angles, and arrows at the junction. Each branch shows the next town plus the towns of `DIRECTION_TOWNS` for
-  which it is the shortest way. Choose them with `python tools/direction_signs.py --candidates`.
+- **Direction signs** at junctions of three or more roads where at least two branches lead to a town: an advance
+  sign with the junction drawn at its real angles, and arrows at the junction. Each branch shows the next town plus the
+  towns of `DIRECTION_TOWNS` for which it is the shortest way. Choose them with
+  `python tools/direction_signs.py --candidates`. A branch without a destination gets no arrow and no advance sign;
+  where only two branches have one, the advance signs also draw the other roads, without names.
+  Where a road of the network ends but the real road goes on (the edge of the map, or a road you left out), it is
+  followed through the OSM data (the window + 3 km), so towns outside the network are destinations too. A town that
+  is farther than that is not found. A town with a much shorter way to the network by some side road is not shown
+  through such an end. The log lists what each end leads to (`direction signs: CV-230 goes on at UTM …`).
 - **Mountain passes**: name and altitude at the summit, one sign in each direction. They come from OSM
   `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.

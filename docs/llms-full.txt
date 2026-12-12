@@ -682,8 +682,9 @@ important towns for the direction signs, if any:
 
 This lists the towns with their population and on how many junction branches each would appear. Put 0–3 of them in
 `DIRECTION_TOWNS`, for example the capital, a port or the town at the far end of the map. Leave the list empty if
-all the towns are alike. This step is optional. Direction signs only go at junctions with three or more branches
-leading to towns, so a network without such junctions prints `0 junctions with signs` and an empty list.
+all the towns are alike. This step is optional. Direction signs only go at junctions of three or more roads where at
+least two branches lead to a town (also one outside the network, down the road it goes on along), so a network without
+such junctions prints `0 junctions with signs` and an empty list.
 
 ## 4. Orthophoto and road widths
 
@@ -1395,6 +1396,7 @@ disk.
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
+| `direction signs: … goes on at UTM …` | the towns reached past each end of the network; `no town off the network in the OSM data`: none within the window + 3 km, or only ones already on the network |
 
 ## After `--install`: check the installed folder
 
@@ -1746,9 +1748,15 @@ whole map. When no boundary of a known country is found, the build log says
   "series of curves" sign with a length plate is used for groups of 3 or more curves. The maximum open-road speed is
   90 km/h for es and it, and 80 km/h for ch (`SIGN_VMAX`); in towns it is 50 km/h.
 - **Chevron panels** on the outside of curves with a radius under 90 m.
-- **Direction signs** at junctions where the branches lead to towns: an advance sign with the junction drawn at its
-  real angles, and arrows at the junction. Each branch shows the next town plus the towns of `DIRECTION_TOWNS` for
-  which it is the shortest way. Choose them with `python tools/direction_signs.py --candidates`.
+- **Direction signs** at junctions of three or more roads where at least two branches lead to a town: an advance
+  sign with the junction drawn at its real angles, and arrows at the junction. Each branch shows the next town plus the
+  towns of `DIRECTION_TOWNS` for which it is the shortest way. Choose them with
+  `python tools/direction_signs.py --candidates`. A branch without a destination gets no arrow and no advance sign;
+  where only two branches have one, the advance signs also draw the other roads, without names.
+  Where a road of the network ends but the real road goes on (the edge of the map, or a road you left out), it is
+  followed through the OSM data (the window + 3 km), so towns outside the network are destinations too. A town that
+  is farther than that is not found. A town with a much shorter way to the network by some side road is not shown
+  through such an end. The log lists what each end leads to (`direction signs: CV-230 goes on at UTM …`).
 - **Mountain passes**: name and altitude at the summit, one sign in each direction. They come from OSM
   `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.

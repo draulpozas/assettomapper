@@ -560,8 +560,8 @@ def draw_preavis(A, key, sp):
         u = np.array([np.sin(th), np.cos(th)])
         e = u * (r0 + Lb)
         rows = ([b["ref"]] if is_code(b.get("ref")) else []) + list(b["names"])
-        tw = max(probe_len(r, f) for r in rows) / k + (0.6 * cap if is_code(b.get("ref")) else 0)
-        th_ = cap + (len(rows) - 1) * pitch
+        tw = max((probe_len(r, f) for r in rows), default=0) / k + (0.6 * cap if is_code(b.get("ref")) else 0)
+        th_ = cap + (len(rows) - 1) * pitch if rows else 0.0       # no rows: an arm without destinations or code
         if u[0] > 0.35:
             bx = (e[0] + gap, e[1] - th_ / 2, e[0] + gap + tw, e[1] + th_ / 2)
         elif u[0] < -0.35:
