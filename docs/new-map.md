@@ -48,7 +48,8 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
 10. **Drive it**, and correct what you do not like: see [Test in the game](#8-test-in-the-game-and-iterate). After a
     change, the **Build** step says when the track is out of date, and the **Rebuild** tab what each step redoes.
 
-If a build fails, the step shows in red and **Continue from …** starts again there. Find the message in
+If a build fails, the step shows in red and **Continue from …** starts again there (**Continue with the full chain…** if
+it stopped at `network` before the downloads). Find the message in
 [troubleshooting.md](troubleshooting.md).
 
 ## The same steps as commands

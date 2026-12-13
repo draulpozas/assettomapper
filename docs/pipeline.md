@@ -67,7 +67,8 @@ starts at `terrain` if the config has `TREE_SHADOW`.
   downloaded again when `data/dem/mdt05.npy` is there for the same window. The other downloads keep what is already on
   disk, so only what is new is asked for: cadastre cells along new roads, sharper photo blocks in a corridor map,
   `boundaries.json` in an old map. It needs internet when something is missing, and a download that fails (a 403 from
-  the cadastre, say) stops the chain; go on with `-From <step>`. A map with invented data (`synth_map.py`, such as
+  the cadastre, say) stops the chain; go on with `-From <step>`, or with `-Full` again if it stopped at `network`
+  (`-From network` skips the downloads of the photo and the cadastre). A map with invented data (`synth_map.py`, such as
   `testbed`) starts at `network` and downloads nothing. With `-From`, `-From` says where the chain starts.
 - `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `terrain`, `trees`,
   `vines`, `build`, `layouts` or `refmap`. With `osm` or `dem` the elevation is downloaded again. With `osm`, `dem` or

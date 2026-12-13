@@ -571,7 +571,8 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
 10. **Drive it**, and correct what you do not like: see [Test in the game](#8-test-in-the-game-and-iterate). After a
     change, the **Build** step says when the track is out of date, and the **Rebuild** tab what each step redoes.
 
-If a build fails, the step shows in red and **Continue from …** starts again there. Find the message in
+If a build fails, the step shows in red and **Continue from …** starts again there (**Continue with the full chain…** if
+it stopped at `network` before the downloads). Find the message in
 [troubleshooting.md](troubleshooting.md).
 
 ## The same steps as commands
@@ -1225,7 +1226,9 @@ chain would not download the horizon or the cadastre that the config needs.
 The **Build** view fills the real shape of the map while the build runs: orthophoto blocks, terrain blocks,
 roads, trees, vine rows, buildings and signs, from the log and the files of `build/`. It also follows a rebuild started
 from a terminal, and recovers after a reload of the page. If a step fails or the run stops, the step shows in red and
-**Continue from …** starts again there (it keeps «don't install» of the run that stopped).
+**Continue from …** starts again there (it keeps «don't install» of the run that stopped). If it stopped at `network`
+and the photo was still to be downloaded, the button says **Continue with the full chain…** instead: `from network`
+would skip those downloads, and **full** keeps what is already on disk.
 
 **Build** in the step bar stops being green when `network.json`, `widths.json` or `config.py` are newer than the last build,
 and a note under the map names them. For `config.py` it compares the options with those of the build, so a change that you
@@ -1605,7 +1608,8 @@ starts at `terrain` if the config has `TREE_SHADOW`.
   downloaded again when `data/dem/mdt05.npy` is there for the same window. The other downloads keep what is already on
   disk, so only what is new is asked for: cadastre cells along new roads, sharper photo blocks in a corridor map,
   `boundaries.json` in an old map. It needs internet when something is missing, and a download that fails (a 403 from
-  the cadastre, say) stops the chain; go on with `-From <step>`. A map with invented data (`synth_map.py`, such as
+  the cadastre, say) stops the chain; go on with `-From <step>`, or with `-Full` again if it stopped at `network`
+  (`-From network` skips the downloads of the photo and the cadastre). A map with invented data (`synth_map.py`, such as
   `testbed`) starts at `network` and downloads nothing. With `-From`, `-From` says where the chain starts.
 - `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `terrain`, `trees`,
   `vines`, `build`, `layouts` or `refmap`. With `osm` or `dem` the elevation is downloaded again. With `osm`, `dem` or

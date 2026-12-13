@@ -8,7 +8,8 @@ Usage:  .venv\\Scripts\\python.exe tools\\gui\\selftest_starts.py
      network.json, and in a build without fingerprints (older mapper);
   3. relayout.remove_old_starts(): only the files of the starts that are gone;
   4. server.plan() (rebuild.ps1 -DryRun): where «full» starts and which downloads it runs, and the missing data the
-     server sends for the warning before Generate.
+     server sends for the warning before Generate;
+  5. progress.state() on made-up logs: a chain that stops at network before its downloads goes on with «full».
 """
 from __future__ import annotations
 
@@ -210,6 +211,25 @@ def chains(ws: Path, src: str) -> None:
              ("network", [], []))
 
 
+def resuming(ws: Path) -> None:
+    import progress
+    full = "osm network ortho widths terrain trees build refmap"
+    cases = [("failed at network, full chain", full, "network", True, ("network", True)),
+             ("stopped at network, full chain", full, "network", False, ("network", True)),
+             ("-From network on purpose", "network widths terrain trees build refmap", "network", True, ("network", False)),
+             ("failed at ortho", full, "ortho", True, ("ortho", False)),
+             ("failed at osm", full, "osm", True, ("osm", False))]
+    for i, (what, steps, at, failed, want) in enumerate(cases):
+        d = ws / "maps" / f"resume{i}"
+        d.mkdir(parents=True)
+        lines = [f"=== resume from {steps.split()[0]}, 2026-01-01 10:00  (x)", f"Steps: {steps}", f"=== {at}  10:00:00"]
+        if failed:
+            lines.append(f"FAILED in {at} (exit code 1, 0.1 min). To go on from here: x")
+        (d / "rebuild_20260101_1000.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        st = progress.state(d)
+        same(what, (st["run"], st["resume"], st["resume_full"]), ("failed" if failed else "stopped", *want))
+
+
 def main():
     src = (TOOLS.parent / "maps/testbed/config.py").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as td:
@@ -221,7 +241,8 @@ def main():
         outdated(ws, src)
         deleting(ws)
         chains(ws, src)
-    print(f"{bad} problem(s)" if bad else "fingerprints, build_outdated, deleted starts and chains: OK")
+        resuming(ws)
+    print(f"{bad} problem(s)" if bad else "fingerprints, build_outdated, deleted starts, chains and resume: OK")
     return 1 if bad else 0
 
 

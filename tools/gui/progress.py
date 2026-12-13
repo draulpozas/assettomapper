@@ -100,12 +100,15 @@ def state(d: Path, since: float | None = None, starting: bool = False) -> dict:
     if resume is None and run == "stopped":
         resume = p["planned"][0] if p["planned"] else None
     plan = p["planned"]
+    # -From network does not run the downloads of the photo and the cadastre: a chain that still had them to run
+    # (it started before network, as «full» does) goes on with the full chain, which keeps what is on disk
+    resume_full = resume == "network" and "ortho" in plan
     total = sum(WEIGHT[s] for s in plan) or 1
     done = 0.0
     for s in plan:
         st = p["steps"].get(s, {}).get("status")
         done += WEIGHT[s] * (1.0 if st in ("done", "warning") else p["frac"] if s == cur and st == "running" else 0.0)
-    return dict(run=run, log=p["log"], start=p["start"], installed=p["installed"], no_install=p["no_install"], resume=resume, marks=p["marks"],
+    return dict(run=run, log=p["log"], start=p["start"], installed=p["installed"], no_install=p["no_install"], resume=resume, resume_full=resume_full, marks=p["marks"],
                 last=p["last"][:300], pct=100 if run == "done" else int(100 * done / total),
                 steps=[dict(id=s, status=p["steps"].get(s, {}).get("status", "pending"),
                             minutes=p["steps"].get(s, {}).get("minutes")) for s in plan])

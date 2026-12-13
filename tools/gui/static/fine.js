@@ -318,7 +318,7 @@ function pgRender() {
   const st = $("pgSteps"); st.textContent = "";
   (pg.steps || []).forEach((s) => st.append(el("span", { className: "step " + s.status, textContent: s.id + (s.minutes != null ? ` ${s.minutes}′` : "") })));
   $("pgResume").hidden = !(pg.resume && (pg.run === "failed" || pg.run === "stopped"));
-  $("pgResume").textContent = `Continue from ${pg.resume}…`;
+  $("pgResume").textContent = pg.resume_full ? "Continue with the full chain…" : `Continue from ${pg.resume}…`;
   $("pgLast").textContent = pg.run === "none" ? "" : pg.last || "";
   pgDraw();
 }
@@ -372,6 +372,7 @@ $("pgCanvas").onpointermove = (e) => { if (!pgDrag) return; pgView.x = e.clientX
 $("pgCanvas").onpointerup = $("pgCanvas").onpointercancel = () => (pgDrag = null);
 $("pgCanvas").ondblclick = () => { pgView = { z: 1, x: 0, y: 0 }; if (pg) pgDraw(); };
 $("pgResume").onclick = () => guard(async () => {
+  if (pg.resume_full) { await runAction("generate", { full: true, no_install: pg.no_install }); return; }
   if (pg.resume === "layouts") { await runAction("generate", { ...STARTS_OPTS, no_install: pg.no_install }); return; }
   $("fromSel").value = pg.resume; $("fullBox").disabled = true;
   if (pg.no_install) $("noInstall").checked = true;          // a reload unticks it: the run that stopped did not install

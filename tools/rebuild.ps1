@@ -39,7 +39,8 @@
 # needs git (versions in the log, BUILDS.txt, mapper.lock, the check of other branches) is left out, and the log says so.
 #
 # Runs at BelowNormal priority, stops at the first failure and leaves the log in maps/<map>/rebuild_<date>.log.
-# After a failure, go on from that step with -From <step>.
+# After a failure, go on from that step with -From <step> (the log says which; -Full if network failed in a chain
+# that had still to download the photo).
 param(
     [Parameter(Position = 0)][string]$Map = "",
     [ValidateSet("osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "layouts", "refmap")][string]$From = "",
@@ -263,7 +264,9 @@ foreach ($s in $run) {
         continue
     }
     if ($code -ne 0) {
-        Out-Log "FAILED in $($s.id) (exit code $code, $min min). To go on from here: -From $($s.id)" "Red"
+        # -From network would skip the photo and cadastre downloads that this chain had still to run
+        $again = if ($s.id -eq "network" -and ($run | Where-Object { $_.id -eq "ortho" })) { "-Full" } else { "-From $($s.id)" }
+        Out-Log "FAILED in $($s.id) (exit code $code, $min min). To go on from here: $again" "Red"
         Out-Log "Log: $log"
         $w.Close(); Update-Registry; exit 1
     }

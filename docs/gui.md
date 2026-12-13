@@ -251,7 +251,9 @@ chain would not download the horizon or the cadastre that the config needs.
 The **Build** view fills the real shape of the map while the build runs: orthophoto blocks, terrain blocks,
 roads, trees, vine rows, buildings and signs, from the log and the files of `build/`. It also follows a rebuild started
 from a terminal, and recovers after a reload of the page. If a step fails or the run stops, the step shows in red and
-**Continue from …** starts again there (it keeps «don't install» of the run that stopped).
+**Continue from …** starts again there (it keeps «don't install» of the run that stopped). If it stopped at `network`
+and the photo was still to be downloaded, the button says **Continue with the full chain…** instead: `from network`
+would skip those downloads, and **full** keeps what is already on disk.
 
 **Build** in the step bar stops being green when `network.json`, `widths.json` or `config.py` are newer than the last build,
 and a note under the map names them. For `config.py` it compares the options with those of the build, so a change that you
