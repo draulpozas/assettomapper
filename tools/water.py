@@ -365,8 +365,8 @@ class Water:
             c = c[a:b]
             if len(c) < 10:
                 return
-        d, _ = self.all_roads.query(c)
-        if kind == "stream" and d.min() > STREAM_REACH:
+        # the search stops a little beyond the reach: the exact distance to a far road is slow and not needed
+        if kind == "stream" and self.all_roads.query(c, distance_upper_bound=STREAM_REACH + 1)[0].min() > STREAM_REACH:
             return
         z = gaussian_filter1d(self.sample(c[:, 0], c[:, 1]), 3, mode="nearest")
         # downstream = towards the lowest height; the sheet never goes up
@@ -427,13 +427,15 @@ class Water:
     def carve(self, tiles):
         """Sinks the terrain under the lakes and in the beds (in place in the tiles). Before clamp_under_roads."""
         n = 0
+        # boxes and trees once, not per tile: a big window has 60,000 tiles and hundreds of lakes and rivers
+        rivers = [(rv, rv["c"].min(0) - 10, rv["c"].max(0) + 10, cKDTree(rv["c"])) for rv in self.rivers]
         for tx, ty, res, X, Y, H in tiles:
             box = (tx - 20, ty - 20, tx + 270, ty + 270)
             P = None
             for fl in self.flows:
                 n += fl.carve(tx, ty, res, X, Y, H)
             for lk in self.lakes:
-                lo, hi = lk["g"].min(0), lk["g"].max(0)
+                lo, hi = lk["lo"], lk["hi"]
                 if hi[0] < box[0] or lo[0] > box[2] or hi[1] < box[1] or lo[1] > box[3]:
                     continue
                 P = np.column_stack([X.ravel(), Y.ravel()]) if P is None else P
@@ -458,13 +460,11 @@ class Water:
                 if len(lift):
                     Hf[lift] = lk["level"] + 0.1
                     n += len(lift)
-            for rv in self.rivers:
-                c = rv["c"]
-                lo, hi = c.min(0) - 10, c.max(0) + 10
+            for rv, lo, hi, tree in rivers:
                 if hi[0] < box[0] or lo[0] > box[2] or hi[1] < box[1] or lo[1] > box[3]:
                     continue
                 P = np.column_stack([X.ravel(), Y.ravel()]) if P is None else P
-                d, j = cKDTree(c).query(P, distance_upper_bound=rv["w"] / 2 + res + 1.0)
+                d, j = tree.query(P, distance_upper_bound=rv["w"] / 2 + res + 1.0)
                 ok = np.isfinite(d)
                 if not ok.any():
                     continue
@@ -473,7 +473,7 @@ class Water:
                 if self.flows:                         # a wide river has its own bed
                     k = np.flatnonzero(ok)
                     ok[k] = ~self.in_wide_river(P[k])
-                jj = np.minimum(j, len(c) - 1)
+                jj = np.minimum(j, len(rv["c"]) - 1)
                 bed = rv["z"][jj] - DEPTH[rv["kind"]] + np.clip(d - rv["w"] / 2, 0, None) * 0.8
                 Hf = H.reshape(-1)
                 Hf[ok] = np.minimum(Hf[ok], bed[ok])

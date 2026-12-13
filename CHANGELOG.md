@@ -72,6 +72,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   the water is worked out only near its outlines, not over the whole box around them. The result is the same.
 - The grade line of a long road takes less than a second: one of 67 km took half an hour, and 3 of about 30 km, 25 minutes
   (`tools/gradeline.py`). The heights are the same.
+- Sinking the terrain under the lakes and rivers no longer takes most of 20 minutes in a very big window (62,000 terrain
+  tiles, 223 lakes and 141 rivers in one map): the box of each one is worked out once, not for every tile. The result is
+  the same.
 - The build no longer runs out of memory in a very big window (a corridor map tens of km across) when it removes the trees
   inside houses: the mask of the houses now grows with what is built, not with the window. The result is the same.
 - Excluding a segment from the app when `WAY_EXCLUDE` is an empty `set()` keeps it a set.
