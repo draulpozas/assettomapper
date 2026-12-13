@@ -242,6 +242,12 @@ Tab **Rebuild** asks `rebuild.ps1 -DryRun` which steps the current options would
 selector, **full**, **don't install**) and says what each step redoes. A chain runs every step after the one it starts
 at. **Generate…** shows the same list, and what it overwrites, before it starts.
 
+**full** runs the whole chain, from the downloads to the reference map, and keeps what is already downloaded (see
+`-Full` in [pipeline.md](pipeline.md#running-a-long-chain)). It comes ticked until the map is built for the first time.
+It needs internet when data are missing, and a download that fails stops the chain (**Continue from …**). A step chosen
+in **from** goes before **full**; opening another map sets both again. Without **full**, **Generate…** warns when the
+chain would not download the horizon or the cadastre that the config needs.
+
 The **Build** view fills the real shape of the map while the build runs: orthophoto blocks, terrain blocks,
 roads, trees, vine rows, buildings and signs, from the log and the files of `build/`. It also follows a rebuild started
 from a terminal, and recovers after a reload of the page. If a step fails or the run stops, the step shows in red and
@@ -251,8 +257,8 @@ from a terminal, and recovers after a reload of the page. If a step fails or the
 and a note under the map names them. For `config.py` it compares the options with those of the build, so a change that you
 undo does not count (a map built with 0.2.0 or older goes by the file date until its next build or the first change you save
 here). If only the starts, the AI loop or the traffic changed, the note says so and **from** is set to `layouts`,
-which updates them without a build; it goes back on its own when it no longer applies. After a new network **full** comes ticked: without it the build keeps the terrain and
-widths of the old roads.
+which updates them without a build; it goes back on its own when it no longer applies. After a new network **full** comes
+ticked too: without it the build keeps the terrain and widths of the old roads.
 
 The picture follows any command while it is open. The mouse wheel zooms it, dragging moves it and a double click shows
 the whole map again.

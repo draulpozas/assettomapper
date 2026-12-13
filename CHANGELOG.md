@@ -18,6 +18,13 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   are already built.
 
 ### Changed
+- **full** (`rebuild.ps1 -Full`) runs the whole chain, from the downloads: before, it started at `network` and skipped
+  them. What is already downloaded is kept, the elevation too if it is of the same window. It needs internet when
+  something is missing (new cadastre cells, `boundaries.json` in an old map), and a download that fails stops the chain.
+  Maps with invented data (`testbed`) download nothing, as before.
+- In the app, **full** comes ticked until the map is built for the first time, and **Generate…** warns when the chain
+  would not download the horizon or the cadastre that the config needs. Opening another map sets **from** and **full**
+  again.
 - A change of `config.py` that you undo no longer makes the app ask for a new build (maps built from this version on).
 - The app and the docs call a piece of road from OpenStreetMap a «segment» instead of a «way» (**Exclude this segment**,
   **Add these segments to WAY_INCLUDE**…). The options and their ids do not change: `WAY_INCLUDE` and `WAY_EXCLUDE` still take

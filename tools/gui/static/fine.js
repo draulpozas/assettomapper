@@ -268,12 +268,16 @@ async function confirmGenerate(b) {
   const starts = r.steps.includes("layouts");
   let msg = `${starts ? "Update the starts of" : "Generate"} ${cur.id}: ${r.steps.join(" → ")}.\n` + (installs(r) ? (b.no_install ? "Not installed in AC." : "The track is installed in AC.") : "") +
     (starts ? "\nOnly the starts, the AI line and the traffic are made again; it takes a few minutes." : "\nIt can take from minutes to hours and loads the PC.");
+  if (b.full && r.steps.includes("osm")) msg += "\n«full» also downloads the data that are missing: it needs internet and takes longer.";
   if (r.steps.includes("network")) msg += "\nnetwork.json is made again (hand edits of it are lost).";
   if (r.steps.includes("widths")) msg += "\nwidths.json is measured again (the previous one is kept as widths.json.bak; WIDTH_OVERRIDES stay).";
   if (starts && outdated().length && !startsOnly())
     msg += `\nWARNING: there are other changes after the last build (${outdated().join(", ")}) and this does not include them: for those, generate the map.`;
   else if (outdated().includes("network.json") && !r.steps.includes("network"))
     msg += "\nWARNING: network.json changed after the last build, and this chain keeps the terrain of the old roads. Tick «full» instead.";
+  const miss = r.steps.includes("build") ? r.missing.filter((m) => !r.steps.includes(m.step)).map((m) => m.what) : [];
+  if (miss.length) msg += `\nWARNING: this chain does not download what is still missing: ${miss.join(", ")}. Tick «full» instead` +
+    ($("fromSel").value ? " (choose «chain from default» first)." : ".");
   return confirm(msg + "\nContinue?");
 }
 

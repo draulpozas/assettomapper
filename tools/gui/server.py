@@ -59,9 +59,10 @@ PY_ACTIONS = {                  # action -> script and fixed arguments
     **{t["act"]: t["cmd"] for t in previews.TOOLS},
 }
 STEP_HELP = dict(
-    osm="download OSM: roads, land use, towns, buildings", dem="download the elevation model",
+    osm="download OSM: roads, land use, towns, buildings",
+    dem="download the elevation model («full» keeps the one of the same window)",
     horizon="horizon ring of far relief and photo (only with HORIZON)", network="network.json from OSM and the config",
-    ortho="download the orthophoto blocks that are missing (only when the chain starts at osm, dem, horizon or ortho)",
+    ortho="download the orthophoto blocks that are missing (only with «full», or a chain from osm, dem, horizon, ortho or buildings)",
     buildings="download the cadastre (only with BUILDINGS_SOURCE = catastro)",
     widths="measure the road widths again: widths.json is rewritten (WIDTH_OVERRIDES stay)",
     terrain="terrain textures from the orthophoto", trees="place the trees", vines="detect the vine rows (only with VINEYARDS)",
@@ -1231,7 +1232,24 @@ def plan(mid: str, body: dict) -> dict:
                        creationflags=0x08000000 if os.name == "nt" else 0, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     lines = (r.stdout + r.stderr).decode("utf-8", "replace").splitlines()
     steps = next((x[7:].split("  (")[0].split("  +")[0] for x in lines if x.startswith("Steps: ")), "")
-    return dict(steps=[s.strip() for s in steps.split("->") if s.strip()], lines=lines, ok=r.returncode == 0, help=STEP_HELP)
+    return dict(steps=[s.strip() for s in steps.split("->") if s.strip()], lines=lines, ok=r.returncode == 0, help=STEP_HELP,
+                missing=missing_data(mid))
+
+
+def missing_data(mid: str) -> list[dict]:
+    """Downloads the config needs and are not on disk, with the step that makes each one: the page warns when the
+    chain does not run it. Nothing for invented data (tools/synth_map.py): no chain downloads them."""
+    d = need_map(mid)
+    ns = configio.load(d / "config.py")[1]
+    try:
+        source = str(json.loads((d / "data/dem/mdt05_meta.json").read_text(encoding="utf-8")).get("source"))
+    except (OSError, ValueError):
+        source = ""
+    if "synth_map.py" in source:
+        return []
+    need = [(ns.get("HORIZON") is not None, "horizon", "data/dem/horizon.npy", "the distant mountains (HORIZON)"),
+            (ns.get("BUILDINGS_SOURCE") == "catastro", "buildings", "data/catastro/buildings.json", "the cadastre buildings")]
+    return [dict(step=step, what=what) for used, step, file, what in need if used and not (d / file).exists()]
 
 
 def jobs_running() -> dict:

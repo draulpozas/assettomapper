@@ -14,7 +14,11 @@
 #                   cadastre) -> network -> widths -> textures -> trees -> build -> reference map. horizon, the
 #                   cadastre and vines only run if the config uses them. The orthophoto and cadastre downloads only
 #                   run when starting at osm, dem, horizon, ortho or buildings.
-#   -Full           whole chain from network (network changes: TRANSITION_AUTO, INCLUDE, SEGMENT...); no downloads
+#   -Full           the whole chain, with the downloads that are missing: the same as -From osm, except that the
+#                   elevation is not downloaded again if it is on disk for the same window (first build, or network
+#                   changes: TRANSITION_AUTO, INCLUDE, SEGMENT...). It needs internet when something is missing, and
+#                   a download that fails stops the chain. A map with invented data (tools\synth_map.py) starts at
+#                   network, without downloads. With -From, -From says where the chain starts.
 #   -NoInstall      build without copying to AC
 #   -DryRun         only say what it would do (branch check and steps), without running anything
 #   -Force          go on even if there are branches with changes to this map that this copy does not have
@@ -172,16 +176,18 @@ $env:ASSETTOMAPPER_WORKSPACE = $workspace          # the same workspace for ever
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
 $probe = "import sys; sys.argv=['x']; sys.path.insert(0, 'tools'); import mapcfg as M; " +
-         "import crops; g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(getattr(M.C, 'VINEYARDS', None) not in (None, False)), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'), int(crops.active(M.C)))"
+         "import crops; g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(getattr(M.C, 'VINEYARDS', None) not in (None, False)), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'), int(crops.active(M.C)), int(M.data_invented()), int(M.dem_current()))"
 $flags = (& $py -c $probe).Trim().Split(" ")
 if ($LASTEXITCODE -ne 0) { Write-Host "Could not read the config of $Map" -ForegroundColor Red; exit 1 }
-$shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"; $crops = $flags[4] -eq "1"
+$shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"; $crops = $flags[4] -eq "1"; $invented = $flags[5] -eq "1"; $demCurrent = $flags[6] -eq "1"
+# -Full without -From goes through the downloads, which keep what is on disk; fetch_dem.py does not, so it is skipped here
+$keepDem = $Full -and -not $From -and $demCurrent
 
 $build = @("tools\build_track.py"); if (-not $NoInstall) { $build += "--install" }
 $layouts = @("tools\relayout.py"); if (-not $NoInstall) { $layouts += "--install" }
 $steps = @(
     @{ id = "osm";     args = @("tools\fetch_osm.py") },
-    @{ id = "dem";     args = @("tools\fetch_dem.py") },
+    @{ id = "dem";     args = @("tools\fetch_dem.py"); skip = $keepDem },
     @{ id = "horizon"; args = @("tools\horizon.py"); skip = (-not $horizon) },
     @{ id = "network"; args = @("tools\network.py") },
     @{ id = "ortho";   args = @("tools\fetch_ortho.py") },
@@ -194,7 +200,8 @@ $steps = @(
     @{ id = "layouts"; args = $layouts; skip = ($From -ne "layouts") },   # build already writes the starts
     @{ id = "refmap";  args = @("tools\reference_map.py"); soft = $true }   # reference map (out/reference_map.png)
 )
-if (-not $From) { $From = if ($Full) { "network" } elseif ($shadow) { "terrain" } else { "trees" } }
+# invented data (test maps): -Full starts at network, or the downloads would put real photo blocks over the invented ones
+if (-not $From) { $From = if ($Full) { if ($invented) { "network" } else { "osm" } } elseif ($shadow) { "terrain" } else { "trees" } }
 # without a network change the vineyards do not change: they are only redone in the whole chain or when asked to start before trees
 # (with CROPS, also from trees: the crops decide where there are no vines)
 $run = @(); $on = $false

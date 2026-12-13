@@ -42,10 +42,9 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
    **Vegetation**: the biome, and **Preview species**. In **Signs**, if you like, the important towns. Press **Save**.
    What each option changes, and which ones depend on the region: [Adapt the template to the
    region](#adapt-the-template-to-the-region).
-9. **Build.** Tick **full** the first time, so the road widths are measured on the photo, and press **Generate…**. With
-   *distant mountains* on, choose **from horizon** instead; with the cadastre, **from buildings** (both: **from
-   horizon**): those chains also do their extra downloads. It takes 10–30 minutes, plus those downloads, and installs the
-   track into AC.
+9. **Build.** Press **Generate…**. Until the map is built for the first time, **full** comes ticked: the chain downloads
+   what is still missing (also the horizon of *distant mountains* and the cadastre) and measures the road widths on the
+   photo. It takes 10–30 minutes, plus those downloads, and installs the track into AC.
 10. **Drive it**, and correct what you do not like: see [Test in the game](#8-test-in-the-game-and-iterate). After a
     change, the **Build** step says when the track is out of date, and the **Rebuild** tab what each step redoes.
 
@@ -369,7 +368,8 @@ for the CSP loading screen.
 
 ## What to re-run after a change
 
-In the app, choose the step with **from** next to **Generate…** (or tick **full**).
+In the app, choose the step with **from** next to **Generate…** (or tick **full**, which runs the whole chain and
+downloads what is missing, so it needs internet if something is).
 
 | You changed | Re-run |
 |---|---|

@@ -455,6 +455,9 @@ async function openMap(id) {
   // frame the map only for another map or another window: any other reload leaves centre and zoom as they are
   const fit = other || JSON.stringify(cur.polygon) !== before;
   $("mapSel").value = id;
+  if (other) {             // the chain options are of the map that was open: syncFull sets the ones of this one
+    $("fromSel").value = ""; $("fullBox").checked = $("fullBox").disabled = false; autoFull = autoFrom = false;
+  }
   if (other) { fromByHand = false; redraw = false; clearProposal(); setTool(null); znEdit = null; znPts = []; lkPts = []; loopReset(); }
   else if (loopPts.length) guard(loopCalc);
   if (other && !jobRunning) $("log").textContent = "";     // the output of another map's command would mislead here
@@ -565,7 +568,8 @@ let autoFull = false;
 let autoFrom = false, fromByHand = false;        // «from layouts» chosen by syncFull; chain options touched by the user since then
 function syncFull() {
   const before = JSON.stringify(buildOpts());
-  const need = outdated().includes("network.json");
+  // a map never built needs the whole chain and its downloads; so does a new network
+  const need = !!cur && (!cur.built || outdated().includes("network.json"));
   if (need) { $("fullBox").checked = true; autoFull = true; } else if (autoFull) { $("fullBox").checked = false; autoFull = false; }
   const sel = $("fromSel");
   if (!startsOnly()) {

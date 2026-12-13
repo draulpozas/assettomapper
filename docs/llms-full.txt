@@ -565,10 +565,9 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
    **Vegetation**: the biome, and **Preview species**. In **Signs**, if you like, the important towns. Press **Save**.
    What each option changes, and which ones depend on the region: [Adapt the template to the
    region](#adapt-the-template-to-the-region).
-9. **Build.** Tick **full** the first time, so the road widths are measured on the photo, and press **Generate…**. With
-   *distant mountains* on, choose **from horizon** instead; with the cadastre, **from buildings** (both: **from
-   horizon**): those chains also do their extra downloads. It takes 10–30 minutes, plus those downloads, and installs the
-   track into AC.
+9. **Build.** Press **Generate…**. Until the map is built for the first time, **full** comes ticked: the chain downloads
+   what is still missing (also the horizon of *distant mountains* and the cadastre) and measures the road widths on the
+   photo. It takes 10–30 minutes, plus those downloads, and installs the track into AC.
 10. **Drive it**, and correct what you do not like: see [Test in the game](#8-test-in-the-game-and-iterate). After a
     change, the **Build** step says when the track is out of date, and the **Rebuild** tab what each step redoes.
 
@@ -892,7 +891,8 @@ for the CSP loading screen.
 
 ## What to re-run after a change
 
-In the app, choose the step with **from** next to **Generate…** (or tick **full**).
+In the app, choose the step with **from** next to **Generate…** (or tick **full**, which runs the whole chain and
+downloads what is missing, so it needs internet if something is).
 
 | You changed | Re-run |
 |---|---|
@@ -1216,6 +1216,12 @@ Tab **Rebuild** asks `rebuild.ps1 -DryRun` which steps the current options would
 selector, **full**, **don't install**) and says what each step redoes. A chain runs every step after the one it starts
 at. **Generate…** shows the same list, and what it overwrites, before it starts.
 
+**full** runs the whole chain, from the downloads to the reference map, and keeps what is already downloaded (see
+`-Full` in [pipeline.md](pipeline.md#running-a-long-chain)). It comes ticked until the map is built for the first time.
+It needs internet when data are missing, and a download that fails stops the chain (**Continue from …**). A step chosen
+in **from** goes before **full**; opening another map sets both again. Without **full**, **Generate…** warns when the
+chain would not download the horizon or the cadastre that the config needs.
+
 The **Build** view fills the real shape of the map while the build runs: orthophoto blocks, terrain blocks,
 roads, trees, vine rows, buildings and signs, from the log and the files of `build/`. It also follows a rebuild started
 from a terminal, and recovers after a reload of the page. If a step fails or the run stops, the step shows in red and
@@ -1225,8 +1231,8 @@ from a terminal, and recovers after a reload of the page. If a step fails or the
 and a note under the map names them. For `config.py` it compares the options with those of the build, so a change that you
 undo does not count (a map built with 0.2.0 or older goes by the file date until its next build or the first change you save
 here). If only the starts, the AI loop or the traffic changed, the note says so and **from** is set to `layouts`,
-which updates them without a build; it goes back on its own when it no longer applies. After a new network **full** comes ticked: without it the build keeps the terrain and
-widths of the old roads.
+which updates them without a build; it goes back on its own when it no longer applies. After a new network **full** comes
+ticked too: without it the build keeps the terrain and widths of the old roads.
 
 The picture follows any command while it is open. The mouse wheel zooms it, dragging moves it and a double click shows
 the whole map again.
@@ -1595,10 +1601,16 @@ Area maps take longer per km², because all the window is at full resolution: th
 `tools\rebuild.ps1 <id>` runs the usual rebuild chain: trees → vineyards → build + install → reference map. It
 starts at `terrain` if the config has `TREE_SHADOW`.
 
-- `-Full`: start at `network` (no downloads).
+- `-Full`: the whole chain, with the downloads that are missing. It is `-From osm`, except that the elevation is not
+  downloaded again when `data/dem/mdt05.npy` is there for the same window. The other downloads keep what is already on
+  disk, so only what is new is asked for: cadastre cells along new roads, sharper photo blocks in a corridor map,
+  `boundaries.json` in an old map. It needs internet when something is missing, and a download that fails (a 403 from
+  the cadastre, say) stops the chain; go on with `-From <step>`. A map with invented data (`synth_map.py`, such as
+  `testbed`) starts at `network` and downloads nothing. With `-From`, `-From` says where the chain starts.
 - `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `terrain`, `trees`,
-  `vines`, `build`, `layouts` or `refmap`. With `osm`, `dem` or `horizon` the chain includes the orthophoto (and the cadastre
-  with `BUILDINGS_SOURCE = "catastro"`); `horizon` and `vines` only run if the config uses them.
+  `vines`, `build`, `layouts` or `refmap`. With `osm` or `dem` the elevation is downloaded again. With `osm`, `dem` or
+  `horizon` the chain includes the orthophoto (and the cadastre with `BUILDINGS_SOURCE = "catastro"`); `horizon` and
+  `vines` only run if the config uses them.
 - `-From layouts`: `relayout.py --install` → reference map. Only the starts, the AI line and the traffic of a map that is
   already built: the world KN5 are not touched. It also deletes the files of the starts that are no longer in `LAYOUTS`.
   It does not include any other change of the config. The other chains skip this step, because `build` does it too.

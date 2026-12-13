@@ -6,10 +6,13 @@ Usage:  .venv\\Scripts\\python.exe tools\\gui\\selftest_starts.py
      comments and spaces change none, and another Python process gives the same ones;
   2. server.build_outdated() after changing starts, other options and both, after updating the starts, with a newer
      network.json, and in a build without fingerprints (older mapper);
-  3. relayout.remove_old_starts(): only the files of the starts that are gone.
+  3. relayout.remove_old_starts(): only the files of the starts that are gone;
+  4. server.plan() (rebuild.ps1 -DryRun): where «full» starts and which downloads it runs, and the missing data the
+     server sends for the warning before Generate.
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -169,6 +172,44 @@ def deleting(ws: Path) -> None:
     same("default start called like a track folder", (t / "ai/fast_lane.ai").exists(), True)
 
 
+def chains(ws: Path, src: str) -> None:
+    import server
+    window = dict(x0=500000.0, y0=4400000.0, w=2000.0, h=2000.0)         # testbed's
+    extras = '\nHORIZON = {}\nBUILDINGS_SOURCE = "catastro"\n'
+
+    def case(mid, config, source, win=window, files=("data/dem/mdt05.npy",), **body):
+        d = ws / "maps" / mid
+        (d / "data/dem").mkdir(parents=True, exist_ok=True)
+        (d / "config.py").write_text(config, encoding="utf-8")
+        for f in files:
+            (d / f).parent.mkdir(parents=True, exist_ok=True)
+            (d / f).write_bytes(b"x")
+        if source:
+            (d / "data/dem/mdt05_meta.json").write_text(json.dumps(dict(window=win, source=source)), encoding="utf-8")
+        r = server.plan(mid, body)
+        return " ".join(r["steps"]), [m["step"] for m in r["missing"]]
+
+    real = "IGN MDT05"
+    rest = "widths terrain trees build refmap"       # vines left out: only if testbed uses them
+    same("full", case("full", src, real, full=True)[0].replace(" vines", ""),
+         f"osm network ortho {rest}")
+    steps = case("nodem", src, real, files=(), full=True)[0]
+    same("full without DEM", steps.split()[:3], ["osm", "dem", "network"])
+    same("full, DEM of another window", case("window", src, real, dict(window, w=3000.0), full=True)[0].split()[:2], ["osm", "dem"])
+    same("full without meta", case("nometa", src, None, full=True)[0].split()[:2], ["osm", "dem"])
+    steps, miss = case("extras", src + extras, real, full=True)
+    same("full with horizon and cadastre", steps.split()[:5], ["osm", "horizon", "network", "ortho", "buildings"])
+    same("missing data", miss, ["horizon", "buildings"])
+    have = ("data/dem/mdt05.npy", "data/dem/horizon.npy", "data/catastro/buildings.json")
+    same("nothing missing", case("have", src + extras, real, files=have)[1], [])
+    same("full from trees", case("fromtrees", src, real, full=True, **{"from": "trees"})[0].split()[0], "trees")
+    same("full from osm downloads the DEM", case("fromosm", src, real, full=True, **{"from": "osm"})[0].split()[:2], ["osm", "dem"])
+    for mid, source in (("english", "invented (synth_map.py)"), ("spanish", "inventado (synth_map.py)")):
+        steps, miss = case(mid, src + extras, source, full=True)
+        same(f"invented data ({mid}): full", (steps.split()[0], sorted({"osm", "dem", "horizon", "ortho", "buildings"} & set(steps.split())), miss),
+             ("network", [], []))
+
+
 def main():
     src = (TOOLS.parent / "maps/testbed/config.py").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as td:
@@ -179,7 +220,8 @@ def main():
         fingerprints(netinputs, configio, src)
         outdated(ws, src)
         deleting(ws)
-    print(f"{bad} problem(s)" if bad else "fingerprints, build_outdated and deleted starts: OK")
+        chains(ws, src)
+    print(f"{bad} problem(s)" if bad else "fingerprints, build_outdated, deleted starts and chains: OK")
     return 1 if bad else 0
 
 

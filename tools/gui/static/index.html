@@ -72,7 +72,7 @@
       <button data-act="dryrun">rebuild -DryRun</button>
       <span class="sep"></span>
       <select id="fromSel"><option value="">chain from default</option></select>
-      <label title="-Full: the whole chain from network.py (no downloads)"><input type="checkbox" id="fullBox"> full</label>
+      <label title="-Full: the whole chain, with the downloads that are missing (ticked until the first build)"><input type="checkbox" id="fullBox"> full</label>
       <label title="-NoInstall: build without copying the track into AC"><input type="checkbox" id="noInstall"> don't install</label>
       <button data-act="generate" class="danger">Generate…</button>
       <button id="btnStop">Stop</button>
@@ -224,7 +224,7 @@
     </div>
     <div class="panel" data-tab="rebuild" hidden>
       <div id="buildbar" hidden>
-        <p class="dim">What each step of a rebuild does. A chain runs every step after the one it starts at. Without «from», it starts at trees (terrain with TREE_SHADOW); «full» starts at network. Choose them below the map.</p>
+        <p class="dim">What each step of a rebuild does. A chain runs every step after the one it starts at. Without «from», it starts at trees (terrain with TREE_SHADOW); «full» runs the whole chain and downloads what is missing. Choose them below the map.</p>
         <div id="planSteps"></div>
         <div id="planWarn" class="warn"></div>
         <table id="planTable"></table>
