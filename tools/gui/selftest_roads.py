@@ -99,6 +99,37 @@ def main():
         if 5 not in configio.load(cfg)[1]["WAY_EXCLUDE"]:
             fail("exclude_way")
         one(dict(op="unexclude_way", id=5))
+        # several segments at once (delete / restore in area): the ones already there stay, nothing else changes
+        configio.save(cfg, {"WAY_EXCLUDE": {7}})
+        base = configio.load(cfg)[1]
+        rest = lambda n: {k: v for k, v in n.items() if k.isupper() and k != "WAY_EXCLUDE"}       # noqa: E731
+        one(dict(op="exclude_ways", ids=[5, 6, 7]))
+        if configio.load(cfg)[1]["WAY_EXCLUDE"] != {5, 6, 7}:
+            fail(f"exclude_ways: {configio.load(cfg)[1]['WAY_EXCLUDE']}")
+        one(dict(op="unexclude_ways", ids=[5, 6]))
+        if configio.load(cfg)[1]["WAY_EXCLUDE"] != {7}:
+            fail(f"unexclude_ways: {configio.load(cfg)[1]['WAY_EXCLUDE']}")
+        one(dict(op="unexclude_ways", ids=[7]))
+        got = configio.load(cfg)[1]["WAY_EXCLUDE"]
+        if got != set() or not isinstance(got, set):
+            fail(f"unexclude_ways down to empty: {got!r} (the set must stay a set)")
+        one(dict(op="exclude_ways", ids=[5]))
+        if not isinstance(configio.load(cfg)[1]["WAY_EXCLUDE"], set):
+            fail("exclude_ways from set(): no longer a set")
+        one(dict(op="unexclude_ways", ids=[5]))
+        configio.save(cfg, {"WAY_EXCLUDE": (7,)})
+        one(dict(op="exclude_ways", ids=[5, 6]))
+        if configio.load(cfg)[1]["WAY_EXCLUDE"] != (5, 6, 7):
+            fail("exclude_ways: a tuple must stay a tuple")
+        if rest(configio.load(cfg)[1]) != rest(base):
+            fail("exclude_ways / unexclude_ways changed another option")
+        for body in (dict(op="exclude_ways", ids=[]), dict(op="unexclude_ways", ids=[])):
+            try:
+                S.edit_roads_cfg(cfg, body)
+                fail(f"{body}: an empty list was accepted")
+            except configio.ConfigError:
+                pass
+        configio.save(cfg, {"WAY_EXCLUDE": set()})
         data = json.loads((tb / "network.json").read_text(encoding="utf-8"))
         links = S.links_info(*[configio.load(cfg)[1], configio.scan(cfg.read_text(encoding="utf-8"))])
         from pyproj import Transformer

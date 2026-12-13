@@ -36,6 +36,13 @@
       <div id="shapeInfo" class="warn"></div>
       <div id="legend" hidden></div>
     </div>
+    <div id="segbar" hidden>
+      <b id="segTitle"></b>
+      <span id="segInfo"></span>
+      <button id="segApply">Delete</button>
+      <button id="segCancel">Cancel</button>
+      <div id="segWarn" class="warn"></div>
+    </div>
     <div id="newbar" hidden>
       <b>New map:</b>
       <input id="newId" placeholder="id (a-z 0-9 _)" size="16">
@@ -93,6 +100,11 @@
     <div class="panel" data-tab="roads" hidden>
       <div id="roadbar" hidden>
         <div class="row"><label><input type="checkbox" id="candOn"> show candidates (click one to add or remove it)</label></div>
+        <div class="row">
+          <button id="segDel" title="drag a rectangle: the config segments it touches go to WAY_EXCLUDE">Delete in area</button>
+          <button id="segRes" title="drag a rectangle: the excluded segments it touches come back">Restore in area</button>
+        </div>
+        <div id="segNote" class="dim"></div>
         <div id="candInfo" class="dim"></div>
         <button id="candDl" hidden>Download OSM</button>
         <div id="candLegend" class="dim" hidden>
@@ -100,6 +112,7 @@
           <span class="lg" style="border-color:#1a8a3a">street without a ref</span>
           <span class="lg" style="border-color:#06c">in the config</span>
           <span class="lg" style="border-color:#c22;border-style:dotted">excluded segment</span>
+          <span class="lg" style="border-color:#00b8d4">selected in an area</span>
           <span class="lg" style="border-color:#999">already in network.json (street)</span>
         </div>
         <h4>Links (<code>LINKS</code>)</h4>

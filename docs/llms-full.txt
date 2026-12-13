@@ -1099,8 +1099,22 @@ The tab **Roads** works on any open map. It needs `data/osm/osm.json` (if it is 
   - in a map with `ROUTE`: **Add as ROUTE waypoint** puts the clicked point in the route (between the two points it is closest to,
     or at an end). The route then takes the shortest path through the points, so nothing is written for the road itself:
     press **Save route** and **View route**. In a corridor map «Add … to INCLUDE» adds the whole road in addition to the route.
+- **Delete in area** and **Restore in area** (under *show candidates*, which they turn on) do the same as **Exclude this
+  segment** and **Include segment … again** for many segments at once. Drag a rectangle on the map:
+  - every segment that **touches** it is selected **whole**, also the part outside, and painted light blue. **Delete in area**
+    takes the segments of the config (`INCLUDE` or `WAY_INCLUDE`) that are not excluded; **Restore in area** takes the
+    excluded ones;
+  - nothing is written yet: a click on a segment keeps it out of the selection or adds it, another rectangle adds more, and
+    the bar under the map shows how many segments and km are selected;
+  - **Delete** / **Restore** in that bar writes them in one change. **Cancel**, **Escape** or unticking *show candidates*
+    leaves the config as it was.
+
+  Both buttons only change `WAY_EXCLUDE`, also for the streets of `WAY_INCLUDE`, so **Restore in area** brings everything
+  back, and there is no «add in area». `LINKS` and `ROUTE` are not modified, but `network.py` does not take them through an
+  excluded segment: the bar says so and names the links (and the route) that have a point within 30 m of a selected segment.
+  Check the result with **View route**. A road that only comes from `ROUTE` is changed in the **Route** tab.
 - If `INCLUDE`, `WAY_INCLUDE`, `WAY_EXCLUDE` or `LINKS` is code or has comments inside (the real configs often do), the popup
-  says «edit it by hand» and writes nothing. Maps created by the GUI start from plain `{}`, so there it writes.
+  says «edit it by hand» and writes nothing (for `WAY_EXCLUDE`, the two area buttons are greyed out). Maps created by the GUI start from plain `{}`, so there it writes.
 - Every change rewrites only that assignment (`config.py.bak` keeps the previous file) and reloads the map: unsaved form or route
   changes are lost (it asks). `network.json` is not redone: press **View route** / **network.py**.
 

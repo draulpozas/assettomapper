@@ -6,8 +6,10 @@ header select, header button { font: inherit; }
 main { flex: 1; display: flex; min-height: 0; }
 #left { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #right { flex: 0 0 clamp(300px, 30vw, 440px); overflow-y: auto; border-left: 1px solid #ccc; background: #fafafa; }
-#mapbar, #newbar, #runbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 8px; background: #eef1f3; }
+#mapbar, #newbar, #segbar, #runbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 8px; background: #eef1f3; }
 #map { flex: 1 1 0; min-height: 160px; }
+#segWarn { flex-basis: 100%; }
+#segWarn:empty { display: none; }
 #logbox { flex: 0 1 auto; max-height: 24vh; display: flex; flex-direction: column; min-height: 0; background: #111; }
 #logbar { display: flex; justify-content: space-between; align-items: center; padding: 1px 6px; background: #2b3a42; color: #dde; font-size: 12px; }
 #logbar button { font: inherit; }
@@ -88,8 +90,8 @@ a.plain { color: inherit; font-weight: normal; text-decoration: underline dotted
 .step.warning { background: #8a7a20; color: #fff; } .step.failed { background: #b03030; color: #fff; }
 /* the left column shows one view: the map, the build picture or a picture / report */
 #left.view-map > #imgbox, #left.view-map > #buildbox { display: none; }
-#left.view-build > #mapbar, #left.view-build > #map, #left.view-build > #newbar, #left.view-build > #imgbox { display: none; }
-#left.view-img > #mapbar, #left.view-img > #map, #left.view-img > #newbar, #left.view-img > #buildbox, #left.view-img > #logbox { display: none; }
+#left.view-build > #mapbar, #left.view-build > #map, #left.view-build > #newbar, #left.view-build > #segbar, #left.view-build > #imgbox { display: none; }
+#left.view-img > #mapbar, #left.view-img > #map, #left.view-img > #newbar, #left.view-img > #segbar, #left.view-img > #buildbox, #left.view-img > #logbox { display: none; }
 #left.view-build > #logbox:not(.closed) { flex: 0 0 32%; max-height: none; }
 /* the drawing tools only while a new map is made (or a new window of the open one) */
 #left.has-map:not(.redraw) > #mapbar { display: none; }

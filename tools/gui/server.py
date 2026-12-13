@@ -775,11 +775,14 @@ def edit_roads_cfg(cfg: Path, body: dict) -> dict:
                 if not wi[k]:
                     del wi[k]
         changes = {"WAY_INCLUDE": wi}
-    elif op in ("exclude_way", "unexclude_way"):
+    elif op in ("exclude_way", "unexclude_way", "exclude_ways", "unexclude_ways"):
         _need_plain(ns, stmts, "WAY_EXCLUDE")
-        old = ns.get("WAY_EXCLUDE") or ()
-        cur = set(old)
-        (cur.add if op == "exclude_way" else cur.discard)(int(body["id"]))
+        ids = {int(i) for i in (body["ids"] if op.endswith("_ways") else [body["id"]])}
+        if not ids:
+            raise ConfigError("no segments given")
+        old = ns.get("WAY_EXCLUDE")
+        old = () if old is None else old                     # an empty set() stays a set
+        cur = set(old) - ids if op.startswith("un") else set(old) | ids
         changes = {"WAY_EXCLUDE": set(cur) if isinstance(old, (set, frozenset)) else tuple(sorted(cur))}
     else:
         raise ConfigError("unknown op")

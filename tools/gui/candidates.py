@@ -184,5 +184,6 @@ def candidates(osm_json: Path, crs: str, window: dict, include: dict, way_includ
                 continue
             out_plain.append(dict(name=name, km=round(km, 2), included=inc, in_network=in_net, ids=ids,
                                   ways=[dict(id=w["id"], hw=w["hw"], excluded=w["id"] in excl, oneway=w["oneway"] in ("yes", "-1"),
+                                             included=w["id"] in inc_ids,      # a stretch may be only partly in WAY_INCLUDE
                                              pts=[ll(p) for p in w["pts"]]) for w in ch]))
     return dict(refs=out_refs, plain=out_plain, places=data["places"], urban_left_out=n_urban)

@@ -40,7 +40,9 @@ let curPoly = null, propPoly = null, drawRect = null, routeLine = null, markers 
 let tool = null, dragStart = null;
 
 function setTool(t) {
+  const was = tool;
   tool = tool === t ? null : t;
+  if (was !== tool && (isSeg(was) || isSeg(tool))) segReset();
   $("toolRect").style.fontWeight = tool === "rect" ? "bold" : "";
   $("toolRoute").style.fontWeight = tool === "route" ? "bold" : "";
   $("rtAdd").style.fontWeight = tool === "rtadd" ? "bold" : "";
@@ -654,7 +656,7 @@ async function poll(since) {
   else if (cur) {
     const p = await api("/api/map/" + cur.id); cur.images = p.images;
     if (r.title.startsWith("trees_preview ") && r.code === 0 && cur.images.includes("trees_preview.png")) tab = "trees_preview.png";
-    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; cur.built = p.built; cur.outdated = p.outdated; cur.roads_chosen = p.roads_chosen; syncFull(); vegMissing(); renderWarns(); renderSteps(); $("candDl").hidden = cur.has_osm; renderTabs(); loadMaps($("mapSel").value);
+    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; cur.built = p.built; cur.outdated = p.outdated; cur.roads_chosen = p.roads_chosen; syncFull(); vegMissing(); renderWarns(); renderSteps(); $("candDl").hidden = cur.has_osm; segButtons(); renderTabs(); loadMaps($("mapSel").value);
     await fineAfterJob(r);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;
@@ -930,7 +932,7 @@ let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shap
 // candidates live in their own pane above the vector layers (window, network, links): otherwise one of those takes the click
 map.createPane("cand"); map.getPane("cand").style.zIndex = 450;
 const canvas = L.canvas({ padding: 0.3, pane: "cand" });
-const TOOL_NAMES = { wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", loopadd: "AI loop points", znadd: "New zone / New crop parcel" };
+const TOOL_NAMES = { segdel: "Delete in area", segres: "Restore in area", wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", loopadd: "AI loop points", znadd: "New zone / New crop parcel" };
 
 function confirmLoss() {
   const dirty = formDirty() || rtDirty;
@@ -948,23 +950,29 @@ async function roadsOp(path, body, msg) {
 
 function loadRoads() {
   $("roadbar").hidden = !cur;
-  lkPts = []; if (tool === "linkadd") setTool(null);
+  lkPts = []; if (tool === "linkadd" || isSeg(tool)) setTool(null);
+  segButtons();
   $("candOn").checked = false; clearCandidates(); $("candInfo").textContent = ""; $("candLegend").hidden = true;
   $("candDl").hidden = cur.has_osm;
   if (!cur.has_osm) $("candInfo").textContent = "OSM is not downloaded yet: candidates come from data/osm/osm.json.";
   drawLinks(); scheduleShape();
 }
-function clearCandidates() { candLayer.forEach((l) => map.removeLayer(l)); candLayer = []; cand = null; }
+let candSeq = 0;          // a load that another load or a clear has overtaken draws nothing
+function clearCandidates() { candSeq++; candLayer.forEach((l) => map.removeLayer(l)); candLayer = []; cand = null; }
 $("candDl").onclick = () => guard(() => runAction("fetch_osm"));
 $("candOn").onchange = () => guard(async () => {
-  if ($("candOn").checked) await loadCandidates(); else { clearCandidates(); $("candLegend").hidden = true; }
+  if ($("candOn").checked) await loadCandidates();
+  else { if (isSeg(tool)) setTool(null); clearCandidates(); $("candInfo").textContent = ""; $("candLegend").hidden = true; }
 });
 
 async function loadCandidates() {
   clearCandidates();
   if (!cur.has_osm) { $("candOn").checked = false; throw new Error("no data/osm/osm.json: press «Download OSM» first"); }
   $("candInfo").textContent = "loading…";
-  cand = await api(`/api/map/${cur.id}/candidates`);
+  const seq = candSeq;
+  const got = await api(`/api/map/${cur.id}/candidates`);
+  if (seq !== candSeq) return;
+  cand = got;
   const ed = cand.editable;
   const style = (kind, c, w) => {
     if (w.excluded) return { color: "#c22", weight: 5, dashArray: "2 6", opacity: 0.9 };
@@ -974,7 +982,10 @@ async function loadCandidates() {
   };
   const add = (kind, c, label) => c.ways.forEach((w) => {
     const l = L.polyline(w.pts, { renderer: canvas, ...style(kind, c, w) }).bindTooltip(label(c) + (w.oneway ? " (one way)" : "") + ` · ${w.hw} · segment ${w.id}`, { sticky: true }).addTo(map);
+    l.seg = { c, w, style: style(kind, c, w) };
+    if (segSel.has(w.id)) l.setStyle(SEG_STYLE);
     l.on("click", (e) => {
+      if (isSeg(tool)) { L.DomEvent.stopPropagation(e); segClick(l); return; }
       if (tool) { status(`The tool «${TOOL_NAMES[tool] || tool}» is active, so this click went to it and no popup opens: press its button again (or Clear) to use the candidates`); return; }
       L.DomEvent.stopPropagation(e); candPopup(kind, c, w, e.latlng, ed); });
     candLayer.push(l);
@@ -1018,6 +1029,140 @@ function candPopup(kind, c, w, latlng, ed) {
   if (w.excluded) box.append(popBtn(`Include segment ${w.id} again`, () => roadsOp("roads", { op: "unexclude_way", id: w.id }, `segment ${w.id} no longer excluded`), !ed.WAY_EXCLUDE));
   L.popup().setLatLng(latlng).setContent(box).openOn(map);
 }
+
+// ---------------------------------------------------------------------------------- delete / restore segments in a rectangle
+// the selection is a set of OSM way ids, painted on the candidate lines; only WAY_EXCLUDE is written, once, on apply
+const SEG_STYLE = { color: "#00b8d4", weight: 7, dashArray: null, opacity: 0.95 };
+let segSel = new Set(), segStartPt = null, segRect = null, segDragged = false;
+function isSeg(t) { return t === "segdel" || t === "segres"; }
+const segValid = (s) => (tool === "segres" ? s.w.excluded : (s.w.included ?? s.c.included) && !s.w.excluded);
+const segLines = () => candLayer.filter((l) => l.seg);
+
+function segButtons() {
+  const ed = !!cur && cur.roads.editable.WAY_EXCLUDE;
+  $("segDel").disabled = $("segRes").disabled = !(ed && cur.has_osm);
+  $("segNote").textContent = cur && !ed ? "WAY_EXCLUDE is code or has comments: edit it by hand in config.py" : "";
+}
+
+function segReset() {                     // leaving or changing the tool: no rectangle, no selection
+  segDragEnd();
+  segSel.clear();
+  segLines().forEach((l) => l.setStyle({ dashArray: null, ...l.seg.style }));
+  $("segDel").style.fontWeight = tool === "segdel" ? "bold" : "";
+  $("segRes").style.fontWeight = tool === "segres" ? "bold" : "";
+  segBar();
+}
+
+function segBar() {
+  $("segbar").hidden = !isSeg(tool);
+  if (!isSeg(tool)) return;
+  const del = tool === "segdel", sel = segLines().filter((l) => segSel.has(l.seg.w.id));
+  let m = 0;
+  sel.forEach((l) => { const p = l.getLatLngs(); for (let i = 1; i < p.length; i++) m += map.distance(p[i - 1], p[i]); });
+  $("segTitle").textContent = TOOL_NAMES[tool] + ":";
+  $("segInfo").textContent = sel.length ? `${sel.length} segment${sel.length > 1 ? "s" : ""}, ${(m / 1000).toFixed(2)} km (click one to keep it or add it)`
+    : "drag a rectangle on the map";
+  $("segApply").textContent = del ? "Delete" : "Restore";
+  $("segApply").disabled = !sel.length;
+  $("segWarn").textContent = del ? segLinkWarn(sel) : "";
+}
+
+// network.py does not take links or the route through an excluded segment: say so, and name those that pass close
+function segLinkWarn(sel) {
+  const route = cur.route.points.length > 0 || !cur.route.editable;
+  if (!route && !cur.links.items.length) return "";
+  let txt = "Links and the route cannot use deleted segments (check with View route).";
+  if (!sel.length) return txt;
+  const k = Math.cos(map.getCenter().lat * Math.PI / 180);
+  const xy = (p) => { const q = L.latLng(p); return L.point(q.lng * 111320 * k, q.lat * 110540); };   // metres, near enough
+  const lines = sel.map((l) => l.getLatLngs().map(xy));
+  const near = (pts) => pts.some((p) => { const q = xy(p); return lines.some((ln) => ln.some((b, i) => i && L.LineUtil.pointToSegmentDistance(q, ln[i - 1], b) < 30)); });
+  const hit = cur.links.items.filter((x) => near(x.pts)).map((x) => `link ${x.name}`);
+  if (near(cur.route.points)) hit.push("the route");
+  if (hit.length) txt += ` Close to a selected segment: ${hit.join(", ")}.`;
+  return txt;
+}
+
+// every stretch of the line against the rectangle: a long straight one can cross it with no vertex inside
+function segTouches(l, bounds) {
+  const z = map.getZoom(), box = L.bounds(map.project(bounds.getNorthWest(), z), map.project(bounds.getSouthEast(), z));
+  const p = l.getLatLngs().map((q) => map.project(q, z));
+  return p.some((b, i) => i && L.LineUtil.clipSegment(p[i - 1], b, box, false, false) !== false);
+}
+
+function segArea(bounds) {
+  const hit = segLines().filter((l) => segValid(l.seg) && segTouches(l, bounds));
+  if (!hit.length) {
+    status(tool === "segres" ? "Nothing to restore in this rectangle: no excluded segment there."
+      : "Nothing to delete in this rectangle: no segment of INCLUDE or WAY_INCLUDE there." +
+        (cur.route.points.length || !cur.route.editable ? " A road that only comes from ROUTE is changed in the Route tab." : ""));
+    return;
+  }
+  hit.forEach((l) => { segSel.add(l.seg.w.id); l.setStyle(SEG_STYLE); });
+  status("");
+  segBar();
+}
+
+function segClick(l) {
+  if (segDragged) return;                 // the click the browser sends after a drag
+  const id = l.seg.w.id;
+  if (segSel.has(id)) { segSel.delete(id); l.setStyle({ dashArray: null, ...l.seg.style }); }
+  else if (segValid(l.seg)) { segSel.add(id); l.setStyle(SEG_STYLE); }
+  else { status(tool === "segres" ? `segment ${id} is not excluded` : `segment ${id} is ${l.seg.w.excluded ? "already excluded" : "not in the config"}`); return; }
+  status("");
+  segBar();
+}
+
+function segDragEnd() {
+  window.removeEventListener("mouseup", segUp);
+  if (segRect) map.removeLayer(segRect);
+  if (segStartPt) map.dragging.enable();
+  segRect = segStartPt = null;
+}
+function segUp(ev) {                      // on window: the button may be released outside the map
+  const end = map.mouseEventToLatLng(ev);  // where it was released, not where the last mousemove was
+  if (map.latLngToContainerPoint(segStartPt).distanceTo(map.latLngToContainerPoint(end)) > 4) segDragged = true;
+  const b = segDragged ? L.latLngBounds(segStartPt, end) : null;
+  segDragEnd();
+  if (b && cand) segArea(b);
+}
+map.on("mousedown", (e) => {
+  segDragged = false;
+  if (!isSeg(tool) || e.originalEvent.button !== 0) return;
+  segDragEnd();
+  map.dragging.disable(); segStartPt = e.latlng;
+  segRect = L.rectangle([segStartPt, segStartPt], { color: "#00b8d4", weight: 1, dashArray: "4", interactive: false }).addTo(map);
+  window.addEventListener("mouseup", segUp);
+});
+map.on("mousemove", (e) => {
+  if (!segStartPt) return;
+  if (map.latLngToContainerPoint(segStartPt).distanceTo(e.containerPoint) > 4) segDragged = true;
+  segRect.setBounds([segStartPt, e.latlng]);
+});
+
+async function segOpen(t) {
+  if (tool === t) { setTool(null); return; }
+  setTool(null); map.closePopup();
+  if (!cand) {                            // the geometries of the candidates are needed
+    $("candOn").checked = true;
+    await loadCandidates();
+    if (!cand) return;
+  }
+  if (tool !== t) setTool(t);
+  status("");
+}
+$("segDel").onclick = () => guard(() => segOpen("segdel"));
+$("segRes").onclick = () => guard(() => segOpen("segres"));
+$("segCancel").onclick = () => setTool(null);
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && isSeg(tool)) setTool(null); });
+$("segApply").onclick = () => guard(async () => {
+  const ids = [...segSel], del = tool === "segdel";
+  if (!ids.length) return;
+  $("segApply").disabled = true;
+  try {
+    await roadsOp("roads", { op: del ? "exclude_ways" : "unexclude_ways", ids }, `${ids.length} segment(s) ${del ? "excluded" : "no longer excluded"}`);
+  } finally { segBar(); }
+});
 
 // a point clicked on a candidate goes into ROUTE: between the two points it is nearest to, or at an end
 function insertRoutePoint(latlng) {
