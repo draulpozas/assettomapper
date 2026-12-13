@@ -77,6 +77,10 @@ The user may have the same map open in the GUI while you work on it.
 
 A full build of a real map takes 10–30 minutes and loads the whole PC.
 
+- **Compare before and after with data that already exists**, whenever possible: the `build/` folder of the map
+  (`profiles.npz`, textures, the built KN5), the build logs and the data in `data/`. Do not build a map, or a part of it,
+  again to get a "before" that is already there. Read that data, never write to it, and check that it comes from the same
+  config and the version you want to compare with. Build only what is missing, and say why.
 - **Test changes to `tools/` on `testbed`** (about 2 minutes; it replaces `content\tracks\testbed` in AC):
   `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1 [step]`. For visual changes, compare
   `tools\kn5_preview.py --map testbed --tag before` with `--tag after` (needs Blender).
