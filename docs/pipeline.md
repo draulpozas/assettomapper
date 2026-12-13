@@ -140,6 +140,7 @@ disk.
 | junction report: `REF junction N: … <-- check` | look at flagged junctions with `junction_views.py --check` |
 | `AI line on the physical carriageway: … 0 without asphalt` | only with `AI_LINE`; otherwise the build stops |
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
+| `wide river …: N outline(s), A -> B m (falls …)`, `wide rivers: N jumps > 0.3 m between outlines that touch` | the fall is the one of the real river; 0 jumps (the ones at a dam are counted apart). Each one that is left has its line `jump of … m in the water at UTM …  <-- check` |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
 | `direction signs: … goes on at UTM …` | the towns reached past each end of the network; `no town off the network in the OSM data`: none within the window + 3 km, or only ones already on the network |

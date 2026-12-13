@@ -119,5 +119,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | A wall where the hillside is gentle, or a missing wall | the DEM sees (or misses) a near-vertical cut | `WALLS = dict(remove=[(x, y)])` or `add=[dict(start=, end=, side=)]` |
 | A sign or warning at the wrong place, or a sign missing | automatic placement from the road geometry | see [regions-and-signs.md](regions-and-signs.md); `tools\sign_views.py` shows each sign close up |
 | The car falls through a wall or guardrail | a surface named `WALL` in `surfaces.ini` (only in a hand-edited track) | do not define `KEY=WALL` in surfaces.ini (see [ac-csp-notes.md](ac-csp-notes.md)) |
+| A step in a wide river, or a strip of ground across it under a bridge | the map was built before 0.2.1: each outline of OSM was a flat sheet, and the bridges kept the water away | build the map again |
+| `jump of X m in the water at UTM … <-- check` in the build log | a river touches a lake whose level is more than 3 m from the elevation model of the river there, and OSM has no dam between them | look at that point: usually a dam or weir that is missing in OSM, and then the jump is right |
+| A wide river is only a narrow ribbon, or ends before the edge of the map | its outline leaves the terrain (the log says `outlines rejected: … (leaves the terrain)`), or OSM stores it as a relation, which is not read | nothing to change in the config |
 | Big objects disappear depending on where you look from | a mesh larger than ~800 m radius (bounding-sphere culling) | the build refuses such meshes; this only appears in hand-edited tracks |
 | Steps or holes between asphalt and grass at junctions | junction geometry | `tools\junction_views.py --check` lists them by junction; report the junction number and UTM point |

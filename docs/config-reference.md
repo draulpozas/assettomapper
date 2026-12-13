@@ -110,7 +110,7 @@ See [data-sources.md](data-sources.md).
 | `BRIDGE_STYLE` | `"concrete"` | `"concrete"` or `"stone"` |
 | `SLOPES` | `{}` (on) | cut and fill faces with their own texture: `dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058")` or `None`. Old name: `TALUD` |
 | `WALLS` | `{}` (on) | retaining and supporting walls where the DEM is near-vertical by the road: `dict(auto=True, rise=3.0, min_len=20, style="stone", add=[dict(start=, end=, side="up"\|"down")], remove=[(x, y)])` or `None` |
-| `WATER` | `{}` (on) | lakes, rivers, streams and dams from OSM: `dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500, tree_margin=4)` or `None`. `tree_margin`: trees stay in a river or stream only this close to a bank (m), so the middle of a wide river is clear (`trees.py`) |
+| `WATER` | `{}` (on) | lakes, wide rivers (drawn as an area), rivers, streams and dams from OSM: `dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500, tree_margin=4)` or `None`. `tree_margin`: trees stay in a river or stream only this close to a bank (m), so the middle of a wide river is clear (`trees.py`). `lakes` and `min_lake` (m²) also apply to wide rivers |
 | `VIEWPOINTS` | `{}` (on) | drivable lay-bys on OSM car parks by the road: `dict(max_dist=25, min_area=30, max_area=2500, max_area_open=5000, add=[[(x, y)…]], remove=[(x, y)])` or `None`. Car parks of `min_area` to `max_area` m² everywhere; up to `max_area_open` m² outside built-up areas (not in `landuse=residential`, not near a place node, fewer than 8 buildings within 100 m) or with a `tourism=viewpoint` within 150 m |
 
 ## Signs
@@ -217,5 +217,6 @@ photo. With some biomes the GUI suggests `SEASON = "summer"` and `CANOPY = "dry"
 |---|---|---|
 | `CANDIDATES` | `None` | for `candidates_map.py`: `dict(proposed={ref: (label, colour)}, skip={refs}, unnumbered=True)` |
 | `PREVIEW_VIEWS` | `None` | cameras for `kn5_preview.py`: name → `dict(pos=(x, y), h=m, look=(x, y), lh=m, fov=deg)`; default one per layout |
+| `SCENE` | `"village"` | test maps only (`synth_map.py`): `"river"` invents the scene of `maps/testbed/river.py` (wide river, bridge, embankment and lake) instead of the one of `testbed` |
 | `STANDS` | `[]` | test map only (`synth_map.py`): `[(species, (x, y), radius m)]` |
 | `FIELDS` | `[]` | test map only (`synth_map.py`): invented parcels `[(OSM tags, [(x, y) local m…], spacing m, angle degrees)]`, written to `osm.json` and painted in the photo |

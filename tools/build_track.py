@@ -2495,6 +2495,8 @@ def main():
     tiles = build_terrain(sample, ext, strokes, fillets, shore=wat.shore(), aprons=aprons)
     if water.ON:
         log(wat.summary() + f"; terrain sunk under the water: {wat.carve(tiles)} vertices")
+        for ln in wat.report():
+            log(ln)
     vp_pads, vp_walls = vp.meshes()
     if vp.pads:
         log(f"viewpoints: terrain levelled at {vp.terrain(tiles)} vertices")
@@ -2706,7 +2708,7 @@ def main():
 
     # bridges and tunnels (structures.py): decks, parapets, abutments, piers, culverts, tubes, portals and luminaires
     import road_props as rp
-    sparts, slamps = SX.meshes(strokes, sample)
+    sparts, slamps = SX.meshes(strokes, wat.ground)           # the piers in the water reach the bed
     sparts += slopes.wall_parts(strokes, terrain_sampler(tiles))
     sparts += wat.dam_parts()
     sparts += vp_walls
@@ -2832,7 +2834,7 @@ def main():
             drops.append(villages.footprint_mask())
         if vp.pads:                                    # nor inside the viewpoints
             drops.append(vp.drop)
-        if wat.lakes:                                  # nor in the lakes
+        if wat.lakes or wat.flows:                     # nor in the lakes and wide rivers
             drops.append(wat.drop)
         drops = [d_ for d_ in drops if d_ is not None]
         def drop_fn(x, y):

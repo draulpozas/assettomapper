@@ -10,6 +10,12 @@ The scene (local coordinates, m from the SW corner; 2 x 2 km window):
 - village «Villaprueba» along the T-2 with buildings of every type villages.py reads (houses, flats, terraced
   houses, detached houses, garages, church, industrial buildings, shops, sheds);
 - stands of each species of TREE_SPECIES at the points of STANDS in the config (dark crown patches in the photo).
+
+With SCENE = "river" in the config (maps/testbed/river.py, 1 x 1 km window) the scene is another one, to test water.py:
+- a river 40 m wide that flows south and goes down 1.5 % in a valley 6 m deep, as two polygons that touch at y = 500 (their
+  mean heights are 6 m apart), with its centreline in two ways that meet somewhere else (y = 430);
+- R-1 crosses it on a bridge (y = 700) and R-2 on an embankment (y = 300, also in the DEM); R-3 joins both
+  (network.py makes one road of the three); a lake.
 """
 from __future__ import annotations
 
@@ -55,6 +61,65 @@ ROADS = {   # ref -> (class, name, local points)
     "T-3": ("tertiary", "Camino de la Loma", line((1000, 1000), (1000, 1650))),
 }
 HWS = {"secondary": 3.5, "tertiary": 3.0}
+
+# scene "river": see the docstring
+SCENE = getattr(M.C, "SCENE", "village")
+RIVER = dict(half=20.0, y=(100.0, 500.0, 900.0), way=(40.0, 430.0, 960.0), slope=0.015, depth=6.0, bank=3.0)
+BRIDGE = (700.0, 34.0)                                          # y of the R-1, half-length of the bridge
+FILL_Y = 300.0                                                  # y of the R-2
+LAKE = dict(at=(200.0, 500.0), r=(70.0, 45.0), z=BASE_Z + 2.0)
+if SCENE == "river":
+    ROADS = {
+        "R-1": ("secondary", "Carretera del Puente", line((100, BRIDGE[0]), (850, BRIDGE[0]))),
+        "R-2": ("tertiary", "Carretera del Terraplén", line((100, FILL_Y), (850, FILL_Y))),
+        "R-3": ("tertiary", "Camino de la Vega", line((850, FILL_Y), (850, BRIDGE[0]))),
+    }
+
+
+def river_x(y):
+    """x of the centreline of the river."""
+    return 500.0 + 15.0 * np.sin((np.asarray(y, float) - 500.0) / 130.0)
+
+
+def river_z(y):
+    """Height of the water: it goes down to the south (600 m at y = 500)."""
+    return BASE_Z + RIVER["slope"] * (np.asarray(y, float) - 500.0)
+
+
+def river_rings():
+    """The two polygons of the river, upstream first; they share the edge at y = RIVER["y"][1]."""
+    out = []
+    y0, y1, y2 = RIVER["y"]
+    for a, b in ((y1, y2), (y0, y1)):
+        y = np.linspace(a, b, int((b - a) / 10) + 1)
+        x = river_x(y)
+        q = np.vstack([np.column_stack([x - RIVER["half"], y]), np.column_stack([x + RIVER["half"], y])[::-1]])
+        out.append(np.vstack([q, q[:1]]))
+    return out
+
+
+def lake_ring():
+    a = np.radians(np.linspace(0, 360, 49))
+    return np.column_stack([LAKE["at"][0] + LAKE["r"][0] * np.cos(a), LAKE["at"][1] + LAKE["r"][1] * np.sin(a)])
+
+
+def river_ways():
+    """[(OSM tags, local points)] of the water of the scene. The centreline goes downstream, as in OSM."""
+    y0, y1, y2 = RIVER["way"]
+    lines = [np.linspace(y2, y1, 40), np.linspace(y1, y0, 30)]
+    return ([(dict(natural="water", water="river", name="Río Prueba"), q) for q in river_rings()]
+            + [(dict(waterway="river", name="Río Prueba"), np.column_stack([river_x(y), y])) for y in lines]
+            + [(dict(natural="water", water="lake", name="Laguna de Prueba"), lake_ring())])
+
+
+def river_dem(X, Y):
+    """Valley of the river (flat water, 1:bank sides), the embankment of the R-2 across it, and the lake in the plain."""
+    plain = river_z(Y) + RIVER["depth"]
+    d = np.abs(X - river_x(Y)) - RIVER["half"]
+    z = np.minimum(river_z(Y) + np.maximum(d, 0) / RIVER["bank"], plain)
+    z = np.maximum(z, np.minimum(river_z(FILL_Y) + 5.0 - np.maximum(np.abs(Y - FILL_Y) - 5.0, 0) / 1.5, plain))
+    e = np.hypot((X - LAKE["at"][0]) / LAKE["r"][0], (Y - LAKE["at"][1]) / LAKE["r"][1])
+    return np.where(e < 1.4, np.minimum(z, LAKE["z"] + np.maximum(e - 1, 0) * 12), z)
 
 
 def rect(cx, cy, w, d, ang=0.0):
@@ -169,6 +234,8 @@ def make_dem():
     z = BASE_Z + HILL["h"] * np.exp(-((X - hx) ** 2 + (Y - hy) ** 2) / (2 * HILL["sigma"] ** 2))
     z += 2.0 * gaussian_filter(RNG.standard_normal(X.shape), 30)    # gentle undulation of a few m
     z += 0.015 * (X - 1000) + 0.006 * (Y - 1000)                    # very slight general slope
+    if SCENE == "river":
+        z = river_dem(X, Y) + 0.1 * gaussian_filter(np.random.default_rng(4).standard_normal(X.shape), 1)
     M.DEM.mkdir(parents=True, exist_ok=True)
     np.save(M.DEM_NPY, z.astype(np.float32))
     M.DEM_META.write_text(json.dumps(dict(crs=M.CRS, x0=X0 - 1000 + res / 2, y0=Y0 - 1000 + res / 2, res=res,
@@ -184,6 +251,13 @@ def make_osm(blds, worship):
         return [{"lat": float(a), "lon": float(o)} for o, a in zip(lon, lat)]
     els, nid = [], 1
     for ref, (cls, name, p) in ROADS.items():
+        if SCENE == "river" and ref == "R-1":                       # three segments: the one in the middle is the bridge
+            xb = float(river_x(BRIDGE[0])); a, b = (xb - BRIDGE[1], BRIDGE[0]), (xb + BRIDGE[1], BRIDGE[0])
+            for q, extra in ((line(p[0], a), {}), (line(a, b), dict(bridge="yes", layer="1")), (line(b, p[-1]), {})):
+                els.append(dict(type="way", id=nid, geometry=geom(q),
+                                tags=dict(highway=cls, ref=ref, name=name, surface="asphalt", **extra)))
+                nid += 1
+            continue
         els.append(dict(type="way", id=nid, tags=dict(highway=cls, ref=ref, name=name, surface="asphalt"), geometry=geom(p)))
         nid += 1
     # OSM forests with their leaf type (tree_weights(forest=...)) in the stands
@@ -193,10 +267,14 @@ def make_osm(blds, worship):
         els.append(dict(type="way", id=nid, tags=dict(landuse="forest", leaf_type=leaf), geometry=geom(ring))); nid += 1
     for tags, ring, _, _ in fields():
         els.append(dict(type="way", id=nid, tags=tags, geometry=geom(ring))); nid += 1
-    lon, lat = T.transform(1000 + X0, 1000 + Y0)
-    els.append(dict(type="node", id=nid, lat=lat, lon=lon, tags=dict(place="village", name="Villaprueba"))); nid += 1
-    res_ring = np.array([(640, 940), (1370, 940), (1370, 1060), (640, 1060), (640, 940)], float)
-    els.append(dict(type="way", id=nid, tags=dict(landuse="residential"), geometry=geom(res_ring))); nid += 1
+    if SCENE == "river":
+        for tags, q in river_ways():
+            els.append(dict(type="way", id=nid, tags=tags, geometry=geom(q))); nid += 1
+    else:
+        lon, lat = T.transform(1000 + X0, 1000 + Y0)
+        els.append(dict(type="node", id=nid, lat=lat, lon=lon, tags=dict(place="village", name="Villaprueba"))); nid += 1
+        res_ring = np.array([(640, 940), (1370, 940), (1370, 1060), (640, 1060), (640, 940)], float)
+        els.append(dict(type="way", id=nid, tags=dict(landuse="residential"), geometry=geom(res_ring))); nid += 1
     (M.DATA / "osm").mkdir(parents=True, exist_ok=True)
     M.OSM.write_text(json.dumps({"elements": els}), encoding="utf-8")
     bels = []
@@ -267,6 +345,9 @@ def make_ortho(blds):
                         dr.ellipse(P([(q[0] - r, q[1] + r), (q[0] + r, q[1] - r)]), fill=(62, 68, 44))
                     else:
                         dr.line(P([q - 0.5 * u, q + 0.5 * u]), fill=(84, 88, 60), width=max(1, int(0.3 * sp[0] * s)))
+            if SCENE == "river":
+                for ring in river_rings() + [lake_ring()]:
+                    dr.polygon(P(ring), fill=(58, 84, 92))
             for cls, _, p in ROADS.values():                     # asphalt
                 dr.line(P(p), fill=(78, 78, 76), width=max(1, int(2 * HWS[cls] * s)))
             for poly, _ in blds:                                 # plots (the photo is not seen under the houses)
@@ -275,7 +356,7 @@ def make_ortho(blds):
 
 
 def main():
-    blds, worship = buildings()
+    blds, worship = buildings() if SCENE == "village" else ([], [])
     make_dem()
     make_osm(blds, worship)
     make_ortho(blds)

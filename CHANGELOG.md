@@ -17,6 +17,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   after the last build and chooses that step, and still asks for a build when anything else changed. It works with maps that
   are already built.
 
+- `tools\selftest_water.py` checks the water on an invented map (`maps/testbed/river.py`) without building it.
+
 ### Changed
 - **full** (`rebuild.ps1 -Full`) runs the whole chain, from the downloads: before, it started at `network` and skipped
   them. What is already downloaded is kept, the elevation too if it is of the same window. It needs internet when
@@ -48,6 +50,15 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - `relayout.py` deletes the files of the starts that are no longer in the config (they stayed in Content Manager), keeps the
   water of lakes and rivers in `ext_config.ini`, removes `traffic.json` when `TRAFFIC` is turned off, and says what is wrong,
   before touching any file, when the map is not built, its roads changed, or there are no starts.
+- Wide rivers go down downstream, with no steps. OSM draws them as several areas, and each one was a flat sheet at its mean
+  height, with a jump (7 m in one map) and bare ground at the joints. Those with a fall of more than 10 m were left out; now
+  they are drawn too. The jump of a dam stays, and a river that reaches a lake ends at its level. The build log lists each
+  river with its fall, and the jumps left.
+- The water goes on under the bridges: rivers and lakes had a strip of ground across them, 7 m wider than the road on each side.
+  The piers now reach the bed.
+  **Both change when a map is built again**: maps with river areas (`natural=water` with `water=river`, `stream` or
+  `canal`), and maps with a bridge over a river, stream or lake. Lakes and rivers without a bridge over them do not change,
+  except that the narrow ribbon of a river is no longer drawn under the water of a lake.
 - Excluding a segment from the app when `WAY_EXCLUDE` is an empty `set()` keeps it a set.
 - Large roundabouts with many accesses no longer get a step (up to 18 cm in a test) where the two halves of the ring meet.
 

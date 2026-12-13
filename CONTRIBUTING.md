@@ -30,6 +30,7 @@ By contributing, you agree that your contribution is licensed under the GPL-3.0-
    .venv\Scripts\python.exe tools\build_llms_txt.py --check
    ```
    For the GUI, also `tools\gui\selftest.py`, `selftest_roads.py`, `selftest_veg.py` and `selftest_starts.py`.
+   For changes to the water, `tools\selftest_water.py` (10 seconds) checks `water.py` on an invented river with a bridge.
 2. **The test map** (about two minutes; installs into AC, replacing `content\tracks\testbed`):
    `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1`. Drive it, and read the validation lines
    of the log ([docs/pipeline.md](docs/pipeline.md#build-log-lines-to-read-every-time)).
