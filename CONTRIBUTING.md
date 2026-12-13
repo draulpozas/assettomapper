@@ -29,7 +29,7 @@ By contributing, you agree that your contribution is licensed under the GPL-3.0-
    .venv\Scripts\python.exe tools\build_track.py --check --map testbed
    .venv\Scripts\python.exe tools\build_llms_txt.py --check
    ```
-   For the GUI, also `tools\gui\selftest.py`, `selftest_roads.py` and `selftest_veg.py`.
+   For the GUI, also `tools\gui\selftest.py`, `selftest_roads.py`, `selftest_veg.py` and `selftest_starts.py`.
 2. **The test map** (about two minutes; installs into AC, replacing `content\tracks\testbed`):
    `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1`. Drive it, and read the validation lines
    of the log ([docs/pipeline.md](docs/pipeline.md#build-log-lines-to-read-every-time)).

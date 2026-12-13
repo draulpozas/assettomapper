@@ -11,10 +11,10 @@ import numpy as np
 
 import shape
 
-STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap"]
+STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "layouts", "refmap"]
 # typical minutes of each step (docs/pipeline.md), only to weigh the overall progress
 WEIGHT = dict(osm=2, dem=1, horizon=8, network=0.5, ortho=25, buildings=30, widths=1.5, terrain=10, trees=5, vines=10,
-              build=15, refmap=1)
+              build=15, layouts=2, refmap=1)
 # lines of build_track.py -> part of the track that is meshed from then on, and the fraction of the step (rough)
 BUILD_MARKS = [("strokes,", None, 0.02), ("roads ready", "asphalt", 0.15), ("terrain:", "land", 0.4),
                ("guardrails:", "rails", 0.55), ("trees:", "woods", 0.6), ("villages:", "buildings", 0.75),

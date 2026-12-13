@@ -46,7 +46,7 @@ TOKEN = secrets.token_urlsafe(16)
 ID_RE = re.compile(r"[a-z0-9_]+$")
 IMAGES = ["network.png", "structures.png", "junctions.png", "vines_map.png", "trees_preview.png", "trees_map.png",
           "widths.png", "reference_map.png"]
-FROM_STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap"]
+FROM_STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "layouts", "refmap"]
 PY_ACTIONS = {                  # action -> script and fixed arguments
     "fetch_osm": ["tools/fetch_osm.py"],
     "fetch_dem": ["tools/fetch_dem.py"],
@@ -65,7 +65,9 @@ STEP_HELP = dict(
     buildings="download the cadastre (only with BUILDINGS_SOURCE = catastro)",
     widths="measure the road widths again: widths.json is rewritten (WIDTH_OVERRIDES stay)",
     terrain="terrain textures from the orthophoto", trees="place the trees", vines="detect the vine rows (only with VINEYARDS)",
-    build="the track itself: meshes, signs, layouts, AI line", refmap="reference map of the built track")
+    build="the track itself: meshes, signs, starts, AI line",
+    layouts="only the starts, the AI line and the traffic of the built track (only when the chain starts here: build does it too)",
+    refmap="reference map of the built track")
 
 
 # ------------------------------------------------------------------------------------------------ geometry
@@ -125,13 +127,19 @@ def window_polygon(cfg: dict) -> list | None:
 
 
 # ------------------------------------------------------------------------------------------------- writing
-def build_outdated(d: Path) -> list[str]:
-    """Files of the map written after its last build (the newest KN5): the track in AC does not have what they say."""
-    built = [f.stat().st_mtime for f in (d / "build/track").glob("*/*.kn5")]
-    if not built:
-        return []
-    last = max(built)
-    return [n for n in ("network.json", "widths.json", "config.py") if (d / n).exists() and (d / n).stat().st_mtime > last]
+def build_outdated(d: Path, ns: dict | None = None) -> dict:
+    """outdated: files of the map changed after its last build: the track does not have what they say. network.json and
+    widths.json by their date, against the world KN5 (updating the starts writes the svz_spawn_*.kn5 again); config.py
+    by the fingerprints of build/inputs.json, or by its date in a build without them (older mapper).
+    starts_only: the only change is in the start options of the config, so rebuild.ps1 -From layouts is enough."""
+    last = netinputs.built_time(d, world_only=bool(netinputs.read_built(d)))
+    if last is None:
+        return dict(outdated=[], starts_only=False)
+    out = [n for n in ("network.json", "widths.json") if (d / n).exists() and (d / n).stat().st_mtime > last]
+    world, starts = netinputs.config_changes(d, ns if ns is not None else configio.load(d / "config.py")[1])
+    if world or starts:
+        out.append("config.py")
+    return dict(outdated=out, starts_only=out == ["config.py"] and not world)
 
 
 def network_stale(d: Path, ns: dict) -> bool:
@@ -149,11 +157,14 @@ def network_stale(d: Path, ns: dict) -> bool:
 def save_cfg(cfg: Path, changes: dict) -> list[str]:
     """configio.save. A network.json that is fresh but has no fingerprint (older mapper) gets the one of the config
     before this save, so that saving anything but a road option does not report it as out of date. Its file date
-    stays: widths.json and the build files are compared with it."""
+    stays: widths.json and the build files are compared with it. The same for a build without fingerprints
+    (netinputs.adopt_built), so that a change of only the starts is recognised."""
     net = cfg.parent / "network.json"
     before = None
     if net.exists() and cfg.stat().st_mtime <= net.stat().st_mtime:
         before = netinputs.fingerprint(configio.load(cfg)[1])
+    if changes:
+        netinputs.adopt_built(cfg.parent, configio.load(cfg)[1])
     saved = configio.save(cfg, changes)
     if saved and before is not None:
         data = json.loads(net.read_text(encoding="utf-8"))
@@ -216,7 +227,7 @@ def map_payload(mid: str) -> dict:
                 has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(), **data_state(d),
                 links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")),
                 veg=veg_info(ns, stmts, d), loop=loop_info(ns, stmts, d),
-                built=(d / "build/track").exists(), outdated=build_outdated(d), roads_chosen=any(ns.get(k) for k in ROAD_KEYS))
+                built=(d / "build/track").exists(), **build_outdated(d, ns), roads_chosen=any(ns.get(k) for k in ROAD_KEYS))
 
 
 def route_info(ns: dict, stmts: dict) -> dict:

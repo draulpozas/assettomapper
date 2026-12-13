@@ -195,6 +195,10 @@ function lockUI() {
     else if (b.dataset.locked) { b.disabled = false; delete b.dataset.locked; b.title = b.dataset.title; }
     else if (b.title === why) b.title = b.dataset.title;
   });
+  const no = !cur ? "Open a map first" : busy ? why : !cur.built ? "The map is not built yet: the first build already includes its starts"
+    : !cur.layouts.items.length ? "Add at least one start first" : "";
+  $("lyUpdate").disabled = !!no; $("lyUpdate").classList.toggle("hot", startsOnly());
+  $("lyUpdate").title = no || "Put the starts, the AI loop and the traffic as they are now in the built track and install it in AC, without building the map again";
 }
 window.addEventListener("beforeunload", (e) => { if (unsaved().length) e.preventDefault(); });
 async function mayLeave() {
@@ -451,7 +455,7 @@ async function openMap(id) {
   // frame the map only for another map or another window: any other reload leaves centre and zoom as they are
   const fit = other || JSON.stringify(cur.polygon) !== before;
   $("mapSel").value = id;
-  if (other) { redraw = false; clearProposal(); setTool(null); znEdit = null; znPts = []; lkPts = []; loopReset(); }
+  if (other) { fromByHand = false; redraw = false; clearProposal(); setTool(null); znEdit = null; znPts = []; lkPts = []; loopReset(); }
   else if (loopPts.length) guard(loopCalc);
   if (other && !jobRunning) $("log").textContent = "";     // the output of another map's command would mislead here
   tab = "map"; renderTabs();                               // a hidden map frames nothing
@@ -551,13 +555,25 @@ function markConfig() {                  // unsaved changes of the form show on 
 
 // ------------------------------------------------------------------------------------------------ step bar
 const outdated = () => (cur && cur.built ? cur.outdated || [] : []);
+// only LAYOUTS, the AI loop or the traffic changed: the step «layouts» is enough
+const startsOnly = () => outdated().length > 0 && !!cur.starts_only;
 // a new network needs the whole chain: the default one keeps the terrain and widths of the old roads
-const outdatedNote = () => `${outdated().join(", ")} changed after the last build: generate again` +
+const outdatedNote = () => startsOnly() ? "Only the starts changed (or the AI loop or traffic): press «Update starts in AC» in the Starts tab; no need to build the map again."
+  : `${outdated().join(", ")} changed after the last build: generate again` +
   (outdated().includes("network.json") ? " with «full» (ticked below the map)." : ".");
 let autoFull = false;
+let autoFrom = false, fromByHand = false;        // «from layouts» chosen by syncFull; chain options touched by the user since then
 function syncFull() {
+  const before = JSON.stringify(buildOpts());
   const need = outdated().includes("network.json");
   if (need) { $("fullBox").checked = true; autoFull = true; } else if (autoFull) { $("fullBox").checked = false; autoFull = false; }
+  const sel = $("fromSel");
+  if (!startsOnly()) {
+    if (autoFrom && sel.value === "layouts") sel.value = "";
+    autoFrom = fromByHand = false;
+  } else if (!fromByHand && !sel.value && !$("fullBox").checked) { sel.value = "layouts"; autoFrom = true; }
+  $("fullBox").disabled = !!sel.value;
+  if (side === "rebuild" && JSON.stringify(buildOpts()) !== before) guard(planLoad);
 }
 // what there is to do, in order, and where each thing is done
 function stepList() {
@@ -627,15 +643,16 @@ function renderWarns() {
   if (out) add(`${out} point(s) of the route outside the window (the dashed red box is how it would grow). Save offers to enlarge it.`);
 }
 
-const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap"];
+const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "layouts", "refmap"];
 FROMS.forEach((f) => $("fromSel").append(el("option", { value: f, textContent: "from " + f })));
 
-async function runAction(act) {
+// opts: options of the chain for this run only, instead of the ones chosen under the map
+async function runAction(act, opts = buildOpts()) {
   if (!cur) throw new Error("open a map first");
   if (jobRunning) throw new Error("a command is still running: wait for it or press Stop");
   if ((formDirty() || rtDirty) && !confirm("There are unsaved changes: commands read config.py from disk. Run anyway?")) return;
-  const body = { action: act, ...buildOpts() };
-  if (act === "generate" && !(await confirmGenerate())) return;
+  const body = { action: act, ...opts };
+  if (act === "generate" && !(await confirmGenerate(opts))) return;
   const r = await api(`/api/map/${cur.id}/run`, body);
   job = r.job; jobRunning = true; jobAct = act; logClosed = false; $("logTitle").textContent = "Output"; renderSteps(); renderWarns(); tab = act === "generate" ? "progress" : "map"; renderTabs(); $("log").textContent = ""; poll(0);
   markJob(`${act} ${cur.id}`, true); pgPoll();
@@ -656,7 +673,7 @@ async function poll(since) {
   else if (cur) {
     const p = await api("/api/map/" + cur.id); cur.images = p.images;
     if (r.title.startsWith("trees_preview ") && r.code === 0 && cur.images.includes("trees_preview.png")) tab = "trees_preview.png";
-    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; cur.built = p.built; cur.outdated = p.outdated; cur.roads_chosen = p.roads_chosen; syncFull(); vegMissing(); renderWarns(); renderSteps(); $("candDl").hidden = cur.has_osm; segButtons(); renderTabs(); loadMaps($("mapSel").value);
+    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; cur.built = p.built; cur.outdated = p.outdated; cur.starts_only = p.starts_only; cur.roads_chosen = p.roads_chosen; syncFull(); vegMissing(); renderWarns(); renderSteps(); $("candDl").hidden = cur.has_osm; segButtons(); renderTabs(); loadMaps($("mapSel").value);
     await fineAfterJob(r);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;
@@ -867,6 +884,7 @@ function drawLayouts() {
   });
   [["start", "#4a4"], ["finish", "#d66"]].forEach(([w, c]) => lyPick[w] && lyLayer.push(L.circleMarker(lyPick[w], { radius: 5, color: c, dashArray: "3", fillOpacity: 0.3 }).addTo(map)));
 }
+$("lyUpdate").onclick = () => guard(() => runAction("generate", STARTS_OPTS));
 $("lyAdd").onclick = () => guard(async () => {
   if (rtDirty) throw new Error("save the route first (Save route)");
   const a = lyPoint("start"); if (!a) throw new Error("choose the start");

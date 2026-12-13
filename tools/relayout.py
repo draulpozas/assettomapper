@@ -1,6 +1,7 @@
-"""Regenerates only the layouts (grids, AI line, maps, UI, ext_config) without rebuilding the world KN5.
+"""Regenerates only the starts (grids, AI line, traffic, maps, UI, ext_config) without rebuilding the world KN5.
 
-Uses the profiles saved by build_track.py in maps/<id>/build/profiles.npz.
+Uses the profiles saved by build_track.py in maps/<id>/build/profiles.npz. It is the step `layouts` of rebuild.ps1
+(-From layouts) and what «Update starts in AC» runs in the app.
 Usage:  .venv\\Scripts\\python.exe tools\\relayout.py [--map <id>] [--install]
 """
 from __future__ import annotations
@@ -8,21 +9,88 @@ from __future__ import annotations
 import re
 import shutil
 import sys
+from pathlib import Path
 
 import numpy as np
 
-import build_track as bt
-import layouts as lay
+import mapcfg as M
+import netinputs
+
+# folders of the track that are not of a start
+TRACK_FOLDERS = {"ai", "data", "extension", "ui", "skins", "sfx", "content"}
+
+
+def check_config() -> None:
+    """What layouts.py needs of the config, said without a traceback and before anything is written."""
+    starts = getattr(M.C, "LAYOUTS", None)
+    if not starts:
+        raise SystemExit("LAYOUTS in the config is empty: the track needs at least one start (Starts tab of the app, or see "
+                         "docs/new-map.md, 'Start points'). Nothing was changed.")
+    if getattr(M.C, "DEFAULT_LAYOUT", None) not in starts:
+        raise SystemExit(f"DEFAULT_LAYOUT = {getattr(M.C, 'DEFAULT_LAYOUT', None)!r} is not one of the starts of LAYOUTS "
+                         f"({', '.join(starts)}): choose the default one (☆ in the Starts tab). Nothing was changed.")
+    if getattr(M.C, "AI_LINE", True) and not getattr(M.C, "LOOP", None):
+        raise SystemExit("AI_LINE is on but LOOP is empty: mark the AI loop (General tab of the app) or turn the AI line off. "
+                         "Nothing was changed.")
+
+
+def world_files(track: Path, track_id: str) -> list[str]:
+    return sorted(f.name for f in track.glob(f"{track_id}*.kn5") if not f.name.startswith(netinputs.SPAWN))
+
+
+def start_files(track: Path, start: str) -> list[Path]:
+    """What write_layouts makes for a start that is not the default one. Without the folders if its name is not safe as
+    one: empty, with dots or spaces at the ends (Windows drops them), or that of a folder of the track itself."""
+    out = [track / f"models_{start}.ini"]
+    if start and start == start.strip(". ") and start.casefold() not in TRACK_FOLDERS:
+        out += [track / start, track / "ui" / start]
+    return out
+
+
+def remove_old_starts(track: Path, starts, default: str) -> list[str]:
+    """Deletes from the built track the files of the starts that are no longer in the config, known by their
+    svz_spawn_<id>.kn5, and the subfolders of the default one (it goes in the root). Returns the deleted starts."""
+    def delete(p: Path):
+        if p.is_dir():
+            shutil.rmtree(p)
+        elif p.exists():
+            p.unlink()
+
+    keep = {s.casefold() for s in starts}            # Windows: Loma and loma are the same files
+    gone = []
+    for f in sorted(track.glob(f"{netinputs.SPAWN}*.kn5")):
+        start = f.stem[len(netinputs.SPAWN):]
+        if start.casefold() in keep:
+            continue
+        for p in start_files(track, start):
+            delete(p)
+        f.unlink()                                    # the last one: if something fails before, the next run finds it again
+        gone.append(start)
+    for p in start_files(track, default):
+        delete(p)
+    return gone
 
 
 def main():
-    prof = np.load(bt.M.BUILD / "profiles.npz")
+    check_config()
+    world = world_files(M.TRACK_BUILD, M.C.TRACK_ID)
+    if not world or not (M.BUILD / "profiles.npz").exists():
+        raise SystemExit(f"{M.MAP_ID} has no built track ({M.TRACK_BUILD}): build the map first (Generate… in the app, or "
+                         f"rebuild.ps1 {M.MAP_ID}). Nothing was changed.")
+    netinputs.adopt_built(M.DIR, M.C)
+    import build_track as bt
+    import layouts as lay
+    prof = np.load(M.BUILD / "profiles.npz")
     strokes = []
+    changed = "the roads are not the ones of the built track ({}): build the map again (Generate… in the app, or rebuild.ps1 " \
+              f"{M.MAP_ID} -Full). Nothing was changed."
+    if {f"s{d['id']}" for d in bt.NET["strokes"]} != set(prof.files):
+        raise SystemExit(changed.format("network.json has other roads"))
     for d in bt.NET["strokes"]:
         st = bt.Stroke(d)
         xyz = prof[f"s{st.id}"]
         if len(xyz) != len(st.xy) or not np.allclose(xyz[:, :2], st.xy):
-            raise SystemExit(f"profiles.npz does not match the network ({st.ref}): run build_track.py")
+            raise SystemExit(changed.format(st.ref))
         st.z = xyz[:, 2]
         if xyz.shape[1] > 3:
             st.e = xyz[:, 3]
@@ -32,26 +100,27 @@ def main():
     if ext.exists():
         cfg = ext.read_text(encoding="utf-8")
         mats = [m.strip() for m in re.search(r"GRASS_MATERIALS = (.*)", cfg).group(1).split(",")]
-        if "svz_str_tunnel_lamp" in cfg:             # tunnel lights of the build
-            import structures
-            bt.EXT_EXTRA = structures.EXT_TUNNEL
+        special = cfg
     else:
         # the build stopped in the layouts (e.g. AI line) before writing ext_config: terrain materials taken
         # from the world KN5 files already written
         import kn5
-        mats = sorted({m.name for f in bt.BUILD.glob(f"{bt.TRACK_ID}*.kn5") for m in kn5.read(f).materials
-                       if m.name.startswith("svz_terrain_")})
-    # leftovers of the previous structure (the default layout now goes in the root)
-    for p in [bt.BUILD / lay.DEFAULT_LAYOUT, bt.BUILD / "ui" / lay.DEFAULT_LAYOUT]:
-        if p.is_dir():
-            shutil.rmtree(p)
-    old = bt.BUILD / f"models_{lay.DEFAULT_LAYOUT}.ini"
-    if old.exists():
-        old.unlink()
-    world = sorted(f.name for f in bt.BUILD.glob(f"{bt.TRACK_ID}*.kn5"))
+        names = sorted({m.name for f in world for m in kn5.read(bt.BUILD / f).materials})
+        mats = [n for n in names if n.startswith("svz_terrain_")]
+        special = " ".join(names)
+    # sections of ext_config that depend on what the build made: tunnel lights and the water of lakes and rivers
+    if "svz_str_tunnel_lamp" in special:
+        import structures
+        bt.EXT_EXTRA = structures.EXT_TUNNEL
+    if re.search(r"\bsvz_water\b", special):
+        bt.WATER_MATS = ["svz_water"]
     bt.write_layouts(strokes, mats, world)
+    gone = remove_old_starts(bt.BUILD, lay.LAYOUTS, lay.DEFAULT_LAYOUT)
+    if gone:
+        bt.log("removed the files of the starts that are no longer in the config: " + ", ".join(gone))
     if "--install" in sys.argv:
         bt.install()
+    netinputs.write_built(M.DIR, starts=M.INPUTS["starts"])
 
 
 if __name__ == "__main__":

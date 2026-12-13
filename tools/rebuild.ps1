@@ -6,7 +6,10 @@
 #   <map>           map id (folder in <workspace>\maps\), e.g. testbed. The workspace is
 #                   ASSETTOMAPPER_WORKSPACE, or "workspace" in settings.json, or this repository (tools\workspace.py)
 #   -From <step>    start at another step: osm, dem, horizon, network, ortho, widths, terrain, trees, vines, build,
-#                   refmap (default trees, or terrain if the config has TREE_SHADOW; refmap = only the reference map).
+#                   layouts, refmap (default trees, or terrain if the config has TREE_SHADOW; refmap = only the
+#                   reference map).
+#                   -From layouts updates only the starts, the AI line and the traffic of a map that is already built
+#                   (about 2 minutes); the other chains do not run that step, because build does it too.
 #                   -From osm is the whole chain of a new map: downloads (OSM, elevation, horizon ring, orthophoto,
 #                   cadastre) -> network -> widths -> textures -> trees -> build -> reference map. horizon, the
 #                   cadastre and vines only run if the config uses them. The orthophoto and cadastre downloads only
@@ -35,7 +38,7 @@
 # After a failure, go on from that step with -From <step>.
 param(
     [Parameter(Position = 0)][string]$Map = "",
-    [ValidateSet("osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "refmap")][string]$From = "",
+    [ValidateSet("osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "layouts", "refmap")][string]$From = "",
     [switch]$Full,
     [switch]$NoInstall,
     [switch]$DryRun,
@@ -175,6 +178,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host "Could not read the config of $Map" -Foreg
 $shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"; $crops = $flags[4] -eq "1"
 
 $build = @("tools\build_track.py"); if (-not $NoInstall) { $build += "--install" }
+$layouts = @("tools\relayout.py"); if (-not $NoInstall) { $layouts += "--install" }
 $steps = @(
     @{ id = "osm";     args = @("tools\fetch_osm.py") },
     @{ id = "dem";     args = @("tools\fetch_dem.py") },
@@ -187,6 +191,7 @@ $steps = @(
     @{ id = "trees";   args = @("tools\trees.py") },
     @{ id = "vines";   args = @("tools\vineyards.py"); skip = (-not $vines) },
     @{ id = "build";   args = $build },
+    @{ id = "layouts"; args = $layouts; skip = ($From -ne "layouts") },   # build already writes the starts
     @{ id = "refmap";  args = @("tools\reference_map.py"); soft = $true }   # reference map (out/reference_map.png)
 )
 if (-not $From) { $From = if ($Full) { "network" } elseif ($shadow) { "terrain" } else { "trees" } }
@@ -198,10 +203,11 @@ foreach ($s in $steps) {
     if (-not $on -or $s.skip) { continue }
     # the orthophoto and cadastre downloads are only part of the chain that starts at the downloads (they take long)
     if (@("ortho", "buildings") -contains $s.id -and @("osm", "dem", "horizon", "ortho", "buildings") -notcontains $From) { continue }
-    if ($s.id -eq "vines" -and @("trees", "build", "refmap") -contains $From -and -not ($crops -and $From -eq "trees")) { continue }
+    if ($s.id -eq "vines" -and @("trees", "build", "layouts", "refmap") -contains $From -and -not ($crops -and $From -eq "trees")) { continue }
     $run += $s
 }
-Write-Host ("Steps: " + (($run | ForEach-Object { $_.id }) -join " -> ") + $(if (-not ($run | Where-Object { $_.id -eq 'build' })) { "" } elseif ($NoInstall) { "  (not installed)" } else { "  + install in AC" }))
+$installs = [bool]($run | Where-Object { @("build", "layouts") -contains $_.id })      # the steps that copy the track to AC
+Write-Host ("Steps: " + (($run | ForEach-Object { $_.id }) -join " -> ") + $(if (-not $installs) { "" } elseif ($NoInstall) { "  (not installed)" } else { "  + install in AC" }))
 if ($DryRun) { Write-Host "(dry run: nothing is executed)"; exit 0 }
 
 # --- 3. run
@@ -257,7 +263,7 @@ foreach ($s in $run) {
     Out-Log "--- $($s.id) OK ($min min)" "Green"
 }
 $tot = [math]::Round(((Get-Date) - $t0).TotalMinutes, 1)
-Out-Log "=== end: $Map rebuilt in $tot min$(if (-not $NoInstall -and ($run | Where-Object { $_.id -eq 'build' })) { ' and installed in AC' })" "Green"
+Out-Log "=== end: $Map $(if ($From -eq 'layouts') { 'starts updated' } else { 'rebuilt' }) in $tot min$(if (-not $NoInstall -and $installs) { ' and installed in AC' })" "Green"
 Out-Log "Log: $log"
 $w.Close()
 Update-Registry

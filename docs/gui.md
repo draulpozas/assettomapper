@@ -107,6 +107,11 @@ map). The build stops without at least one.
   also becomes `DEFAULT_LAYOUT`. The message says if a point was more than 100 m from the road.
 - **☆** makes a start the default one (`DEFAULT_LAYOUT`), also when `LAYOUTS` is code.
 - **×** deletes a start (and moves `DEFAULT_LAYOUT` to another one).
+- **Update starts in AC** puts the starts, the AI loop and the traffic as they are now in the track that is already built
+  and installs it, without building the map again (`rebuild.ps1 <id> -From layouts`, about 2 minutes). Adding, moving,
+  reversing, renaming or deleting a start and choosing the default one need nothing else. It ignores the options under
+  the map (**from**, **full**, **don't install**) and leaves them as they are. It turns orange when only the starts changed
+  after the last build. If something else changed too, the confirmation says that it is not included.
 - If `LAYOUTS` is code or has comments inside it is read-only here. The log warns before `--check`, `-DryRun` and Generate
   when `LAYOUTS` is empty. Fine details (`desc`, `finish_toward`, `via`) are edited in the `LAYOUTS` field of the form.
 
@@ -243,7 +248,10 @@ from a terminal, and recovers after a reload of the page. If a step fails or the
 **Continue from …** starts again there (it keeps «don't install» of the run that stopped).
 
 **Build** in the step bar stops being green when `network.json`, `widths.json` or `config.py` are newer than the last build,
-and a note under the map names them. After a new network **full** comes ticked: without it the build keeps the terrain and
+and a note under the map names them. For `config.py` it compares the options with those of the build, so a change that you
+undo does not count (a map built with 0.2.0 or older goes by the file date until its next build or the first change you save
+here). If only the starts, the AI loop or the traffic changed, the note says so and **from** is set to `layouts`,
+which updates them without a build; it goes back on its own when it no longer applies. After a new network **full** comes ticked: without it the build keeps the terrain and
 widths of the old roads.
 
 The picture follows any command while it is open. The mouse wheel zooms it, dragging moves it and a double click shows
@@ -295,6 +303,7 @@ priority, and show their output. One command at a time; **Stop** kills it.
 | Photo | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs the network first (the block resolution depends on the roads) |
 | build_track.py --check | profiles and junction report only, no mesh |
 | rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
+| Update starts in AC (Starts tab) | `rebuild.ps1 <id> -From layouts`: only the starts, the AI line and the traffic, installed in AC. Asks first; ~2 min |
 | Generate… | `rebuild.ps1 <id> [-From …] [-Full] [-NoInstall]`: the real build, installed in AC unless «don't install». Asks first; 10–30 min |
 
 Commands read `config.py` from disk: save before running.
@@ -312,4 +321,5 @@ option with its own value changes nothing, one change touches one line, one entr
 entry only). `tools\gui\selftest_roads.py [<maps folders>]` checks
 candidates, the road and link edits (one line each), reversing a start, and the shape against `corridor.block_px`.
 `tools\gui\selftest_veg.py [<maps folder>]` checks the biomes, the proposals for the known maps, the chestnut grove of Rozas as a
-zone against its `tree_weights()`, the zone editor and `new_map.py` with a biome.
+zone against its `tree_weights()`, the zone editor and `new_map.py` with a biome. `tools\gui\selftest_starts.py` checks how the
+app knows that only the starts changed, and which files of deleted starts are removed.

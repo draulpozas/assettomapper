@@ -11,8 +11,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - **Delete in area** and **Restore in area** in the Roads tab of the app: drag a rectangle to exclude every segment of the
   config that touches it, or to bring excluded segments back. A click on a segment keeps or adds it before applying, and only
   `WAY_EXCLUDE` is written.
+- Change the starts without building the map again: **Update starts in AC** in the Starts tab of the app, or
+  `rebuild.ps1 <id> -From layouts` (about 2 minutes). It adds, moves, reverses, renames and deletes starts, and updates the
+  default one, the AI loop and the traffic; the world files are not touched. The app says when only the starts changed
+  after the last build and chooses that step, and still asks for a build when anything else changed. It works with maps that
+  are already built.
 
 ### Changed
+- A change of `config.py` that you undo no longer makes the app ask for a new build (maps built from this version on).
 - The app and the docs call a piece of road from OpenStreetMap a «segment» instead of a «way» (**Exclude this segment**,
   **Add these segments to WAY_INCLUDE**…). The options and their ids do not change: `WAY_INCLUDE` and `WAY_EXCLUDE` still take
   OSM way ids.
@@ -31,6 +37,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   Each road now has a single access: the entry and exit ramps that OSM draws around a splitter island become one road.
   `network.py` lists the roundabouts it keeps, with their radius and accesses. **Maps with `KEEP_ROUNDABOUTS` may change
   around their large roundabouts when their network is made again**; small roundabouts and maps without the option do not.
+- `relayout.py` deletes the files of the starts that are no longer in the config (they stayed in Content Manager), keeps the
+  water of lakes and rivers in `ext_config.ini`, removes `traffic.json` when `TRAFFIC` is turned off, and says what is wrong,
+  before touching any file, when the map is not built, its roads changed, or there are no starts.
 - Excluding a segment from the app when `WAY_EXCLUDE` is an empty `set()` keeps it a set.
 - Large roundabouts with many accesses no longer get a step (up to 18 cm in a test) where the two halves of the ring meet.
 

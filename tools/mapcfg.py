@@ -26,6 +26,7 @@ import os
 import sys
 from pathlib import Path
 
+import netinputs
 from workspace import ROOT, WORKSPACE, MAPS, map_dir, settings as _read_settings
 ASSETS = ROOT / "assets"
 CC0 = ASSETS / "cc0"                 # ambientCG textures
@@ -55,6 +56,8 @@ if not (DIR / "config.py").exists():
 _spec = importlib.util.spec_from_file_location(f"map_{MAP_ID}", DIR / "config.py")
 C = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(C)
+# what build_track.py and relayout.py leave in build/inputs.json: of the file as written, before the renames below
+INPUTS = dict(world=netinputs.world_fingerprint(C), starts=netinputs.starts_fingerprint(C))
 
 # config options renamed in the English translation: the old name still works for one version, with a note
 # (tools/migrate_config.py rewrites a config with the new names)

@@ -360,8 +360,9 @@ Other checks that do not need AC:
 ## 8. Test in the game and iterate
 
 Drive the map. For each problem, find its symptom in [troubleshooting.md](troubleshooting.md). Most fixes are one
-line of config followed by a rebuild. Changes that only affect start points, the AI line, traffic or lights need just
-`tools\relayout.py --install` (about 2 minutes) instead of a full build.
+line of config followed by a rebuild. Changes that only affect the start points, the AI loop or the traffic do not need
+a build: in the app, press **Update starts in AC** in the **Starts** tab; as a command, run
+`tools\rebuild.ps1 <id> -From layouts`. It takes about 2 minutes.
 
 Covers: put a 16:9 screenshot per layout in `maps/<id>/covers/<layout>.jpg`. It is used for Content Manager and
 for the CSP loading screen.
@@ -376,7 +377,7 @@ In the app, choose the step with **from** next to **Generate…** (or tick **ful
 | roads (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `TRANSITIONS`…) | `network.py`, `road_widths.py`, `terrain_tex.py`, `trees.py`, `vineyards.py`, build (`rebuild.ps1 <id> -Full`) |
 | widths, markings, structures, walls, signs, buildings | build only (`rebuild.ps1 <id> -From build`) |
 | tree species or weights | `trees.py` + build (`rebuild.ps1 <id>`) |
-| start points, AI loop, traffic | `relayout.py --install` |
+| start points, AI loop, traffic | only the starts: **Update starts in AC** in the Starts tab, or `rebuild.ps1 <id> -From layouts` |
 
 ## Single-road maps (corridor mode)
 

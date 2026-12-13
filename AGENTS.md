@@ -80,8 +80,9 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - **Test changes to `tools/` on `testbed`** (about 2 minutes; it replaces `content\tracks\testbed` in AC):
   `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1 [step]`. For visual changes, compare
   `tools\kn5_preview.py --map testbed --tag before` with `--tag after` (needs Blender).
-- For changes to `tools/gui/` or the config writer, run `tools\gui\selftest.py`, `selftest_roads.py` and `selftest_veg.py`
-  (they work on copies), and try the page with real clicks. A new config option also needs a line in `tools/gui/schema.py`.
+- For changes to `tools/gui/` or the config writer, run `tools\gui\selftest.py`, `selftest_roads.py`, `selftest_veg.py`
+  and `selftest_starts.py` (they work on copies), and try the page with real clicks. A new config option also needs a line
+  in `tools/gui/schema.py`.
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
 - **Check without a build whenever possible:**
@@ -136,7 +137,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
-| `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. Regenerate only the layouts from `build/profiles.npz`. |
+| `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
 | `villages.py`, `building_styles.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles; fences and estate gates; vineyards detected in the photo. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
@@ -145,7 +146,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `junction_views.py`, `struct_views.py`, `sign_views.py`, `kn5_preview.py`, `blender_preview.py` | Review the built KN5 without AC: junction checks, structures, signs, Blender previews. |
 | `rebuild.ps1`, `build_registry.py` | One-command rebuild with a log, resumable. The registry of builds in `BUILDS.txt`. |
 | `gui.ps1`, `gui/`, `launcher/` | Local web GUI: `server.py` (HTTP, jobs), `configio.py` (rewrites only the changed plain assignments), `schema.py` (options of the form), `candidates.py`, `loop.py`, `shape.py`, `progress.py` and the `*_view.py` files (what is drawn on the map), `static/` (the page). `gui/selftest*.py` check it on copies of configs. `launcher/` is the source of `AssettoMapper.exe`. |
-| `netinputs.py` | Fingerprint of the road options stored in `network.json`, to know when it is out of date. |
+| `netinputs.py` | Fingerprints of the config: the road options (in `network.json`), and the starts' options and the rest (in `build/inputs.json`), to know what is out of date. |
 | `build_llms_txt.py` | Generates `docs/llms-full.txt` and checks that the config reference covers every option. |
 
 ## Where to read more

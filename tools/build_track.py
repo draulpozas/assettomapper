@@ -33,6 +33,7 @@ import widthmap
 from meshutil import orient_up, strip_tris, tex_grass, tile_noise
 
 import mapcfg as M
+import netinputs
 import providers
 
 ROOT = M.ROOT
@@ -2145,6 +2146,8 @@ def _write_layouts(strokes, terrain_mats, world, lp, nodes):
         loop_len = lay.write_ai(ld / "ai" / "fast_lane.ai", lp, L) if lp is not None else None
         if traffic is not None:
             (ld / "data" / "traffic.json").write_text(json.dumps(traffic, separators=(",", ":")), encoding="utf-8")
+        else:
+            (ld / "data" / "traffic.json").unlink(missing_ok=True)      # from an earlier build with traffic (relayout.py)
         (ld / "data" / "surfaces.ini").write_text(SURFACES, encoding="ascii")
         (ld / "data" / "lighting.ini").write_text("[LIGHTING]\nSUN_PITCH_ANGLE=45\nSUN_HEADING_ANGLE=0\n", encoding="ascii")
         (ld / "data" / "map.ini").write_text(
@@ -3039,17 +3042,20 @@ def main():
         raise SystemExit("meshes outside the track's terrain (only the horizon and the sea may go out): the KN5 is not written")
     log("everything inside the terrain (except horizon and sea): OK")
 
+    (M.BUILD / netinputs.BUILT).unlink(missing_ok=True)
     if BUILD.exists():
         shutil.rmtree(BUILD)
     BUILD.mkdir(parents=True)
     world = write_sectors(k)
     # grade lines before the layouts: if the AI line fails, relayout.py can redo them without repeating the build
     np.savez_compressed(M.BUILD / "profiles.npz", **{f"s{st.id}": np.column_stack([st.xy, st.z, st.e]) for st in strokes})
+    netinputs.write_built(M.DIR, world=M.INPUTS["world"])
     write_layouts(strokes, terrain_mats, world, road_nodes)
     log("KN5: " + ", ".join(f"{f} {(BUILD / f).stat().st_size / 1e6:.0f} MB" for f in world))
 
     if "--install" in sys.argv:
         install()
+    netinputs.write_built(M.DIR, starts=M.INPUTS["starts"])
 
 
 if __name__ == "__main__":

@@ -235,14 +235,16 @@ async function showFile(name) {
 
 // ------------------------------------------------------------------------------------------------- rebuild
 const buildOpts = () => ({ from: $("fromSel").value || undefined, full: $("fullBox").checked && !$("fromSel").value, no_install: $("noInstall").checked });
+const STARTS_OPTS = { from: "layouts", full: false, no_install: false };       // «Update starts in AC»
 let planSeq = 0;
+const installs = (r) => r.steps.includes("build") || r.steps.includes("layouts");
 async function planLoad() {
   if (!cur) return null;
   const id = cur.id, seq = ++planSeq;
   $("planSteps").textContent = "asking rebuild.ps1 -DryRun…";
   const r = await api(`/api/map/${id}/plan`, buildOpts());
   if (!mapAlive(id) || seq !== planSeq) return null;
-  $("planSteps").textContent = r.steps.length ? "Would run: " + r.steps.join(" → ") + (buildOpts().no_install ? " (not installed)" : r.steps.includes("build") ? " + install in AC" : "")
+  $("planSteps").textContent = r.steps.length ? "Would run: " + r.steps.join(" → ") + (buildOpts().no_install ? " (not installed)" : installs(r) ? " + install in AC" : "")
     : r.lines.join(" ");
   const warn = r.lines.filter((l) => /branches with changes|WARNING|repeat with -Force|no downloaded data/i.test(l));
   $("planWarn").textContent = warn.join(" ");
@@ -255,19 +257,22 @@ async function planLoad() {
 }
 ["fromSel", "fullBox", "noInstall"].forEach((i) => $(i).addEventListener("change", () => {
   $("fullBox").disabled = !!$("fromSel").value;
+  if (i !== "noInstall") { autoFrom = false; fromByHand = startsOnly(); }
   if (side === "rebuild") guard(planLoad);
 }));
 // text of the confirmation before Generate: the real steps, and what they overwrite
-async function confirmGenerate() {
-  const r = await planLoad();
-  if (!r) return false;
+async function confirmGenerate(b) {
+  const id = cur.id, r = await api(`/api/map/${id}/plan`, b);
+  if (!mapAlive(id)) return false;
   if (!r.steps.length) { alert(r.lines.join("\n")); return false; }
-  const b = buildOpts();
-  let msg = `Generate ${cur.id}: ${r.steps.join(" → ")}.\n` + (r.steps.includes("build") ? (b.no_install ? "Not installed in AC." : "The track is installed in AC.") : "") +
-    "\nIt can take from minutes to hours and loads the PC.";
+  const starts = r.steps.includes("layouts");
+  let msg = `${starts ? "Update the starts of" : "Generate"} ${cur.id}: ${r.steps.join(" → ")}.\n` + (installs(r) ? (b.no_install ? "Not installed in AC." : "The track is installed in AC.") : "") +
+    (starts ? "\nOnly the starts, the AI line and the traffic are made again; it takes a few minutes." : "\nIt can take from minutes to hours and loads the PC.");
   if (r.steps.includes("network")) msg += "\nnetwork.json is made again (hand edits of it are lost).";
   if (r.steps.includes("widths")) msg += "\nwidths.json is measured again (the previous one is kept as widths.json.bak; WIDTH_OVERRIDES stay).";
-  if (outdated().includes("network.json") && !r.steps.includes("network"))
+  if (starts && outdated().length && !startsOnly())
+    msg += `\nWARNING: there are other changes after the last build (${outdated().join(", ")}) and this does not include them: for those, generate the map.`;
+  else if (outdated().includes("network.json") && !r.steps.includes("network"))
     msg += "\nWARNING: network.json changed after the last build, and this chain keeps the terrain of the old roads. Tick «full» instead.";
   return confirm(msg + "\nContinue?");
 }
@@ -363,6 +368,7 @@ $("pgCanvas").onpointermove = (e) => { if (!pgDrag) return; pgView.x = e.clientX
 $("pgCanvas").onpointerup = $("pgCanvas").onpointercancel = () => (pgDrag = null);
 $("pgCanvas").ondblclick = () => { pgView = { z: 1, x: 0, y: 0 }; if (pg) pgDraw(); };
 $("pgResume").onclick = () => guard(async () => {
+  if (pg.resume === "layouts") { await runAction("generate", { ...STARTS_OPTS, no_install: pg.no_install }); return; }
   $("fromSel").value = pg.resume; $("fullBox").disabled = true;
   if (pg.no_install) $("noInstall").checked = true;          // a reload unticks it: the run that stopped did not install
   await runAction("generate");

@@ -108,7 +108,7 @@ def parse_log(f: Path) -> dict | None:
     if not m:
         return None
     mp, frm, when, root, branch, commit, dirty, mroot, mbranch, mcommit, mdirty = m.groups()
-    if frm == "refmap":                      # rebuild.ps1 -From refmap: only the reference map, not a build
+    if frm in ("refmap", "layouts"):         # only the reference map, or only the starts: the world is not built
         return None
     fin = next((l for l in lines if l.startswith(END)), None)
     fail = next((l for l in lines if l.startswith(FAIL)), None)
@@ -130,7 +130,8 @@ def ac_tracks() -> Path | None:
 
 
 def newest_mtime(d: Path, pattern="*.kn5") -> float | None:
-    ts = [p.stat().st_mtime for p in d.glob(pattern)]
+    """Date of the world KN5; not the starts' ones, which rebuild.ps1 -From layouts writes again without a build."""
+    ts = [p.stat().st_mtime for p in d.glob(pattern) if not p.name.startswith("svz_spawn_")]
     return max(ts) if ts else None
 
 

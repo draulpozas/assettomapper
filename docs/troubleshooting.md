@@ -89,7 +89,11 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `LAYOUTS in the config is empty: …` (the build stops at the start) | no start point defined | add at least one entry to `LAYOUTS` and set `DEFAULT_LAYOUT` ([new-map.md](new-map.md#5-start-points)) |
 | `AI line with points without carriageway below: AC would close on loading it` (and `AI point i without asphalt: …`) | the AI loop crosses a gap or a tight junction corner | change `LOOP` (other entry or exit points), or set `AI_LINE = False` |
 | `AI line with N points: AC does not load more than ~32k` | the AI loop is too long | shorten `LOOP` (< ~120 km) |
-| `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and run `build_track.py --install` (or `relayout.py --install`) again |
+| `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and press **Update starts in AC** in the Starts tab, or run `rebuild.ps1 <id> -From layouts`: it installs the whole built track again |
+| `… has no built track …: build the map first` (updating the starts) | `-From layouts` only works on a map that is already built | press **Generate…**, or run `rebuild.ps1 <id>` |
+| `the roads are not the ones of the built track …: build the map again` (updating the starts) | `network.json` was made again after the last build | build with **full** (`rebuild.ps1 <id> -Full`) |
+| `DEFAULT_LAYOUT = … is not one of the starts of LAYOUTS` | the default start was deleted or renamed by hand | choose the default start (**☆** in the Starts tab) |
+| `AI_LINE is on but LOOP is empty` (updating the starts) | AI opponents need a loop | mark it under **AI loop** in the General tab, or set `AI_LINE = False` |
 | `FAILED in build (code -1073741510 …)` in `rebuild.ps1` | the process was closed (the window was closed, Ctrl+C, log-off) | resume with `rebuild.ps1 <id> -From build` |
 | `MemoryError`, or the build is killed on a very large window (> ~500 km²) | the building mask works on a grid of the whole window (the vineyard detection no longer does) | use a smaller window or corridor mode |
 | `region signs: no panel in the catalogue (signs/regions/<code>.json) for …` | a border crossing whose region has no panel | add `signs/regions/<code>.json` (see [regions-and-signs.md](regions-and-signs.md)) or ignore it |
@@ -103,8 +107,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 |---|---|---|
 | The track does not appear in Content Manager, or its folder in `content\tracks\<TRACK_ID>\` has only the KN5 files and `extension\` | the track was installed without layouts: `LAYOUTS` was empty in an older version, which installed no `models.ini`, `data\` or `ui\`; or the install was cut short; or `ac_root` points to another AC folder | check the folder as described in [pipeline.md](pipeline.md#after---install-check-the-installed-folder); define a layout and build again; check `ac_root` in `settings.json` |
 | AC closes while loading the track | many possible causes | read `Documents\Assetto Corsa\logs\log.txt` and `custom_shaders_patch.log`; after a crash, `crash_*.report` is a zip with both. See [ac-csp-notes.md](ac-csp-notes.md) |
-| `CANNOT HAVE 0 CARS` | CM launched a layout without spawns (no default layout at the root) | set `DEFAULT_LAYOUT`; rebuild or `relayout.py --install` |
-| Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); `relayout.py --install` with the current code, or `AI_LINE = False` |
+| `CANNOT HAVE 0 CARS` | CM launched a layout without spawns (no default layout at the root) | choose the default start (**☆** in the Starts tab, `DEFAULT_LAYOUT`) and press **Update starts in AC**, or run `rebuild.ps1 <id> -From layouts` |
+| Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); press **Update starts in AC** in the Starts tab (`rebuild.ps1 <id> -From layouts`) with the current code, or set `AI_LINE = False` first |
 | The loading screen shows an old screenshot | CSP uses the player's own screenshots of that track when the track has no backgrounds | add `maps/<id>/covers/<layout>.jpg` and reinstall |
 | The road is too wide or too narrow on a stretch | the width measured on the orthophoto is wrong (shoulders, tracks or shadows) | `WIDTH_OVERRIDES` for that stretch, or `WIDTH_CLAMP = (0.75, 1.15)` for the whole map |
 | Lines on a road that has none (or the opposite) | `MARKINGS` default is edge + centre lines | set `MARKINGS[road] = (edges, centre)` from the orthophoto |

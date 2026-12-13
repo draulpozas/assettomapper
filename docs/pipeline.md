@@ -31,7 +31,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 7 | `trees.py` | `build/trees/instances.npz`, `atlas.dds`, `out/trees_map.png` | ~5 min | network, window, species |
 | 8 | `vineyards.py` *(only with `VINEYARDS`; `"auto"` skips itself without OSM vineyard plots near the roads)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
 | 9 | `build_track.py [--install]` | `build/track/<TRACK_ID>/` (KN5 files per sector, layouts, ui, ai, extension), `build/profiles.npz` | 10–30 min | anything geometric |
-| 9b | `relayout.py [--install]` | layouts only: spawns, AI line, traffic, maps, ui, `ext_config.ini` | ~2 min | start points, AI loop, traffic, lights |
+| 9b | `relayout.py [--install]` (`rebuild.ps1 <id> -From layouts`) | layouts only, of a map that is already built: spawns, AI line, traffic, maps, ui, `ext_config.ini` | ~2 min | start points, AI loop, traffic, lights |
 | 10 | `reference_map.py` | `out/reference_map.png` (needs `build/profiles.npz`) | 1 min | after every build that changes the network |
 
 `--install` copies the track into `<ac_root>/content/tracks/<TRACK_ID>/` and the covers into CSP's loading-screen
@@ -65,8 +65,11 @@ starts at `terrain` if the config has `TREE_SHADOW`.
 
 - `-Full`: start at `network` (no downloads).
 - `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `terrain`, `trees`,
-  `vines`, `build` or `refmap`. With `osm`, `dem` or `horizon` the chain includes the orthophoto (and the cadastre
+  `vines`, `build`, `layouts` or `refmap`. With `osm`, `dem` or `horizon` the chain includes the orthophoto (and the cadastre
   with `BUILDINGS_SOURCE = "catastro"`); `horizon` and `vines` only run if the config uses them.
+- `-From layouts`: `relayout.py --install` → reference map. Only the starts, the AI line and the traffic of a map that is
+  already built: the world KN5 are not touched. It also deletes the files of the starts that are no longer in `LAYOUTS`.
+  It does not include any other change of the config. The other chains skip this step, because `build` does it too.
 - `-NoInstall`: build without copying the track into AC.
 - `-DryRun`: only show what it would do.
 - `-Force`: go on even if another git branch has changes to this map that this copy does not have. Without it, the
@@ -74,7 +77,10 @@ starts at `terrain` if the config has `TREE_SHADOW`.
 
 `road_widths.py` rewrites `widths.json` and keeps the previous one as `widths.json.bak`; fixed widths belong in
 `WIDTH_OVERRIDES`. `network.py` stores in `network.json` a fingerprint (`inputs`) of the road options it was made from,
-which the GUI uses to say when it is out of date.
+which the GUI uses to say when it is out of date. `build_track.py` stores two more in `build/inputs.json`: the one of the
+options that only change the starts (`LAYOUTS`, `DEFAULT_LAYOUT`, `LOOP`, `AI_LINE`, `TRAFFIC`, `LOOP_DESC`,
+`EXTRA_DESC`) and the one of the rest of the config. `relayout.py` only stores the first, so a change that still needs a
+build is not forgotten after updating the starts.
 
 It runs at BelowNormal priority, so the PC stays usable, and stops at the first failure. It writes
 `maps/<id>/rebuild_<date>.log` and records the build in `BUILDS.txt` (`-Registry` only refreshes that file). With

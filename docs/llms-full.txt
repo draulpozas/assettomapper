@@ -213,8 +213,9 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - **Test changes to `tools/` on `testbed`** (about 2 minutes; it replaces `content\tracks\testbed` in AC):
   `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1 [step]`. For visual changes, compare
   `tools\kn5_preview.py --map testbed --tag before` with `--tag after` (needs Blender).
-- For changes to `tools/gui/` or the config writer, run `tools\gui\selftest.py`, `selftest_roads.py` and `selftest_veg.py`
-  (they work on copies), and try the page with real clicks. A new config option also needs a line in `tools/gui/schema.py`.
+- For changes to `tools/gui/` or the config writer, run `tools\gui\selftest.py`, `selftest_roads.py`, `selftest_veg.py`
+  and `selftest_starts.py` (they work on copies), and try the page with real clicks. A new config option also needs a line
+  in `tools/gui/schema.py`.
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
 - **Check without a build whenever possible:**
@@ -269,7 +270,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
-| `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. Regenerate only the layouts from `build/profiles.npz`. |
+| `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
 | `villages.py`, `building_styles.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles; fences and estate gates; vineyards detected in the photo. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
@@ -278,7 +279,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `junction_views.py`, `struct_views.py`, `sign_views.py`, `kn5_preview.py`, `blender_preview.py` | Review the built KN5 without AC: junction checks, structures, signs, Blender previews. |
 | `rebuild.ps1`, `build_registry.py` | One-command rebuild with a log, resumable. The registry of builds in `BUILDS.txt`. |
 | `gui.ps1`, `gui/`, `launcher/` | Local web GUI: `server.py` (HTTP, jobs), `configio.py` (rewrites only the changed plain assignments), `schema.py` (options of the form), `candidates.py`, `loop.py`, `shape.py`, `progress.py` and the `*_view.py` files (what is drawn on the map), `static/` (the page). `gui/selftest*.py` check it on copies of configs. `launcher/` is the source of `AssettoMapper.exe`. |
-| `netinputs.py` | Fingerprint of the road options stored in `network.json`, to know when it is out of date. |
+| `netinputs.py` | Fingerprints of the config: the road options (in `network.json`), and the starts' options and the rest (in `build/inputs.json`), to know what is out of date. |
 | `build_llms_txt.py` | Generates `docs/llms-full.txt` and checks that the config reference covers every option. |
 
 ## Where to read more
@@ -882,8 +883,9 @@ Other checks that do not need AC:
 ## 8. Test in the game and iterate
 
 Drive the map. For each problem, find its symptom in [troubleshooting.md](troubleshooting.md). Most fixes are one
-line of config followed by a rebuild. Changes that only affect start points, the AI line, traffic or lights need just
-`tools\relayout.py --install` (about 2 minutes) instead of a full build.
+line of config followed by a rebuild. Changes that only affect the start points, the AI loop or the traffic do not need
+a build: in the app, press **Update starts in AC** in the **Starts** tab; as a command, run
+`tools\rebuild.ps1 <id> -From layouts`. It takes about 2 minutes.
 
 Covers: put a 16:9 screenshot per layout in `maps/<id>/covers/<layout>.jpg`. It is used for Content Manager and
 for the CSP loading screen.
@@ -898,7 +900,7 @@ In the app, choose the step with **from** next to **Generate…** (or tick **ful
 | roads (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `TRANSITIONS`…) | `network.py`, `road_widths.py`, `terrain_tex.py`, `trees.py`, `vineyards.py`, build (`rebuild.ps1 <id> -Full`) |
 | widths, markings, structures, walls, signs, buildings | build only (`rebuild.ps1 <id> -From build`) |
 | tree species or weights | `trees.py` + build (`rebuild.ps1 <id>`) |
-| start points, AI loop, traffic | `relayout.py --install` |
+| start points, AI loop, traffic | only the starts: **Update starts in AC** in the Starts tab, or `rebuild.ps1 <id> -From layouts` |
 
 ## Single-road maps (corridor mode)
 
@@ -1079,6 +1081,11 @@ map). The build stops without at least one.
   also becomes `DEFAULT_LAYOUT`. The message says if a point was more than 100 m from the road.
 - **☆** makes a start the default one (`DEFAULT_LAYOUT`), also when `LAYOUTS` is code.
 - **×** deletes a start (and moves `DEFAULT_LAYOUT` to another one).
+- **Update starts in AC** puts the starts, the AI loop and the traffic as they are now in the track that is already built
+  and installs it, without building the map again (`rebuild.ps1 <id> -From layouts`, about 2 minutes). Adding, moving,
+  reversing, renaming or deleting a start and choosing the default one need nothing else. It ignores the options under
+  the map (**from**, **full**, **don't install**) and leaves them as they are. It turns orange when only the starts changed
+  after the last build. If something else changed too, the confirmation says that it is not included.
 - If `LAYOUTS` is code or has comments inside it is read-only here. The log warns before `--check`, `-DryRun` and Generate
   when `LAYOUTS` is empty. Fine details (`desc`, `finish_toward`, `via`) are edited in the `LAYOUTS` field of the form.
 
@@ -1215,7 +1222,10 @@ from a terminal, and recovers after a reload of the page. If a step fails or the
 **Continue from …** starts again there (it keeps «don't install» of the run that stopped).
 
 **Build** in the step bar stops being green when `network.json`, `widths.json` or `config.py` are newer than the last build,
-and a note under the map names them. After a new network **full** comes ticked: without it the build keeps the terrain and
+and a note under the map names them. For `config.py` it compares the options with those of the build, so a change that you
+undo does not count (a map built with 0.2.0 or older goes by the file date until its next build or the first change you save
+here). If only the starts, the AI loop or the traffic changed, the note says so and **from** is set to `layouts`,
+which updates them without a build; it goes back on its own when it no longer applies. After a new network **full** comes ticked: without it the build keeps the terrain and
 widths of the old roads.
 
 The picture follows any command while it is open. The mouse wheel zooms it, dragging moves it and a double click shows
@@ -1267,6 +1277,7 @@ priority, and show their output. One command at a time; **Stop** kills it.
 | Photo | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs the network first (the block resolution depends on the roads) |
 | build_track.py --check | profiles and junction report only, no mesh |
 | rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
+| Update starts in AC (Starts tab) | `rebuild.ps1 <id> -From layouts`: only the starts, the AI line and the traffic, installed in AC. Asks first; ~2 min |
 | Generate… | `rebuild.ps1 <id> [-From …] [-Full] [-NoInstall]`: the real build, installed in AC unless «don't install». Asks first; 10–30 min |
 
 Commands read `config.py` from disk: save before running.
@@ -1284,7 +1295,8 @@ option with its own value changes nothing, one change touches one line, one entr
 entry only). `tools\gui\selftest_roads.py [<maps folders>]` checks
 candidates, the road and link edits (one line each), reversing a start, and the shape against `corridor.block_px`.
 `tools\gui\selftest_veg.py [<maps folder>]` checks the biomes, the proposals for the known maps, the chestnut grove of Rozas as a
-zone against its `tree_weights()`, the zone editor and `new_map.py` with a biome.
+zone against its `tree_weights()`, the zone editor and `new_map.py` with a biome. `tools\gui\selftest_starts.py` checks how the
+app knows that only the starts changed, and which files of deleted starts are removed.
 
 
 ====================================================================================================
@@ -1551,7 +1563,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 7 | `trees.py` | `build/trees/instances.npz`, `atlas.dds`, `out/trees_map.png` | ~5 min | network, window, species |
 | 8 | `vineyards.py` *(only with `VINEYARDS`; `"auto"` skips itself without OSM vineyard plots near the roads)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
 | 9 | `build_track.py [--install]` | `build/track/<TRACK_ID>/` (KN5 files per sector, layouts, ui, ai, extension), `build/profiles.npz` | 10–30 min | anything geometric |
-| 9b | `relayout.py [--install]` | layouts only: spawns, AI line, traffic, maps, ui, `ext_config.ini` | ~2 min | start points, AI loop, traffic, lights |
+| 9b | `relayout.py [--install]` (`rebuild.ps1 <id> -From layouts`) | layouts only, of a map that is already built: spawns, AI line, traffic, maps, ui, `ext_config.ini` | ~2 min | start points, AI loop, traffic, lights |
 | 10 | `reference_map.py` | `out/reference_map.png` (needs `build/profiles.npz`) | 1 min | after every build that changes the network |
 
 `--install` copies the track into `<ac_root>/content/tracks/<TRACK_ID>/` and the covers into CSP's loading-screen
@@ -1585,8 +1597,11 @@ starts at `terrain` if the config has `TREE_SHADOW`.
 
 - `-Full`: start at `network` (no downloads).
 - `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `terrain`, `trees`,
-  `vines`, `build` or `refmap`. With `osm`, `dem` or `horizon` the chain includes the orthophoto (and the cadastre
+  `vines`, `build`, `layouts` or `refmap`. With `osm`, `dem` or `horizon` the chain includes the orthophoto (and the cadastre
   with `BUILDINGS_SOURCE = "catastro"`); `horizon` and `vines` only run if the config uses them.
+- `-From layouts`: `relayout.py --install` → reference map. Only the starts, the AI line and the traffic of a map that is
+  already built: the world KN5 are not touched. It also deletes the files of the starts that are no longer in `LAYOUTS`.
+  It does not include any other change of the config. The other chains skip this step, because `build` does it too.
 - `-NoInstall`: build without copying the track into AC.
 - `-DryRun`: only show what it would do.
 - `-Force`: go on even if another git branch has changes to this map that this copy does not have. Without it, the
@@ -1594,7 +1609,10 @@ starts at `terrain` if the config has `TREE_SHADOW`.
 
 `road_widths.py` rewrites `widths.json` and keeps the previous one as `widths.json.bak`; fixed widths belong in
 `WIDTH_OVERRIDES`. `network.py` stores in `network.json` a fingerprint (`inputs`) of the road options it was made from,
-which the GUI uses to say when it is out of date.
+which the GUI uses to say when it is out of date. `build_track.py` stores two more in `build/inputs.json`: the one of the
+options that only change the starts (`LAYOUTS`, `DEFAULT_LAYOUT`, `LOOP`, `AI_LINE`, `TRAFFIC`, `LOOP_DESC`,
+`EXTRA_DESC`) and the one of the rest of the config. `relayout.py` only stores the first, so a change that still needs a
+build is not forgotten after updating the starts.
 
 It runs at BelowNormal priority, so the PC stays usable, and stops at the first failure. It writes
 `maps/<id>/rebuild_<date>.log` and records the build in `BUILDS.txt` (`-Registry` only refreshes that file). With
@@ -1782,7 +1800,11 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `LAYOUTS in the config is empty: …` (the build stops at the start) | no start point defined | add at least one entry to `LAYOUTS` and set `DEFAULT_LAYOUT` ([new-map.md](new-map.md#5-start-points)) |
 | `AI line with points without carriageway below: AC would close on loading it` (and `AI point i without asphalt: …`) | the AI loop crosses a gap or a tight junction corner | change `LOOP` (other entry or exit points), or set `AI_LINE = False` |
 | `AI line with N points: AC does not load more than ~32k` | the AI loop is too long | shorten `LOOP` (< ~120 km) |
-| `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and run `build_track.py --install` (or `relayout.py --install`) again |
+| `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and press **Update starts in AC** in the Starts tab, or run `rebuild.ps1 <id> -From layouts`: it installs the whole built track again |
+| `… has no built track …: build the map first` (updating the starts) | `-From layouts` only works on a map that is already built | press **Generate…**, or run `rebuild.ps1 <id>` |
+| `the roads are not the ones of the built track …: build the map again` (updating the starts) | `network.json` was made again after the last build | build with **full** (`rebuild.ps1 <id> -Full`) |
+| `DEFAULT_LAYOUT = … is not one of the starts of LAYOUTS` | the default start was deleted or renamed by hand | choose the default start (**☆** in the Starts tab) |
+| `AI_LINE is on but LOOP is empty` (updating the starts) | AI opponents need a loop | mark it under **AI loop** in the General tab, or set `AI_LINE = False` |
 | `FAILED in build (code -1073741510 …)` in `rebuild.ps1` | the process was closed (the window was closed, Ctrl+C, log-off) | resume with `rebuild.ps1 <id> -From build` |
 | `MemoryError`, or the build is killed on a very large window (> ~500 km²) | the building mask works on a grid of the whole window (the vineyard detection no longer does) | use a smaller window or corridor mode |
 | `region signs: no panel in the catalogue (signs/regions/<code>.json) for …` | a border crossing whose region has no panel | add `signs/regions/<code>.json` (see [regions-and-signs.md](regions-and-signs.md)) or ignore it |
@@ -1796,8 +1818,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 |---|---|---|
 | The track does not appear in Content Manager, or its folder in `content\tracks\<TRACK_ID>\` has only the KN5 files and `extension\` | the track was installed without layouts: `LAYOUTS` was empty in an older version, which installed no `models.ini`, `data\` or `ui\`; or the install was cut short; or `ac_root` points to another AC folder | check the folder as described in [pipeline.md](pipeline.md#after---install-check-the-installed-folder); define a layout and build again; check `ac_root` in `settings.json` |
 | AC closes while loading the track | many possible causes | read `Documents\Assetto Corsa\logs\log.txt` and `custom_shaders_patch.log`; after a crash, `crash_*.report` is a zip with both. See [ac-csp-notes.md](ac-csp-notes.md) |
-| `CANNOT HAVE 0 CARS` | CM launched a layout without spawns (no default layout at the root) | set `DEFAULT_LAYOUT`; rebuild or `relayout.py --install` |
-| Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); `relayout.py --install` with the current code, or `AI_LINE = False` |
+| `CANNOT HAVE 0 CARS` | CM launched a layout without spawns (no default layout at the root) | choose the default start (**☆** in the Starts tab, `DEFAULT_LAYOUT`) and press **Update starts in AC**, or run `rebuild.ps1 <id> -From layouts` |
+| Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); press **Update starts in AC** in the Starts tab (`rebuild.ps1 <id> -From layouts`) with the current code, or set `AI_LINE = False` first |
 | The loading screen shows an old screenshot | CSP uses the player's own screenshots of that track when the track has no backgrounds | add `maps/<id>/covers/<layout>.jpg` and reinstall |
 | The road is too wide or too narrow on a stretch | the width measured on the orthophoto is wrong (shoulders, tracks or shadows) | `WIDTH_OVERRIDES` for that stretch, or `WIDTH_CLAMP = (0.75, 1.15)` for the whole map |
 | Lines on a road that has none (or the opposite) | `MARKINGS` default is edge + centre lines | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
