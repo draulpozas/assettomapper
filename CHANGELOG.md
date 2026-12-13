@@ -67,6 +67,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   **Both change when a map is built again**: maps with river areas (`natural=water` with `water=river`, `stream` or
   `canal`), and maps with a bridge over a river, stream or lake. Lakes and rivers without a bridge over them do not change,
   except that the narrow ribbon of a river is no longer drawn under the water of a lake.
+- A long wide river that crosses the map at a slant no longer holds up the build for an hour or takes several GB of memory:
+  the water is worked out only near its outlines, not over the whole box around them. The result is the same.
+- The build no longer runs out of memory in a very big window (a corridor map tens of km across) when it removes the trees
+  inside houses: the mask of the houses now grows with what is built, not with the window. The result is the same.
 - Excluding a segment from the app when `WAY_EXCLUDE` is an empty `set()` keeps it a set.
 - Large roundabouts with many accesses no longer get a step (up to 18 cm in a test) where the two halves of the ring meet.
 

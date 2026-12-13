@@ -139,6 +139,39 @@ def _grid(lo, hi, step):
     return np.column_stack([X.ravel(), Y.ravel()])
 
 
+def _grid_near(lo, hi, step, polys, block=80.0):
+    """The points of _grid(lo, hi, step) in the blocks (about block m) that the outline of one of polys crosses or that are
+    inside one, in the same order, a row of blocks at a time. A long diagonal river has little water in a box of hundreds
+    of km²: the grid of the whole box is GB, and the distances from its dry points take hours."""
+    xs = np.arange(lo[0], hi[0], step); ys = np.arange(lo[1], hi[1], step)
+    if not len(xs) or not len(ys):
+        return
+    n = max(1, int(round(block / step)))
+    nbx, nby = (len(xs) - 1) // n + 1, (len(ys) - 1) // n + 1
+    hit = np.zeros((nby, nbx), bool)
+    ring = np.vstack([p["ring"] for p in polys])       # a point per metre: with 2 m around, no block it crosses is missed
+    for off in ((-2, -2), (-2, 2), (2, -2), (2, 2)):
+        i, j = np.floor((ring + off - lo) / (n * step)).astype(int).T
+        k = (i >= 0) & (i < nbx) & (j >= 0) & (j < nby)
+        hit[j[k], i[k]] = True
+    centres = lo + (np.stack(np.meshgrid(np.arange(nbx), np.arange(nby)), -1).reshape(-1, 2) + 0.5) * n * step
+    flat = hit.reshape(-1)
+    for p in polys:                                    # a block that no outline crosses is all inside or all outside
+        k = np.flatnonzero(~flat)
+        flat[k] = p["path"].contains_points(centres[k])
+    for j in np.flatnonzero(hit.any(1)):
+        ix = np.flatnonzero(hit[j])
+        ix = (ix[:, None] * n + np.arange(n)).ravel()
+        X, Y = np.meshgrid(xs[ix[ix < len(xs)]], ys[j * n:(j + 1) * n])
+        yield np.column_stack([X.ravel(), Y.ravel()])
+
+
+def _inner(poly, step):
+    """The points of the grid of step m of an outline's box that are inside it."""
+    return np.vstack([np.zeros((0, 2))] + [P[poly["path"].contains_points(P)]
+                                           for P in _grid_near(poly["lo"], poly["hi"], step, [poly])])
+
+
 def _bed_depth(dd):
     """m of water at dd m from the shore: from 0.2 m there to 1.5 m."""
     return np.minimum(1.5, 0.2 + 0.35 * dd)
@@ -207,18 +240,18 @@ class Water:
     def _lake(self, g, t):
         if not _W.get("lakes", True):
             return
-        P = _grid(g.min(0), g.max(0), 5.0)
-        inn = MPath(g).contains_points(P)
-        if inn.sum() < 10:
+        o = _outline(g, t)
+        P = _inner(o, 5.0)
+        if len(P) < 10:
             return
         name = t.get("name", "") or "?"
         if not _inside(g, self.ext).all():
             self.skipped.append(f"{name} (leaves the terrain)"); return
-        zin = self.sample(P[inn, 0], P[inn, 1])
+        zin = self.sample(P[:, 0], P[:, 1])
         if np.percentile(zin, 95) - np.percentile(zin, 5) > LAKE_FLAT:
             self.skipped.append(f"{name} (not flat)"); return
         level = float(np.median(zin))
-        self.lakes.append(dict(_outline(g, t), level=level))
+        self.lakes.append(dict(o, level=level))
 
     # --------------------------------------------------------------------------------------------- wide rivers
     def _wide_rivers(self, wide, lines):
@@ -228,13 +261,13 @@ class Water:
             return
         polys = []
         for g, t in wide:
-            P = _grid(g.min(0), g.max(0), 5.0)
-            P = P[MPath(g).contains_points(P)]
+            o = _outline(g, t)
+            P = _inner(o, 5.0)
             if len(P) < 10:
                 continue
             if not _inside(g, self.ext).all():
                 self.skipped.append(f"{t.get('name', '') or '?'} (leaves the terrain)"); continue
-            polys.append(dict(_outline(g, t), tags=t, z=self.sample(P[:, 0], P[:, 1])))
+            polys.append(dict(o, tags=t, z=self.sample(P[:, 0], P[:, 1])))
         touch, group = [], list(range(len(polys)))
         for i, a in enumerate(polys):
             for j in range(i):
@@ -308,7 +341,8 @@ class Water:
                 (P[:, 1] > lk["lo"][1] - margin) & (P[:, 1] < lk["hi"][1] + margin)
             if b.any():
                 q = P[b]
-                out[np.flatnonzero(b)] |= lk["path"].contains_points(q) | (lk["rtree"].query(q)[0] < margin)
+                out[np.flatnonzero(b)] |= (lk["path"].contains_points(q)
+                                           | (lk["rtree"].query(q, distance_upper_bound=margin)[0] < margin))
         for fl in self.flows:
             out |= fl.inside(P) | (fl.rtree.query(P, distance_upper_bound=margin)[0] < margin)
         return out.reshape(np.shape(x))
@@ -367,10 +401,10 @@ class Water:
     def under_sheet(self, P):
         """True more than 3 m inside a lake or a wide river: no ribbon there, the sheet covers it."""
         out = np.zeros(len(P), bool)
-        for lk in self.lakes:
-            out |= lk["path"].contains_points(P) & (lk["rtree"].query(P)[0] > 3.0)
-        for fl in self.flows:
-            out |= fl.inside(P) & (fl.rtree.query(P)[0] > 3.0)
+        for tree, inside in ([(lk["rtree"], lk["path"].contains_points) for lk in self.lakes]
+                             + [(fl.rtree, fl.inside) for fl in self.flows]):
+            k = np.flatnonzero(inside(P))
+            out[k] |= tree.query(P[k])[0] > 3.0
         return out
 
     def ground(self, x, y):
@@ -404,22 +438,26 @@ class Water:
                     continue
                 P = np.column_stack([X.ravel(), Y.ravel()]) if P is None else P
                 Hf = H.reshape(-1)
-                road = self.near_road(P, 0.0, lk["low"])
-                dd = lk["rtree"].query(P)[0]
-                inn = lk["path"].contains_points(P) & ~road
+                # only the points in the lake or next to its shore: a long reservoir has most of its box dry
+                reach = max(3.0, 1.5 * res)
+                cont = lk["path"].contains_points(P)
+                dd = lk["rtree"].query(P, distance_upper_bound=reach)[0]
+                j = np.flatnonzero(cont | (dd < reach))
+                road = self.near_road(P[j], 0.0, lk["low"])
                 # inside: under the water, deeper towards the centre (from 0.2 m at the shore to 1.5 m)
-                if inn.any():
-                    Hf[inn] = np.minimum(Hf[inn], lk["level"] - _bed_depth(dd[inn]))
-                    n += int(inn.sum())
+                inn = j[cont[j] & ~road]
+                if len(inn):
+                    Hf[inn] = np.minimum(Hf[inn], lk["level"] - _bed_depth(lk["rtree"].query(P[inn])[0]))
+                    n += len(inn)
                 # outside, in the shore strip: a hair above the water to hide the edge of the sheet (only where the
                 # DEM is a little below: next to a dam the downstream terrain stays at its height)
-                band = ~inn & ~road & (dd < max(3.0, 1.5 * res)) & ~lk["path"].contains_points(P)
-                lift = band & (Hf < lk["level"] + 0.1) & (Hf > lk["level"] - 1.0)
+                band = j[~cont[j] & ~road]                     # (those are closer than reach)
+                lift = band[(Hf[band] < lk["level"] + 0.1) & (Hf[band] > lk["level"] - 1.0)]
                 if self.flows:                         # not across the mouth of a wide river
-                    lift &= ~self.in_wide_river(P)
-                if lift.any():
+                    lift = lift[~self.in_wide_river(P[lift])]
+                if len(lift):
                     Hf[lift] = lk["level"] + 0.1
-                    n += int(lift.sum())
+                    n += len(lift)
             for rv in self.rivers:
                 c = rv["c"]
                 lo, hi = c.min(0) - 10, c.max(0) + 10
@@ -430,9 +468,11 @@ class Water:
                 ok = np.isfinite(d)
                 if not ok.any():
                     continue
-                ok &= ~self.near_road(P, 0.0, rv["low"])
+                k = np.flatnonzero(ok)
+                ok[k] = ~self.near_road(P[k], 0.0, rv["low"])
                 if self.flows:                         # a wide river has its own bed
-                    ok &= ~self.in_wide_river(P)
+                    k = np.flatnonzero(ok)
+                    ok[k] = ~self.in_wide_river(P[k])
                 jj = np.minimum(j, len(c) - 1)
                 bed = rv["z"][jj] - DEPTH[rv["kind"]] + np.clip(d - rv["w"] / 2, 0, None) * 0.8
                 Hf = H.reshape(-1)
@@ -452,8 +492,8 @@ class Water:
             # 10 m grid inside, triangulated, and out with the triangles that fall outside the outline or on a road
             ring = lk["ring"][::3]
             edge = ring + _outwards(ring, lk["ccw"]) * 1.0
-            G = _grid(lk["lo"], lk["hi"], 10.0)
-            G = G[lk["path"].contains_points(G) & (lk["rtree"].query(G)[0] > 4.0)] if len(G) else G.reshape(-1, 2)
+            G = _inner(lk, 10.0)
+            G = G[lk["rtree"].query(G, distance_upper_bound=5.0)[0] > 4.0]
             P = np.vstack([edge, G])
             if len(P) < 3:
                 continue
@@ -639,9 +679,12 @@ class Flow:
             q = P[b]
             hit = np.zeros(len(b), bool)
             for p in self.polys:
-                hit |= p["path"].contains_points(q)
+                k = np.flatnonzero(~hit & np.all((q >= p["lo"]) & (q <= p["hi"]), axis=1))
+                hit[k] = p["path"].contains_points(q[k])
             if self.shared is not None:                # on the edge shared by two outlines, neither contains it
-                hit |= (self.shared.query(q, distance_upper_bound=0.6)[0] < 0.6) & (self.rtree.query(q)[0] > 0.6)
+                k = np.flatnonzero(~hit)
+                k = k[self.shared.query(q[k], distance_upper_bound=0.6)[0] < 0.6]
+                hit[k] = self.rtree.query(q[k], distance_upper_bound=1.0)[0] > 0.6
             out[b] = hit
         return out
 
@@ -682,7 +725,12 @@ class Flow:
         cell = max(4.0, float(np.sqrt(sum(_area(p["g"]) for p in polys) / 4000.0)))
         nx, ny = np.ceil((hi - lo) / cell).astype(int) + 1
         P = lo + np.stack(np.meshgrid(np.arange(nx), np.arange(ny)), -1).reshape(-1, 2) * cell
-        inn = np.logical_or.reduce([p["path"].contains_points(P) | (p["rtree"].query(P)[0] < 0.5 * cell) for p in polys])
+        inn = np.zeros(len(P), bool)
+        for p in polys:                                # in an outline, or at less than half a cell from it
+            k = np.flatnonzero(~inn)
+            inn[k] = p["path"].contains_points(P[k])
+            k = k[~inn[k]]
+            inn[k] = p["rtree"].query(P[k], distance_upper_bound=0.5 * cell)[0] < 0.5 * cell
         idx = np.full(len(P), -1); idx[inn] = np.arange(inn.sum())
         grid = idx.reshape(ny, nx)
         ii, jj, ww = [], [], []
@@ -760,7 +808,8 @@ class Flow:
         Hf[k] = np.minimum(Hf[k], bed)
         # shore, and strip between the bed and the edge of the sheet next to a road: a hair above the water, to hide that
         # edge (only where the DEM is a little below, as in the lakes, and not inside other water)
-        m = ~k & (self.inside(P) | (self.rtree.query(P)[0] < max(3.0, 1.5 * res)))
+        reach = max(3.0, 1.5 * res)
+        m = ~k & (self.inside(P) | (self.rtree.query(P, distance_upper_bound=reach)[0] < reach))
         if m.any():
             q = P[m]
             lv = self.height(q) + 0.1
@@ -778,18 +827,20 @@ class Flow:
         """(positions, triangles): shore 1 m outside the outline (under the ground raised by carve), 10 m grid inside, and
         next to the roads and dams a 2.5 m one that ends exactly ROAD_GAP m from the carriageway or abutment."""
         gap = lambda P: self.w.gap(P, self.low)
-        G = _grid(self.lo, self.hi, 10.0)
-        F = _grid(self.lo, self.hi, 2.5)
-        F = F[self.inside(F)]
-        g, cen, rad = gap(F)
-        near = np.abs(g) < 10
-        if self.w.dam_tree is not None:
-            near |= self.w.dam_tree.query(F)[0] < 12
-        F, g, cen, rad = F[near], g[near], cen[near], rad[near]
+        G = np.vstack([np.zeros((0, 2))] + [Q[self.inside(Q)] for Q in _grid_near(self.lo, self.hi, 10.0, self.polys)])
+        F, g, cen, rad = [np.zeros((0, 2))], [np.zeros(0)], [np.zeros((0, 2))], [np.zeros(0)]
+        for Q in _grid_near(self.lo, self.hi, 2.5, self.polys):    # a row of blocks at a time, keeping only what is near
+            Q = Q[self.inside(Q)]
+            gq, cq, rq = gap(Q)
+            near = np.abs(gq) < 10
+            if self.w.dam_tree is not None:
+                near |= self.w.dam_tree.query(Q, distance_upper_bound=12)[0] < 12
+            F.append(Q[near]); g.append(gq[near]); cen.append(cq[near]); rad.append(rq[near])
+        F, g, cen, rad = map(np.concatenate, (F, g, cen, rad))
         b = np.abs(g) < 3                              # moved to the edge of the zone without water
         v = F[b] - cen[b]
         B = cen[b] + v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-9) * (rad[b] + 0.15)[:, None]
-        inner = np.vstack([B[self.inside(B)], F[g > 1.2], G[self.inside(G)]])
+        inner = np.vstack([B[self.inside(B)], F[g > 1.2], G])
         inner = inner[self.rtree.query(inner)[0] > 1.5]
         eg = gap(self.edge)[0]
         P = np.vstack([self.edge[(np.arange(len(eg)) % 3 == 0) | (np.abs(eg) < 6)], inner])
@@ -800,7 +851,12 @@ class Flow:
         from scipy.spatial import Delaunay
         tri = Delaunay(P).simplices
         cen = P[tri].mean(1)
-        tri = tri[(self.inside(cen) | (self.rtree.query(cen)[0] < 0.8)) & (gap(cen)[0] > 0)]
+        ok = self.inside(cen)                          # (most triangles of a river with bends are over dry land)
+        k = np.flatnonzero(~ok)
+        ok[k] = self.rtree.query(cen[k], distance_upper_bound=0.8)[0] < 0.8
+        k = np.flatnonzero(ok)
+        ok[k] = gap(cen[k])[0] > 0
+        tri = tri[ok]
         used, inv = np.unique(tri.ravel(), return_inverse=True)
         return np.column_stack([P[used], self.height(P[used])]), inv.reshape(-1, 3)
 

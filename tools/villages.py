@@ -10,6 +10,7 @@ Used by tools/build_track.py (village_meshes, textures).
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -146,26 +147,58 @@ def lighthouse_tags(poly, tg, lighthouses):
 def footprint_mask(margin=1.5, res=1.0):
     """Function (x, y) local -> True inside a building footprint (+ margin m): to remove the trees that
     fall inside houses (the orthophoto canopy knows nothing about roofs)."""
-    from PIL import ImageDraw
     blds, _ = load_buildings()
     W, H = int(WIN["w"] / res), int(WIN["h"] / res)
-    im = Image.new("1", (W, H), 0); dr = ImageDraw.Draw(im)
+    shapes = []                                          # (ImageDraw method, points in pixels of the window)
     for poly, _tg in blds:
         if len(poly) < 3:
             continue
         c = poly.mean(0); d = poly - c
         grow = poly + d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-6) * margin
-        dr.polygon([(x / res, (WIN["h"] - y) / res) for x, y in grow], fill=1)
+        shapes.append(("polygon", [(x / res, (WIN["h"] - y) / res) for x, y in grow]))
     for lh in load_lighthouses():
         r = _lighthouse_size(lh["tags"])[1] + 1.0 + margin
         x, y = lh["xy"]
-        dr.ellipse([((x - r) / res, (WIN["h"] - y - r) / res), ((x + r) / res, (WIN["h"] - y + r) / res)], fill=1)
-    mask = np.asarray(im, bool)
+        shapes.append(("ellipse", [((x - r) / res, (WIN["h"] - y - r) / res), ((x + r) / res, (WIN["h"] - y + r) / res)]))
+    return _shape_mask(shapes, W, H, res, WIN["h"])
+
+
+def _shape_mask(shapes, W, H, res, wh, tile=256):
+    """The lookup of footprint_mask. The same pixels as drawing the shapes on an image of the whole window (GB in a long
+    corridor map), but drawn a strip of rows at a time and kept only in the tiles that have something."""
+    from PIL import ImageDraw
+    strips = defaultdict(list)                           # strip -> (method, x, row) of the shapes that reach it
+    for kind, pts in shapes:
+        xs = [px for px, _ in pts]
+        ys = [int(py) for _, py in pts]                  # Pillow truncates; done here, a strip is a whole offset
+        for k in range(max(min(ys), 0) // tile, min(max(ys), H - 1) // tile + 1):
+            strips[k].append((kind, xs, ys))
+    ntx = (W + tile - 1) // tile
+    table = np.full(((H + tile - 1) // tile, ntx), -1, np.int32)    # tile of the window -> index in tiles
+    tiles = []
+    for k, todo in strips.items():
+        y0 = k * tile - 2                                # 2 rows more on each side
+        im = Image.new("1", (W, tile + 4), 0); dr = ImageDraw.Draw(im)
+        for kind, xs, ys in todo:
+            getattr(dr, kind)([(px, py - y0) for px, py in zip(xs, ys)], fill=1)
+        rows = np.asarray(im, bool)[2:2 + min(tile, H - k * tile)]
+        for t in np.unique(np.flatnonzero(rows.any(0)) // tile):
+            part = np.zeros((tile, tile), bool)
+            part[:len(rows), :min(tile, W - t * tile)] = rows[:, t * tile:(t + 1) * tile]
+            table[k, t] = len(tiles)
+            tiles.append(np.packbits(part, axis=1))
+    bits = np.stack(tiles) if tiles else np.zeros((0, tile, tile // 8), np.uint8)
+
     def f(x, y):
-        c = (np.asarray(x) / res).astype(int); r = ((WIN["h"] - np.asarray(y)) / res).astype(int)
+        c = (np.asarray(x) / res).astype(int); r = ((wh - np.asarray(y)) / res).astype(int)
         ok = (c >= 0) & (c < W) & (r >= 0) & (r < H)
         out = np.zeros(np.shape(x), bool)
-        out[ok] = mask[r[ok], c[ok]]
+        c, r = c[ok], r[ok]
+        t = table[r // tile, c // tile]
+        hit = np.zeros(len(t), bool)
+        k = t >= 0
+        hit[k] = bits[t[k], r[k] % tile, (c[k] % tile) // 8] >> (7 - c[k] % 8) & 1
+        out[ok] = hit
         return out
     return f
 

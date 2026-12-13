@@ -1,4 +1,4 @@
-"""Checks the water (water.py) on invented data, without building a track. Takes about half a minute.
+"""Checks the water (water.py) on invented data, without building a track. Takes about a minute.
 
 Usage:  .venv\\Scripts\\python.exe tools\\selftest_water.py [--keep <folder>]
 It copies maps/testbed/river.py to a temporary workspace as the map testbed_river, invents its data (synth_map.py), makes
@@ -7,7 +7,10 @@ its network and its terrain, and checks:
      sheet, continuous under the bridge, nothing at less than ROAD_GAP m from the embankment and the abutments, below the deck;
   2. the lake: flat, at the median of the DEM;
   3. variants of the same data: no centreline, centreline drawn upstream, a reservoir at the end, a dam in the middle, an
-     arm that leaves and comes back, and a deck too low.
+     arm that leaves and comes back, and a deck too low;
+  4. the sheet of a wide river is the same as with the grid of its whole box, and a long diagonal one (a box of 20 x 20
+     km, nearly all dry) takes seconds;
+  5. the footprint mask of the houses (villages.py) is the same as an image of the whole window.
 --keep <folder> leaves the workspace there, to build the map and look at it:
     $env:ASSETTOMAPPER_WORKSPACE = "<folder>"; then terrain_tex.py, trees.py, build_track.py --map testbed_river
 """
@@ -18,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
@@ -29,6 +33,94 @@ def check(ok, msg):
     global bad
     bad += not ok
     print("   ok  " if ok else "   FAIL", msg)
+
+
+def whole_box_sheet(fl):
+    """Flow.sheet() as it was, with the grids and the distances of the whole box of the river: the reference."""
+    import numpy as np
+    from scipy.spatial import Delaunay
+
+    import water
+
+    def inside(P):
+        out = np.zeros(len(P), bool)
+        b = np.flatnonzero(np.all((P > fl.lo) & (P < fl.hi), axis=1))
+        if len(b):
+            q = P[b]
+            hit = np.zeros(len(b), bool)
+            for p in fl.polys:
+                hit |= p["path"].contains_points(q)
+            if fl.shared is not None:
+                hit |= (fl.shared.query(q, distance_upper_bound=0.6)[0] < 0.6) & (fl.rtree.query(q)[0] > 0.6)
+            out[b] = hit
+        return out
+
+    gap = lambda P: fl.w.gap(P, fl.low)
+    G = water._grid(fl.lo, fl.hi, 10.0)
+    F = water._grid(fl.lo, fl.hi, 2.5)
+    F = F[inside(F)]
+    g, cen, rad = gap(F)
+    near = np.abs(g) < 10
+    if fl.w.dam_tree is not None:
+        near |= fl.w.dam_tree.query(F)[0] < 12
+    F, g, cen, rad = F[near], g[near], cen[near], rad[near]
+    b = np.abs(g) < 3
+    v = F[b] - cen[b]
+    B = cen[b] + v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-9) * (rad[b] + 0.15)[:, None]
+    inner = np.vstack([B[inside(B)], F[g > 1.2], G[inside(G)]])
+    inner = inner[fl.rtree.query(inner)[0] > 1.5]
+    eg = gap(fl.edge)[0]
+    P = np.vstack([fl.edge[(np.arange(len(eg)) % 3 == 0) | (np.abs(eg) < 6)], inner])
+    P = P[gap(P)[0] >= 0]
+    P = P[np.sort(np.unique(np.round(P / 0.7), axis=0, return_index=True)[1])]
+    tri = Delaunay(P).simplices
+    cen = P[tri].mean(1)
+    tri = tri[(inside(cen) | (fl.rtree.query(cen)[0] < 0.8)) & (gap(cen)[0] > 0)]
+    used, inv = np.unique(tri.ravel(), return_inverse=True)
+    return np.column_stack([P[used], fl.height(P[used])]), inv.reshape(-1, 3)
+
+
+def same_sheet(fl):
+    import numpy as np
+    pos, tris = fl.sheet()
+    p0, t0 = whole_box_sheet(fl)
+    return np.array_equal(pos, p0) and np.array_equal(tris, t0), len(pos), len(tris)
+
+
+def footprints():
+    """villages._shape_mask against an image of the whole window: the same answer everywhere, also out of it."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    import villages
+
+    rng = np.random.default_rng(1)
+    for res, ww, wh in ((1.0, 3000.0, 2000.0), (1.0, 20000.0, 700.5), (0.5, 1200.0, 900.0)):
+        W, H = int(ww / res), int(wh / res)
+        shapes = []
+        for i in range(4000):
+            cx, cy = rng.uniform(-40, ww + 40), rng.uniform(-40, wh + 40)
+            if i % 10 == 9:
+                r = rng.uniform(1.5, 8)
+                shapes.append(("ellipse", [((cx - r) / res, (wh - cy - r) / res), ((cx + r) / res, (wh - cy + r) / res)]))
+                continue
+            a = np.sort(rng.uniform(0, 2 * np.pi, rng.integers(3, 9)))
+            r = rng.uniform(1, 400 if i % 500 == 0 else 25, len(a))      # some bigger than a tile
+            shapes.append(("polygon", [((cx + d * np.cos(q)) / res, (wh - cy - d * np.sin(q)) / res) for q, d in zip(a, r)]))
+        im = Image.new("1", (W, H), 0); dr = ImageDraw.Draw(im)
+        for kind, pts in shapes:
+            getattr(dr, kind)(pts, fill=1)
+        old = np.asarray(im, bool)
+        f = villages._shape_mask(shapes, W, H, res, wh)
+        # the middle of every pixel, and points anywhere around the window
+        X, Y = np.meshgrid((np.arange(W) + 0.5) * res, wh - (np.arange(H) + 0.5) * res)
+        x, y = rng.uniform(-300, ww + 300, 200000), rng.uniform(-300, wh + 300, 200000)
+        c, r = (x / res).astype(int), ((wh - y) / res).astype(int)
+        ok = (c >= 0) & (c < W) & (r >= 0) & (r < H)
+        out = np.zeros(len(x), bool); out[ok] = old[r[ok], c[ok]]
+        check(np.array_equal(f(X, Y), old) and np.array_equal(f(x, y), out),
+              f"footprints {W} x {H} px: as the image of the whole window ({old.mean():.0%} built)")
+    check(not villages._shape_mask([], 500, 500, 1.0, 500.0)(np.arange(5.0), np.arange(5.0)).any(), "no buildings: no mask")
 
 
 def stage(ws: Path):
@@ -212,7 +304,52 @@ def run():
     low = np.linalg.norm(c[:, None] - v.deck[None, :, :2], axis=2).min()
     strokes[0].zb = zb
     check(low >= water.ROAD_GAP, f"deck too low: the water stays {low:.1f} m from its axis, as before")
+
+    # ------------------------------------------------------------------ 4. only the grid near the water
+    v = build(osm)
+    ok, n, m = same_sheet(v.flows[0])
+    check(ok, f"sheet of the river: the same {n} vertices and {m} triangles as with the grid of its whole box")
+    v = build(osm + [way(dict(waterway="dam"), [(float(sm.river_x(ym)) - 40, ym), (float(sm.river_x(ym)) + 40, ym)])])
+    ok, n, m = same_sheet(v.flows[0])
+    check(ok, f"and with a dam in it ({n} vertices)")
+
+    def band(a, b, width):
+        """Outline of a winding river from a to b."""
+        a, b = np.array(a, float), np.array(b, float)
+        u = np.linspace(0, 1, int(np.linalg.norm(b - a) / 20))[:, None]
+        across = np.array([a[1] - b[1], b[0] - a[0]]) / np.linalg.norm(b - a)
+        c = a + u * (b - a) + across * 150 * np.sin(u * 40)
+        side = across * width / 2
+        ring = np.vstack([c + side, (c - side)[::-1]])
+        return np.vstack([ring, ring[:1]])
+
+    slope = lambda px, py: 600.0 - 0.004 * (np.asarray(px) + np.asarray(py))       # a flat one would be a lake
+    outline = band((-200.0, -100.0), (1300.0, 1400.0), 60.0)       # crosses the roads of the map
+    water_tags = dict(natural="water", water="river")
+    ext = water._terrain_ext
+    water._terrain_ext = lambda *a: (-1e5, -1e5, 1e5, 1e5)         # longer than the DEM of the test map
+    try:
+        v = build([way(water_tags, outline)], slope)
+        ok, n, m = same_sheet(v.flows[0])
+        check(ok, f"winding river across the roads: the same {n} vertices and {m} triangles")
+        t0 = time.time()
+        v = build([way(water_tags, band((0.0, 0.0), (20000.0, 20000.0), 50.0))], slope)
+        fl = v.flows[0]
+        pos, tris = fl.sheet()
+        meshes = v.meshes()
+        dt = time.time() - t0
+        area = water._area(fl.polys[0]["g"])
+        t = pos[tris][:, :, :2]
+        d1, d2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+        covered = np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]).sum() / 2
+        check(dt < 90 and 0.97 < covered / area < 1.08 and meshes,            # 1 m past each bank
+              f"20 x 20 km diagonal river: {dt:.0f} s, {len(tris)} triangles over {covered / area:.0%} of its {area / 1e6:.1f} km²")
+    finally:
+        water._terrain_ext = ext
     build(osm)
+
+    # ------------------------------------------------------------------ 5. houses
+    footprints()
 
 
 def main():
