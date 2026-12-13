@@ -58,7 +58,7 @@ SCHEMA = [
     O("TRANSITIONS", _G[2], "literal", [], "[dict(at=(x, y), mode='stub'|'merge'|'none')]"),
     O("TRANSITION_STUB", _G[2], "num", 40.0, "m of the stub"),
     O("KEEP_ROUNDABOUTS", _G[2], "bool", False, "Keep large OSM roundabouts as whole rings"),
-    O("ROUNDABOUT_MIN_R", _G[2], "num", 18.0, "m: rings at least this big get an island, shrubs and signs"),
+    O("ROUNDABOUT_MIN_R", _G[2], "num", 18.0, "m: rings at least this big get a kerbed island, shrubs and signs"),
     O("ROUNDABOUT_MARKS", _G[2], "bool", True, "Island, signs and markings of big roundabouts"),
     O("TRIANGLE_MAX", _G[2], "num", 0.0, "m: OSM triangle junctions up to this size become one node"),
     O("PRUNE_WAY_SPURS", _G[2], "bool", False, "Drop dead-end branches of the WAY_INCLUDE roads"),

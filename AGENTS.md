@@ -83,6 +83,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `tools/gui/` or the config writer, run `tools\gui\selftest.py`, `selftest_roads.py`, `selftest_veg.py`
   and `selftest_starts.py` (they work on copies), and try the page with real clicks. A new config option also needs a line
   in `tools/gui/schema.py`.
+- For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
 - **Check without a build whenever possible:**

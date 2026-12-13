@@ -1,9 +1,9 @@
 """OSM roundabouts (junction=roundabout) that a road of the map goes through, so that they can be seen coming.
 
 The small ones (radius < ROUNDABOUT_MIN_R) are left as a junction or a straight passage (network.py merges their
-nodes). On the big ones the road follows the ring and this adds: red and white kerb around the island (and shrubs
-inside, trees.py), roundabout warning (P-4) before arriving, give way (R-1) and roundabout (R-402) at the entry, and
-the give-way marking painted in the lane. In both directions of the road.
+nodes). On the big ones the road follows the ring and this adds: red and white kerb around the island, which a car can
+climb (and shrubs inside, trees.py), roundabout warning (P-4) before arriving, give way (R-1) and roundabout (R-402) at
+the entry, and the give-way marking painted in the lane. In both directions of the road.
 
 Config (optional): ROUNDABOUT_MARKS = True, ROUNDABOUT_MIN_R = 18.0 (m, radius of the ring centreline).
 """
@@ -188,12 +188,16 @@ def island_points(rng, strokes_pts):
     return np.vstack(pts) if pts else np.zeros((0, 2))
 
 
-def kerb_mesh(st_list, tz, L, height=0.18, width=0.45):
-    """Island kerb (low prism, no collision) of each roundabout with a passage: [(pos, uv, tris)], one mesh per
-    roundabout (all in one exceeded the 800 m mesh radius with two roundabouts 1.9 km apart).
-    It follows the real inner edge of the ring carriageway, 0.3 m inside (island); where the route does not go along
-    the ring, the OSM ring minus the half-width. Before it was a circle (median OSM centre and radius): on an oval
-    ring, or where the network moves away from OSM, it crossed the lane on one side and left grass on the other."""
+def kerb_mesh(st_list, tz, L, height=0.18, width=0.45, slope_run=0.15, bury=0.05):
+    """Island kerb of each roundabout with a passage: [(pos, uv, tris)], one mesh per roundabout (all in one exceeded
+    the 800 m mesh radius with two roundabouts 1.9 km apart). The car collides with it (1KERB_*) and can climb it: both
+    sides are slopes that rise height m in slope_run m, with a flat top. width is measured at ground level. The outer
+    edge is 0.3 m inside (island) the real inner edge of the ring carriageway, so the slope goes towards the island.
+    The feet are bury m under the ground, following the same slope, so no wheel gets under the kerb.
+    Where the route does not go along the ring, it follows the OSM ring minus the half-width. Before it was a circle
+    (median OSM centre and radius): on an oval ring, or where the network moves away from OSM, it crossed the lane on
+    one side and left grass on the other."""
+    from meshutil import strip_tris
     P_all, U_all, T_all = [], [], []
     for rb in rings():
         zr = None
@@ -215,25 +219,46 @@ def kerb_mesh(st_list, tz, L, height=0.18, width=0.45):
             continue
         ang = np.r_[ang, ang[0] + 2 * np.pi]; ro = np.r_[ro, ro[0]]
         n = len(ang) - 1
-        rings_xy = [rb["c"] + rr[:, None] * np.column_stack([np.cos(ang), np.sin(ang)]) for rr in (ro, ro - width)]
-        z0 = tz(rings_xy[0][:, 0], rings_xy[0][:, 1])
-        # never buried under the carriageway: at least the height of the edge of the nearest road of the ring
-        zs = [(st, st.tree.query(rings_xy[0])) for st in st_list if passes(st.xy, st.keep, only=rb)]
+        radial = np.column_stack([np.cos(ang), np.sin(ang)])
+        at = lambda rr: rb["c"] + rr[:, None] * radial
+        outer = at(ro)
+        # beside the carriageway, never buried under it: at least the height of the edge of the nearest road of the ring.
+        # Away from it (a part of the ring the network does not use) the kerb follows the ground: held at road height
+        # there, it stood up to 0.5 m over the terrain, too high to climb.
+        zs = [(st, st.tree.query(outer)) for st in st_list if passes(st.xy, st.keep, only=rb)]
         best = np.argmin(np.vstack([d_ for _, (d_, _) in zs]), axis=0)
-        zedge = np.array([zs[b][0].z[zs[b][1][1][k]] - 0.02 * zs[b][0].hwv[zs[b][1][1][k]] for k, b in enumerate(best)])
-        base = np.maximum(np.nan_to_num(z0, nan=-1e9), zedge - 0.05)
-        cols = [(rings_xy[0], base), (rings_xy[0], base + height), (rings_xy[1], base + height), (rings_xy[1], base)]
+        near = [(zs[b][0], float(zs[b][1][0][k]), int(zs[b][1][1][k])) for k, b in enumerate(best)]
+        zedge = np.array([st.z[i] - 0.02 * st.hwv[i] for st, _, i in near])
+        beside = np.clip(np.array([st.hwv[i] + 2.5 - d for st, d, i in near]) / 1.5, 0.0, 1.0)     # 1 .. 0 away
+        ground = lambda q: np.nan_to_num(tz(q[:, 0], q[:, 1]), nan=-1e9)
+        go = ground(outer)
+        go = np.where(go > -1e8, go, zedge - 0.05)
+        base = go + beside * np.maximum(zedge - 0.05 - go, 0.0)
+        top = base + height
+
+        def foot(edge, side):
+            """Foot of a slope (side = +1 outer, -1 inner) under the ground at its own place: (xy, z)."""
+            r, z = edge, base
+            for _ in range(2):                                # the ground under the foot depends on where it ends
+                g = ground(at(r))
+                z = np.where(g > -1e8, np.minimum(g, base), base) - bury
+                # same slope down to the foot; on a deep drop it gets steeper rather than reach far out
+                r = edge + side * np.clip((base - z) * slope_run / height, 0.0, 0.1)
+            return at(r), z
+
+        (q0, z0), (q3, z3) = foot(ro, 1), foot(ro - width, -1)
+        cols = [(q0, z0), (at(ro - slope_run), top), (at(ro - width + slope_run), top), (q3, z3)]
+        face = float(np.hypot(slope_run, height))
+        v_ = np.r_[0.0, np.cumsum([face, width - 2 * slope_run, face])]
         V = np.zeros((n + 1, 4, 3)); U = np.zeros((n + 1, 4, 2))
-        s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(rings_xy[0], axis=0).T))]
+        s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(outer, axis=0).T))]
         for k, (q, z) in enumerate(cols):
             X, Z = L(q[:, 0], q[:, 1])
             V[:, k, 0], V[:, k, 1], V[:, k, 2] = X, z, Z
             U[:, k, 0] = s_ / 1.0                      # red and white 1 m stripes
-            U[:, k, 1] = (0.0, 0.3, 0.7, 1.0)[k]
-        from meshutil import strip_tris
+            U[:, k, 1] = v_[k] / v_[-1]
         P_all.append(V.reshape(-1, 3)); U_all.append(U.reshape(-1, 2))
-        t = strip_tris(n + 1, 4)
-        T_all.append(np.vstack([t, t[:, ::-1]]))                     # both faces
+        T_all.append(strip_tris(n + 1, 4))                     # front faces only: up and towards both sides
     return list(zip(P_all, U_all, T_all))
 
 

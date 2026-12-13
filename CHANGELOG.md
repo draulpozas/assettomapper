@@ -20,6 +20,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - `tools\selftest_water.py` checks the water on an invented map (`maps/testbed/river.py`) without building it.
 
 ### Changed
+- The red and white kerb of the large roundabouts has collision: a car climbs it with a bump and can cross the island.
+  Before, the car went through it. Its sides are now slopes, and its meshes are `1KERB_roundabout_*` with a `KERB` surface
+  in `surfaces.ini`. On a part of the ring with no carriageway beside it, the kerb now follows the ground: before, it could
+  float above it. It applies when a map is built again.
 - **full** (`rebuild.ps1 -Full`) runs the whole chain, from the downloads: before, it started at `network` and skipped
   them. What is already downloaded is kept, the elevation too if it is of the same window. It needs internet when
   something is missing (new cadastre cells, `boundaries.json` in an old map), and a download that fails stops the chain.

@@ -1906,6 +1906,22 @@ IS_PITLANE=0
 VIBRATION_GAIN=0.15
 VIBRATION_LENGTH=0.6
 
+[SURFACE_2]
+KEY=KERB
+FRICTION=0.92
+DAMPING=0
+WAV=kerb.wav
+WAV_PITCH=1.3
+FF_EFFECT=1
+DIRT_ADDITIVE=0
+IS_VALID_TRACK=1
+BLACK_FLAG_TIME=0
+SIN_HEIGHT=0
+SIN_LENGTH=0
+IS_PITLANE=0
+VIBRATION_GAIN=0.2
+VIBRATION_LENGTH=1.0
+
 """
 
 
@@ -2695,13 +2711,13 @@ def main():
     if corridor.ON:
         log(corridor.summary() + (f"; corridor wall: {len(cw)} meshes" if cw else ""))
 
-    # roundabouts: red and white kerb of the central island (roundabouts.py), visual only
+    # roundabouts: red and white kerb of the central island (roundabouts.py), with collision and mountable
     kbs = roundabouts.kerb_mesh(strokes, terrain_sampler(tiles), L)
     if kbs:
         add_tex("svz_kerb.dds", dds.encode_bc(roundabouts.kerb_texture(), "DXT1"))
         k.materials.append(material("svz_kerb", "svz_kerb.dds", amb=0.3, dif=0.3, spec=0.05, exp=10))
         for i, kb in enumerate(kbs):
-            kn = kn5.make_mesh("ROUNDABOUT_KERB" + (f"_{i}" if i else ""), *kb, len(k.materials) - 1)
+            kn = kn5.make_mesh(f"1KERB_roundabout_{i}", *kb, len(k.materials) - 1)
             kn.lod_out = 800.0
             misc.children.append(kn)
         log(f"roundabouts: {len(roundabouts.rings())} in OSM with radius >= {roundabouts.MIN_R:.0f} m; kerb on the ones passed through")

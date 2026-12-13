@@ -31,7 +31,10 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
 - Invisible collision meshes use `visible=True, renderable=False`, the Kunos convention. `visible=False` disables
   them for physics, even though CSP still logs their surface type.
 - Walls need thickness: a closed prism. Two coincident faces back to back let cars through at some angles.
-- Physics surfaces are named by a digit prefix plus the key: `1ROAD_*`, `1GRASS_*`. `custom_shaders_patch.log` lists
+- The island kerb of the large roundabouts (`1KERB_roundabout_*`, surface `KEY=KERB`) can be climbed: both sides are
+  slopes (0.18 m up in 0.15 m), the feet are 5 cm under the ground and the mesh is the same one that is seen. It is not a
+  `1WALL_*`: a vertical face would stop the car dead.
+- Physics surfaces are named by a digit prefix plus the key: `1ROAD_*`, `1GRASS_*`, `1KERB_*`. `custom_shaders_patch.log` lists
   every physics mesh as "Surface type for `NAME`". Use it to confirm what AC loaded.
 
 ## Layouts and Content Manager
