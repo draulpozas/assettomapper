@@ -17,7 +17,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   after the last build and chooses that step, and still asks for a build when anything else changed. It works with maps that
   are already built.
 
-- `tools\selftest_water.py` checks the water on an invented map (`maps/testbed/river.py`) without building it.
+- `tools\selftest_water.py` checks the water on an invented map (`maps/testbed/river.py`) without building it, and `tools\selftest_profiles.py` the
+  grade lines on invented roads.
 
 ### Changed
 - The red and white kerb of the large roundabouts has collision: a car climbs it with a bump and can cross the island.
@@ -69,6 +70,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   except that the narrow ribbon of a river is no longer drawn under the water of a lake.
 - A long wide river that crosses the map at a slant no longer holds up the build for an hour or takes several GB of memory:
   the water is worked out only near its outlines, not over the whole box around them. The result is the same.
+- The grade line of a long road takes less than a second: one of 67 km took half an hour, and 3 of about 30 km, 25 minutes
+  (`tools/gradeline.py`). The heights are the same.
 - The build no longer runs out of memory in a very big window (a corridor map tens of km across) when it removes the trees
   inside houses: the mask of the houses now grows with what is built, not with the window. The result is the same.
 - Excluding a segment from the app when `WAY_EXCLUDE` is an empty `set()` keeps it a set.

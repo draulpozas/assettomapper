@@ -20,12 +20,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.ndimage import binary_erosion, gaussian_filter, gaussian_filter1d, map_coordinates, minimum_filter1d
-from scipy.optimize import lsq_linear
 from scipy.spatial import cKDTree
 
 import dds
 import kn5
 import corridor
+import gradeline
 import roundabouts
 import structures as SX
 import surface
@@ -94,20 +94,11 @@ def design_profile(t, gmax, anchors=(), ds=10.0, smooth=120.0, w_anchor=60.0, w=
     if len(s_c) < 3:
         return t.copy()
     t_c = np.interp(s_c, s_full, t)
-    n = len(s_c); m = n - 1
-    fit = np.zeros((n, m + 1)); fit[:, 0] = 1.0
-    fit[1:, 1:] = np.tril(np.ones((m, m))) * ds
-    dif = np.zeros((m - 1, m + 1)); i = np.arange(m - 1)
-    dif[i, i + 1], dif[i, i + 2] = -smooth, smooth
+    n = len(s_c)
     wc = np.ones(n) if w is None else np.interp(s_c, s_full, w)
-    rows, rhs = [fit * wc[:, None], dif], [t_c * wc, np.zeros(m - 1)]
-    for idx, z in anchors:
-        c = min(int(round(idx * STEP / ds)), n - 1)
-        rows.append(fit[c:c + 1] * w_anchor); rhs.append([z * w_anchor])
-    g = np.full(m, gmax) if np.isscalar(gmax) else np.interp(s_c[:-1] + ds / 2, s_full, gmax)
-    sol = lsq_linear(np.vstack(rows), np.concatenate(rhs),
-                     bounds=(np.r_[-np.inf, -g], np.r_[np.inf, g]), method="bvls")
-    z = np.interp(s_full, s_c, fit @ sol.x)
+    nodes = [(min(int(round(idx * STEP / ds)), n - 1), z) for idx, z in anchors]
+    g = np.full(n - 1, gmax) if np.isscalar(gmax) else np.interp(s_c[:-1] + ds / 2, s_full, gmax)
+    z = np.interp(s_full, s_c, gradeline.solve(t_c, wc, nodes, g, ds, smooth, w_anchor, log))
     return gaussian_filter1d(z, 3, mode="nearest")
 
 
