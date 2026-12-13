@@ -973,7 +973,7 @@ async function loadCandidates() {
     return kind === "ref" ? { color: "#e08a00", weight: 4, dashArray: "6 4", opacity: 0.85 } : { color: "#1a8a3a", weight: 3, opacity: 0.85 };
   };
   const add = (kind, c, label) => c.ways.forEach((w) => {
-    const l = L.polyline(w.pts, { renderer: canvas, ...style(kind, c, w) }).bindTooltip(label(c) + (w.oneway ? " (one way)" : "") + ` · ${w.hw} · way ${w.id}`, { sticky: true }).addTo(map);
+    const l = L.polyline(w.pts, { renderer: canvas, ...style(kind, c, w) }).bindTooltip(label(c) + (w.oneway ? " (one way)" : "") + ` · ${w.hw} · segment ${w.id}`, { sticky: true }).addTo(map);
     l.on("click", (e) => {
       if (tool) { status(`The tool «${TOOL_NAMES[tool] || tool}» is active, so this click went to it and no popup opens: press its button again (or Clear) to use the candidates`); return; }
       L.DomEvent.stopPropagation(e); candPopup(kind, c, w, e.latlng, ed); });
@@ -991,7 +991,7 @@ function popBtn(txt, fn, disabled) { return el("button", { textContent: txt, dis
 function candPopup(kind, c, w, latlng, ed) {
   const box = el("div", { className: "pop" });
   const title = kind === "ref" ? `${c.ref} · ${c.km} km · ${c.cls}` : `${c.name || "street without a name"} · ${c.km} km`;
-  box.append(el("b", { textContent: title }), el("div", { className: "dim", textContent: `way ${w.id}` + (c.in_network ? " · in network.json" : "") }));
+  box.append(el("b", { textContent: title }), el("div", { className: "dim", textContent: `segment ${w.id}` + (c.in_network ? " · in network.json" : "") }));
   if (cur.route.editable && (cur.corridor || cur.route.points.length)) {
     box.append(popBtn("Add as ROUTE waypoint", async () => {
       insertRoutePoint(latlng); map.closePopup();
@@ -1006,16 +1006,16 @@ function candPopup(kind, c, w, latlng, ed) {
         () => roadsOp("roads", { op: "include_ref", ref: c.ref, name: nm.value }, `${c.ref} added to INCLUDE`), !ed.INCLUDE), wnote("INCLUDE"));
     } else {
       box.append(popBtn(`Remove ${c.ref} from INCLUDE`, () => roadsOp("roads", { op: "remove_ref", ref: c.ref }, `${c.ref} removed from INCLUDE`), !ed.INCLUDE), wnote("INCLUDE"));
-      if (!w.excluded) box.append(popBtn(`Exclude this way (${w.id})`, () => roadsOp("roads", { op: "exclude_way", id: w.id }, `way ${w.id} excluded`), !ed.WAY_EXCLUDE), wnote("WAY_EXCLUDE"));
+      if (!w.excluded) box.append(popBtn(`Exclude this segment (${w.id})`, () => roadsOp("roads", { op: "exclude_way", id: w.id }, `segment ${w.id} excluded`), !ed.WAY_EXCLUDE), wnote("WAY_EXCLUDE"));
     }
   } else if (!c.included) {
-    box.append(el("div", {}, "name ", nm), popBtn(`Add these ${c.ways.length} way(s) to WAY_INCLUDE`,
+    box.append(el("div", {}, "name ", nm), popBtn(`Add these ${c.ways.length} segment(s) to WAY_INCLUDE`,
       () => roadsOp("roads", { op: "include_ways", name: nm.value, ids: c.ids }, "streets added to WAY_INCLUDE"), !ed.WAY_INCLUDE), wnote("WAY_INCLUDE"));
-    box.append(el("div", { className: "dim", textContent: "Tip: a link by points (LINKS) survives a new OSM download; way ids may change." }));
+    box.append(el("div", { className: "dim", textContent: "Tip: a link by points (LINKS) survives a new OSM download; segment ids may change." }));
   } else {
-    box.append(popBtn("Remove these ways from WAY_INCLUDE", () => roadsOp("roads", { op: "remove_ways", ids: c.ids }, "streets removed from WAY_INCLUDE"), !ed.WAY_INCLUDE), wnote("WAY_INCLUDE"));
+    box.append(popBtn("Remove these segments from WAY_INCLUDE", () => roadsOp("roads", { op: "remove_ways", ids: c.ids }, "streets removed from WAY_INCLUDE"), !ed.WAY_INCLUDE), wnote("WAY_INCLUDE"));
   }
-  if (w.excluded) box.append(popBtn(`Include way ${w.id} again`, () => roadsOp("roads", { op: "unexclude_way", id: w.id }, `way ${w.id} no longer excluded`), !ed.WAY_EXCLUDE));
+  if (w.excluded) box.append(popBtn(`Include segment ${w.id} again`, () => roadsOp("roads", { op: "unexclude_way", id: w.id }, `segment ${w.id} no longer excluded`), !ed.WAY_EXCLUDE));
   L.popup().setLatLng(latlng).setContent(box).openOn(map);
 }
 

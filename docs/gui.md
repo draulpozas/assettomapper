@@ -117,12 +117,13 @@ The tab **Roads** works on any open map. It needs `data/osm/osm.json` (if it is 
 
 - **Show candidates** draws the paved OSM roads of the window, as `candidates_map.py` does but on the map: orange dashed =
   numbered road not in the config (tooltip: ref, km, class), green = street without a ref (village streets, half or more inside
-  `landuse=residential`, are left out), blue = in the config, grey = already in `network.json`, red dotted = excluded way.
+  `landuse=residential`, are left out), blue = in the config, grey = already in `network.json`, red dotted = excluded segment (an OSM
+  *way*).
 - **Click a candidate** for a popup:
   - numbered road: **Add** (`INCLUDE[ref] = name`; the name box lets you join two refs into one road) or **Remove**; on a road in the
-    config, **Exclude this way** (`WAY_EXCLUDE`) and, on an excluded one, **Include way again**;
-  - street without a ref: **Add these ways** (`WAY_INCLUDE[name]`, the ids of the whole connected stretch) or **Remove**.
-    A link by points (below) survives a new OSM download; way ids may change;
+    config, **Exclude this segment** (`WAY_EXCLUDE`) and, on an excluded one, **Include segment … again**;
+  - street without a ref: **Add these segments** (`WAY_INCLUDE[name]`, the ids of the whole connected stretch) or **Remove**.
+    A link by points (below) survives a new OSM download; segment ids may change;
   - in a map with `ROUTE`: **Add as ROUTE waypoint** puts the clicked point in the route (between the two points it is closest to,
     or at an end). The route then takes the shortest path through the points, so nothing is written for the road itself:
     press **Save route** and **View route**. In a corridor map «Add … to INCLUDE» adds the whole road in addition to the route.

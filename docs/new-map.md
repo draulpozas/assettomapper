@@ -215,7 +215,7 @@ Roads without a ref, and the village streets that link a road to the main one, c
 
 Other options:
 
-- `WAY_EXCLUDE`: leave out ways, for example one carriageway of a dual road;
+- `WAY_EXCLUDE`: leave out segments (by OSM way id), for example one carriageway of a dual road;
 - `X_CUT` / `CUT`: cut a road before the map edge;
 - `SEGMENT`: keep only a stretch of a road between two points.
 

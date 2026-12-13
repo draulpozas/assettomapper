@@ -7,6 +7,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Changed
+- The app and the docs call a piece of road from OpenStreetMap a «segment» instead of a «way» (**Exclude this segment**,
+  **Add these segments to WAY_INCLUDE**…). The options and their ids do not change: `WAY_INCLUDE` and `WAY_EXCLUDE` still take
+  OSM way ids.
+
 ### Fixed
 - The app keeps the centre and zoom of the map when an edit reloads it (adding or removing a road, links, starts,
   vegetation zones and crop parcels). The map is framed only when you open another map, create one or change its window.

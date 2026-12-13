@@ -44,8 +44,8 @@ These have no default. The template sets all of them.
 
 | Option | Default | What |
 |---|---|---|
-| `WAY_INCLUDE` | `{}` | name → list of OSM way ids. Roads without a ref, and village streets that link a road to the main one. An entry can be `(id, (x, y), (x, y))` to keep only the stretch of that way between two UTM points |
-| `WAY_EXCLUDE` | `()` | way ids left out (e.g. one carriageway of a dual road) |
+| `WAY_INCLUDE` | `{}` | name → list of OSM way ids. Roads without a ref, and village streets that link a road to the main one. An entry can be `(id, (x, y), (x, y))` to keep only the stretch of that segment between two UTM points |
+| `WAY_EXCLUDE` | `()` | OSM way ids left out (e.g. one carriageway of a dual road) |
 | `X_CUT` | `{}` | ref → maximum local x: cut a road before the window edge |
 | `CUT` | `{}` | ref → `dict(x0=, x1=, y0=, y1=)` in local m (any of the keys): box the road is trimmed to |
 | `SEGMENT` | `{}` | stroke → `[(x, y) start, (x, y) waypoints…, (x, y) end]`: keep only that stretch. Cut ends become map ends with a turning pad; an end on a junction or at the real end of the road is not cut |
