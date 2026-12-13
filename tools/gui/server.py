@@ -1232,8 +1232,9 @@ def plan(mid: str, body: dict) -> dict:
                        creationflags=0x08000000 if os.name == "nt" else 0, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     lines = (r.stdout + r.stderr).decode("utf-8", "replace").splitlines()
     steps = next((x[7:].split("  (")[0].split("  +")[0] for x in lines if x.startswith("Steps: ")), "")
-    return dict(steps=[s.strip() for s in steps.split("->") if s.strip()], lines=lines, ok=r.returncode == 0, help=STEP_HELP,
-                missing=missing_data(mid))
+    stop = next((x[14:] for x in lines if x.startswith("Cannot build: ")), "")      # rebuild.ps1 would not start
+    return dict(steps=[s.strip() for s in steps.split("->") if s.strip()], lines=lines, ok=r.returncode == 0, stop=stop,
+                help=STEP_HELP, missing=missing_data(mid))
 
 
 def missing_data(mid: str) -> list[dict]:
@@ -1308,7 +1309,7 @@ def start_job(mid: str, body: dict) -> dict:
             JOBS[jid].lines.append("WARNING: this config selects no roads (ROUTE, INCLUDE, WAY_INCLUDE, LINKS and SYNTH_ROADS are "
                                    "all empty): network.py will stop. Add them in the form (INCLUDE / ROUTE).")
         if action in ("check", "dryrun", "generate") and not configio.load(need_map(mid) / "config.py")[1].get("LAYOUTS"):
-            JOBS[jid].lines.append("WARNING: LAYOUTS is empty: the build will stop at its last step (the track would have no models.ini, "
+            JOBS[jid].lines.append("WARNING: LAYOUTS is empty: the build will not start (the track would have no models.ini, "
                                    "data/ or ui/). Define a start (LAYOUTS in the form; for a corridor map, «Create A→B layout»).")
         if action == "network" and (need_map(mid) / "network.json").exists():
             JOBS[jid].lines.append("NOTE: network.py rewrites network.json (hand edits are lost). If the roads change, widths, terrain and "

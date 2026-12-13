@@ -9,7 +9,8 @@ Usage:  .venv\\Scripts\\python.exe tools\\gui\\selftest_starts.py
   3. relayout.remove_old_starts(): only the files of the starts that are gone;
   4. server.plan() (rebuild.ps1 -DryRun): where «full» starts and which downloads it runs, and the missing data the
      server sends for the warning before Generate;
-  5. progress.state() on made-up logs: a chain that stops at network before its downloads goes on with «full».
+  5. progress.state() on made-up logs: a chain that stops at network before its downloads goes on with «full»;
+  6. server.plan() of a map that cannot be built (no start, AI line without a loop): only chains that build stop.
 """
 from __future__ import annotations
 
@@ -211,6 +212,30 @@ def chains(ws: Path, src: str) -> None:
              ("network", [], []))
 
 
+def stopping(ws: Path, src: str) -> None:
+    import server
+
+    def stop(mid, extra, **body):
+        d = ws / "maps" / mid
+        (d / "data").mkdir(parents=True, exist_ok=True)
+        (d / "config.py").write_text(f"{src}\n{extra}\n", encoding="utf-8")
+        r = server.plan(mid, body)
+        same(f"{mid}: the dry run goes on", (r["ok"], bool(r["steps"])), (True, True))
+        return r["stop"].split(" ")[0]
+
+    ai = "AI_LINE = True"
+    loop = ai + "\nLOOP = [('T-1', (0, 0), (1, 1))]"
+    same("AI without loop", stop("noloop", ai), "AI_LINE")
+    same("AI without loop, full", stop("noloop_full", ai, full=True), "AI_LINE")
+    same("AI without loop, from build", stop("noloop_build", ai, **{"from": "build"}), "AI_LINE")
+    same("AI_LINE not set counts as on", stop("unset", "del AI_LINE"), "AI_LINE")
+    same("AI without loop, reference map only", stop("noloop_ref", ai, **{"from": "refmap"}), "")
+    same("AI with loop", stop("loop", loop), "")
+    same("no AI", stop("noai", "AI_LINE = False"), "")
+    same("no starts", stop("nostarts", "LAYOUTS = {}"), "LAYOUTS")
+    same("default start that is not one: builds today", stop("nodefault", "DEFAULT_LAYOUT = 'x'"), "")
+
+
 def resuming(ws: Path) -> None:
     import progress
     full = "osm network ortho widths terrain trees build refmap"
@@ -242,7 +267,8 @@ def main():
         deleting(ws)
         chains(ws, src)
         resuming(ws)
-    print(f"{bad} problem(s)" if bad else "fingerprints, build_outdated, deleted starts, chains and resume: OK")
+        stopping(ws, src)
+    print(f"{bad} problem(s)" if bad else "fingerprints, build_outdated, deleted starts, chains, resume and stops: OK")
     return 1 if bad else 0
 
 

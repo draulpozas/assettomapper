@@ -79,6 +79,9 @@ starts at `terrain` if the config has `TREE_SHADOW`.
   It does not include any other change of the config. The other chains skip this step, because `build` does it too.
 - `-NoInstall`: build without copying the track into AC.
 - `-DryRun`: only show what it would do.
+- A chain with `build` in it does not start, before any download, when `LAYOUTS` is empty or `AI_LINE` is on without
+  `LOOP`: it says `Cannot build: …` (`-DryRun` says it too). Other chains (`-From refmap`) are not stopped.
+  `build_track.py` run by itself checks the same at its start; with `--check` it only needs `LAYOUTS`.
 - `-Force`: go on even if another git branch has changes to this map that this copy does not have. Without it, the
   script warns and stops.
 

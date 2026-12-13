@@ -112,8 +112,8 @@ map). The build stops without at least one.
   reversing, renaming or deleting a start and choosing the default one need nothing else. It ignores the options under
   the map (**from**, **full**, **don't install**) and leaves them as they are. It turns orange when only the starts changed
   after the last build. If something else changed too, the confirmation says that it is not included.
-- If `LAYOUTS` is code or has comments inside it is read-only here. The log warns before `--check`, `-DryRun` and Generate
-  when `LAYOUTS` is empty. Fine details (`desc`, `finish_toward`, `via`) are edited in the `LAYOUTS` field of the form.
+- If `LAYOUTS` is code or has comments inside it is read-only here. The log warns before `--check` and `-DryRun` when
+  `LAYOUTS` is empty. Fine details (`desc`, `finish_toward`, `via`) are edited in the `LAYOUTS` field of the form.
 
 ## Choosing the roads
 
@@ -240,7 +240,8 @@ and reports each one left in `out/` are listed with their date and open in a tab
 
 Tab **Rebuild** asks `rebuild.ps1 -DryRun` which steps the current options would run (the «from»
 selector, **full**, **don't install**) and says what each step redoes. A chain runs every step after the one it starts
-at. **Generate…** shows the same list, and what it overwrites, before it starts.
+at. **Generate…** shows the same list, and what it overwrites, before it starts. If the map cannot be built yet (no
+start, or **AI opponents** on without an **AI loop**), it says so and starts nothing; the tab shows the same message.
 
 **full** runs the whole chain, from the downloads to the reference map, and keeps what is already downloaded (see
 `-Full` in [pipeline.md](pipeline.md#running-a-long-chain)). It comes ticked until the map is built for the first time.

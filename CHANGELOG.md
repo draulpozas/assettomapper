@@ -38,6 +38,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   OSM way ids.
 
 ### Fixed
+- A map with the AI line on and no AI loop is stopped at the start, with what to do: before, it was built whole and failed
+  at the end with a Python error. `rebuild.ps1` says `Cannot build: …` before any download, **Generate…** in the app shows
+  it, and `build_track.py` checks it too (not with `--check`). A chain with no start in `LAYOUTS` stops there as well,
+  instead of failing when it gets to the build.
 - The app keeps the centre and zoom of the map when an edit reloads it (adding or removing a road, links, starts,
   vegetation zones and crop parcels). The map is framed only when you open another map, create one or change its window.
 - A road that comes both from `ROUTE` and from `INCLUDE`, `WAY_INCLUDE` or `LINKS` is loaded once. Before, every vertex of the

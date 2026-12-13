@@ -20,18 +20,29 @@ import netinputs
 TRACK_FOLDERS = {"ai", "data", "extension", "ui", "skins", "sfx", "content"}
 
 
-def check_config() -> None:
-    """What layouts.py needs of the config, said without a traceback and before anything is written."""
+def check_config(full_build: bool = False, ai_line: bool = True) -> None:
+    """What layouts.py needs of the config, said without a traceback and before anything is written.
+    full_build: for build_track.py, which does not stop for a DEFAULT_LAYOUT that is not a start (no start then goes at
+    the root of the track). ai_line=False: build_track.py --check, which makes no AI line."""
     starts = getattr(M.C, "LAYOUTS", None)
     if not starts:
         raise SystemExit("LAYOUTS in the config is empty: the track needs at least one start (Starts tab of the app, or see "
                          "docs/new-map.md, 'Start points'). Nothing was changed.")
-    if getattr(M.C, "DEFAULT_LAYOUT", None) not in starts:
+    if not full_build and getattr(M.C, "DEFAULT_LAYOUT", None) not in starts:
         raise SystemExit(f"DEFAULT_LAYOUT = {getattr(M.C, 'DEFAULT_LAYOUT', None)!r} is not one of the starts of LAYOUTS "
                          f"({', '.join(starts)}): choose the default one (☆ in the Starts tab). Nothing was changed.")
-    if getattr(M.C, "AI_LINE", True) and not getattr(M.C, "LOOP", None):
-        raise SystemExit("AI_LINE is on but LOOP is empty: mark the AI loop (General tab of the app) or turn the AI line off. "
-                         "Nothing was changed.")
+    if ai_line and getattr(M.C, "AI_LINE", True) and not getattr(M.C, "LOOP", None):
+        raise SystemExit("AI_LINE is on but LOOP is empty: mark the AI loop (AI loop in the General tab of the app) or turn "
+                         "the AI line off (untick AI opponents there, or set AI_LINE = False). Nothing was changed.")
+
+
+def build_problem() -> str:
+    """For rebuild.ps1, before a chain that builds: what build_track.py would stop for at its start, or ""."""
+    try:
+        check_config(full_build=True)
+    except SystemExit as e:
+        return str(e)
+    return ""
 
 
 def world_files(track: Path, track_id: str) -> list[str]:

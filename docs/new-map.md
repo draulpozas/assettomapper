@@ -294,7 +294,7 @@ in the config are UTM coordinates in the map's CRS, never node ids, because node
 regenerated. A timed stretch from A to B is a layout with `finish=(x, y)`.
 
 The AI line (`AI_LINE`, `LOOP`) is off in new maps. Practice, hotlap and multiplayer work without it. Turn it on
-only to race against the AI (see the config reference).
+only to race against the AI (see the config reference). With `AI_LINE` on and no `LOOP`, the build does not start.
 
 ## 6. Terrain textures, trees, vineyards
 

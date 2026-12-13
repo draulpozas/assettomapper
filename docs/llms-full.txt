@@ -818,7 +818,7 @@ in the config are UTM coordinates in the map's CRS, never node ids, because node
 regenerated. A timed stretch from A to B is a layout with `finish=(x, y)`.
 
 The AI line (`AI_LINE`, `LOOP`) is off in new maps. Practice, hotlap and multiplayer work without it. Turn it on
-only to race against the AI (see the config reference).
+only to race against the AI (see the config reference). With `AI_LINE` on and no `LOOP`, the build does not start.
 
 ## 6. Terrain textures, trees, vineyards
 
@@ -1088,8 +1088,8 @@ map). The build stops without at least one.
   reversing, renaming or deleting a start and choosing the default one need nothing else. It ignores the options under
   the map (**from**, **full**, **don't install**) and leaves them as they are. It turns orange when only the starts changed
   after the last build. If something else changed too, the confirmation says that it is not included.
-- If `LAYOUTS` is code or has comments inside it is read-only here. The log warns before `--check`, `-DryRun` and Generate
-  when `LAYOUTS` is empty. Fine details (`desc`, `finish_toward`, `via`) are edited in the `LAYOUTS` field of the form.
+- If `LAYOUTS` is code or has comments inside it is read-only here. The log warns before `--check` and `-DryRun` when
+  `LAYOUTS` is empty. Fine details (`desc`, `finish_toward`, `via`) are edited in the `LAYOUTS` field of the form.
 
 ## Choosing the roads
 
@@ -1216,7 +1216,8 @@ and reports each one left in `out/` are listed with their date and open in a tab
 
 Tab **Rebuild** asks `rebuild.ps1 -DryRun` which steps the current options would run (the «from»
 selector, **full**, **don't install**) and says what each step redoes. A chain runs every step after the one it starts
-at. **Generate…** shows the same list, and what it overwrites, before it starts.
+at. **Generate…** shows the same list, and what it overwrites, before it starts. If the map cannot be built yet (no
+start, or **AI opponents** on without an **AI loop**), it says so and starts nothing; the tab shows the same message.
 
 **full** runs the whole chain, from the downloads to the reference map, and keeps what is already downloaded (see
 `-Full` in [pipeline.md](pipeline.md#running-a-long-chain)). It comes ticked until the map is built for the first time.
@@ -1622,6 +1623,9 @@ starts at `terrain` if the config has `TREE_SHADOW`.
   It does not include any other change of the config. The other chains skip this step, because `build` does it too.
 - `-NoInstall`: build without copying the track into AC.
 - `-DryRun`: only show what it would do.
+- A chain with `build` in it does not start, before any download, when `LAYOUTS` is empty or `AI_LINE` is on without
+  `LOOP`: it says `Cannot build: …` (`-DryRun` says it too). Other chains (`-From refmap`) are not stopped.
+  `build_track.py` run by itself checks the same at its start; with `--check` it only needs `LAYOUTS`.
 - `-Force`: go on even if another git branch has changes to this map that this copy does not have. Without it, the
   script warns and stops.
 
@@ -1816,14 +1820,14 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `validation: road points with terrain above: N` with N > a few | terrain covers the road (deep cuts, hairpins) | report it with the UTM points; check `out/junctions_check.txt` |
 | `vertex data: FAILING …` / `invalid vertices: the KN5 is not written` | NaN or broken geometry, usually from a degenerate road piece (very short stroke, overlapping roads) | find the road in the message; remove or fix it in the network (`WAY_EXCLUDE`, `SEGMENT`) |
 | `meshes outside the track's terrain …: the KN5 is not written` (e.g. `WALL_perimeter`) | something was placed outside the window: a wrong UTM point in the config, or a `WINDOW` whose `x0`, `y0`, `w` or `h` is not in whole km (`new_map.py` makes them whole; a hand-edited or old window may not) | make the four values multiples of 1000 (m) and download again if the window changed; otherwise check the coordinates of `STRUCTURES`, `WALLS`, `VIEWPOINTS`, `FENCES`, `GATES` |
-| `LAYOUTS in the config is empty: …` (the build stops at the start) | no start point defined | add at least one entry to `LAYOUTS` and set `DEFAULT_LAYOUT` ([new-map.md](new-map.md#5-start-points)) |
+| `LAYOUTS in the config is empty: …` (the build does not start; `Cannot build: …` in `rebuild.ps1` and the app) | no start point defined | add at least one entry to `LAYOUTS` and set `DEFAULT_LAYOUT` ([new-map.md](new-map.md#5-start-points)) |
 | `AI line with points without carriageway below: AC would close on loading it` (and `AI point i without asphalt: …`) | the AI loop crosses a gap or a tight junction corner | change `LOOP` (other entry or exit points), or set `AI_LINE = False` |
 | `AI line with N points: AC does not load more than ~32k` | the AI loop is too long | shorten `LOOP` (< ~120 km) |
 | `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and press **Update starts in AC** in the Starts tab, or run `rebuild.ps1 <id> -From layouts`: it installs the whole built track again |
 | `… has no built track …: build the map first` (updating the starts) | `-From layouts` only works on a map that is already built | press **Generate…**, or run `rebuild.ps1 <id>` |
 | `the roads are not the ones of the built track …: build the map again` (updating the starts) | `network.json` was made again after the last build | build with **full** (`rebuild.ps1 <id> -Full`) |
 | `DEFAULT_LAYOUT = … is not one of the starts of LAYOUTS` | the default start was deleted or renamed by hand | choose the default start (**☆** in the Starts tab) |
-| `AI_LINE is on but LOOP is empty` (updating the starts) | AI opponents need a loop | mark it under **AI loop** in the General tab, or set `AI_LINE = False` |
+| `AI_LINE is on but LOOP is empty` (the build does not start, nor does updating the starts; `Cannot build: …` in `rebuild.ps1` and the app). `AI_LINE` is on when the config does not set it | AI opponents need a loop | mark it under **AI loop** in the General tab, or turn them off (untick **AI opponents** there, or set `AI_LINE = False`) |
 | `FAILED in build (code -1073741510 …)` in `rebuild.ps1` | the process was closed (the window was closed, Ctrl+C, log-off) | resume with `rebuild.ps1 <id> -From build` |
 | `MemoryError`, or the build is killed on a very large window (> ~500 km²) | the building mask works on a grid of the whole window (the vineyard detection no longer does) | use a smaller window or corridor mode |
 | `region signs: no panel in the catalogue (signs/regions/<code>.json) for …` | a border crossing whose region has no panel | add `signs/regions/<code>.json` (see [regions-and-signs.md](regions-and-signs.md)) or ignore it |

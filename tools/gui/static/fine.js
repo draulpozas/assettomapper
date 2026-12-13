@@ -246,7 +246,7 @@ async function planLoad() {
   if (!mapAlive(id) || seq !== planSeq) return null;
   $("planSteps").textContent = r.steps.length ? "Would run: " + r.steps.join(" → ") + (buildOpts().no_install ? " (not installed)" : installs(r) ? " + install in AC" : "")
     : r.lines.join(" ");
-  const warn = r.lines.filter((l) => /branches with changes|WARNING|repeat with -Force|no downloaded data/i.test(l));
+  const warn = r.lines.filter((l) => /branches with changes|WARNING|repeat with -Force|no downloaded data|^Cannot build/i.test(l));
   $("planWarn").textContent = warn.join(" ");
   const t = $("planTable"); t.textContent = "";
   Object.entries(r.help).forEach(([step, help]) => {
@@ -265,6 +265,7 @@ async function confirmGenerate(b) {
   const id = cur.id, r = await api(`/api/map/${id}/plan`, b);
   if (!mapAlive(id)) return false;
   if (!r.steps.length) { alert(r.lines.join("\n")); return false; }
+  if (r.stop) { alert(`${cur.id} cannot be built yet.\n${r.stop}`); return false; }
   const starts = r.steps.includes("layouts");
   let msg = `${starts ? "Update the starts of" : "Generate"} ${cur.id}: ${r.steps.join(" → ")}.\n` + (installs(r) ? (b.no_install ? "Not installed in AC." : "The track is installed in AC.") : "") +
     (starts ? "\nOnly the starts, the AI line and the traffic are made again; it takes a few minutes." : "\nIt can take from minutes to hours and loads the PC.");

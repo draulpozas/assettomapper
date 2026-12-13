@@ -20,7 +20,9 @@
 #                   a download that fails stops the chain. A map with invented data (tools\synth_map.py) starts at
 #                   network, without downloads. With -From, -From says where the chain starts.
 #   -NoInstall      build without copying to AC
-#   -DryRun         only say what it would do (branch check and steps), without running anything
+#   -DryRun         only say what it would do (branch check and steps), without running anything; a line
+#                   "Cannot build: ..." says that the chain would stop before starting
+# A chain that builds does not start if the config has no starts, or has AI_LINE on without LOOP.
 #   -Force          go on even if there are branches with changes to this map that this copy does not have
 #   -Registry       without a map: only rewrite BUILDS.txt (root of the workspace) and exit
 #                   (-Registro, the old name, still works for one version)
@@ -215,7 +217,17 @@ foreach ($s in $steps) {
     $run += $s
 }
 $installs = [bool]($run | Where-Object { @("build", "layouts") -contains $_.id })      # the steps that copy the track to AC
+# what build_track.py would stop for: said now, before the downloads and the other steps run for nothing
+$stop = ""
+if ($run | Where-Object { $_.id -eq "build" }) {
+    $stop = "$(& $py -c "import sys; sys.argv=['x']; sys.path.insert(0, 'tools'); import relayout; print(relayout.build_problem())")".Trim()
+    if ($LASTEXITCODE -ne 0) { Write-Host "Could not read the config of $Map" -ForegroundColor Red; exit 1 }
+}
 Write-Host ("Steps: " + (($run | ForEach-Object { $_.id }) -join " -> ") + $(if (-not $installs) { "" } elseif ($NoInstall) { "  (not installed)" } else { "  + install in AC" }))
+if ($stop) {
+    Write-Host "Cannot build: $stop" -ForegroundColor Red       # the app reads this line of -DryRun
+    if (-not $DryRun) { exit 1 }
+}
 if ($DryRun) { Write-Host "(dry run: nothing is executed)"; exit 0 }
 
 # --- 3. run

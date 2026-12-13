@@ -34,6 +34,7 @@ from meshutil import orient_up, strip_tris, tex_grass, tile_noise
 
 import mapcfg as M
 import netinputs
+import relayout
 import providers
 
 ROOT = M.ROOT
@@ -2358,10 +2359,8 @@ def junction_views(strokes, fillets, out):
 
 # ------------------------------------------------------------------------------ main
 def main():
-    if not getattr(M.C, "LAYOUTS", None):
-        raise SystemExit("LAYOUTS in the config is empty: the track would be installed without models.ini, data/ and ui/, "
-                         "and Assetto Corsa would not load it. Define at least one layout (see docs/new-map.md, "
-                         "'Layouts').")
+    # before anything is built: what would make the layouts, at the end, fail or leave a track AC cannot load
+    relayout.check_config(full_build=True, ai_line="--check" not in sys.argv)
     rng = np.random.default_rng(7)
     sample, ext = load_dem()
     global EXT_EXTRA, WATER_MATS
