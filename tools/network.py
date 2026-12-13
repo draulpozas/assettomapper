@@ -102,20 +102,97 @@ def load_ways():
                 i0, i1 = sorted(int(np.argmin(np.linalg.norm(g - q, axis=1))) for q in part_of[e["id"]])
                 g = g[i0:i1 + 1]
             ways.append(dict(ref=own, cls="tertiary", name=t.get("name", ""), bridge=t.get("bridge") == "yes", pts=g,
-                             ring=_ring(t, g)))
+                             ring=_ring(t, g), id=e["id"], src="WAY_INCLUDE"))
             continue
         ref = M.osm_ref(t)
         if e["type"] != "way" or ref not in INCLUDE or t.get("highway") not in CLASS_RANK:
             continue
         g = np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - [WIN_X0, WIN_Y0]
         ways.append(dict(ref=INCLUDE[ref], cls=t["highway"], name=t.get("name", ""),
-                         bridge=t.get("bridge") == "yes", pts=g, ring=_ring(t, g)))
+                         bridge=t.get("bridge") == "yes", pts=g, ring=_ring(t, g), id=e["id"], src="INCLUDE"))
     if ROUTE:
         ways += route_ways(d, T)
     for name, spec in LINKS.items():
         spec = spec if isinstance(spec, dict) else dict(points=spec)
         ways += path_ways(d, T, spec["points"], name=name, pad=spec.get("pad", False))
-    return ways
+    return drop_repeats(ways)
+
+
+CUT_KEYS = set()           # vertices where a road is cut only for SEGMENT (see drop_repeats); rejoin() joins them again
+
+
+def drop_repeats(ways):
+    """The same stretch of road may come from INCLUDE / WAY_INCLUDE, from ROUTE and from LINKS. Each segment (pair of
+    vertices, in either direction) stays only once: repeated, every vertex looked like a junction to build_graph, and
+    merging those false junctions dragged the road away from OSM.
+    The first copy stays (INCLUDE, WAY_INCLUDE, ROUTE, LINKS), with its name and class, unless its CUT trim leaves it
+    out there and another copy is not trimmed. If any copy is of the route, the one that stays is marked route=True, so
+    that SEGMENT does not remove it; the way is cut where that mark changes."""
+    copies = defaultdict(list)                     # segment -> [(way, index of the segment in it)]
+    keys = [[key(p) for p in w["pts"]] for w in ways]
+    for wi, ks in enumerate(keys):
+        for i, (a, b) in enumerate(zip(ks[:-1], ks[1:])):
+            if a != b:
+                copies[(a, b) if a < b else (b, a)].append((wi, i))
+    mark = [[bool(w.get("route"))] * (len(w["pts"]) - 1) for w in ways]          # None = repeated, left out
+    boxes = [_box(w["ref"]) for w in ways]
+    touched, count = set(), defaultdict(set)
+    for seg, cs in copies.items():
+        if len(cs) < 2:
+            continue
+        inside = [sum(x0 < x < x1 and y0 < y < y1 for x, y in seg) for x0, x1, y0, y1 in (boxes[wi] for wi, _ in cs)]
+        wk, ik = cs[int(np.argmax(inside))]        # on a tie, the first
+        route = any(ways[wi].get("route") for wi, _ in cs)
+        for wi, i in cs:
+            touched.add(wi)
+            if (wi, i) == (wk, ik):
+                continue
+            mark[wi][i] = None
+            count[(ways[wi]["src"], ways[wk]["src"])].add(seg)
+            # the piece used by the other copy may have shown it is a large roundabout when this one could not
+            if ways[wi]["id"] == ways[wk]["id"] and ways[wi]["ring"]:
+                ways[wk]["ring"] = True
+        mark[wk][ik] = route
+    if not count:
+        return ways
+    for (src, kept), segs in count.items():
+        print(f"  {src}: {len(segs)} segments " + (f"already in {kept}, counted once" if src != kept else "repeated, counted once"))
+    out = []
+    for wi, w in enumerate(ways):
+        if wi not in touched:
+            out.append(w); continue
+        mk, ks, i = mark[wi], keys[wi], 0
+        for k in range(1, len(mk)):                # two equal vertices in a row: no segment, it goes with the previous
+            if ks[k] == ks[k + 1]:
+                mk[k] = mk[k - 1]
+        while i < len(mk):
+            j = i + 1
+            while j < len(mk) and mk[j] == mk[i]:
+                j += 1
+            if mk[i] is not None:
+                # shared: it is also a road of INCLUDE or WAY_INCLUDE, that SEGMENT can follow
+                out.append(dict(w, pts=w["pts"][i:j + 1], route=mk[i], shared=mk[i] and not w.get("route"), way=wi))
+                if j < len(mk) and mk[j] is not None:
+                    CUT_KEYS.add(ks[j])
+            i = j
+    return out
+
+
+def rejoin(edges):
+    """Joins again the pieces of a same way cut only to tell the route from the rest (CUT_KEYS), if nothing else
+    reaches that vertex: a node there could be merged with a nearby junction and would move it."""
+    for k in sorted(CUT_KEYS):
+        at = [(ei, side) for ei, e in enumerate(edges) for side in (0, 1) if key(e["pts"][-side]) == k]
+        if len(at) != 2 or at[0][0] == at[1][0] or at[0][1] == at[1][1]:
+            continue
+        (b, _), (a, _) = sorted(at, key=lambda x: x[1])              # a ends at k, b starts at k
+        A, B = edges[a], edges[b]
+        if A.get("way") is None or A.get("way") != B.get("way") or (A["ends"][1], B["ends"][0]) != ("?", "?"):
+            continue
+        edges[min(a, b)] = dict(A, pts=np.vstack([A["pts"], B["pts"][1:]]), ends=[A["ends"][0], B["ends"][1]],
+                                route=A["route"] or B["route"])
+        edges.pop(max(a, b))
+    return edges
 
 
 DRIVABLE = {"motorway": 1, "trunk": 1, "primary": 1, "secondary": 1, "tertiary": 1, "unclassified": 2,
@@ -248,7 +325,8 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False, main_roads=False):
         if t["highway"] in ("motorway", "trunk", "motorway_link", "trunk_link"):
             cls = "primary"
         out.append(dict(ref=nm, cls=cls, name=t.get("name", ""), bridge=t.get("bridge") == "yes",
-                        route=name is None, pts=q, ring=_ring(t, q)))
+                        route=name is None, pts=q, ring=_ring(t, q), id=wid,
+                        src=f"link {name}" if name else "route"))
         km[nm] += float(np.linalg.norm(np.diff(q, axis=0), axis=1).sum())
     # end (turning pad, no joins with other roads)
     if pad and out:
@@ -274,16 +352,16 @@ def build_graph(ways):
     # deg counts edge incidences: interior = 2, end = 1
     edges = []
     for w in ways:
+        base = dict(ref=w["ref"], cls=w["cls"], bridge=w["bridge"], route=w.get("route", False),
+                    ring=w.get("ring", False), shared=w.get("shared", False), way=w.get("way"))
         cur = [w["pts"][0]]
         for p in w["pts"][1:]:
             cur.append(p)
             if deg[key(p)] != 2 and len(cur) > 1:
-                edges.append(dict(ref=w["ref"], cls=w["cls"], bridge=w["bridge"], route=w.get("route", False),
-                                  ring=w.get("ring", False), pts=np.array(cur)))
+                edges.append(dict(base, pts=np.array(cur)))
                 cur = [p]
         if len(cur) > 1:
-            edges.append(dict(ref=w["ref"], cls=w["cls"], bridge=w["bridge"], route=w.get("route", False),
-                              ring=w.get("ring", False), pts=np.array(cur)))
+            edges.append(dict(base, pts=np.array(cur)))
     return edges
 
 
@@ -348,27 +426,34 @@ def _locate(edges, ref, q):
 def _split_at(edges, ref, q, end=True, snap=3.0):
     """Splits the edge of ref nearest to q at its projection. end=True: both pieces end in 'mapend' (cut of the
     stretch); end=False: they stay joined (waypoint). If the projection falls within snap m of an end of the
-    edge (a junction or the end of the road), it is not cut. Returns the point (local) of the resulting vertex."""
+    edge (a junction or the end of the road), it is not cut. An edge of the ROUTE always stays joined: the route goes on
+    there. Returns the point (local) of the resulting vertex and whether it is a new end."""
     _, ei, j, c = _locate(edges, ref, q)
     e = edges[ei]
     for k in (0, -1):
         if np.hypot(*(c - e["pts"][k])) < snap:
             return e["pts"][k].copy(), False
-    edges.pop(ei)
     p = e["pts"]
     p1 = np.vstack([p[:j + 1], c]); p2 = np.vstack([c, p[j + 1:]])
+    end = end and not e.get("route")
     tag = "mapend" if end else "?"
+    new = []
     for pp, ends in ((p1, [e["ends"][0], tag]), (p2, [tag, e["ends"][1]])):
         pp = pp[np.r_[True, np.linalg.norm(np.diff(pp, axis=0), axis=1) > 1e-3]]
         if len(pp) > 1:
-            edges.append(dict(e, pts=pp, ends=list(ends)))
-    return c, True
+            new.append(dict(e, pts=pp, ends=list(ends)))
+    if e.get("route"):
+        edges[ei:ei + 1] = new
+        CUT_KEYS.add(key(c))                       # rejoin() removes this vertex afterwards
+    else:
+        edges.pop(ei); edges += new
+    return c, end
 
 
 def apply_segments(edges):
     """SEGMENT: ref -> [start, (waypoints...), end] in UTM. Cuts the road at the start and the end (unless they fall
     on a junction or at the end of the road) and keeps the edges of the shortest path through the waypoints in
-    order; the other edges of that road are removed."""
+    order; the other edges of that road are removed, except those of the ROUTE, which can be part of the path."""
     import heapq
     for ref, pts in SEGMENT.items():
         loc = [np.array(u, float) - [WIN_X0, WIN_Y0] for u in pts]
@@ -387,7 +472,7 @@ def apply_segments(edges):
                 if np.hypot(*(q - c)) < 1e-3:
                     return ("P", k)
             return key(q)
-        mine = [i for i, e in enumerate(edges) if e["ref"] == ref and not e.get("route")]   # ROUTE apart
+        mine = [i for i, e in enumerate(edges) if e["ref"] == ref and (not e.get("route") or e.get("shared"))]
         adj = defaultdict(list)
         for i in mine:
             a, b = vid(edges[i]["pts"][0]), vid(edges[i]["pts"][-1])
@@ -415,7 +500,7 @@ def apply_segments(edges):
             while v != src:
                 v, i = prev[v]; keep.add(i)
             total += dist[dst]
-        drop = set(mine) - keep
+        drop = {i for i in mine if not edges[i].get("route")} - keep               # ROUTE apart
         edges[:] = [e for i, e in enumerate(edges) if i not in drop]
         print(f"  stretch {ref}: {total / 1000:.2f} km through {len(loc)} points ({len(keep)} edges, {len(drop)} out)")
     return edges
@@ -1064,6 +1149,7 @@ def main():
     edges = clip_edges(build_graph(ways))
     if SEGMENT:
         edges = apply_segments(edges)
+    edges = rejoin(edges)
     if not edges:
         raise SystemExit("no roads left in the window: " + (
             "none are selected. Set ROUTE, INCLUDE, WAY_INCLUDE, LINKS or SYNTH_ROADS in config.py "

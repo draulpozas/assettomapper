@@ -60,6 +60,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `ROUTE: no path between (…) and (…)` | no drivable OSM path in that direction (one-way roads, a gap) | add a waypoint on the right road, or check the one-way tags in OSM |
 | The route goes the wrong way round a junction or detours through a motorway interchange | a waypoint on an interchange snaps to the opposite carriageway | move the waypoint away from the interchange |
 | `WARNING: X passes again where it already went` | the route overlaps itself (a loop that closes on itself) | `ROUTE = dict(…, pad_end=False, split_refs=True)` |
+| The road is tens of metres away from the real one, or junctions are missing, in a map made before 0.2.1 | the same road came from `ROUTE` and from `INCLUDE`, `WAY_INCLUDE` or `LINKS`, and was loaded twice | run `network.py` again: the log says `route: N segments already in INCLUDE, counted once`. Then check the starts and whatever you placed by coordinates |
 | `transition A -> B (UTM …): …stub…` where a stub is not wanted (or the opposite) | the automatic A→B rule chose a stub or a merge | `TRANSITIONS = [dict(at=(x, y), mode="merge"\|"stub"\|"none")]` |
 | A road changes name after merging two refs, and its markings or AI loop break | a merged stroke takes the name of its longest ref | use the new name in `MARKINGS`, `LOOP`, `LAYOUTS`; use `CENTER_RANGES`/`EDGE_RANGES` for the old part's lines |
 

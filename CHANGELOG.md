@@ -7,6 +7,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Fixed
+- A road that comes both from `ROUTE` and from `INCLUDE`, `WAY_INCLUDE` or `LINKS` is loaded once. Before, every vertex of the
+  repeated stretch became a false junction, and merging them moved the road (up to 245 m in one map) and lost its bridges.
+  `network.py` says how many segments were repeated (`route: 2319 segments already in INCLUDE, counted once`). The
+  stretch keeps its `INCLUDE` name, and `SEGMENT` does not remove or cut what the route uses.
+  **The roads of maps with repeated stretches move when their network is made again**: anything placed by coordinates
+  (starts, junctions, widths) may end up a few metres off. The other maps do not change.
+
 ## [0.2.0] - 2026-12-12
 
 The mapper is now used through a local web app. Scripts and configs work as before.
