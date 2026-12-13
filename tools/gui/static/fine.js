@@ -68,17 +68,11 @@ function wwDraw() {
   $("wwPick").style.fontWeight = tool === "wwadd" ? "bold" : "";
   $("wwAdd").disabled = !(ww.editable && wwPts.length === 2);
 }
-// reload the map after a save without losing where the user was looking
-async function reopenHere() {
-  const c = map.getCenter(), z = map.getZoom();
-  await openMap(cur.id);
-  map.setView(c, z, { animate: false });
-}
 async function wwOp(body, msg) {
   if (!confirmLoss()) return;
   const r = await api(`/api/map/${cur.id}/widths`, body);
   map.closePopup(); wwPts = []; if (tool === "wwadd") setTool(null);
-  await reopenHere();
+  await openMap(cur.id);
   $("wwOn").checked = true; await wwLoad();
   status(`${msg}${r.road ? " on " + r.road : ""} (config.py only; previous file: config.py.bak). The build uses it from the terrain step on (-From terrain).`, "ok");
 }
@@ -186,7 +180,7 @@ $("sgRevert").onclick = () => { sgSel = new Set(sg.saved); guard(() => sgLoad(tr
 $("sgSave").onclick = () => guard(async () => {
   if (!confirmLoss()) return;
   await api(`/api/map/${cur.id}/save`, { changes: { DIRECTION_TOWNS: JSON.stringify([...sgSel]) } });
-  await reopenHere();
+  await openMap(cur.id);
   $("sgOn").checked = true; await sgLoad(false);
   status("DIRECTION_TOWNS saved (previous file: config.py.bak). The signs are made by the build.", "ok");
 });

@@ -8,6 +8,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Fixed
+- The app keeps the centre and zoom of the map when an edit reloads it (adding or removing a road, links, starts,
+  vegetation zones and crop parcels). The map is framed only when you open another map, create one or change its window.
 - A road that comes both from `ROUTE` and from `INCLUDE`, `WAY_INCLUDE` or `LINKS` is loaded once. Before, every vertex of the
   repeated stretch became a false junction, and merging them moved the road (up to 245 m in one map) and lost its bridges.
   `network.py` says how many segments were repeated (`route: 2319 segments already in INCLUDE, counted once`). The

@@ -112,12 +112,12 @@ async function propose(body) {
   $("newbar").querySelector("b").hidden = !!cur;
   status("");
 }
-function showCurrent() {
+function showCurrent(fit) {
   if (curPoly) map.removeLayer(curPoly);
   curPoly = null;
   if (cur && cur.polygon) {
     curPoly = L.polygon(cur.polygon, { color: "#27a", fillOpacity: 0.05, interactive: false }).addTo(map);
-    map.fitBounds(curPoly.getBounds().pad(0.2));
+    if (fit) map.fitBounds(curPoly.getBounds().pad(0.2));
   }
 }
 
@@ -248,7 +248,7 @@ async function saveAll({ window: win = null, note = "", fit = false }) {
     pgReset();
   } else if (route) done.push(...(await api(`/api/map/${cur.id}/route`, { points: rtPts, main_roads: $("rtMain").checked })).saved);
   rtDirty = false; setTool(null);
-  if (win) await openMap(cur.id); else await reopenHere();
+  await openMap(cur.id);
   status(done.length ? `saved ${[...new Set(done)].join(", ")}` + (moved ? (kept.length ? `; reused: ${kept.join(", ")}` : "") + `; the rest of the old downloads is in ${moved}` : " (previous file: config.py.bak)") : "no value differs from the file", "ok");
   return true;
 }
@@ -444,15 +444,17 @@ async function loadMaps(select) {
   s.value = cur ? cur.id : select || "";
 }
 async function openMap(id) {
-  const other = !cur || cur.id !== id;
+  const other = !cur || cur.id !== id, before = JSON.stringify(cur && cur.polygon);
   cur = await api("/api/map/" + id);
+  // frame the map only for another map or another window: any other reload leaves centre and zoom as they are
+  const fit = other || JSON.stringify(cur.polygon) !== before;
   $("mapSel").value = id;
   if (other) { redraw = false; clearProposal(); setTool(null); znEdit = null; znPts = []; lkPts = []; loopReset(); }
   else if (loopPts.length) guard(loopCalc);
   if (other && !jobRunning) $("log").textContent = "";     // the output of another map's command would mislead here
   tab = "map"; renderTabs();                               // a hidden map frames nothing
   if (side === null) side = cur.corridor ? "route" : "roads";
-  renderForm(); showCurrent(); renderTabs(); lyPick = { start: null, finish: null }; $("lyStartSel").value = ""; $("lyFinishSel").value = "none"; loadRoute(); showNetwork(true); loadRoads(); loadVeg();
+  renderForm(); showCurrent(fit); renderTabs(); lyPick = { start: null, finish: null }; $("lyStartSel").value = ""; $("lyFinishSel").value = "none"; loadRoute(fit); showNetwork(true); loadRoads(); loadVeg();
   status("opened " + id);
   if (typeof loadFine === "function") loadFine();
   syncFull(); renderSide(); renderWarns(); renderSteps(); markDirty();
@@ -722,7 +724,7 @@ $("loopSave").onclick = () => guard(async () => {
   if (formDirty() || rtDirty) { alert("Save the other changes first."); return; }
   const r = await api(`/api/map/${cur.id}/loop_save`, { points: loopPts });
   setTool(null); loopReset();
-  await reopenHere();
+  await openMap(cur.id);
   status(`saved ${r.saved.join(", ")} (previous file: config.py.bak)`, "ok");
 });
 $("loopDel").onclick = () => guard(async () => {
@@ -730,7 +732,7 @@ $("loopDel").onclick = () => guard(async () => {
   if (!confirm("Remove the AI loop? The AI line is switched off too.")) return;
   const r = await api(`/api/map/${cur.id}/loop_save`, { remove: true });
   setTool(null); loopReset();
-  await reopenHere();
+  await openMap(cur.id);
   status(`saved ${r.saved.join(", ")} (previous file: config.py.bak)`, "ok");
 });
 
@@ -744,13 +746,13 @@ const pip = (pt, poly) => {          // point (lat, lng) inside polygon [[lat, l
   }
   return c;
 };
-function loadRoute() {
+function loadRoute(fit) {
   const rt = cur.route;
   rtPts = rt.points.map((p) => p.slice()); rtSel = -1; rtDirty = false;
   $("routebar").hidden = !(cur.corridor || rtPts.length);
   ["rtAdd", "rtDel", "rtClear", "rtMain"].forEach((i) => ($(i).disabled = !rt.editable));
   $("rtMain").checked = rt.main_roads;
-  drawRoute(true);
+  drawRoute(fit);
   $("layoutbar").hidden = false;
 }
 function drawRoute(fit) {
