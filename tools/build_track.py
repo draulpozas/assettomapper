@@ -505,6 +505,16 @@ def _smooth01(x):
 
 def find_main(st, strokes, p_end):
     """Main road at a stroke end: the highest-ranking one passing through the junction."""
+    # whole roundabout (two halves with the same two ends): its accesses end on it, on the nearest half, even next to the
+    # cut between the halves; and at the cut there is no junction (an access less than 15 m away was taken as the main
+    # road and left a step across the ring)
+    whole = [o for o in strokes if o.ring and any(p is not o and p.ring and set(p.ends) == set(o.ends) for p in strokes)]
+    if st in whole:
+        return None
+    if whole and not st.ring:
+        d, o = min(((float(o.tree.query(p_end)[0]), o) for o in whole), key=lambda x: x[0])
+        if d < 1.5:
+            return o
     best = None
     for o in strokes:
         if o is st:

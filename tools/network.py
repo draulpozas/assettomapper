@@ -16,6 +16,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
+from scipy.spatial import cKDTree
 
 import mapcfg as M
 import netinputs
@@ -54,21 +55,49 @@ SPLIT_REFS = bool((ROUTE or {}).get("split_refs", False))
 # beach...) with a turning pad. No way ids in the config.
 LINKS = getattr(M.C, "LINKS", {})
 RING_TAGS = ("roundabout", "circular")   # junction=* of roundabout rings
-# whole large roundabouts (radius >= ROUNDABOUT_MIN_R): their arcs are not merged as a triangle and the closed ring is
-# split in two away from the exits. Without the option (older maps) they are merged like any small triangle
+# whole large roundabouts (radius >= ROUNDABOUT_MIN_R): the ring stays on its OSM line, with one access per road
+# (join_ramps), each a junction of its own that is not merged with any other, and it is split in two away from them.
+# Without the option (older maps) they are merged like any small triangle
 KEEP_ROUNDABOUTS = bool(getattr(M.C, "KEEP_ROUNDABOUTS", False))
 RING_MIN_R = float(getattr(M.C, "ROUNDABOUT_MIN_R", 18.0))
+RAMP_MAX = 200.0           # m: longest entry or exit ramp (tip of the splitter island -> ring) joined into a single access
+RING_OF = {}               # OSM way id -> id of the large roundabout it is part of
+RING_XY = {}               # id -> closed centreline in OSM (local), or None if its ways do not close
+RING_NODES = {}            # junction (node id) on a large roundabout -> id of the roundabout
 
 
-def _ring(t, g):
-    """Arc of a large roundabout that is kept (see KEEP_ROUNDABOUTS): radius of the circle fitted to its points."""
-    if not KEEP_ROUNDABOUTS or t.get("junction") not in RING_TAGS or len(g) < 3:
-        return False
-    x, y = g[:, 0] - g[:, 0].mean(), g[:, 1] - g[:, 1].mean()
-    A = np.column_stack([x, y, np.ones(len(g))])
-    (a, b, c), *_ = np.linalg.lstsq(A, x * x + y * y, rcond=None)
-    r = float(np.sqrt(max(c + (a * a + b * b) / 4, 0.0)))
-    return r >= RING_MIN_R
+def find_rings(d, T):
+    """Large roundabouts of the OSM data (see KEEP_ROUNDABOUTS): the ways that share a vertex are one roundabout, and the
+    circle fitted to all of them gives its radius (a short arc of two points has none of its own)."""
+    if not KEEP_ROUNDABOUTS:
+        return
+    ways = [(e["id"], np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - [WIN_X0, WIN_Y0])
+            for e in d["elements"] if e["type"] == "way" and e.get("tags", {}).get("junction") in RING_TAGS
+            and "highway" in e["tags"] and len(e.get("geometry", ())) > 1 and e["id"] not in WAY_EXCLUDE]
+    groups = []                                    # [(vertices, [(id, points)])]
+    for wid, g in ways:
+        ks, mine = {key(p) for p in g}, [(wid, g)]
+        for o in [o for o in groups if o[0] & ks]:
+            groups.remove(o); ks |= o[0]; mine = o[1] + mine
+        groups.append((ks, mine))
+    for ks, mine in groups:
+        if len(ks) < 3:
+            continue
+        g = np.array(sorted(ks)); o = g.mean(0); x, y = (g - o).T
+        (a, b, c), *_ = np.linalg.lstsq(np.column_stack([x, y, np.ones(len(g))]), x * x + y * y, rcond=None)
+        if np.sqrt(max(c + (a * a + b * b) / 4, 0.0)) < RING_MIN_R:
+            continue
+        rid = len(RING_XY)
+        RING_OF.update({wid: rid for wid, _ in mine})
+        left = [p for _, p in mine]; line = left.pop(0)          # chain of the ways, in their direction
+        while left and key(line[0]) != key(line[-1]):
+            i = next((i for i, p in enumerate(left) if key(p[0]) == key(line[-1])), None)
+            if i is None:
+                break
+            line = np.vstack([line, left.pop(i)[1:]])
+        RING_XY[rid] = line if key(line[0]) == key(line[-1]) else None
+
+
 CLASS_RANK = {"primary": 3, "secondary": 2, "tertiary": 1, "unclassified": 0}
 # cross-section by class: asphalt half-width, edge line position, centre line
 SECTIONS = {
@@ -78,9 +107,15 @@ SECTIONS = {
 }
 
 
+def _oneway(t):
+    """+1 / -1: one-way road in the direction of its points or against it; 0: two-way."""
+    return {"yes": 1, "true": 1, "1": 1, "-1": -1}.get(t.get("oneway"), 1 if t.get("junction") in RING_TAGS else 0)
+
+
 def load_ways():
     T = M.to_utm()
     d = json.loads(OSM.read_text(encoding="utf-8"))
+    find_rings(d, T)
     ways = []
     # WAY_INCLUDE accepts the way id or (id, (x, y), (x, y)) UTM: only the stretch of the way between those two points
     # (OSM streets that are a single long way of which the route uses a piece)
@@ -102,14 +137,15 @@ def load_ways():
                 i0, i1 = sorted(int(np.argmin(np.linalg.norm(g - q, axis=1))) for q in part_of[e["id"]])
                 g = g[i0:i1 + 1]
             ways.append(dict(ref=own, cls="tertiary", name=t.get("name", ""), bridge=t.get("bridge") == "yes", pts=g,
-                             ring=_ring(t, g), id=e["id"], src="WAY_INCLUDE"))
+                             ring=e["id"] in RING_OF, oneway=_oneway(t), id=e["id"], src="WAY_INCLUDE"))
             continue
         ref = M.osm_ref(t)
         if e["type"] != "way" or ref not in INCLUDE or t.get("highway") not in CLASS_RANK:
             continue
         g = np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - [WIN_X0, WIN_Y0]
         ways.append(dict(ref=INCLUDE[ref], cls=t["highway"], name=t.get("name", ""),
-                         bridge=t.get("bridge") == "yes", pts=g, ring=_ring(t, g), id=e["id"], src="INCLUDE"))
+                         bridge=t.get("bridge") == "yes", pts=g, ring=e["id"] in RING_OF, oneway=_oneway(t),
+                         id=e["id"], src="INCLUDE"))
     if ROUTE:
         ways += route_ways(d, T)
     for name, spec in LINKS.items():
@@ -149,9 +185,6 @@ def drop_repeats(ways):
                 continue
             mark[wi][i] = None
             count[(ways[wi]["src"], ways[wk]["src"])].add(seg)
-            # the piece used by the other copy may have shown it is a large roundabout when this one could not
-            if ways[wi]["id"] == ways[wk]["id"] and ways[wi]["ring"]:
-                ways[wk]["ring"] = True
         mark[wk][ik] = route
     if not count:
         return ways
@@ -325,7 +358,7 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False, main_roads=False):
         if t["highway"] in ("motorway", "trunk", "motorway_link", "trunk_link"):
             cls = "primary"
         out.append(dict(ref=nm, cls=cls, name=t.get("name", ""), bridge=t.get("bridge") == "yes",
-                        route=name is None, pts=q, ring=_ring(t, q), id=wid,
+                        route=name is None, pts=q, ring=wid in RING_OF, oneway=_oneway(t), id=wid,
                         src=f"link {name}" if name else "route"))
         km[nm] += float(np.linalg.norm(np.diff(q, axis=0), axis=1).sum())
     # end (turning pad, no joins with other roads)
@@ -353,7 +386,8 @@ def build_graph(ways):
     edges = []
     for w in ways:
         base = dict(ref=w["ref"], cls=w["cls"], bridge=w["bridge"], route=w.get("route", False),
-                    ring=w.get("ring", False), shared=w.get("shared", False), way=w.get("way"))
+                    ring=w.get("ring", False), rid=RING_OF.get(w["id"]), oneway=w.get("oneway", 0),
+                    shared=w.get("shared", False), way=w.get("way"))
         cur = [w["pts"][0]]
         for p in w["pts"][1:]:
             cur.append(p)
@@ -500,6 +534,12 @@ def apply_segments(edges):
             while v != src:
                 v, i = prev[v]; keep.add(i)
             total += dist[dst]
+        # a large roundabout the stretch goes through stays whole (the other roads may end on the rest of the ring),
+        # unless the stretch starts or ends on it
+        for rid in {edges[i].get("rid") for i in keep if edges[i].get("ring")}:
+            arcs = [i for i in mine if edges[i].get("ring") and edges[i].get("rid") == rid]
+            if all("mapend" not in edges[i]["ends"] for i in arcs):
+                keep.update(arcs)
         drop = {i for i in mine if not edges[i].get("route")} - keep               # ROUTE apart
         edges[:] = [e for i, e in enumerate(edges) if i not in drop]
         print(f"  stretch {ref}: {total / 1000:.2f} km through {len(loc)} points ({len(keep)} edges, {len(drop)} out)")
@@ -632,10 +672,11 @@ PRUNE_WAY_SPURS = getattr(M.C, "PRUNE_WAY_SPURS", False)  # remove dead-end bran
 PRUNE_CUT_STUBS = getattr(M.C, "PRUNE_CUT_STUBS", False)  # the end of a CUT trim counts as a stub
 
 
-def _collapse_triangles(edges, ends, label):
+def _collapse_triangles(edges, ends, label, fixed=()):
     """Triangle junctions (OSM turning slips) or with two nodes very close together: the short edge joining two
     junctions (both of degree >= 3) is merged and its two nodes become one. Without this 2-3 nodes are left 30-90 m
-    apart without joining (the short edges do not become strokes) and the roads do not connect."""
+    apart without joining (the short edges do not become strokes) and the roads do not connect.
+    fixed: junctions on the ring of a large roundabout, which are not merged with any other (they would leave the ring)."""
     lab = label.copy()
     while TRIANGLE_MAX > 0:
         deg = defaultdict(int); emap = defaultdict(dict)
@@ -648,7 +689,8 @@ def _collapse_triangles(edges, ends, label):
             a, b = sides[0], sides[1]
             L = float(np.linalg.norm(np.diff(edges[ei]["pts"], axis=0), axis=1).sum())
             # the arcs of a roundabout are not triangles: merging them turned the whole roundabout into a node
-            if L < TRIANGLE_MAX and deg[a] >= 3 and deg[b] >= 3 and not edges[ei].get("ring"):
+            if L < TRIANGLE_MAX and deg[a] >= 3 and deg[b] >= 3 and not edges[ei].get("ring") \
+                    and a not in fixed and b not in fixed:
                 merge = (a, b); break
         if merge is None:
             break
@@ -656,6 +698,196 @@ def _collapse_triangles(edges, ends, label):
     # renumber 0..n-1
     _, lab = np.unique(lab, return_inverse=True)
     return lab
+
+
+def _at_len(p, u):
+    """Points of the polyline p at the fractions u of its length."""
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+    return np.column_stack([np.interp(np.asarray(u) * s[-1], s, p[:, k]) for k in (0, 1)])
+
+
+def _incidence(edges):
+    inc = defaultdict(list)
+    for ei, e in enumerate(edges):
+        for side in (0, 1):
+            if e["ends"][side] != "mapend":
+                inc[key(e["pts"][-side])].append((ei, side))
+    return inc
+
+
+def _ramps(edges, inc, rid):
+    """Roads leaving the roundabout rid, each followed to the first vertex where another road joins: [dict(v=vertex of the
+    ring, tip=vertex where it ends or None, pts=polyline from the ring, L=, es=edges, way=+1 one-way exit, -1 one-way
+    entry, 0 neither, back=it comes back to the same ring)]."""
+    on = {key(e["pts"][-side]) for e in edges if e.get("ring") and e.get("rid") == rid for side in (0, 1)}
+    out = []
+    for v in sorted(on):
+        for ei, side in inc[v]:
+            if edges[ei].get("ring"):
+                continue
+            es, pts, ways, tip = [], None, set(), None
+            while True:
+                e = edges[ei]
+                p = e["pts"] if side == 0 else e["pts"][::-1]
+                es.append(ei); ways.add(e.get("oneway", 0) * (1 if side == 0 else -1))
+                pts = p if pts is None else np.vstack([pts, p[1:]])
+                if e["ends"][1 - side] == "mapend" or _plen(pts) > 2 * RAMP_MAX:
+                    break
+                tip = key(pts[-1])
+                nxt = [x for x in inc[tip] if x != (ei, 1 - side)]
+                if tip in on or _seg_end(pts[-1]) or len(nxt) != 1 or nxt[0][0] in es:
+                    break
+                tip, (ei, side) = None, nxt[0]
+            out.append(dict(v=v, tip=tip, pts=pts, L=_plen(pts), es=es, way=ways.pop() if len(ways) == 1 else 0,
+                            back=tip in on))
+    return out
+
+
+def _dissolve(edges, k):
+    """Joins the two arcs of a ring that meet at vertex k, if no road reaches it any more."""
+    at = _incidence(edges)[k]
+    if len(at) != 2 or at[0][0] == at[1][0] or not all(edges[ei].get("ring") for ei, _ in at):
+        return
+    (a, sa), (b, sb) = at
+    A, B = edges[a], edges[b]
+    if A["ref"] != B["ref"]:
+        return
+    if sa == 0 and sb == 1:
+        (a, sa), (b, sb), A, B = (b, sb), (a, sa), B, A
+    pa, pb = A["pts"] if sa == 1 else A["pts"][::-1], B["pts"] if sb == 0 else B["pts"][::-1]
+    edges[a] = dict(A, pts=np.vstack([pa, pb[1:]]), ends=[A["ends"][1 - sa], B["ends"][1 - sb]],
+                    route=A["route"] or B["route"])
+    edges.pop(b)
+
+
+def _ring_arc(edges, rid, va, vb):
+    """Shorter arc of the roundabout between two of its vertices, as edges: [(edge, side it is entered by)] from va. If the
+    network does not have it (a ROUTE that uses only the other side of the ring), it is added from OSM. None if it cannot."""
+    inc = _incidence(edges)
+    best = None
+    for start in [x for x in inc[va] if edges[x[0]].get("ring") and edges[x[0]].get("rid") == rid]:
+        (ei, side), path, L = start, [], 0.0
+        while True:
+            path.append((ei, side)); L += _plen(edges[ei]["pts"])
+            k = key(edges[ei]["pts"][-1 if side == 0 else 0])
+            if k == vb:
+                if best is None or L < best[0]:
+                    best = (L, path)
+                break
+            nxt = [x for x in inc[k] if x != (ei, 1 - side) and edges[x[0]].get("ring") and edges[x[0]].get("rid") == rid]
+            if len(nxt) != 1 or nxt[0][0] in [q for q, _ in path]:
+                break
+            ei, side = nxt[0]
+    ring = RING_XY.get(rid)
+    if ring is None:
+        return best and best[1]
+    if best and best[0] <= 0.5 * _plen(ring) + 1:
+        return best[1]
+    ks = [key(p) for p in ring[:-1]]
+    if va not in ks or vb not in ks:
+        return best and best[1]
+    r = np.roll(ring[:-1], -ks.index(va), axis=0); r = np.vstack([r, r[:1]])
+    j = [key(p) for p in r].index(vb)
+    arc = min((r[:j + 1], r[j:][::-1]), key=_plen)                   # from va to vb, either way round
+    there = {key(p) for e in edges if e.get("ring") and e.get("rid") == rid for p in e["pts"]}
+    if any(key(p) in there for p in arc[1:-1]):                      # a part of it is already in the network
+        return best and best[1]
+    near = edges[next(ei for ei, _ in inc[va] if edges[ei].get("ring"))]
+    edges.append(dict(near, pts=arc.copy(), ends=["?", "?"], way=None))
+    return [(len(edges) - 1, 0)]
+
+
+def join_ramps(edges):
+    """One access per road at the large roundabouts that are kept. OSM draws the entry and the exit of a road as two
+    one-way ramps that part at the tip of the splitter island: the two that leave the same point and reach the same ring
+    become a single road, halfway between them, that ends on the ring between the two old points. They are told by that
+    shape, not by distance: two different roads that arrive close together stay apart. A pair of ramps with nothing
+    beyond the tip (the road goes on in a way that is not in the map) is removed."""
+    for rid in sorted({e["rid"] for e in edges if e.get("ring")}):
+        while True:
+            inc = _incidence(edges)
+            ramps = _ramps(edges, inc, rid)
+            loop = next((r for r in ramps if r["back"] and r["way"] and r["L"] < 2 * RAMP_MAX and _hairpin(r["pts"])), None)
+            if loop:
+                print(f"  roundabout: ramps of {edges[loop['es'][0]]['ref']} removed, the road does not go on ({loop['L']:.0f} m)")
+                edges = [e for i, e in enumerate(edges) if i not in loop["es"]]
+                for k in {loop["v"], loop["tip"]}:
+                    _dissolve(edges, k)
+                continue
+            pairs = []
+            for i, a in enumerate(ramps):
+                for b in ramps[i + 1:]:
+                    if a["tip"] is None or a["tip"] != b["tip"] or a["back"] or max(a["L"], b["L"]) > RAMP_MAX \
+                            or set(a["es"]) & set(b["es"]):
+                        continue
+                    # an entry and an exit; without one-way tags, two pieces of the same road
+                    if a["way"] * b["way"] < 0 or (a["way"] == b["way"] == 0 and edges[a["es"][0]]["ref"] == edges[b["es"][0]]["ref"]):
+                        pairs.append((float(np.hypot(*np.subtract(a["v"], b["v"]))), i, a, b))
+            done = False
+            for _, _, a, b in sorted(pairs, key=lambda x: x[:2]):
+                if _join_pair(edges, inc, rid, a, b):
+                    done = True
+                    break
+            if not done:
+                break
+    return edges
+
+
+def _hairpin(p):
+    """Does the polyline turn back on itself (more than 100° at a vertex)?"""
+    v = np.diff(p, axis=0); v = v[np.linalg.norm(v, axis=1) > 0.01]
+    v /= np.linalg.norm(v, axis=1)[:, None]
+    return len(v) > 1 and float((v[:-1] * v[1:]).sum(1).min()) < np.cos(np.radians(100))
+
+
+def _join_pair(edges, inc, rid, a, b):
+    """The two ramps a and b (see _ramps) become one, on the list edges itself. False if the ring does not allow it."""
+    if a["v"] != b["v"]:
+        arc = _ring_arc(edges, rid, a["v"], b["v"])
+        if not arc:
+            return False
+        # new vertex on the ring, halfway between the two
+        half = sum(_plen(edges[ei]["pts"]) for ei, _ in arc) / 2
+        for ei, side in arc:
+            L = _plen(edges[ei]["pts"])
+            if half <= L:
+                break
+            half -= L
+        e = edges[ei]
+        p = e["pts"] if side == 0 else e["pts"][::-1]
+        s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+        near = int(np.argmin(np.abs(s - half)))
+        if abs(s[near] - half) < 1.0:              # an OSM vertex is already there
+            half = s[near]
+        m = np.array([np.interp(half, s, p[:, 0]), np.interp(half, s, p[:, 1])])
+        if 0 < half < L:
+            p1 = np.vstack([p[s < half - 1e-6], m]); p2 = np.vstack([m, p[s > half + 1e-6]])
+            edges[ei] = dict(e, pts=p1, ends=["?", "?"])
+            edges.append(dict(e, pts=p2, ends=["?", "?"]))
+    else:
+        m = np.array(a["v"])
+    # halfway line from the tip to the ring; its end is taken to the new vertex little by little
+    u = np.linspace(0, 1, max(8, int(max(a["L"], b["L"]) / 4)))
+    q = (_at_len(a["pts"][::-1], u) + _at_len(b["pts"][::-1], u)) / 2
+    q += (u ** 2)[:, None] * (m - q[-1])
+    q[0], q[-1] = a["pts"][-1], m
+    used = set(a["es"]) | set(b["es"])
+    route = any(edges[i].get("route") for i in used)
+    rest = [x for x in inc[a["tip"]] if x[0] not in used]
+    print(f"  roundabout: entry and exit of {edges[a['es'][0]]['ref']} joined into one access at UTM {m[0] + WIN_X0:.0f} "
+          f"{m[1] + WIN_Y0:.0f} (ramps of {a['L']:.0f} and {b['L']:.0f} m)")
+    if len(rest) == 1 and not edges[rest[0][0]].get("ring") and not _seg_end(q[0]):     # the road goes on: no junction at the tip
+        ei, side = rest[0]
+        e = edges[ei]
+        pts = np.vstack([q[::-1], e["pts"][1:]]) if side == 0 else np.vstack([e["pts"], q[1:]])
+        edges[ei] = dict(e, pts=pts, route=e.get("route") or route)
+    else:
+        e = edges[max(used, key=lambda i: CLASS_RANK[edges[i]["cls"]])]
+        edges.append(dict(e, pts=q, ends=["?", "?"], route=route, oneway=0, way=None))
+    edges[:] = [e for i, e in enumerate(edges) if i not in used]
+    for k in {a["v"], b["v"]}:
+        _dissolve(edges, k)
+    return True
 
 
 def cluster_nodes(edges):
@@ -668,26 +900,46 @@ def cluster_nodes(edges):
     if not ends:                                   # every road crosses the window from edge to edge
         return [], edges
     pts = np.array([p for *_, p in ends])
-    label = -np.ones(len(ends), int)
-    nid = 0
-    for i in range(len(ends)):
-        if label[i] >= 0:
+    # vertices of a large roundabout: each one is a junction of its own, on the ring. Nothing joins two of them, neither
+    # their distance nor a chain of other ends between them
+    on_ring = {key(e["pts"][-side]): e.get("rid") for e in edges if e.get("ring") for side in (0, 1)
+               if e["ends"][side] != "mapend"}
+    group = list(range(len(ends)))                 # end -> its group (the first end of it)
+    members = {i: [i] for i in group}
+    at_ring = {i: key(p) for i, p in enumerate(pts) if key(p) in on_ring}       # group -> its vertex on a ring
+    near = cKDTree(pts).query_pairs(JUNCTION_MERGE, output_type="ndarray")
+    dist = np.linalg.norm(pts[near[:, 0]] - pts[near[:, 1]], axis=1)
+    for k in np.lexsort((near[:, 1], near[:, 0], dist)):
+        if dist[k] >= JUNCTION_MERGE:
+            break
+        a, b = sorted((group[near[k, 0]], group[near[k, 1]]))
+        if a == b or (a in at_ring and b in at_ring and at_ring[a] != at_ring[b]):
             continue
-        stack = [i]; label[i] = nid
-        while stack:
-            j = stack.pop()
-            near = np.where((np.linalg.norm(pts - pts[j], axis=1) < JUNCTION_MERGE) & (label < 0))[0]
-            label[near] = nid; stack.extend(near.tolist())
-        nid += 1
-    label = _collapse_triangles(edges, ends, label)
+        for i in members[b]:
+            group[i] = a
+        members[a] += members.pop(b)
+        if b in at_ring:
+            at_ring[a] = at_ring.pop(b)
+    _, label = np.unique(group, return_inverse=True)
+    label = _collapse_triangles(edges, ends, label, {int(label[i]) for i in at_ring})
     nid = int(label.max()) + 1
     nodes = [pts[label == n].mean(0) for n in range(nid)]
+    for i, p in enumerate(pts):
+        if key(p) in on_ring:
+            nodes[label[i]] = p.copy()
+            RING_NODES[int(label[i])] = on_ring[key(p)]
     for (ei, side, _), n in zip(ends, label):
         edges[ei]["ends"][side] = int(n)
     # remove edges inside a junction and duplicates
     keep, seen = [], {}
+    reached = {n for e in edges if not e.get("ring") for n in e["ends"]}
     for e in edges:
         a, b = e["ends"]
+        # arcs of a large roundabout: with a single access they start and end at the same junction, and with two they
+        # join the same pair
+        if e.get("ring") and (a != b or a in reached):
+            keep.append(e)
+            continue
         L = np.linalg.norm(np.diff(e["pts"], axis=0), axis=1).sum()
         if a == b and isinstance(a, int) and L < max(4 * JUNCTION_MERGE, 2 * TRIANGLE_MAX):
             continue
@@ -903,6 +1155,20 @@ def transitions(nodes, edges):
     return edges
 
 
+def _ring_cuts(L, exits, s1, s2):
+    """The two cuts of a closed ring of length L: s1 and s2, unless one is less than 15 m from an exit or they are
+    together (a single exit, or exits close to each other); then the best place, away from the exits and far apart."""
+    clear = lambda v: np.min([np.minimum((v - a) % L, (a - v) % L) for a in exits], axis=0)
+    apart = lambda a, b: np.minimum((a - b) % L, (b - a) % L)
+    if min(clear(s1), clear(s2)) >= 15 and apart(s1, s2) >= 40:
+        return s1, s2
+    u = np.arange(0.0, L, 1.0)
+    c = np.minimum(clear(u), 20.0)
+    score = np.minimum(c[:, None], c[None, :]) + 0.15 * apart(u[:, None], u[None, :])
+    i, j = np.unravel_index(int(np.argmax(np.where(apart(u[:, None], u[None, :]) >= 40, score, -1.0))), score.shape)
+    return float(u[i]), float(u[j])
+
+
 def _split_ring(edges, chain, sides, start, nodes):
     pp, at = None, [(0.0, start)]
     for c, s_ in zip(chain, sides):
@@ -918,6 +1184,11 @@ def _split_ring(edges, chain, sides, start, nodes):
     for g_, a_ in gaps:                                               # the second cut, also away from the exits
         if (s2 - a_) % L < g_ and min((s2 - a_) % L, g_ - (s2 - a_) % L) < 15:
             s2 = (a_ + g_ / 2) % L
+            break
+    roads = {n for e in edges if not e.get("ring") for n in e["ends"]}
+    exits = [a_ for a_, n in at[:-1] if n in roads]
+    if exits:
+        s1, s2 = _ring_cuts(L, exits, s1, s2)
     sc = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pp, axis=0), axis=1))])
     pt = lambda v: np.array([np.interp(v, sc, pp[:, 0]), np.interp(v, sc, pp[:, 1])])
     ids = []
@@ -928,7 +1199,8 @@ def _split_ring(edges, chain, sides, start, nodes):
         u1 = u1 if u1 > u0 else u1 + L
         ss = np.arange(u0, u1, 2.0).tolist() + [u1]
         q = np.array([pt(v % L) for v in ss])
-        out.append(dict(ref=edges[chain[0]]["ref"], cls=edges[chain[0]]["cls"], pts=q, ends=[n0, n1], bridge=False, ring=True))
+        out.append(dict(ref=edges[chain[0]]["ref"], cls=edges[chain[0]]["cls"], pts=q, ends=[n0, n1], bridge=False, ring=True,
+                        rid=edges[chain[0]].get("rid"), via=[n0, n1]))
     return out
 
 
@@ -937,6 +1209,7 @@ def snap_ends(strokes):
     join to a nearby vertex): build_track could not fit its carriageway into the main road and a gap was left between
     the corner fills (between 3 and 7.5 m in several cases). The end of the stroke is moved
     with a smooth transition (>= 30 m, 4 times the offset) to the nearest point of the main road's centreline."""
+    whole = {o["rid"]: True for o in strokes if o.get("ring") and o.get("rid") is not None}
     for st in strokes:
         for k, n in enumerate(st["ends"]):
             if not isinstance(n, int):
@@ -944,8 +1217,12 @@ def snap_ends(strokes):
             P = np.asarray(st["pts"], float)
             q = P[0] if k == 0 else P[-1]
             best = None
+            rid = RING_NODES.get(n)
+            if st.get("ring") and rid is None:     # cut of a whole roundabout: no other road moves it
+                continue
             for o in strokes:
-                if o is st:
+                # an access of a large roundabout ends on the ring, not on another road passing next to it
+                if o is st or (rid is not None and not st.get("ring") and whole.get(rid) and o.get("rid") != rid):
                     continue
                 Q = np.asarray(o["pts"], float)
                 if len(Q) < 12:
@@ -993,6 +1270,11 @@ def strokes_from(nodes, edges):
     through = {}   # (nodo, ei, side) -> (ej, side_j)
     for n, lst in inc.items():
         if len(lst) < 2:
+            continue
+        # the ring of a large roundabout goes on round, whatever the names of its arcs and of the roads that reach it
+        arcs = [x for x in lst if edges[x[0]].get("ring")] if n in RING_NODES else []
+        if len(arcs) == 2:
+            through[(n, *arcs[0])] = arcs[1]; through[(n, *arcs[1])] = arcs[0]
             continue
         if len(lst) == 2:                       # elbow: only two edges at the node, they always continue
             # ROUTE['split_refs']: one stroke per road (change of ref = end-to-end join). Needed in
@@ -1076,7 +1358,9 @@ def strokes_from(nodes, edges):
             cls = max((edges[c]["cls"] for c in ch), key=lambda c: CLASS_RANK[c])
             strokes.append(dict(ref=max(lens, key=lens.get), cls=cls, pts=pp, ends=[a_, b_],
                                 bridge=any(edges[c]["bridge"] for c in ch),
-                                ring=all(edges[c].get("ring") for c in ch)))
+                                ring=all(edges[c].get("ring") for c in ch),
+                                rid=edges[ch[0]].get("rid") if all(edges[c].get("ring") for c in ch) else None,
+                                via=[a_] + [edges[c]["ends"][1 - s_] for c, s_ in zip(ch, sd)]))
     return strokes
 
 
@@ -1132,13 +1416,43 @@ def min_radius(xy, wend, it=30):
 
 def self_overlaps(st, near=15.0, gap=60):
     """Stretches where a stroke passes again within 'near' m of itself (loops through one-way streets)."""
-    from scipy.spatial import cKDTree
     p = np.asarray(st["pts"])
     out = []
     for i, js in enumerate(cKDTree(p).query_ball_point(p[::5], near)):
         if any(abs(j - i * 5) > gap for j in js):
             out.append(i * 5)
     return out
+
+
+def ring_links(strokes):
+    """Short roads (under 120 m) between a large roundabout and a junction next to it, the only thing that joins the two:
+    the filters that remove the remains of small roundabouts leave them in. Marked with link=True."""
+    pairs = lambda s: {(RING_NODES[a], b) for u, v in zip(s["via"][:-1], s["via"][1:]) for a, b in ((u, v), (v, u))
+                       if a in RING_NODES and isinstance(b, int) and RING_NODES.get(b) != RING_NODES[a]}
+    if not RING_NODES:
+        return
+    ends = defaultdict(int)
+    for s in strokes:
+        for n in set(s["via"]):
+            ends[n] += 1
+    joined = set().union(*[pairs(s) for s in strokes if s["length"] >= 120 and not s.get("ring")])
+    for s in strokes:
+        new = pairs(s) - joined if s["length"] < 120 and not s.get("ring") and len(s["via"]) == 2 else ()
+        if new and all(isinstance(n, int) and (n in RING_NODES or ends[n] >= 2) for n in s["ends"]):
+            s["link"] = True; joined |= pairs(s)
+
+
+def ring_report(strokes):
+    """One line per large roundabout in the network: centre, radius and roads that reach it."""
+    for rid in sorted({s["rid"] for s in strokes if s.get("ring") and s.get("rid") is not None}):
+        arcs = [s for s in strokes if s.get("ring") and s.get("rid") == rid]
+        p = np.vstack([s["pts"] for s in arcs]); c = (p.min(0) + p.max(0)) / 2
+        roads = [s["ref"] for s in strokes if not s.get("ring") for q in (s["pts"][0], s["pts"][-1])
+                 if np.linalg.norm(p - q, axis=1).min() < 3]
+        closed = len(arcs) == 2 and set(arcs[0]["ends"]) == set(arcs[1]["ends"])
+        print(f"  roundabout at UTM {c[0] + WIN_X0:.0f} {c[1] + WIN_Y0:.0f}: radius "
+              f"{np.median(np.linalg.norm(p - c, axis=1)):.0f} m, {'whole ring' if closed else 'part of the ring'}, "
+              f"{len(roads)} access{'' if len(roads) == 1 else 'es'}" + (f" ({', '.join(roads)})" if roads else ""))
 
 
 def main():
@@ -1157,6 +1471,7 @@ def main():
             if not (ROUTE or INCLUDE or WAY_INCLUDE or LINKS) else
             "the selected roads are not in osm.json, or are outside the window or were cut away "
             "(check the refs of INCLUDE, SEGMENT, CUT, X_CUT; run fetch_osm.py if osm.json is missing roads)"))
+    edges = join_ramps(edges)
     nodes, edges = cluster_nodes(edges)
     edges = prune_stubs(edges)
     edges = transitions(nodes, edges)
@@ -1165,12 +1480,13 @@ def main():
     for st in strokes:
         st["pts"] = smooth_stroke(st["pts"])
         st["length"] = float(np.linalg.norm(np.diff(st["pts"], axis=0), axis=1).sum())
-    strokes = [s for s in strokes if s["length"] > 30]
+    ring_links(strokes)
+    strokes = [s for s in strokes if s["length"] > 30 or s.get("link")]
     # loose fragments entering and leaving through the edge without connecting to anything
     strokes = [s for s in strokes if not (s["ends"] == ["mapend", "mapend"] and s["length"] < 1500
                                           and not (_seg_end(s["pts"][0]) or _seg_end(s["pts"][-1])))]
     # remains of small roundabouts or duplicated carriageways (the arcs of a whole roundabout with several exits stay)
-    strokes = [s for s in strokes if s["length"] >= 120 or (s.get("ring") and isinstance(s["ends"][0], int)
+    strokes = [s for s in strokes if s["length"] >= 120 or s.get("link") or (s.get("ring") and isinstance(s["ends"][0], int)
                                                              and isinstance(s["ends"][1], int))]
     # ends at a junction with a road not included (nothing continues): treated as a map end (pad + barrier)
     touch = defaultdict(int)
@@ -1187,6 +1503,7 @@ def main():
     for st_ in strokes:
         p_ = np.asarray(st_["pts"])
         st_["pts"] = p_[np.r_[True, np.linalg.norm(np.diff(p_, axis=0), axis=1) > 0.05]]
+    ring_report(strokes)
     # classify ends: junction where the stroke goes through vs ends
     node_strokes = defaultdict(list)
     for i, st in enumerate(strokes):

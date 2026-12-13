@@ -54,7 +54,7 @@ These have no default. The template sets all of them.
 | `TRANSITION_AUTO` | `False` (template: `True`) | where the route passes from road A to road B at an OSM junction, draw a 40 m **stub** of the road that carries on (with a turning pad and barrier) or merge A and B into one **curve**, by the turn angle. Log: `transition A -> B (UTM …)` |
 | `TRANSITIONS` | `[]` | `[dict(at=(x, y), mode="stub"\|"merge"\|"none", len=m, radius=m)]`: force the transition within 40 m of a point |
 | `TRANSITION_STUB` | `40.0` | m of the stub |
-| `KEEP_ROUNDABOUTS` | `False` (template: `True`) | keep large OSM roundabouts as whole rings (not merged with nearby junctions) |
+| `KEEP_ROUNDABOUTS` | `False` (template: `True`) | keep large OSM roundabouts (`ROUNDABOUT_MIN_R` or more) as whole rings on their OSM line, with one access per road: the entry and the exit that OSM draws around a splitter island become a single road. `network.py` lists them with their radius and accesses |
 | `ROUNDABOUT_MIN_R` | `18.0` | m: rings at least this big get a kerbed island, shrubs, signs and give-way markings (`roundabouts.py`); smaller ones become a plain junction |
 | `ROUNDABOUT_MARKS` | `True` | the island, signs and markings of the big roundabouts |
 | `TRIANGLE_MAX` | `0.0` (template: `100.0`) | m: OSM triangle junctions up to this size become one node |

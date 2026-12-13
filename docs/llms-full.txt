@@ -1333,7 +1333,7 @@ These have no default. The template sets all of them.
 | `TRANSITION_AUTO` | `False` (template: `True`) | where the route passes from road A to road B at an OSM junction, draw a 40 m **stub** of the road that carries on (with a turning pad and barrier) or merge A and B into one **curve**, by the turn angle. Log: `transition A -> B (UTM …)` |
 | `TRANSITIONS` | `[]` | `[dict(at=(x, y), mode="stub"\|"merge"\|"none", len=m, radius=m)]`: force the transition within 40 m of a point |
 | `TRANSITION_STUB` | `40.0` | m of the stub |
-| `KEEP_ROUNDABOUTS` | `False` (template: `True`) | keep large OSM roundabouts as whole rings (not merged with nearby junctions) |
+| `KEEP_ROUNDABOUTS` | `False` (template: `True`) | keep large OSM roundabouts (`ROUNDABOUT_MIN_R` or more) as whole rings on their OSM line, with one access per road: the entry and the exit that OSM draws around a splitter island become a single road. `network.py` lists them with their radius and accesses |
 | `ROUNDABOUT_MIN_R` | `18.0` | m: rings at least this big get a kerbed island, shrubs, signs and give-way markings (`roundabouts.py`); smaller ones become a plain junction |
 | `ROUNDABOUT_MARKS` | `True` | the island, signs and markings of the big roundabouts |
 | `TRIANGLE_MAX` | `0.0` (template: `100.0`) | m: OSM triangle junctions up to this size become one node |
@@ -2203,6 +2203,11 @@ It writes `out/junctions_check.txt` and `out/junctions_check/<n>.png`. The rules
 map and need no config:
 
 - A minor road ending short of, or past, the main road's axis is moved onto the axis (`network.snap_ends`).
+- On the ring of a large roundabout (`KEEP_ROUNDABOUTS`), each access is a junction of its own: `cluster_nodes` and
+  `_collapse_triangles` never merge two of them nor move them off the ring. `join_ramps` turns the entry and exit ramps of
+  a road into one access before that, recognising them by their shape (same tip, same ring), not by distance.
+  In the build, an access always joins the nearest half of the ring, and where the two halves meet there is no junction
+  (`find_main`): otherwise an access close to that cut left a step across the ring.
 - The minor road's mesh goes `JUNCTION_OVERLAP` m under the main road, so no strip is left without asphalt.
 - Corner fillets are a triangulation of their outline. The height of each vertex is mixed from both road surfaces
   (`_blend_z`), 1.2 cm under them. A fan with interpolated heights overlapped itself and sat up to 40 cm under the

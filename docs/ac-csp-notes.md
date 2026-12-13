@@ -118,6 +118,11 @@ It writes `out/junctions_check.txt` and `out/junctions_check/<n>.png`. The rules
 map and need no config:
 
 - A minor road ending short of, or past, the main road's axis is moved onto the axis (`network.snap_ends`).
+- On the ring of a large roundabout (`KEEP_ROUNDABOUTS`), each access is a junction of its own: `cluster_nodes` and
+  `_collapse_triangles` never merge two of them nor move them off the ring. `join_ramps` turns the entry and exit ramps of
+  a road into one access before that, recognising them by their shape (same tip, same ring), not by distance.
+  In the build, an access always joins the nearest half of the ring, and where the two halves meet there is no junction
+  (`find_main`): otherwise an access close to that cut left a step across the ring.
 - The minor road's mesh goes `JUNCTION_OVERLAP` m under the main road, so no strip is left without asphalt.
 - Corner fillets are a triangulation of their outline. The height of each vertex is mixed from both road surfaces
   (`_blend_z`), 1.2 cm under them. A fan with interpolated heights overlapped itself and sat up to 40 cm under the

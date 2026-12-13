@@ -21,6 +21,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   stretch keeps its `INCLUDE` name, and `SEGMENT` does not remove or cut what the route uses.
   **The roads of maps with repeated stretches move when their network is made again**: anything placed by coordinates
   (starts, junctions, widths) may end up a few metres off. The other maps do not change.
+- With `KEEP_ROUNDABOUTS`, a large roundabout whose accesses are close together keeps its whole ring. Before, its junctions
+  were merged and the ring was lost or pulled out of place, sometimes with a step in the road that stopped the build.
+  Each road now has a single access: the entry and exit ramps that OSM draws around a splitter island become one road.
+  `network.py` lists the roundabouts it keeps, with their radius and accesses. **Maps with `KEEP_ROUNDABOUTS` may change
+  around their large roundabouts when their network is made again**; small roundabouts and maps without the option do not.
+- Large roundabouts with many accesses no longer get a step (up to 18 cm in a test) where the two halves of the ring meet.
 
 ## [0.2.0] - 2026-12-12
 
