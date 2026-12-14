@@ -82,9 +82,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - The advance signs of roundabouts no longer draw their arrows and names on top of each other. A roundabout could take the
   place of another one kilometres away, and where the roads go through it as a plain junction all its arms pointed the same
   way.
+- The arrows of an advance sign no longer merge with each other or with the stem. Arms closer than 38° (28° on a
+  roundabout sign), or than 28° to the stem, are opened that far, keeping their order and each on its side.
 - On every advance sign, names that would cover each other, an arrow, the ring or the stem move to another side of their
-  arrow, which grows if needed. Signs with nothing overlapping do not change. **Maps with direction signs change when they
-  are built again.** `tools\selftest_signs.py` checks it on invented roads.
+  arrow, which grows if needed. Signs with their arms apart and nothing overlapping do not change. **Maps with direction
+  signs change when they are built again.** `tools\selftest_signs.py` checks it on invented roads.
 
 ## [0.2.0] - 2026-12-12
 

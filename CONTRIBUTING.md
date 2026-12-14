@@ -33,7 +33,7 @@ By contributing, you agree that your contribution is licensed under the GPL-3.0-
    For changes to the water, `tools\selftest_water.py` (10 seconds) checks `water.py` on an invented river with a bridge.
    For changes to the grade lines, `tools\selftest_profiles.py` (15 seconds) compares them with a reference solver.
    For changes to the direction signs, `tools\selftest_signs.py` (1 minute) draws them on invented roads and checks that
-   nothing covers a name.
+   no arrows merge and nothing covers a name.
 2. **The test map** (about two minutes; installs into AC, replacing `content\tracks\testbed`):
    `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1`. Drive it, and read the validation lines
    of the log ([docs/pipeline.md](docs/pipeline.md#build-log-lines-to-read-every-time)).

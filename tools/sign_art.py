@@ -544,7 +544,10 @@ def draw_arrow(A, key, sp):
 
 
 PRE_STRETCH = (1.0, 1.35, 1.7, 2.1, 2.6, 3.2, 4.0)   # times PRE_LB: an arm grows to take its label past another one
-PRE_SPREAD = (0.0, 20.0, 35.0)   # degrees between arms as drawn, tried in turn if the labels do not fit at the real angles
+PRE_SEP, PRE_SEP_RING = 38.0, 28.0   # degrees between arms at least, as drawn: closer, the arrowheads merge. Without a
+PRE_SEP_STEM = 28.0                  # ring they start at one point, so they need more; and this much from the stem
+PRE_STRAIGHT = 2.0                   # degrees: an arm turned more than this to one side is not moved to the other
+PRE_WIDER = (0.0, 10.0, 20.0)        # degrees more between arms, tried in turn if the labels do not fit
 PRE_CLEAR = 0.3                  # x PRE_CAP: space left around a label that had to be moved
 
 
@@ -686,29 +689,44 @@ def _pre_fit(cands):
     return None if best[1] is None else [cands[i][best[1][i]] for i in range(len(cands))]
 
 
-def _pre_spread(th, sep):
-    """The angles th (degrees) moved as little as needed to be at least sep apart from each other and from the stem."""
-    if not sep:
-        return list(th)
-    order = np.argsort(th)
-    x = np.array(th, float)[order]
-    lo, hi = -180.0 + sep, 180.0 - sep
-    x = np.clip(x, lo, hi)
-    for i in range(1, len(x)):
-        x[i] = max(x[i], x[i - 1] + sep)
-    x[-1] = min(x[-1], hi)
-    for i in range(len(x) - 2, -1, -1):
-        x[i] = min(x[i], x[i + 1] - sep)
-    out = np.empty(len(x))
+def _pre_spread(th, sep, stem=PRE_SEP_STEM):
+    """The angles th (degrees, 0 = ahead, positive to the right) as they are drawn: at least sep apart from each other
+    and stem from the stem, in the same left to right order, moved as little as possible (least sum of squares). An arm
+    to one side does not end up on the other, unless the arms of one side do not fit in it."""
+    order = np.argsort(th, kind="stable")
+    t = np.array(th, float)[order]
+    n = len(t)
+    lo, hi = -180.0 + stem, 180.0 - stem
+    off = np.arange(n) * min(sep, (hi - lo) / max(n - 1, 1))   # y = x - off only has to be non-decreasing
+    for sides in (True, False):
+        low = np.where(sides & (t > PRE_STRAIGHT), 0.0, lo)
+        high = np.where(sides & (t < -PRE_STRAIGHT), 0.0, hi)
+        low = np.maximum.accumulate(low - off)
+        high = np.minimum.accumulate((high - off)[::-1])[::-1]
+        if (low <= high + 1e-9).all():
+            break
+    blocks = []                                          # pool adjacent violators: [sum, count]
+    for v in t - off:
+        blocks.append([v, 1])
+        while len(blocks) > 1 and blocks[-2][0] / blocks[-2][1] >= blocks[-1][0] / blocks[-1][1]:
+            v2, c2 = blocks.pop()
+            blocks[-1][0] += v2
+            blocks[-1][1] += c2
+    y = np.concatenate([np.full(c, v / c) for v, c in blocks]) if n else t
+    x = np.clip(y, low, high) + off
+    x = np.where(np.abs(x - t) < 1e-9, t, x)             # an arm that does not move keeps its exact angle
+    out = np.empty(n)
     out[order] = x
     return list(out)
 
 
 def preavis_layout(sp, f):
-    """Arms of an advance sign: [dict(u=direction, e=end, bx=label box, place, rows, b=branch)]. Each label goes next to
-    the end of its arm, to the side the arm points to. Where that makes labels overlap each other, an arrow, the stem
+    """Arms of an advance sign: [dict(u=direction, e=end, bx=label box, place, rows, b=branch)]. The arms are drawn at
+    their real angles, opened where they would merge with each other or with the stem (_pre_spread). Each label goes next
+    to the end of its arm, to the side the arm points to. Where that makes labels overlap each other, an arrow, the stem
     or the ring, they move to another side of their arm's end, the arm growing if needed."""
     r0 = PRE_RR if sp.get("ring") else 0.0
+    sep = PRE_SEP_RING if sp.get("ring") else PRE_SEP
     arms = []
     for b in sp["branches"]:
         rows = ([b["ref"]] if is_code(b.get("ref")) else []) + list(b["names"])
@@ -724,20 +742,19 @@ def preavis_layout(sp, f):
         return dict(a, u=u, e=e, bx=bx, place=place, cost=cost, arrow=_pre_arrow(u, r0, e),
                     ink=_pre_ink(_pre_text(bx, place, a["rows"], a["code"], f), f))
 
-    def natural(a):
-        x = np.sin(np.radians(a["b"]["th"]))
+    def natural(th):
+        x = np.sin(np.radians(th))
         return "r" if x > 0.35 else "l" if x < -0.35 else "a"
 
-    plain = [candidate(a, a["b"]["th"], 1.0, natural(a), 0.0) for a in arms]
+    real = [a["b"]["th"] for a in arms]
+    plain = [candidate(a, th, 1.0, natural(th), 0.0) for a, th in zip(arms, _pre_spread(real, sep))]
     st = [_pre_stack([p]) for p in plain]
     if not any(_pre_on_fixed(p, r0) for p in plain) and not any(
             _pre_clash(st[i], st[j]).any() for i in range(len(st)) for j in range(i)):
         return plain
 
-    for sep in PRE_SPREAD:
-        angles = _pre_spread([a["b"]["th"] for a in arms], sep)
-        drawn = [_pre_arrow(np.array([np.sin(np.radians(t)), np.cos(np.radians(t))]), r0,
-                            (r0 + PRE_LB) * np.array([np.sin(np.radians(t)), np.cos(np.radians(t))])) for t in angles]
+    for more in PRE_WIDER:
+        angles = _pre_spread(real, sep + more)
         cands = []
         for a, th in zip(arms, angles):
             u = np.array([np.sin(np.radians(th)), np.cos(np.radians(th))])
@@ -766,7 +783,7 @@ def preavis_layout(sp, f):
 
 def draw_preavis(A, key, sp):
     """Junction advance sign: diagram of the junction (or roundabout) seen from the road one arrives by, with arrows
-    to each branch at its real angle and, next to each one, its code and its destinations."""
+    to each branch at its angle (preavis_layout) and, next to each one, its code and its destinations."""
     ds = DIR_STYLE[sp["style"]]
     cap, lw = PRE_CAP, PRE_LW
     stem, Rr = PRE_STEM, PRE_RR
