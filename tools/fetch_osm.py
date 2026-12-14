@@ -1,10 +1,11 @@
 """Downloads from OpenStreetMap (Overpass) the data the toolkit uses for the window of the active map.
 
-Usage:  .venv\\Scripts\\python.exe tools\\fetch_osm.py [--map <id>]
+Usage:  .venv\\Scripts\\python.exe tools\\fetch_osm.py [--map <id>] [--power]
 Output: maps/<id>/data/osm/osm.json        roads, rivers, land use, villages, peaks and passes (window + 3 km)
         maps/<id>/data/osm/boundaries.json region, province and district boundaries crossing the window or
                                            containing its centre (full geometry)
         maps/<id>/data/osm/water_areas.json lakes, reservoirs and wide rivers stored as a relation (window + 1 km)
+        maps/<id>/data/osm/power.json      overhead power lines and their supports (window + 1 km); --power: only this
         maps/<id>/data/osm/buildings.json  buildings, churches, lighthouses and residential areas (window + 300 m)
         and the .overpassql queries used, to repeat them by hand if needed.
 The window comes from maps/<id>/config.py (WINDOW, CRS). A file that already exists is not downloaded again
@@ -14,9 +15,10 @@ Download provider: tools/providers/osm.py (Overpass servers: OVERPASS_URLS in th
 from __future__ import annotations
 
 import json
+import sys
 
 import mapcfg as M
-from providers.osm import bbox, fetch, water_areas
+from providers.osm import bbox, fetch, power, water_areas
 
 MAIN = """[out:json][timeout:240];
 (
@@ -76,12 +78,19 @@ def fetch_boundaries(out):
 
 
 def main():
+    if "--power" in sys.argv:                # only the power lines (the "power" step of rebuild.ps1)
+        power()
+        return
     fetch(MAIN.format(b=bbox(3000)), M.OSM_REAL)
     fetch(BUILDINGS.format(b=bbox(300)), M.OSM_BUILDINGS)
     try:
         water_areas()
     except SystemExit as e:                  # the build asks for them again, and goes on without them
         print(f"WARNING: water_areas.json NOT downloaded: {e}")
+    try:
+        power()
+    except SystemExit as e:                  # optional: the build goes on without them
+        print(f"WARNING: power.json NOT downloaded: {e}")
     try:
         fetch_boundaries(M.DATA / "osm" / "boundaries.json")
     except SystemExit as e:                  # the boundaries are needed (sign style, region signs): do not go on without

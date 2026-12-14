@@ -103,3 +103,14 @@ def water_areas(tries=8):
     if "error" in str(d.get("remark", "")) and not d["elements"]:       # the server gave up: an empty answer that is not one
         WATER_AREAS.unlink()
         raise SystemExit(f"{WATER_AREAS.name}: {d['remark']}")
+
+
+def power(tries=4):                         # optional data: give up sooner
+    """Overhead power lines around the window and the towers and poles on them, in a file of their own, so that a map
+    already made gets them without downloading osm.json again. Raises SystemExit if they cannot be downloaded."""
+    fetch(('[out:json][timeout:180];way["power"~"^(line|minor_line)$"]({b})->.w;.w out tags geom;'
+           'node(w.w)["power"~"^(tower|pole|portal)$"];out;').format(b=bbox(1000)), M.OSM_POWER, tries)
+    d = json.loads(M.OSM_POWER.read_text(encoding="utf-8"))
+    if "error" in str(d.get("remark", "")) and not d["elements"]:
+        M.OSM_POWER.unlink()
+        raise SystemExit(f"{M.OSM_POWER.name}: {d['remark']}")

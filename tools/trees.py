@@ -759,6 +759,9 @@ def main():
     if mid.any():
         print(f"rivers: {int(mid.sum())} trees farther than {water.TREE_MARGIN:.0f} m from a bank removed")
         P, z, sp, sp_id, height = P[~mid], z[~mid], sp[~mid], sp_id[~mid], height[~mid]
+    import powerlines                                # no trees at the supports nor under the high voltage lines
+    keep = powerlines.tree_mask(P[:, 0], P[:, 1], np.isin(sp, list(crops.TREES)), sample)
+    P, z, sp, sp_id, height = P[keep], z[keep], sp[keep], sp_id[keep], height[keep]
     yaw = rng.uniform(0, np.pi, len(P))
     var = rng.integers(0, 1 << 30, len(P))
     np.savez_compressed(OUT / "instances.npz", x=P[:, 0], y=P[:, 1], z=z, h=height, yaw=yaw, sp=sp_id, var=var,

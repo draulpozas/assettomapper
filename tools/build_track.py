@@ -2931,6 +2931,45 @@ def main():
                 propn.children.append(nd)
         log(f"fences and gates: {len(rs_parts)} pieces")
 
+    # overhead power lines (powerlines.py): towers, poles, cables and the collision of their feet
+    import powerlines
+    got = powerlines.plan(sample)
+    if got:
+        parts, walls, text = powerlines.meshes(got, tz, [(st.xy, st.z, st.hwv) for st in strokes])
+        for nm, img in powerlines.textures().items():
+            alpha = nm in powerlines.ALPHA
+            add_tex(f"svz_{nm}.dds", dds.encode_bc(img, "DXT5" if alpha else "DXT1", sharp_alpha=0.5 if alpha else None)
+                    if alpha else dds.encode_bc(img[..., :3], "DXT1"))
+            m = material(f"svz_{nm}", f"svz_{nm}.dds", amb=0.28, dif=0.3, spec=0.1, exp=20)
+            if alpha:
+                m.alpha_tested = True; m.prop("ksAlphaRef", 0.5)
+            k.materials.append(m); mid[nm] = len(k.materials) - 1
+        powern = kn5.Node("POWER_LINES"); root.children.append(powern)
+        groups = {}
+        for mat, lod_, P, U, T in parts:
+            X, Z = L(P[:, 0], P[:, 1])
+            Q = np.column_stack([X, P[:, 2], Z])
+            # long cables: split their triangles by zones, or the mesh would be too large to be drawn
+            cell = np.floor(Q[T].mean(1)[:, [0, 2]] / 500).astype(int)
+            for c in np.unique(cell, axis=0):
+                t = T[(cell == c).all(1)]
+                use, t = np.unique(t, return_inverse=True)
+                groups.setdefault((mat, lod_), []).append((Q[use], U[use], t.reshape(-1, 3)))
+        for (mat, lod_), lst in sorted(groups.items()):
+            for i, (p, u, t) in enumerate(rp.merge(lst, 30000, tile=500.0)):
+                nd = kn5.make_mesh(f"POWER_{mat}_{int(lod_)}_{i}", p, u, t, mid[mat])
+                nd.lod_out = lod_; nd.cast_shadows = mat != "pw_cable"
+                powern.children.append(nd)
+        posts = []
+        for P, T in walls:
+            X, Z = L(P[:, 0], P[:, 1])
+            posts.append((np.column_stack([X, P[:, 2], Z]), np.zeros((len(P), 2)), T))
+        for i, (p, u, t) in enumerate(rp.merge(posts, 20000)):
+            wnode = kn5.make_mesh(f"1WALL_power_{i}", p, u, t, mid["concrete"])
+            wnode.visible = True; wnode.renderable = False; wnode.cast_shadows = False
+            powern.children.append(wnode)
+        log(text)
+
     # trees: crossed planes with the atlas rendered in Blender
     atlas = M.BUILD / "trees" / "atlas.dds"
     if atlas.exists() and (M.BUILD / "trees" / "instances.npz").exists():

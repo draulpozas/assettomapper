@@ -400,6 +400,40 @@ def make_osm(blds, worship):
         (M.DATA / "osm" / f).write_text('{"elements": []}', encoding="utf-8")
 
 
+# ------------------------------------------------------------------------------ power lines
+# (voltage, cables, [(x, y, power, material)]) in local coordinates, to test powerlines.py. None = vertex without a node
+POWER = [
+    # 220 kV on towers across the map and the U road: strip without trees
+    (220000, 6, [(x, y, "tower", None) for x, y in ((80, 620), (420, 700), (820, 760), (1220, 850), (1620, 880), (1920, 960))]),
+    # 15 kV without material, with an angle and a vertex without tags half way
+    (15000, 3, [(360, 1150, "pole", None), (470, 1150, "pole", None), (590, 1150, None, None), (710, 1180, "pole", None),
+                (780, 1290, "pole", None), (800, 1400, "pole", None)]),
+    # a pole on the asphalt of the T-3 (moved off it), up the hill
+    (20000, 3, [(890, 1450, "pole", None), (1001.5, 1452, "pole", None), (1110, 1455, "pole", None)]),
+    # 66 kV: starts at an untagged end (not drawn) and ends at a substation portal
+    (66000, 3, [(1330, 250, None, None), (1450, 330, "tower", None), (1570, 450, "tower", None), (1660, 590, "tower", None),
+                (1760, 700, "portal", None)]),
+    # low voltage on wooden poles and a metal one
+    (400, 2, [(620, 870, "pole", "wood"), (665, 872, "pole", "wood"), (710, 876, "pole", "wood"), (755, 880, "pole", "steel")]),
+]
+
+
+def make_power():
+    T = M.to_lonlat()
+    def ll(x, y):
+        lon, lat = T.transform(x + X0, y + Y0)
+        return dict(lat=round(float(lat), 7), lon=round(float(lon), 7))
+    els, nid = [], 1
+    for kv, cables, pts in POWER if SCENE == "village" else []:
+        els.append(dict(type="way", id=nid, tags=dict(power="line", voltage=str(kv), cables=str(cables)),
+                        geometry=[ll(x, y) for x, y, _, _ in pts])); nid += 1
+        for x, y, what, mat in pts:
+            if what:
+                els.append(dict(type="node", id=nid, tags=dict(power=what, **({"material": mat} if mat else {})), **ll(x, y)))
+                nid += 1
+    M.OSM_POWER.write_text(json.dumps({"elements": els}), encoding="utf-8")
+
+
 # ------------------------------------------------------------------------------ orthophoto
 def make_ortho(blds):
     M.PNOA.mkdir(parents=True, exist_ok=True)
@@ -470,6 +504,7 @@ def main():
     blds, worship = buildings() if SCENE == "village" else ([], [])
     make_dem()
     make_osm(blds, worship)
+    make_power()
     make_ortho(blds)
     print(f"invented map {M.MAP_ID}: {len(blds)} buildings, {len(getattr(M.C, 'STANDS', []))} stands -> {M.DATA}")
 
