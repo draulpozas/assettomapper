@@ -7,6 +7,15 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-14
+
+Smoother bends, better water and roundabouts, and much faster builds of big maps. Configs work as before.
+
+**To get the changes in a map that is already made**, build it again from **network** (`rebuild.ps1 <id> -From network`): its
+roads may move slightly, and more in maps where `ROUTE` repeats roads of `INCLUDE`, or with `KEEP_ROUNDABOUTS`. Then check what
+you placed by coordinates (starts, lay-bys, junctions, widths). To keep the roads where they are, build from **build**: the water, the
+signs and the kerbs change, and the bends do not.
+
 ### Added
 - **Delete in area** and **Restore in area** in the Roads tab of the app: drag a rectangle to exclude every segment of the
   config that touches it, or to bring excluded segments back. A click on a segment keeps or adds it before applying, and only
@@ -16,7 +25,6 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   default one, the AI loop and the traffic; the world files are not touched. The app says when only the starts changed
   after the last build and chooses that step, and still asks for a build when anything else changed. It works with maps that
   are already built.
-
 - `tools\selftest_water.py` checks the water on an invented map (`maps/testbed/river.py`) without building it, and `tools\selftest_profiles.py` the
   grade lines on invented roads. `tools\selftest_curves.py` checks the centreline of the roads in the same way.
 
@@ -250,7 +258,8 @@ First public version.
 - `assettomapper-sprites.zip`: tree sprites, required (installed by `tools/fetch_assets.py`).
 - `assettomapper-procedural.zip`: procedural tree models, optional (only to re-render sprites).
 
-[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/draulpozas/assettomapper/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/draulpozas/assettomapper/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/draulpozas/assettomapper/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/draulpozas/assettomapper/compare/v0.1.0...v0.1.1

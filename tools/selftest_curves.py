@@ -130,7 +130,7 @@ def odd():
             y, _ = curves.smooth(p, straight=st)
             ok &= np.isfinite(y).all() and np.abs(y[0] - p[0]).max() < 0.01 and np.abs(y[-1] - p[-1]).max() < 0.01 and off(y, p).max() < 2
     check(ok, "roads of 5 to 80 m, with repeated points: finite, with their ends")
-    # a bend drawn with no points for 160 m (A-1601, map ruesta_tudela): the road is straight there
+    # a bend drawn with no points for 160 m (seen on a real one): the road is straight there
     p = np.array([[44674, 62331], [44693, 62368], [44719, 62412], [44766, 62491], [44865, 62618], [44916, 62663], [44979, 62706],
                   [45019, 62725], [45103, 62752]], float) - [44674, 62331]
     y, _ = curves.smooth(p)
