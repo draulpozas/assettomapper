@@ -21,11 +21,12 @@ from scipy.spatial import cKDTree
 FORM = dict(
     H=10.0, dh=1.0,        # height and its variation (m)
     hb=0.3, R=0.4,         # crown base and crown radius (fractions of H)
-    env="dome",            # profile of the crown: dome, oval, cone, spire, spindle, flat (flat-topped), column
+    env="dome",            # profile of the crown: dome, umbrella, oval, cone, spire, spindle, flat (flat-topped), column
     masses=10, mass_r=0.4, # number of masses and radius of each one (fraction of the crown radius)
     flat=0.75,             # height / width of a mass
     clumps=7, clump_r=0.45, # clumps in each mass and radius of each one (fraction of the mass)
     fill=1.0,              # attraction points (density of twigs)
+    shell=0.5,             # how far out the masses are (fraction of the envelope): near 1, a dome that is hollow underneath
     low=0.0,               # share of the masses that hang down to the ground (edge)
     stems=1, spread=0.1,   # stems from the foot and how far apart they go (fraction of H)
     lead=0.6,              # the trunk goes on as one axis up to this fraction of H
@@ -53,6 +54,8 @@ def envelope(kind, t):
     t = np.clip(t, 0, 1)
     if kind == "dome":                         # widest low down, rounded top
         return np.sqrt(np.clip(1 - np.where(t < 0.3, (0.3 - t) / 0.55, (t - 0.3) / 0.72) ** 2, 0, 1))
+    if kind == "umbrella":                     # old stone pine: widest at its lower edge, a full round dome above
+        return np.sqrt(np.clip(1 - (np.maximum(t - 0.12, 0) / 0.88) ** 2, 0, 1)) * np.minimum(1, 0.88 + t)
     if kind == "cone":                         # young conifer
         return np.clip((1 - t ** 1.5) ** 0.75 * np.minimum(1, 0.75 + 2 * t), 0.16, 1)
     if kind == "spire":                        # adult conifer: a sharp tip
@@ -143,11 +146,13 @@ def _masses(f, axis, tips, rng):
             else:
                 t = rng.uniform(0, 1) ** 0.9
                 z = hb + t * (H - hb)
+                if f["env"] == "umbrella":     # the dome is followed up to its top, which would be flat with the limit below
+                    z = hb + size * f["flat"] * 0.6 + t * (H - hb - 1.6 * size * f["flat"])
                 z = min(max(z, hb + size * f["flat"] * 0.6), H - size * f["flat"])
             rad = R * float(envelope(f["env"], t))
             own = min(size, max(rad * 0.75, (0.15 if pointed else 0.35) * size))
             a = rng.uniform(0, 2 * np.pi)
-            r = max(rad - own, 0) * (rng.uniform(0, 0.5) if k == nlow else np.sqrt(rng.uniform(0.03 if k < nlow else 0.25, 1)))
+            r = max(rad - own, 0) * (rng.uniform(0, 0.5) if k == nlow else np.sqrt(rng.uniform(0.03 if k < nlow else f["shell"] ** 2, 1)))
             c = np.array([r * np.cos(a), r * np.sin(a), z])
             c[:2] += [np.interp(z, axis[:, 2], axis[:, i]) for i in (0, 1)]
             d = min([np.linalg.norm((c - q) / [1, 1, f["flat"]]) / (own + q_s) for q, q_s in zip(C, S)], default=9.0)
@@ -185,7 +190,8 @@ def _limbs(T, f, C, S, rng):
         # leaves the trunk with its own elevation and then turns to the mass
         h_ = np.array([d[0], d[1], 0.0]); h_ /= np.linalg.norm(h_) + 1e-9
         out = h_ * np.cos(np.radians(f["angle"])) + [0, 0, np.sin(np.radians(f["angle"]))]
-        mid = p + 0.5 * L * (0.7 * out + 0.3 * d / (L + 1e-9))
+        bow = 0.7 if f["env"] != "umbrella" or kind[i] == T.TRUNK else 0.15      # under the dome, not over it
+        mid = p + 0.5 * L * (bow * out + (1 - bow) * d / (L + 1e-9))
         pts = (1 - u) ** 2 * p + 2 * u * (1 - u) * mid + u ** 2 * c
         w = _wander(n + 1, rng, f["gnarl"] * s * 0.9)[1:]
         side = np.cross(h_, [0, 0, 1.0])

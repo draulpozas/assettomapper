@@ -76,17 +76,18 @@ SPECIES = {
                        size=0.28, cards=9500, lean=0.02, clumps=5, clump_r=0.42, flat=0.5, lead=0.92),
             old=dict(H=30, dh=2, hb=0.54, R=0.225, masses=20, mass_r=0.34, env="flat", r0=0.37, angle=16, gnarl=0.45,
                      lead=0.86, lean=0.03, cards=20000, stubs=14, flat=0.32))),
-    "proc_pino_pinonero": dict(   # Pinus pinea (stone pine): low, round and wide, yellowish green; an umbrella when old
-        leaf=dict(needles=0.19, rgb=(0.49, 0.54, 0.28), var=0.15, shoots=8, n=330),
+    "proc_pino_pinonero": dict(   # Pinus pinea (stone pine): a wide dome on a short thick trunk that opens into big limbs, hollow underneath
+        leaf=dict(needles=0.19, rgb=(0.43, 0.52, 0.25), var=0.17, shoots=8, n=330),
         bark=dict(photo=_PINE_BARK, rgb=(0.46, 0.34, 0.26)),
         common=dict(_PINE, lead=0.5, flat=0.62, up=0.2, angle=42, gnarl=0.25, lean=0.04, clumps=9, clump_r=0.40),
         forms=dict(
-            open=dict(H=9, dh=1.2, hb=0.20, R=0.46, masses=24, mass_r=0.36, r0=0.22, cards=20000, lead=0.4, n=2),
+            open=dict(H=11, dh=1.2, hb=0.34, R=0.60, env="umbrella", masses=34, mass_r=0.31, flat=0.72, shell=0.88, r0=0.30, cards=30000, lead=0.36,
+                      angle=36, gnarl=0.35, clumps=8, clump_r=0.46, n=2),
             forest=dict(H=12, dh=1, hb=0.52, R=0.28, masses=14, mass_r=0.42, r0=0.18, lead=0.62, cards=11000, stubs=8),
             edge=dict(H=8, dh=0.8, hb=0.06, R=0.46, masses=30, mass_r=0.36, low=0.3, r0=0.18, cards=22000),
             young=dict(H=4, dh=0.4, hb=0.06, R=0.40, masses=18, mass_r=0.42, r0=0.07, s=0.18, size=0.30, cards=8000, low=0.2),
-            old=dict(H=15, dh=1, hb=0.60, R=0.44, masses=24, mass_r=0.30, flat=0.55, r0=0.36, lead=0.5, angle=48, cards=24000,
-                     stubs=5, n=2))),
+            old=dict(H=17, dh=1, hb=0.36, R=0.64, env="umbrella", masses=46, mass_r=0.26, flat=0.78, shell=0.88, r0=0.58, lead=0.36, angle=34,
+                     gnarl=0.45, clumps=8, clump_r=0.46, cards=42000, n=2))),
     "proc_pino_resinero": dict(   # Pinus pinaster (maritime pine): dark cracked trunk, clean to the middle, open crown
         leaf=dict(needles=0.23, rgb=(0.36, 0.43, 0.22), var=0.17, shoots=6, n=300),
         bark=dict(photo=_PINE_BARK, rgb=(0.24, 0.185, 0.155)),

@@ -81,6 +81,10 @@ def sprites(name, p):
         return
     worst, n = 0.0, 0
     for k, v in enumerate(info):
+        form = p["forms"][v["form"]]
+        stems = max([form.get("stems", p.get("common", {}).get("stems", 1))] + [e.get("stems", 1) for e in form.get("each", ())])
+        if stems > 2:            # a clump of stems: the image may show another stem than the main one, which is in the JSON
+            continue
         for ang in (0, 90):
             # the trunk of the JSON against the one measured on the image, centred on the foot
             f = f"{name}_{k}_{ang}.png"
@@ -94,7 +98,10 @@ def sprites(name, p):
             z = 0.05
             worst = max(worst, abs(seen.at(z)[0] + off - trunks.sprite_trunk(d, v, f).at(z)[0]) * v["height"])
             n += 1
-    check(n > 0 and worst < 0.25, f"trunk of the JSON on the one in the image ({worst * 100:.0f} cm at most, {n} views)")
+    if n:
+        check(worst < 0.25, f"trunk of the JSON on the one in the image ({worst * 100:.0f} cm at most, {n} views)")
+    else:
+        print("   --   trunk hidden by the crown or many stems: its place in the image is not checked")
     check(all(len(v["profile"]["z"]) == len(v["profile"]["x"]) == 20 and max(v["profile"]["x"]) > 0 for v in info), "profiles")
 
 
