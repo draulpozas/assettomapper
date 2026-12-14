@@ -42,14 +42,14 @@ def _snippet(raw):
     return t[:150] + ("…" if len(t) > 150 else "")
 
 
-def fetch(query, out):
+def fetch(query, out, tries=8):
     if out.exists():
         print(f"{out.name}: already there ({out.stat().st_size / 1e6:.1f} MB)")
         return
     out.parent.mkdir(parents=True, exist_ok=True)
     out.with_suffix(".overpassql").write_text(query, encoding="utf-8")
     data = urllib.parse.urlencode({"data": query}).encode()
-    d, tries, banned = None, 8, set()                         # servers that answered "banned" / 403 are not used again
+    d, banned = None, set()                         # servers that answered "banned" / 403 are not used again
     for attempt in range(tries):
         live = [u for u in URLS if u not in banned]
         if not live:
@@ -88,3 +88,18 @@ def fetch(query, out):
                          " (the public servers are often overloaded), or set other servers in OVERPASS_URLS")
     out.write_bytes(raw)
     print(f"{out.name}: {len(d['elements'])} elements, {len(raw) / 1e6:.1f} MB")
+
+
+WATER_AREAS = M.DATA / "osm" / "water_areas.json"
+
+
+def water_areas(tries=8):
+    """Lakes, reservoirs and wide rivers that OSM stores as a relation, with their members: the big ones and those with
+    islands. In a file of their own, so that a map already made gets them without downloading osm.json again (its way ids
+    may change). Raises SystemExit if they cannot be downloaded."""
+    fetch('[out:json][timeout:180];relation["natural"="water"]["type"="multipolygon"]({b});out geom;'.format(b=bbox(1000)),
+          WATER_AREAS, tries)
+    d = json.loads(WATER_AREAS.read_text(encoding="utf-8"))
+    if "error" in str(d.get("remark", "")) and not d["elements"]:       # the server gave up: an empty answer that is not one
+        WATER_AREAS.unlink()
+        raise SystemExit(f"{WATER_AREAS.name}: {d['remark']}")

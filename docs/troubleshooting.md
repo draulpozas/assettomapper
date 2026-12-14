@@ -71,7 +71,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | An orchard has the wrong trees | OSM says `landuse=orchard` without the tree, and the mapper chose the commonest named orchard of the map, or the biome's | `CROPS = dict(unknown="almendro")` for all of them, or a `CROP_ZONES` parcel for one |
 | An orchard of the photo has no trees | it is not in OSM, or the photo shows nothing there (young or grubbed-up trees) | draw it in `CROP_ZONES` |
 | `CROPS` / `CROP_ZONES` stops with an unknown crop or key | typo | the names are in [crops](config-reference.md#crops) |
-| An orchard mapped as a relation is missing in an old download | `fetch_osm.py` did not ask for those relations before | delete `data/osm/osm.json` and run it again |
+| An orchard mapped as a relation is missing in an old download | `fetch_osm.py` did not ask for those relations, or (before 0.2.1) got them without their outline | delete `data/osm/osm.json` and run it again |
 | Vines turned green after updating the mapper | the map has `SEASON = "summer"`: the vines now follow it | nothing; `"autumn"` keeps the red ones |
 
 ## Build (`build_track.py`)
@@ -122,6 +122,9 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | The car falls through a wall or guardrail | a surface named `WALL` in `surfaces.ini` (only in a hand-edited track) | do not define `KEY=WALL` in surfaces.ini (see [ac-csp-notes.md](ac-csp-notes.md)) |
 | A step in a wide river, or a strip of ground across it under a bridge | the map was built before 0.2.1: each outline of OSM was a flat sheet, and the bridges kept the water away | build the map again |
 | `jump of X m in the water at UTM … <-- check` in the build log | a river touches a lake whose level is more than 3 m from the elevation model of the river there, and OSM has no dam between them | look at that point: usually a dam or weir that is missing in OSM, and then the jump is right |
-| A wide river is only a narrow ribbon, or ends before the edge of the map | its outline leaves the terrain (the log says `outlines rejected: … (leaves the terrain)`), or OSM stores it as a relation, which is not read | nothing to change in the config |
+| A wide river is only a narrow ribbon, or ends before the edge of the map | its outline leaves the terrain (the log says `outlines rejected: … (leaves the terrain)`) | nothing to change in the config |
+| A big lake or reservoir, or a stretch of a wide river, is missing: grass over the photo of the water | the map was built before 0.2.1, which did not read the ones that OSM stores as a relation (the big ones and those with islands); or the log says `WARNING: the lakes, reservoirs and wide rivers that OSM stores as a relation are left out` (no connection) | build the map again from **build** (`rebuild.ps1 <id> -From build`), with internet the first time: it downloads `data/osm/water_areas.json` |
+| `outlines rejected: … (its outline does not close in OSM)` | pieces of that relation are missing or do not meet in OSM | fix it in OSM, delete `data/osm/water_areas.json` and build again |
+| A reservoir does not reach its outline of the OSM map | OSM draws it full; the water is at the height of the elevation model, which is usually that of the photo, and the rest of the outline is dry ground | nothing: it is what the photo shows |
 | Big objects disappear depending on where you look from | a mesh larger than ~800 m radius (bounding-sphere culling) | the build refuses such meshes; this only appears in hand-edited tracks |
 | Steps or holes between asphalt and grass at junctions | junction geometry | `tools\junction_views.py --check` lists them by junction; report the junction number and UTM point |

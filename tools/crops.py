@@ -22,6 +22,7 @@ import unicodedata
 import numpy as np
 
 import biomes
+import osm_areas
 
 # ------------------------------------------------------------------------------------------ catalogue
 # trees: species of biomes.SPECIES, height m, typical spacing m (between rows, in the row); closed = its crowns
@@ -134,28 +135,6 @@ def unknown_crop(cfg, center_latlon, named=None):
 
 
 # -------------------------------------------------------------------------------------------- parcels
-def _rings(e):
-    """(outer rings, inner rings) as lists of (lon, lat): the way, or the members of a multipolygon joined end to end."""
-    def ll(g):
-        return [(q["lon"], q["lat"]) for q in g if q]
-    if "geometry" in e:
-        return [ll(e["geometry"])], []
-    out = {"outer": [], "inner": []}
-    for role in out:
-        segs = [ll(m["geometry"]) for m in e.get("members", []) if (m.get("role") or "outer") == role and m.get("geometry")]
-        while segs:
-            r = segs.pop(0)
-            while r[0] != r[-1]:
-                k = next((k for k, s in enumerate(segs) if r[-1] in (s[0], s[-1])), None)
-                if k is None:
-                    break
-                s = segs.pop(k)
-                r = r + (s[1:] if s[0] == r[-1] else s[::-1][1:])
-            if len(r) >= 4 and r[0] == r[-1]:
-                out[role].append(r)
-    return out["outer"], out["inner"]
-
-
 def in_poly(poly, x, y):
     from matplotlib.path import Path
     x, y = np.asarray(x, float), np.asarray(y, float)
@@ -197,7 +176,7 @@ def parcels(cfg, osm_file, to_utm, win, center_latlon, road=None, reach=None):
                 c = unk
             if c == NONE:
                 continue
-            outer, inner = _rings(e)
+            outer, inner = osm_areas.rings(e)
             loc = [[np.column_stack(to_utm.transform([p[0] for p in r], [p[1] for p in r])) - o for r in rs] for rs in (outer, inner)]
             for r in loc[0]:
                 if len(r) >= 4:

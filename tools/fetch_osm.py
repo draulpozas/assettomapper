@@ -4,6 +4,7 @@ Usage:  .venv\\Scripts\\python.exe tools\\fetch_osm.py [--map <id>]
 Output: maps/<id>/data/osm/osm.json        roads, rivers, land use, villages, peaks and passes (window + 3 km)
         maps/<id>/data/osm/boundaries.json region, province and district boundaries crossing the window or
                                            containing its centre (full geometry)
+        maps/<id>/data/osm/water_areas.json lakes, reservoirs and wide rivers stored as a relation (window + 1 km)
         maps/<id>/data/osm/buildings.json  buildings, churches, lighthouses and residential areas (window + 300 m)
         and the .overpassql queries used, to repeat them by hand if needed.
 The window comes from maps/<id>/config.py (WINDOW, CRS). A file that already exists is not downloaded again
@@ -15,7 +16,7 @@ from __future__ import annotations
 import json
 
 import mapcfg as M
-from providers.osm import bbox, fetch
+from providers.osm import bbox, fetch, water_areas
 
 MAIN = """[out:json][timeout:240];
 (
@@ -23,9 +24,6 @@ MAIN = """[out:json][timeout:240];
   way["waterway"~"^(river|stream|canal)$"]({b});
   way["natural"="water"]({b});
   way["landuse"~"^(vineyard|farmland|forest|residential|orchard|meadow)$"]({b});
-  relation["landuse"="orchard"]({b});
-  relation["landuse"="farmland"]["trees"]({b});
-  relation["landuse"="farmland"]["crop"]({b});
   way["natural"~"^(wood|scrub|bare_rock|grassland)$"]({b});
   node["place"~"^(town|village|hamlet)$"]({b});
   node["natural"~"^(peak|saddle)$"]({b});
@@ -33,6 +31,12 @@ MAIN = """[out:json][timeout:240];
   way["tunnel"="yes"]["highway"]({b});
 );
 out geom tags;
+(
+  relation["landuse"="orchard"]({b});
+  relation["landuse"="farmland"]["trees"]({b});
+  relation["landuse"="farmland"]["crop"]({b});
+);
+out geom;
 """
 BUILDINGS = """[out:json][timeout:240];
 (
@@ -74,6 +78,10 @@ def fetch_boundaries(out):
 def main():
     fetch(MAIN.format(b=bbox(3000)), M.OSM_REAL)
     fetch(BUILDINGS.format(b=bbox(300)), M.OSM_BUILDINGS)
+    try:
+        water_areas()
+    except SystemExit as e:                  # the build asks for them again, and goes on without them
+        print(f"WARNING: water_areas.json NOT downloaded: {e}")
     try:
         fetch_boundaries(M.DATA / "osm" / "boundaries.json")
     except SystemExit as e:                  # the boundaries are needed (sign style, region signs): do not go on without

@@ -154,6 +154,20 @@ def main():
             lakes.append(g)
         elif tg.get("landuse") == "residential" and len(g) >= 3:
             resid.append(g)
+    import osm_areas
+    import providers.osm as po
+    from matplotlib.patches import PathPatch
+    from matplotlib.path import Path as MPath
+    areas = json.loads(po.WATER_AREAS.read_text(encoding="utf-8"))["elements"] if po.WATER_AREAS.exists() else []
+    for e in areas:                                        # lakes and wide rivers of a relation, with their islands
+        outer, inner = osm_areas.rings(e) if e.get("tags", {}).get("type") == "multipolygon" else ([], [])
+        rs = []
+        for r, way_round in [(r, 1) for r in outer] + [(r, -1) for r in inner]:     # an island turns the other way: a hole
+            q = np.column_stack(loc(*np.array(r).T))
+            turn = np.dot(q[:-1, 0], q[1:, 1]) - np.dot(q[1:, 0], q[:-1, 1])
+            rs.append(MPath(q[::-1] if turn * way_round < 0 else q, closed=True))
+        if outer:
+            ax.add_patch(PathPatch(MPath.make_compound_path(*rs), facecolor="#9fcbe6", edgecolor="#4a86c5", linewidth=0.6, zorder=2))
     ax.add_collection(PolyCollection(resid, facecolors="#d8cfc4", edgecolors="#b8aa98", linewidths=0.4, zorder=2))
     ax.add_collection(PolyCollection(lakes, facecolors="#9fcbe6", edgecolors="#4a86c5", linewidths=0.6, zorder=2))
     for kind, g in rivers:

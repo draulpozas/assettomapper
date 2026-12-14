@@ -282,6 +282,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
+| `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
 | `villages.py`, `building_styles.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles; fences and estate gates; vineyards detected in the photo. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
@@ -694,6 +695,7 @@ from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.
 
 - `fetch_osm.py` writes these files in `data/osm/`:
   - `osm.json`: roads, rivers, land use, places, peaks and passes, for the window + 3 km;
+  - `water_areas.json`: the lakes, reservoirs and wide rivers that OSM stores as a relation, for the window + 1 km;
   - `boundaries.json`: the administrative boundaries (regions, provinces, districts) whose border passes through
     the window, and those that contain its centre. They are used by the automatic sign style and the region signs.
     A window that lies entirely inside one region gets only the containing ones: there is no border to sign, but
@@ -1574,7 +1576,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | # | Script | Produces | Time | Re-run when |
 |---|---|---|---|---|
 | 0 | `new_map.py <id> --center lat lon --size w_km h_km` (or `--route …`) | `config.py` from `maps/_template/` | s | new map |
-| 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
+| 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m), `water_areas.json` (+1 km) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
 | 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
 | 2b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change |
 | 3 | `network.py` *(needs 1 and 2)* | `network.json`, `out/network.png` | s | roads or window |
@@ -1677,7 +1679,9 @@ disk.
 6. **Decals**: cracks and patches.
 7. **Terrain**: 250 m tiles; 2.5 m cells near junctions, then 5/10/20/40 m with distance. It is shaped to the road
    shoulders and blended between nearby roads, with height ceilings under every road, fillet and turning pad.
-8. **Structures, slopes, walls, water and viewpoints.**
+8. **Structures, slopes, walls, water and viewpoints.** The lakes and wide rivers that OSM stores as a relation come from
+   `data/osm/water_areas.json` (downloaded here if it is missing). Their islands keep the ground and the trees, and so does
+   the part of a reservoir's outline that is dry in the elevation model.
 9. **Guardrails**: solid collision prisms.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
 11. **Trees, vineyards and villages.**
@@ -1815,7 +1819,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | An orchard has the wrong trees | OSM says `landuse=orchard` without the tree, and the mapper chose the commonest named orchard of the map, or the biome's | `CROPS = dict(unknown="almendro")` for all of them, or a `CROP_ZONES` parcel for one |
 | An orchard of the photo has no trees | it is not in OSM, or the photo shows nothing there (young or grubbed-up trees) | draw it in `CROP_ZONES` |
 | `CROPS` / `CROP_ZONES` stops with an unknown crop or key | typo | the names are in [crops](config-reference.md#crops) |
-| An orchard mapped as a relation is missing in an old download | `fetch_osm.py` did not ask for those relations before | delete `data/osm/osm.json` and run it again |
+| An orchard mapped as a relation is missing in an old download | `fetch_osm.py` did not ask for those relations, or (before 0.2.1) got them without their outline | delete `data/osm/osm.json` and run it again |
 | Vines turned green after updating the mapper | the map has `SEASON = "summer"`: the vines now follow it | nothing; `"autumn"` keeps the red ones |
 
 ## Build (`build_track.py`)
@@ -1866,7 +1870,10 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | The car falls through a wall or guardrail | a surface named `WALL` in `surfaces.ini` (only in a hand-edited track) | do not define `KEY=WALL` in surfaces.ini (see [ac-csp-notes.md](ac-csp-notes.md)) |
 | A step in a wide river, or a strip of ground across it under a bridge | the map was built before 0.2.1: each outline of OSM was a flat sheet, and the bridges kept the water away | build the map again |
 | `jump of X m in the water at UTM … <-- check` in the build log | a river touches a lake whose level is more than 3 m from the elevation model of the river there, and OSM has no dam between them | look at that point: usually a dam or weir that is missing in OSM, and then the jump is right |
-| A wide river is only a narrow ribbon, or ends before the edge of the map | its outline leaves the terrain (the log says `outlines rejected: … (leaves the terrain)`), or OSM stores it as a relation, which is not read | nothing to change in the config |
+| A wide river is only a narrow ribbon, or ends before the edge of the map | its outline leaves the terrain (the log says `outlines rejected: … (leaves the terrain)`) | nothing to change in the config |
+| A big lake or reservoir, or a stretch of a wide river, is missing: grass over the photo of the water | the map was built before 0.2.1, which did not read the ones that OSM stores as a relation (the big ones and those with islands); or the log says `WARNING: the lakes, reservoirs and wide rivers that OSM stores as a relation are left out` (no connection) | build the map again from **build** (`rebuild.ps1 <id> -From build`), with internet the first time: it downloads `data/osm/water_areas.json` |
+| `outlines rejected: … (its outline does not close in OSM)` | pieces of that relation are missing or do not meet in OSM | fix it in OSM, delete `data/osm/water_areas.json` and build again |
+| A reservoir does not reach its outline of the OSM map | OSM draws it full; the water is at the height of the elevation model, which is usually that of the photo, and the rest of the outline is dry ground | nothing: it is what the photo shows |
 | Big objects disappear depending on where you look from | a mesh larger than ~800 m radius (bounding-sphere culling) | the build refuses such meshes; this only appears in hand-edited tracks |
 | Steps or holes between asphalt and grass at junctions | junction geometry | `tools\junction_views.py --check` lists them by junction; report the junction number and UTM point |
 

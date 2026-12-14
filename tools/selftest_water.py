@@ -10,7 +10,9 @@ its network and its terrain, and checks:
      arm that leaves and comes back, and a deck too low;
   4. the sheet of a wide river is the same as with the grid of its whole box, and a long diagonal one (a box of 20 x 20
      km, nearly all dry) takes seconds;
-  5. the footprint mask of the houses (villages.py) is the same as an image of the whole window.
+  5. water that OSM stores as a relation: islands, outlines in pieces, two outlines, a ring that does not close, a way that
+     is also a member, a reservoir that is not full, and no connection to download them;
+  6. the footprint mask of the houses (villages.py) is the same as an image of the whole window.
 --keep <folder> leaves the workspace there, to build the map and look at it:
     $env:ASSETTOMAPPER_WORKSPACE = "<folder>"; then terrain_tex.py, trees.py, build_track.py --map testbed_river
 """
@@ -121,6 +123,153 @@ def footprints():
         check(np.array_equal(f(X, Y), old) and np.array_equal(f(x, y), out),
               f"footprints {W} x {H} px: as the image of the whole window ({old.mean():.0%} built)")
     check(not villages._shape_mask([], 500, 500, 1.0, 500.0)(np.arange(5.0), np.arange(5.0)).any(), "no buildings: no mask")
+
+
+def relations(osm, strokes, way, build, sample):
+    """Lakes and rivers of data/osm/water_areas.json, west of the map, away from the roads."""
+    import json
+
+    import numpy as np
+
+    import build_track as bt
+    import mapcfg as M
+    import providers.osm as F
+    import water
+
+    def ring(cx, cy, rx, ry, n=48):
+        a = np.linspace(0, 2 * np.pi, n + 1)
+        p = np.column_stack([cx + rx * np.cos(a), cy + ry * np.sin(a)])
+        p[-1] = p[0]
+        return p
+
+    def rel(i, tags, *members):
+        """members: (role, points, way id)."""
+        return dict(type="relation", id=i, tags=dict(tags, type="multipolygon", natural="water"),
+                    members=[dict(type="way", ref=ref, role=role, geometry=way({}, p)["geometry"]) for role, p, ref in members])
+
+    def with_areas(areas, els, smp):
+        F.WATER_AREAS.write_text(json.dumps({"elements": areas}), encoding="utf-8")
+        return build(els, smp)
+
+    def area_of(w, prefix):
+        t = np.concatenate([p[t][:, :, :2] for nm, p, _, t in w.meshes() if nm.startswith(prefix)])
+        a, b = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+        return np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum() / 2, t.mean(1)
+
+    def carved(w, smp, x0, y0, n=3, res=5.0):
+        tiles = []
+        for tx in x0 + 250 * np.arange(n):
+            for ty in y0 + 250 * np.arange(n):
+                X, Y = np.meshgrid(np.arange(tx, tx + 251, res), np.arange(ty, ty + 251, res))
+                tiles.append((tx, ty, res, X, Y, np.array(smp(X, Y), float)))
+        w.carve(tiles)
+        return bt.terrain_sampler(tiles)
+
+    def basin(cx, cy, rx, ry, level, isl=None):
+        """Flat water in an ellipse, with the ground 1:5 around it (and an island of radius isl)."""
+        def smp(x, y):
+            x, y = np.asarray(x, float), np.asarray(y, float)
+            z = level + 0.2 * np.maximum(0, (np.hypot((x - cx) / rx, (y - cy) / ry) - 1) * min(rx, ry))
+            return z if isl is None else z + 0.2 * np.maximum(0, isl[2] - np.hypot(x - isl[0], y - isl[1]))
+        return smp
+
+    cx, cy = -500.0, 400.0
+    lake, island = ring(cx, cy, 200, 120), ring(cx + 60, cy, 30, 30, 24)
+    pieces = [lake[:15], lake[14:31][::-1], lake[30:]]               # three ways, one of them backwards
+    L = dict(water="reservoir", name="Embalse de Prueba")
+    smp = basin(cx, cy, 200, 120, 610.0, (cx + 60, cy, 30))
+    one = rel(1, L, ("outer", pieces[0], 11), ("inner", island, 14), ("outer", pieces[2], 13), ("outer", pieces[1], 12))
+    v = with_areas([one], osm, smp)
+    lk = next(k for k in v.lakes if k["name"] == L["name"])
+    size, cen = area_of(v, f"WATER_lake_{next(i for i, k in enumerate(v.lakes) if k is lk)}_")
+    want = water._area(lake) - water._area(island)
+    named = lambda v: [k for k in v.lakes if k["name"] == L["name"]]
+    check(len(named(v)) == 1 and abs(lk["level"] - 610.0) < 0.01 and len(lk["holes"]) == 1, "outline in three ways: one lake, at its level")
+    check(0.98 < size / want < 1.05 and np.hypot(*(cen - [cx + 60, cy]).T).min() > 27, f"its sheet: {size / want:.1%} of the lake, none on the island")
+    tz = carved(v, smp, -750.0, 250.0)
+    q = water._grid(lake.min(0), lake.max(0), 3.0)
+    ri = np.hypot(*(q - [cx + 60, cy]).T)
+    isl, wet = ri < 22, lk["path"].contains_points(q) & (lk["rtree"].query(q)[0] > 8)
+    check(np.abs(tz(*q[isl].T) - smp(*q[isl].T)).max() < 0.3 and (tz(*q[isl].T) > 610).all() and (tz(*q[wet].T) < 610).all(),
+          "the island keeps its ground, and the water has none over it")
+    check(not v.drop(*q[ri < 25].T).any() and v.drop(*q[wet].T).all(), "trees on the island, none in the water")
+    check(abs(float(v.ground(np.array([cx + 60]), np.array([cy]))[0]) - 616.0) < 0.1, "a pier on the island stands on its ground")
+
+    whole = way(dict(L, natural="water"), lake)
+    v = with_areas([rel(1, L, ("outer", lake, whole["id"]), ("inner", island, 14))], osm + [whole], smp)
+    n = named(v)
+    check(len(n) == 1 and len(n[0]["holes"]) == 1, "a way that is also the outline of a relation: one lake, with its island")
+
+    v = with_areas([rel(1, L, ("outer", pieces[0], 11), ("outer", pieces[1], 12)),
+                    dict(one, id=2, tags=dict(one["tags"], type="waterway"))], osm, smp)
+    check(not named(v) and sum("does not close" in s for s in v.skipped) == 1,
+          "an outline that does not close is left out, with its line in the log; a route is not a lake")
+
+    pond = ring(cx + 350, cy, 60, 60)
+    both = lambda x, y: np.minimum(basin(cx, cy, 200, 120, 610.0)(x, y), basin(cx + 350, cy, 60, 60, 610.5)(x, y))
+    v = with_areas([rel(1, L, ("outer", lake, 11), ("outer", pond, 12))], osm, both)
+    n = [k["level"] for k in named(v)]
+    check(len(n) == 2 and n[0] == n[1], "two outlines in a relation: two sheets at one level")
+
+    # a reservoir that is not full: the DEM has the water at 610 m up to x = cx + 80 and then rises to the east shore; a river
+    # comes down to it through that dry part
+    def low(x, y):
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        z = np.where(x < cx + 80, 610.0, 610.0 + 0.04 * (x - cx - 80)) + 0.5 * (np.hypot(x - cx - 20, y - cy - 10) < 6)
+        return np.maximum(z, basin(cx, cy, 200, 120, 610.0)(x, y))
+    river = way(dict(waterway="river", name="Río"), [(cx + 500, cy), (cx + 250, cy), (cx - 100, cy)])
+    v = with_areas([rel(1, L, ("outer", lake, 11))], osm + [river], low)
+    lk = next(k for k in v.lakes if k["name"] == L["name"])
+    q = water._grid(lake.min(0), lake.max(0), 3.0)
+    q = q[water.MPath(lake).contains_points(q) & (np.abs(q[:, 1] - cy) > 15)]
+    wet, dry = q[(q[:, 0] < cx + 70)], q[q[:, 0] > cx + 100]
+    tz = carved(v, low, -750.0, 250.0)
+    check(abs(lk["level"] - 610.0) < 0.01 and (tz(*wet[lk["rtree"].query(wet)[0] > 8].T) < 610).all()
+          and np.abs(tz(*dry.T) - low(*dry.T)).max() < 0.05,
+          "reservoir that is not full: water where the DEM has it (also over a lone bump), and the rest keeps its ground")
+    check(not v.drop(*dry[lk["rtree"].query(dry)[0] > 3].T).any(), "with its trees")
+    rv = next(i for i, r in enumerate(v.rivers) if r["name"] == "Río")
+    rib = np.vstack([p for nm, p, *_ in v.meshes(tz) if nm.startswith(f"WATER_river_{rv}_")])
+    end = rib[np.abs(rib[:, 0] - cx - 94) < 4][:, 2] - 610.0         # the shore is 7.5 m from the foot of the slope
+    check(len(end) and 0 < end.min() and end.max() < 0.3 and abs(rib[:, 0].min() - cx - 85) < 5,
+          f"its river goes on over the dry part to the water, and gets there {end.min():.2f} to {end.max():.2f} m over it")
+
+    # wide river with an island, falling 1 m in 100 m to the south
+    fall = lambda x, y: 600.0 + 0.01 * np.asarray(y, float) + 0 * np.asarray(x) + 0.5 * np.maximum(0, np.abs(np.asarray(x) - cx) - 30)
+    bank = np.array([(cx - 30, 900), (cx + 30, 900), (cx + 30, -300), (cx - 30, -300), (cx - 30, 900)], float)
+    isle = ring(cx + 5, 300, 10, 60, 32)
+    line = way(dict(waterway="river"), [(cx, 1000), (cx, -400)])
+    v = with_areas([rel(1, dict(water="river"), ("outer", bank[:3], 21), ("outer", bank[2:], 22), ("inner", isle, 23))], osm + [line], fall)
+    f = next(f for f in v.flows if f.inside(np.array([[cx, 600.0]]))[0])
+    size, cen = area_of(v, f"WATER_wide_{v.flows.index(f)}_")
+    want = water._area(bank) - water._area(isle)
+    tz = carved(v, fall, -750.0, 0.0)
+    y = np.arange(250.0, 351.0, 10)
+    on = np.column_stack([np.full(len(y), cx + 5), y])
+    check(0.97 < size / want < 1.1 and np.hypot(*((cen - [cx + 5, 300]) / [10, 60]).T).min() > 0.8, f"wide river: {size / want:.1%} of its area, none on the island")
+    check(np.abs(tz(*on.T) - fall(*on.T)).max() < 0.15 and not v.drop(*on.T).any(), "and the island keeps its ground and its trees")
+    ys = np.arange(850.0, -250.0, -1.0)
+    h = f.height(np.column_stack([np.full(len(ys), cx - 20), ys]))
+    check(f.source == "its centreline" and np.diff(h).max() <= 1e-9 and np.abs(h - 600 - 0.01 * ys).max() < 0.3,
+          "its height goes down past the island, with no step")
+
+    M.OSM.write_text(json.dumps({"elements": [dict(line, tags=dict(waterway="river", width="60"))]}), encoding="utf-8")
+    inn, out = water.mid_river(*on.T), water.mid_river(np.full(5, cx - 10), np.linspace(250, 350, 5))
+    check(not inn.any() and out.all(), "trees.py: the middle of a wide river is clear, its island is not")
+
+    # no connection: everything else is built
+    def offline(tries=8):
+        raise SystemExit("no connection")
+    keep, invented = F.water_areas, M.data_invented
+    F.WATER_AREAS.unlink()
+    n = len(build(osm).lakes)                          # invented data: nothing is asked for
+    F.water_areas, M.data_invented = offline, lambda: False
+    try:
+        check(n == len(build(osm).lakes) == 1, "without a connection: a warning, and the rest of the water")
+    finally:
+        F.water_areas, M.data_invented = keep, invented
+        F.WATER_AREAS.write_text('{"elements": []}', encoding="utf-8")
+    build(osm)
 
 
 def stage(ws: Path):
@@ -348,7 +497,10 @@ def run():
         water._terrain_ext = ext
     build(osm)
 
-    # ------------------------------------------------------------------ 5. houses
+    # ------------------------------------------------------------------ 5. relations
+    relations(osm, strokes, way, build, sample)
+
+    # ------------------------------------------------------------------ 6. houses
     footprints()
 
 

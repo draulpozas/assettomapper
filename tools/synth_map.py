@@ -285,7 +285,7 @@ def make_osm(blds, worship):
         bels.append(dict(type="node", id=nid, lat=lat, lon=lon, tags=dict(amenity="place_of_worship", religion="christian")))
         nid += 1
     M.OSM_BUILDINGS.write_text(json.dumps({"elements": bels}), encoding="utf-8")
-    for f in ("dams.json", "viewpoints.json"):                   # no dams, rivers or car parks
+    for f in ("dams.json", "water_areas.json", "viewpoints.json"):                   # no dams, rivers or car parks
         (M.DATA / "osm" / f).write_text('{"elements": []}', encoding="utf-8")
 
 

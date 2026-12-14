@@ -20,7 +20,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | # | Script | Produces | Time | Re-run when |
 |---|---|---|---|---|
 | 0 | `new_map.py <id> --center lat lon --size w_km h_km` (or `--route …`) | `config.py` from `maps/_template/` | s | new map |
-| 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
+| 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m), `water_areas.json` (+1 km) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
 | 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
 | 2b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change |
 | 3 | `network.py` *(needs 1 and 2)* | `network.json`, `out/network.png` | s | roads or window |
@@ -123,7 +123,9 @@ disk.
 6. **Decals**: cracks and patches.
 7. **Terrain**: 250 m tiles; 2.5 m cells near junctions, then 5/10/20/40 m with distance. It is shaped to the road
    shoulders and blended between nearby roads, with height ceilings under every road, fillet and turning pad.
-8. **Structures, slopes, walls, water and viewpoints.**
+8. **Structures, slopes, walls, water and viewpoints.** The lakes and wide rivers that OSM stores as a relation come from
+   `data/osm/water_areas.json` (downloaded here if it is missing). Their islands keep the ground and the trees, and so does
+   the part of a reservoir's outline that is dry in the elevation model.
 9. **Guardrails**: solid collision prisms.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
 11. **Trees, vineyards and villages.**

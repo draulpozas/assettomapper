@@ -81,6 +81,15 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   **Both change when a map is built again**: maps with river areas (`natural=water` with `water=river`, `stream` or
   `canal`), and maps with a bridge over a river, stream or lake. Lakes and rivers without a bridge over them do not change,
   except that the narrow ribbon of a river is no longer drawn under the water of a lake.
+- Big lakes and reservoirs, the ones with islands, and stretches of wide rivers have water. OSM stores them as a relation,
+  which was not read: only the ribbon of the river was there, over the photo of the water. Islands keep their ground and
+  their trees. A reservoir has its water where the elevation model has it (the same as in the photo), and the part of its
+  outline that is dry that day stays as ground. The rivers that reach it end at its level.
+  **It applies when a map is built again, from build on** (`rebuild.ps1 <id> -From build`). That build downloads
+  `data/osm/water_areas.json` once; without a connection it says so in the log and goes on without those lakes. Nothing else
+  needs to be downloaded again, and maps without such water do not change. The app does not say that a map needs it.
+- Orchards that OSM stores as a relation are planted in maps downloaded from this version on: before, they came without their
+  outline. A map already downloaded needs `data/osm/osm.json` deleted and downloaded again.
 - A long wide river that crosses the map at a slant no longer holds up the build for an hour or takes several GB of memory:
   the water is worked out only near its outlines, not over the whole box around them. The result is the same.
 - The grade line of a long road takes less than a second: one of 67 km took half an hour, and 3 of about 30 km, 25 minutes
