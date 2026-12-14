@@ -15,9 +15,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
+from scipy.ndimage import gaussian_filter1d, minimum_filter1d
 from scipy.spatial import cKDTree
 
+import curves
 import mapcfg as M
 import netinputs
 
@@ -1238,7 +1239,7 @@ def snap_ends(strokes):
                 key = (CLASS_RANK.get(o["cls"], 0), -d[j])
                 if best is None or key > best[0]:
                     best = (key, c[j], float(d[j]))
-            if best is None or best[2] < 0.5:
+            if best is None or best[2] < 0.02:
                 continue
             delta = best[1] - q
             ss = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
@@ -1246,7 +1247,8 @@ def snap_ends(strokes):
             L = min(max(30.0, 4 * best[2]), 0.5 * ss[-1])
             w = np.clip(1 - dist / L, 0, 1); w = w * w * (3 - 2 * w)
             st["pts"] = P + w[:, None] * delta[None, :]
-            print(f"  end of {st['ref']} moved to the centreline of the junction's road ({best[2]:.1f} m, over {L:.0f} m)")
+            if best[2] >= 0.5:
+                print(f"  end of {st['ref']} moved to the centreline of the junction's road ({best[2]:.1f} m, over {L:.0f} m)")
 
 
 def strokes_from(nodes, edges):
@@ -1377,7 +1379,12 @@ def dehook(p, reach=40.0):
     return p
 
 
-def smooth_stroke(p):
+CONTEXT = 300.0            # m of the next piece of road that count for the curve of a stroke
+STRAIGHT_ON = 30.0         # degrees: two strokes that end at the same junction with less turn than this are one road
+
+
+def smooth_ring(p):
+    """Arc of a large roundabout: its points are already every 2 m, and only the corners of the polygon are rounded."""
     p = dehook(p)
     d = np.linalg.norm(np.diff(p, axis=0), axis=1)
     s = np.concatenate([[0], np.cumsum(d)])
@@ -1387,6 +1394,55 @@ def smooth_stroke(p):
     w = np.clip(np.minimum(si, si[-1] - si) / 20.0, 0, 1)[:, None]   # fixed ends (junctions)
     xy = xy * (1 - w) + sm * w
     return min_radius(xy, w[:, 0]) if MIN_RADIUS > 0 else xy
+
+
+def goes_on(strokes):
+    """Pairs of stroke ends at the same junction that are one road going on (a road cut at a junction, or a crossroads):
+    {(stroke, end): (stroke, end)}, end 0 or 1."""
+    at = defaultdict(list)
+    for i, st in enumerate(strokes):
+        for k, n in enumerate(st["ends"]):
+            if isinstance(n, int) and not st.get("ring") and _plen(st["pts"]) > 10:
+                p = st["pts"] if k == 0 else st["pts"][::-1]
+                at[n].append(((i, k), _dir_from(p, 25.0)))
+    out = {}
+    for lst in at.values():
+        turns = sorted((180.0 - _ang(u, v), a, b) for i, (a, u) in enumerate(lst) for b, v in lst[i + 1:] if a[0] != b[0])
+        for turn, a, b in turns:
+            if turn < STRAIGHT_ON and a not in out and b not in out:
+                out[a], out[b] = b, a
+    return out
+
+
+def smooth_strokes(strokes):
+    """Centreline of each stroke (curves.py) from its OSM points, every STEP m, with both ends where they are. A road that
+    goes on beyond an end is smoothed with the next piece, so that there is no corner at the junction."""
+    for st in strokes:
+        st["pts"] = np.array(st["pts"], float)
+        if not st.get("ring"):
+            st["pts"] = dehook(st["pts"])
+    nxt = goes_on(strokes)
+    out = []
+    for i, st in enumerate(strokes):
+        if st.get("ring"):
+            out.append(smooth_ring(st["pts"])); continue
+        p = st["pts"]
+        before, after = p[:0], p[:0]
+        for k in (0, 1):
+            if (i, k) in nxt:
+                j, kj = nxt[(i, k)]
+                q = strokes[j]["pts"]
+                q = _cut_len(q if kj == 0 else q[::-1], CONTEXT)[1:]        # from the junction outwards
+                before, after = (q[::-1], after) if k == 0 else (before, q)
+        full = np.vstack([before, p, after])
+        a, b = len(before), len(before) + len(p) - 1
+        xy, (u0, u1) = curves.smooth(full, pinned=(a, b), straight=(not len(before), not len(after)), step=STEP)
+        out.append(curves.stretch(xy, u0, u1, STEP))
+    for st, xy in zip(strokes, out):
+        if MIN_RADIUS > 0 and not st.get("ring"):
+            s = np.linspace(0, _plen(xy), len(xy))
+            xy = min_radius(xy, np.clip(np.minimum(s, s[-1] - s) / 20.0, 0, 1))
+        st["pts"] = xy
 
 
 MIN_RADIUS = float(getattr(M.C, "MIN_RADIUS", 0.0))   # m: tighter elbows (street corners) are smoothed; 0 = no
@@ -1401,10 +1457,17 @@ def _radius(xy):
 
 def min_radius(xy, wend, it=30):
     """Smooths only around the elbows with radius < MIN_RADIUS (OSM street corners: with an 8 m carriageway
-    the mesh folds on the inside and the terrain shows through), without moving the ends."""
+    the mesh folds on the inside and the terrain shows through), without moving the ends. Not in a hairpin (more than 120°
+    in 4 times MIN_RADIUS): there the smoothing pulls the bend in, and it left up to 30 m of it out and a radius of 3 m."""
+    t = np.gradient(xy, axis=0)
+    h = np.unwrap(np.arctan2(t[:, 1], t[:, 0]))
+    m = max(1, int(2 * MIN_RADIUS / STEP)); i = np.arange(len(xy))
+    hairpin = np.abs(h[np.minimum(i + m, len(xy) - 1)] - h[np.maximum(i - m, 0)]) > np.radians(120)
+    hairpin &= minimum_filter1d(_radius(xy), 2 * m + 1) > MIN_RADIUS / 2            # tighter: a corner of the data
+    wend = wend * (gaussian_filter1d(hairpin.astype(float), 6) < 0.02)
     for _ in range(it):
         R = _radius(xy)
-        bad = R < MIN_RADIUS
+        bad = (R < MIN_RADIUS) & (wend > 0)
         if not bad.any():
             break
         zone = gaussian_filter1d(bad.astype(float), 6) > 0.02
@@ -1477,8 +1540,8 @@ def main():
     edges = transitions(nodes, edges)
     strokes = strokes_from(nodes, edges)
     # nodes in use
+    smooth_strokes(strokes)
     for st in strokes:
-        st["pts"] = smooth_stroke(st["pts"])
         st["length"] = float(np.linalg.norm(np.diff(st["pts"], axis=0), axis=1).sum())
     ring_links(strokes)
     strokes = [s for s in strokes if s["length"] > 30 or s.get("link")]
@@ -1520,7 +1583,7 @@ def main():
         strokes=[dict(id=i, ref=s["ref"], cls=s["cls"] if s["cls"] in SECTIONS else "tertiary", length=round(s["length"], 1),
                       ends=[n if isinstance(n, (int, str)) and n != "?" else None for n in s["ends"]],
                       bridge_tag=s["bridge"], **({"ring": True} if s.get("ring") else {}),
-                      pts=np.round(s["pts"], 2).tolist()) for i, s in enumerate(strokes)],
+                      pts=np.round(s["pts"], 4).tolist()) for i, s in enumerate(strokes)],
     )
     OUT_JSON.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 

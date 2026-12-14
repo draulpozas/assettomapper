@@ -18,9 +18,20 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   are already built.
 
 - `tools\selftest_water.py` checks the water on an invented map (`maps/testbed/river.py`) without building it, and `tools\selftest_profiles.py` the
-  grade lines on invented roads.
+  grade lines on invented roads. `tools\selftest_curves.py` checks the centreline of the roads in the same way.
 
 ### Changed
+- Long and medium bends are one continuous curve. Before, the road went straight from one OpenStreetMap point to the next,
+  with a small corner at each point. Straights stay straight, also inside a bend if OSM has no points for 150 m. The ends of
+  the roads stay on their junctions, a road that is cut at a junction goes on without a corner, and hairpins keep their
+  radius (the old line cut their inside).
+  **The roads of every map move slightly the next time its network is made** (95 % of the OSM points stay within 0.6 m of the
+  road; lone street corners are cut by up to 5 m). A `network.json` that is already made stays valid and changes nothing until
+  you run **Network** again. After that, build the map from there (`rebuild.ps1 <id> -From network`): the textures, the trees
+  and the villages follow the roads too. The app says that `network.json` changed after the last build. Check the points that
+  you placed by coordinates on a road (starts, lay-bys).
+- `MIN_RADIUS` no longer touches hairpins, only elbows. Before, it pulled in any hairpin tighter than the value: in one map
+  two of them lost 30 m of road and ended with a radius of 3 m.
 - The red and white kerb of the large roundabouts has collision: a car climbs it with a bump and can cross the island.
   Before, the car went through it. Its sides are now slopes, and its meshes are `1KERB_roundabout_*` with a `KERB` surface
   in `surfaces.ini`. On a part of the ring with no carriageway beside it, the kerb now follows the ground: before, it could

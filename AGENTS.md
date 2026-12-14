@@ -88,6 +88,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   and `selftest_starts.py` (they work on copies), and try the page with real clicks. A new config option also needs a line
   in `tools/gui/schema.py`.
 - For changes to `gradeline.py` or `design_profile`, run `tools\selftest_profiles.py` (invented roads, no map).
+- For changes to `curves.py` or `network.smooth_strokes`, run `tools\selftest_curves.py` (invented roads, no map).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
@@ -139,6 +140,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `fetch_assets.py` | Shared assets from `assets.json` (CC0 textures, sprite pack, optional models), checked by SHA-256 and resumable. |
 | `horizon.py`, `corridor.py` | Horizon ring (`HORIZON`). Corridor mode (`CORRIDOR`): resolution by distance to the roads, corridor wall. |
 | `network.py` | OSM → strokes and junctions (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `ROUTE`, `LINKS`, cuts, clean-ups). Also the A→B transitions (stub or merged curve) and the roundabout rings. |
+| `curves.py` | Centreline of each road from its OSM points: the curve with the least change of curvature within a tolerance of them (`network.smooth_strokes`). |
 | `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Invented data for `testbed`. |
 | `road_widths.py`, `widthmap.py` | Asphalt width measured on the orthophoto → `widths.json`; half-width per centreline point (`Stroke.hwv`). |
 | `build_track.py` | Profiles, junctions (`zover`, fillets, verges), kink validation, terrain, meshes, validation, KN5 per sector, layouts, `install()`. `--check` stops after the profiles and the junction report. |

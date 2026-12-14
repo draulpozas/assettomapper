@@ -60,7 +60,7 @@ These have no default. The template sets all of them.
 | `TRIANGLE_MAX` | `0.0` (template: `100.0`) | m: OSM triangle junctions up to this size become one node |
 | `PRUNE_WAY_SPURS` | `False` (template: `True`) | drop dead-end branches of the `WAY_INCLUDE` roads |
 | `PRUNE_CUT_STUBS` | `False` (template: `True`) | drop the leftovers after a `CUT` trim |
-| `MIN_RADIUS` | `0.0` | m: smooth elbows tighter than this (street corners); 0 = no |
+| `MIN_RADIUS` | `0.0` | m: smooth elbows tighter than this (street corners, not hairpins); 0 = no |
 | `TURN_PAD` | `6.0` | m the turning pad at a road end sticks out of the carriageway |
 | `GRADE_SEP_REMOVE` | `[]` | `[(x, y)]`: cancel an automatic grade separation (one road raised over another) near those points |
 | `SYNTH_ROADS`, `SYNTH_TERRAIN` | `None` | invented roads and smoothed terrain for test maps (`tools/synth_roads.py`) |
