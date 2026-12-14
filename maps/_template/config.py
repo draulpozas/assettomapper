@@ -118,6 +118,11 @@ CROPS = "auto"
 # dict(name=, crop="almendro", poly=[(x, y) UTM, …], spacing=(6, 6), angle=degrees)
 CROP_ZONES = []
 
+# ------------------------------------------------------------------------------ power lines (powerlines.py)
+# Overhead lines from OpenStreetMap: towers, poles and cables. wood = share of the pole lines without a material in
+# OSM that are wooden (the rest, concrete). None = no power lines.
+POWER_LINES = dict(wood=0.4)
+
 # ------------------------------------------------------------------------------ region signs (region_signs.py)
 # With REGION_SIGNS empty they are placed automatically at each country / community / province boundary crossing
 # (common catalogue region_signs.CATALOG; OSM boundaries in data/osm/boundaries.json). By hand: own panels (district...)

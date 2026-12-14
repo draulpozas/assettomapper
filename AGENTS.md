@@ -157,6 +157,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
+| `powerlines.py` | Overhead power lines of OSM (`POWER_LINES`): style of each support, placement, lattice towers, poles, cables, collision, and where no tree may stand. |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
 | `villages.py`, `building_styles.py`, `building_regions.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles by region; fences and estate gates; vineyards detected in the photo. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |

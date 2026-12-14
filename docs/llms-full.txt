@@ -290,6 +290,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
+| `powerlines.py` | Overhead power lines of OSM (`POWER_LINES`): style of each support, placement, lattice towers, poles, cables, collision, and where no tree may stand. |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
 | `villages.py`, `building_styles.py`, `building_regions.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles by region; fences and estate gates; vineyards detected in the photo. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
@@ -704,6 +705,7 @@ from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.
 
 - `fetch_osm.py` writes these files in `data/osm/`:
   - `osm.json`: roads, rivers, land use, places, peaks and passes, for the window + 3 km;
+  - `power.json`: the overhead power lines and their towers and poles, for the window + 1 km (`POWER_LINES`);
   - `water_areas.json`: the lakes, reservoirs and wide rivers that OSM stores as a relation, for the window + 1 km;
   - `boundaries.json`: the administrative boundaries (regions, provinces, districts) whose border passes through
     the window, and those that contain its centre. They are used by the automatic sign style and the region signs.
@@ -1524,6 +1526,7 @@ See [data-sources.md](data-sources.md).
 | `SLOPES` | `{}` (on) | cut and fill faces with their own texture: `dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058")` or `None`. Old name: `TALUD` |
 | `WALLS` | `{}` (on) | retaining and supporting walls where the DEM is near-vertical by the road: `dict(auto=True, rise=3.0, min_len=20, style="stone", add=[dict(start=, end=, side="up"\|"down")], remove=[(x, y)])` or `None` |
 | `WATER` | `{}` (on) | lakes, wide rivers (drawn as an area), rivers, streams and dams from OSM: `dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500, tree_margin=4)` or `None`. `tree_margin`: trees stay in a river or stream only this close to a bank (m), so the middle of a wide river is clear (`trees.py`). `lakes` and `min_lake` (m²) also apply to wide rivers |
+| `POWER_LINES` | `dict(wood=0.4)` (on) | overhead power lines from OSM (`data/osm/power.json`): lattice towers by voltage, concrete, wood and steel poles, cables. `wood`: share (0-1) of the pole lines without `material` in OSM that are wooden; the rest are concrete (lines of 45 kV or more are always concrete). `None` = none |
 | `VIEWPOINTS` | `{}` (on) | drivable lay-bys on OSM car parks by the road: `dict(max_dist=25, min_area=30, max_area=2500, max_area_open=5000, add=[[(x, y)…]], remove=[(x, y)])` or `None`. Car parks of `min_area` to `max_area` m² everywhere; up to `max_area_open` m² outside built-up areas (not in `landuse=residential`, not near a place node, fewer than 8 buildings within 100 m) or with a `tourism=viewpoint` within 150 m |
 
 ## Signs
@@ -1699,7 +1702,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | # | Script | Produces | Time | Re-run when |
 |---|---|---|---|---|
 | 0 | `new_map.py <id> --center lat lon --size w_km h_km` (or `--route …`) | `config.py` from `maps/_template/` | s | new map |
-| 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m), `water_areas.json` (+1 km) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
+| 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m), `water_areas.json` and `power.json` (+1 km) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
 | 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
 | 2b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change |
 | 3 | `network.py` *(needs 1 and 2)* | `network.json`, `out/network.png` | s | roads or window |
@@ -1708,6 +1711,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
 | 5b | `build_track.py --profiles` | nothing: it stops the chain (exit code 3) if the road has a step | 3 s for 40 km, 13 s for 135 km | network, widths, elevation |
 | 6 | `terrain_tex.py` | `build/tex/blk_*_{d,m}.dds` and detail textures | ~10 min | network or window |
+| 6b | `fetch_osm.py --power` *(only with `POWER_LINES` and without `data/osm/power.json`; a failure only warns)* | `data/osm/power.json` | s | new option on a map already downloaded |
 | 7 | `trees.py` | `build/trees/instances.npz`, `atlas.dds`, `out/trees_map.png` | ~5 min | network, window, species |
 | 8 | `vineyards.py` *(only with `VINEYARDS`; `"auto"` skips itself without OSM vineyard plots near the roads)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
 | 9 | `build_track.py [--install]` | `build/track/<TRACK_ID>/` (KN5 files per sector, layouts, ui, ai, extension), `build/profiles.npz` | 10–30 min | anything geometric |
@@ -1811,7 +1815,8 @@ disk.
    the part of a reservoir's outline that is dry in the elevation model.
 9. **Guardrails**: solid collision prisms.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
-11. **Trees, vineyards and villages.**
+11. **Power lines** (`powerlines.py`), then **trees, vineyards and villages.** The supports near a road (towers within 3 km,
+    poles within 800 m) with their cables; `trees.py` keeps clear of them.
 12. **Signs and street lights.**
 13. **Validation.**
 14. **Output**: KN5 files per sector, then layouts. The AI line is fitted to the asphalt, followed by spawns,
@@ -1959,6 +1964,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Message / symptom | Cause | What to do |
 |---|---|---|
 | `kink of X m in the carriageway (> 0.25 m): step or bump`, with the list `kink X m on REF at S m (UTM …)  <-- ERROR  joins OTHER`; **This network will not build** in the app; `FAILED in profiles` | a step or bump in the final road surface, usually at a junction or a structure. Common causes: a link that joins a road at another height than it can climb to (a short link between two levels of a hillside), or a bridge that OpenStreetMap does not tag, so two levels are joined | in the app, press **Show on map** in the notice and click the red marker: it shows the warnings around it and names the other road there, if any (not necessarily the cause). Usual fixes: leave the link out or join it elsewhere (`INCLUDE`, `WAY_EXCLUDE`, `LINKS`), add the missing bridge (`STRUCTURES`), a wrong grade separation (`GRADE_SEP_REMOVE`), a road width that is too large at a junction (`WIDTH_OVERRIDES`), or a false structure (`STRUCTURES` with `kind="none"`). After a change of the roads, run **Network** again (`rebuild.ps1 <id> -From network`): `-From profiles` checks the network as it is |
+| no power lines; `WARNING: no power lines: no data/osm/power.json` | the lines were not downloaded (Overpass failed, or the map is older), or OpenStreetMap has none there | `fetch_osm.py --power`, then `rebuild.ps1 <id> -From trees`. `power lines: none to draw` means OSM has no line near a road inside the map |
+| `spans below the clearance N` in the `power lines:` line | the terrain rises too much between two supports, even with them raised 30 % | usually harmless (the cables pass close to a hill); check the place in the game |
 | `grade separation: A over B (…)` where the roads really meet at the same level | two roads overlap in plan away from their junction (wide roads, a Y fork) | `GRADE_SEP_REMOVE = [(x, y)]` |
 | `overlap at grade without a structure in OSM: A / B (UTM …)` | two roads overlap without a junction and without a bridge in OSM | usually harmless; if a road should pass over, add the bridge with `STRUCTURES` |
 | `grade line X: does not reach both of its ends …`, `long join: X into Y …` | the road is too steep between two fixed points, so the profile was relaxed | check that place in the game; usually acceptable |
@@ -2031,8 +2038,11 @@ source. The licence and attribution of each source are in [licensing.md](licensi
 
 ## OpenStreetMap (Overpass)
 
-`fetch_osm.py` makes four queries:
+`fetch_osm.py` makes five queries:
 
+- overhead power lines (`power=line`, `minor_line`) for the window + 1 km and the `tower`, `pole` and `portal` nodes on
+  them, written to `power.json` (`fetch_osm.py --power` downloads only this; `rebuild.ps1` does it for a map that does
+  not have the file). Underground and submarine cables (`power=cable`) are not drawn;
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
 - the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window
   (in practice, a border crossing the window) or that contain the centre of the window (a temporary file

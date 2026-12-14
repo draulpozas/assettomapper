@@ -162,6 +162,7 @@ from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.
 
 - `fetch_osm.py` writes these files in `data/osm/`:
   - `osm.json`: roads, rivers, land use, places, peaks and passes, for the window + 3 km;
+  - `power.json`: the overhead power lines and their towers and poles, for the window + 1 km (`POWER_LINES`);
   - `water_areas.json`: the lakes, reservoirs and wide rivers that OSM stores as a relation, for the window + 1 km;
   - `boundaries.json`: the administrative boundaries (regions, provinces, districts) whose border passes through
     the window, and those that contain its centre. They are used by the automatic sign style and the region signs.

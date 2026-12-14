@@ -656,7 +656,7 @@ function renderWarns() {
   if (out) add(`${out} point(s) of the route outside the window (the dashed red box is how it would grow). Save offers to enlarge it.`);
 }
 
-const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "trees", "vines", "build", "layouts", "refmap"];
+const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "power", "trees", "vines", "build", "layouts", "refmap"];
 FROMS.forEach((f) => $("fromSel").append(el("option", { value: f, textContent: "from " + f })));
 
 // opts: options of the chain for this run only, instead of the ones chosen under the map

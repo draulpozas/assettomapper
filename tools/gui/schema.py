@@ -98,6 +98,8 @@ SCHEMA = [
     O("CENTER_RANGES", _G[5], "literal", {}, "ref -> [((x, y), (x, y))]: centre line only there"),
     # structures
     O("STRUCTURES", _G[6], "literal", [], "Bridges and tunnels come from OSM; entries add, remove or force one. None = no structures"),
+    O("POWER_LINES", _G[6], "dict", {}, "Overhead power lines from OpenStreetMap. wood: share of the pole lines without a material that are wooden (0-1). Off = none",
+      nullable=True, fields=[F("wood", "num", 0.4)]),
     O("BRIDGE_STYLE", _G[6], "choice", "concrete", "Bridge style", choices=["concrete", "stone"]),
     O("SLOPES", _G[6], "dict", {}, "Cut and fill faces. Off = none", nullable=True,
       fields=[F("slope", "num", 1.1), F("rock", "num", 1.6), F("reach", "num", 40.0), F("moved", "num", 1.0),

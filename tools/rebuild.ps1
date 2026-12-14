@@ -5,8 +5,8 @@
 #
 #   <map>           map id (folder in <workspace>\maps\), e.g. testbed. The workspace is
 #                   ASSETTOMAPPER_WORKSPACE, or "workspace" in settings.json, or this repository (tools\workspace.py)
-#   -From <step>    start at another step: osm, dem, horizon, network, ortho, widths, profiles, terrain, trees, vines, build,
-#                   layouts, refmap (default trees, or terrain if the config has TREE_SHADOW; refmap = only the
+#   -From <step>    start at another step: osm, dem, horizon, network, ortho, widths, profiles, terrain, power, trees, vines,
+#                   build, layouts, refmap (default trees, or terrain if the config has TREE_SHADOW; refmap = only the
 #                   reference map).
 #                   -From layouts updates only the starts, the AI line and the traffic of a map that is already built
 #                   (about 2 minutes); the other chains do not run that step, because build does it too.
@@ -14,6 +14,9 @@
 #                   cadastre) -> network -> widths -> profiles -> textures -> trees -> build -> reference map. horizon, the
 #                   cadastre and vines only run if the config uses them. The orthophoto and cadastre downloads only
 #                   run when starting at osm, dem, horizon, ortho or buildings.
+#                   The power lines (POWER_LINES) are downloaded before trees in any chain that places trees or builds,
+#                   when data\osm\power.json is missing; a chain that started after trees then places them again.
+#                   A download that fails only warns: the map is built without power lines.
 #   -Full           the whole chain, with the downloads that are missing: the same as -From osm, except that the
 #                   elevation is not downloaded again if it is on disk for the same window (first build, or network
 #                   changes: TRANSITION_AUTO, INCLUDE, SEGMENT...). It needs internet when something is missing, and
@@ -45,7 +48,7 @@
 # that had still to download the photo).
 param(
     [Parameter(Position = 0)][string]$Map = "",
-    [ValidateSet("osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "trees", "vines", "build", "layouts", "refmap")][string]$From = "",
+    [ValidateSet("osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "power", "trees", "vines", "build", "layouts", "refmap")][string]$From = "",
     [switch]$Full,
     [switch]$NoInstall,
     [switch]$DryRun,
@@ -179,10 +182,10 @@ $env:ASSETTOMAPPER_WORKSPACE = $workspace          # the same workspace for ever
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
 $probe = "import sys; sys.argv=['x']; sys.path.insert(0, 'tools'); import mapcfg as M; " +
-         "import crops; g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(getattr(M.C, 'VINEYARDS', None) not in (None, False)), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'), int(crops.active(M.C)), int(M.data_invented()), int(M.dem_current()))"
+         "import crops; g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(getattr(M.C, 'VINEYARDS', None) not in (None, False)), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'), int(crops.active(M.C)), int(M.data_invented()), int(M.dem_current()), int(getattr(M.C, 'POWER_LINES', True) not in (None, False)))"
 $flags = (& $py -c $probe).Trim().Split(" ")
 if ($LASTEXITCODE -ne 0) { Write-Host "Could not read the config of $Map" -ForegroundColor Red; exit 1 }
-$shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"; $crops = $flags[4] -eq "1"; $invented = $flags[5] -eq "1"; $demCurrent = $flags[6] -eq "1"
+$shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"; $crops = $flags[4] -eq "1"; $invented = $flags[5] -eq "1"; $demCurrent = $flags[6] -eq "1"; $power = $flags[7] -eq "1"
 # -Full without -From goes through the downloads, which keep what is on disk; fetch_dem.py does not, so it is skipped here
 $keepDem = $Full -and -not $From -and $demCurrent
 
@@ -198,6 +201,7 @@ $steps = @(
     @{ id = "widths";  args = @("tools\road_widths.py") },
     @{ id = "profiles"; args = @("tools\build_track.py", "--profiles") },     # a step in the road stops the chain here
     @{ id = "terrain"; args = @("tools\terrain_tex.py") },
+    @{ id = "power";   args = @("tools\fetch_osm.py", "--power"); skip = (-not $power); soft = $true },
     @{ id = "trees";   args = @("tools\trees.py") },
     @{ id = "vines";   args = @("tools\vineyards.py"); skip = (-not $vines) },
     @{ id = "build";   args = $build },
@@ -212,10 +216,33 @@ $run = @(); $on = $false
 foreach ($s in $steps) {
     if ($s.id -eq $From) { $on = $true }
     if (-not $on -or $s.skip) { continue }
+    # the power step of a chain is only there to download what is missing (see below); -From power always runs it
+    if ($s.id -eq "power" -and $From -ne "power") { continue }
     # the orthophoto and cadastre downloads are only part of the chain that starts at the downloads (they take long)
     if (@("ortho", "buildings") -contains $s.id -and @("osm", "dem", "horizon", "ortho", "buildings") -notcontains $From) { continue }
     if ($s.id -eq "vines" -and @("trees", "build", "layouts", "refmap") -contains $From -and -not ($crops -and $From -eq "trees")) { continue }
     $run += $s
+}
+# power lines on and not downloaded yet: get them before the trees, which keep clear of them. A chain that started after
+# the trees places them again, but only if the download works
+$powerNote = ""
+$needPower = $power -and -not $invented -and -not (Test-Path (Join-Path $mapDir "data\osm\power.json"))
+if ($needPower -and $From -ne "power" -and ($run | Where-Object { @("trees", "build") -contains $_.id })) {
+    $hadTrees = [bool]($run | Where-Object { $_.id -eq "trees" })
+    $first = @("trees", "vines", "build") | Where-Object { $id = $_; $run | Where-Object { $_.id -eq $id } } | Select-Object -First 1
+    $new = @()
+    foreach ($s in $run) {
+        if ($s.id -eq $first) {
+            $new += $steps | Where-Object { $_.id -eq "power" }
+            if (-not $hadTrees) {
+                $t = ($steps | Where-Object { $_.id -eq "trees" }).Clone(); $t.afterPower = $true
+                $new += $t
+                $powerNote = "note: the power lines are not downloaded yet: downloading them, then placing the trees again so that none stands under them"
+            }
+        }
+        $new += $s
+    }
+    $run = $new
 }
 $installs = [bool]($run | Where-Object { @("build", "layouts") -contains $_.id })      # the steps that copy the track to AC
 # what build_track.py would stop for: said now, before the downloads and the other steps run for nothing
@@ -229,6 +256,7 @@ if ($stop) {
     Write-Host "Cannot build: $stop" -ForegroundColor Red       # the app reads this line of -DryRun
     if (-not $DryRun) { exit 1 }
 }
+if ($powerNote) { Write-Host $powerNote }
 if ($DryRun) { Write-Host "(dry run: nothing is executed)"; exit 0 }
 
 # --- 3. run
@@ -263,9 +291,12 @@ Out-Log "=== $Map from $From, $(Get-Date -Format 'yyyy-MM-dd HH:mm')  ($root, br
 $w.WriteLine("Steps: " + (($run | ForEach-Object { $_.id }) -join " ") + $(if ($NoInstall) { " (not installed)" }))     # the GUI draws its progress from this log
 $gitNotes | ForEach-Object { $w.WriteLine($_) }
 if ($lockNote) { $w.WriteLine($lockNote) }
+if ($powerNote) { $w.WriteLine($powerNote) }
 $t0 = Get-Date
 $ErrorActionPreference = "Continue"     # python writes warnings to stderr: they must not stop the chain
+$powerFailed = $false
 foreach ($s in $run) {
+    if ($s.afterPower -and $powerFailed) { continue }
     $ts = Get-Date
     Out-Log "=== $($s.id)  $(Get-Date -Format HH:mm:ss)" "Cyan"
     $a = $s.args + @("--map", $Map)
@@ -273,6 +304,7 @@ foreach ($s in $run) {
     $code = $LASTEXITCODE
     $min = [math]::Round(((Get-Date) - $ts).TotalMinutes, 1)
     if ($code -ne 0 -and $s.soft) {
+        if ($s.id -eq "power") { $powerFailed = $true }
         Out-Log "WARNING: $($s.id) failed (exit code $code); the build is fine. To repeat it: -From $($s.id)" "Yellow"
         continue
     }

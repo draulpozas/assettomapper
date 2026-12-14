@@ -8,6 +8,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Added
+- Overhead power lines from OpenStreetMap: lattice towers by voltage, concrete, wooden and steel poles and their cables, with
+  collision at their feet. No trees at the supports, nor under the lines of 110 kV or more between towers. On by default
+  (`POWER_LINES = dict(wood=0.4)`; `None` turns them off). Maps that are already made get the data with a new step, `power`,
+  the next time their trees are placed or they are built.
 - Building styles by region. `BUILDING_STYLE = "auto"` gives each house the style of the region where it is, mixed near the borders;
   it is the default of new maps, and **Automatic (by region)** in **House style** of the app, which says what it gives in the map.
   Ten new styles: `spain_galicia`, `spain_cantabrian`, `pyrenees`, `spain_aragon`, `spain_catalonia`, `spain_manchego`,
