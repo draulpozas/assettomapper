@@ -4,7 +4,7 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_collision.py              # i
         .venv\\Scripts\\python.exe tools\\selftest_collision.py --map <id>   # the KN5 of a built map
 Invented data: the trunk is measured on sprites drawn with a known one (or read from their JSON), each prism stands on
 the trunk drawn on both planes of its tree, is closed and keeps clear of the asphalt, bushes, small and far trees have
-none, and without TREE_COLLISION the tree meshes do not change.
+none, moving the planes does not bring the crowns closer to the road, and without TREE_COLLISION the tree meshes do not change.
 Built map: each prism stands on a tree (5 cm), is closed, is 1 m or more from the asphalt and fits in its mesh.
 """
 from __future__ import annotations
@@ -133,17 +133,16 @@ def invented():
     err_at = [np.hypot(*(axis_at(feet[i][0], 0.0) - L(x[i], kinds[i][0]))) for i in want]
     check(max(err_at) < 0.01, f"the foot of each prism is on its tree ({max(err_at) * 100:.1f} cm)")
     q = np.concatenate([m[1] for m in after])
+    quv = np.concatenate([m[2] for m in after])
     worst, drawn = 0.0, 0
     for i in want:
         if kinds[i][2] == "old":
             continue
         foot = np.array(L(x[i], kinds[i][0]))
         k = int(np.argmin([np.hypot(*(q[j:j + 2, [0, 2]].mean(0) - foot)) for j in range(0, len(q), 16)])) * 16
-        flip = bool(tree_mesh.prepare(flat)["flip"][i])
         for o, px in ((0, 14), (8, -9)):                 # plane A and plane B of this tree
-            c = (W_ / 2 + px) / W_
-            if flip and o == 0:
-                c = 1 - c
+            u0, u1 = quv[k + o, 0], quv[k + o + 1, 0]    # exchanged if the plane is mirrored
+            c = ((W_ / 2 + px) / W_ - u0) / (u1 - u0)
             pt = q[k + o] + c * (q[k + o + 1] - q[k + o])
             worst = max(worst, float(np.hypot(*(pt[[0, 2]] - foot))))
         drawn += 1
@@ -161,6 +160,37 @@ def invented():
     check(0 < moved < 1.0, f"with it, the planes of the colliding trees move at most {moved:.2f} m")
     meshes0, stats0 = tree_mesh.trunk_prisms(tree_mesh.prepare(flat), L, road, 0.0, spr)
     check(not meshes0 and stats0["trunks"] == 0, "TREE_COLLISION = 0: no prisms")
+
+    print("4. an off-centre trunk beside the road")
+    draw(spr, "tree_0_0", 60); draw(spr, "tree_0_90", -60)     # 1.5 m at the scale of the model
+    trunks._measure.cache_clear()
+    over, off_trunk, turned = 0.0, 0.0, 0
+    half = W_ / H_ * 8.0 / 2                                     # half the width of the sprite on an 8 m tree
+    angles = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    for side in (1, -1):
+        m = len(angles)
+        np.savez(build / "instances.npz", x=20.0 + 6.0 * np.arange(m), y=np.full(m, side * 7.2), z=np.zeros(m),
+                 h=np.full(m, 8.0), yaw=angles, sp=np.zeros(m, int), var=np.arange(m) % 2 << 20, near=np.ones(m, bool),
+                 species=np.array(["oak"]))
+        P = tree_mesh.prepare(flat)
+        P["ws"][:] = 1.0
+        flip0 = P["flip"].copy()
+        tree_mesh.trunk_prisms(P, L, road, 10.0, spr)
+        turned += int((P["flip"] != flip0).sum() + P["flipB"].sum())
+        for pos, uv_ in ((g[1], g[2]) for g in tree_mesh.tree_groups(L, P=P)):
+            for i in range(m):
+                foot = np.array(L(20.0 + 6.0 * i, side * 7.2))
+                k = int(np.argmin([np.hypot(*(pos[j:j + 2, [0, 2]].mean(0) - foot)) for j in range(0, len(pos), 16)])) * 16
+                for o, px in ((0, 60), (8, -60)):
+                    a, b = pos[k + o, [0, 2]], pos[k + o + 1, [0, 2]]
+                    c = ((W_ / 2 + px) / W_ - uv_[k + o, 0]) / (uv_[k + o + 1, 0] - uv_[k + o, 0])
+                    off_trunk = max(off_trunk, float(np.hypot(*(a + c * (b - a) - foot))))
+                    reach_ = max(-side * (100.0 - q_[1]) + side * 7.2 for q_ in (a, b))       # towards the road
+                    d_ = (b - a) / np.linalg.norm(b - a)
+                    over = max(over, reach_ - half * abs(d_[1]))
+    check(turned > 0 and over <= tree_mesh.COLL_TURN + 0.01,
+          f"no plane reaches more than {over * 100:.0f} cm closer to the road than without its shift ({turned} mirrored)")
+    check(off_trunk < 0.05, f"and the drawn trunk is still on the prism ({off_trunk * 100:.1f} cm)")
 
 
 def axis_at(p, y):

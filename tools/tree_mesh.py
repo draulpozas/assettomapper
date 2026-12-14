@@ -29,6 +29,7 @@ COLL_R = (0.08, 0.6)      # m, radius
 COLL_R_H = 0.02           # radius as a fraction of the height, if the sprite does not show its trunk
 COLL_GAP = 1.0            # m: a prism closer than this to the asphalt is left out
 COLL_LEAN = 0.8           # m: most a plane's trunk is believed to move over the prism (more = a bad measure)
+COLL_TURN = 0.2           # m: a plane that its shift takes closer to the asphalt than this is mirrored
 COLL_MAX = 5000           # prisms per mesh (12 vertices each, 16-bit indices)
 
 
@@ -84,7 +85,7 @@ def prepare(zfun=None, drop=None):
     P = dict(sgnB=np.where((uvA == uvB).all(1), -1.0, 1.0),x=x, y=y, z=z - sink, h=h, yaw=yaw, uvA=uvA, aspA=aspA, uvB=uvB, aspB=aspB, has_top=has_top, uvT=uvT,
              crown=crown, tsz=tsz, ws=ws, flip=flip, tn=tn)
     # sideways shift of the planes A and B (m), so that the trunk drawn on each stands on the tree's point
-    P.update(sink=sink, near=near, shiftA=np.zeros(n), shiftB=np.zeros(n), ent=E,
+    P.update(sink=sink, near=near, shiftA=np.zeros(n), shiftB=np.zeros(n), flipB=np.zeros(n, bool), ent=E,
              name=np.array(species, object)[sp] if n else np.zeros(0, object))
     return P
 
@@ -139,8 +140,8 @@ def _build(idx, P, L, is_near):
         foot = base + off
         quad = np.stack([foot - W2, foot + W2, foot + W2 + up, foot - W2 + up], 1)       # (n, 4, 3)
         u0, v0, u1, v1 = P[uvk][idx].T
-        if p == 0:                                        # mirror: only the x axis of the model (plane A and top)
-            u0, u1 = np.where(flip, u1, u0), np.where(flip, u0, u1)
+        f = flip if p == 0 else P["flipB"][idx]           # mirror: the x axis of the model (plane A and top); plane B
+        u0, u1 = np.where(f, u1, u0), np.where(f, u0, u1)  # only if trunk_prisms() turned it away from the road
         quv = np.stack([np.column_stack([u0, v1]), np.column_stack([u1, v1]), np.column_stack([u1, v0]),
                         np.column_stack([u0, v0])], 1)
         for side in range(2):                             # double-sided with their own vertices
@@ -231,8 +232,9 @@ def _prisms(base, top, r):
 def trunk_prisms(P, L, road, reach, sprites=None):
     """Collision prisms of the trunks near the road, for the trees of prepare(). road: asphalt triangles (m, 3, 2) in
     local metres (east, north). reach: m from the edge of the asphalt to the trunk (0 or None = none). Moves the planes of
-    those trees in P (shiftA, shiftB) so that the drawn trunk stands on the prism. Returns ([(name, positions,
-    triangles)] per 250 m tile, numbers for the log)."""
+    those trees in P (shiftA, shiftB) so that the drawn trunk stands on the prism; a plane that would move towards the
+    road is mirrored (flip, flipB), and its crown moves away from it instead. Returns ([(name, positions, triangles)] per
+    250 m tile, numbers for the log)."""
     sprites = Path(sprites or _M.SPRITES)
     stats = dict(trunks=0, triangles=0, too_close=0, unmeasured=0, no_source=0, error=0.0, error_typical=0.0)
     n = len(P["x"])
@@ -283,16 +285,29 @@ def trunk_prisms(P, L, road, reach, sprites=None):
     yaw, sgn = P["yaw"][idx], P["sgnB"][idx]
     dA = np.column_stack([np.cos(yaw), -np.sin(yaw)])             # plan directions of the planes, local (east, north)
     dB = np.column_stack([np.sin(yaw), np.cos(yaw)]) * sgn[:, None]
-    lean = 0.5 * (lA[:, None] * dA + lB[:, None] * dB)            # between what the two planes show
     foot = xy[idx]
+    far = float(reach) + float(np.abs([sA, sB]).max())
+    d_foot = plan_distance(foot, road, far)
+    turn = []
+    for s, lean1, mid, d in ((sA, lA, mA, dA), (sB, lB, mB, dB)):
+        d_keep = plan_distance(foot + s[:, None] * d, road, far)
+        t = (d_keep < d_foot - COLL_TURN) & (plan_distance(foot - s[:, None] * d, road, far) > d_keep)
+        for a in (s, lean1, mid):                                 # the mirrored trunk is on the other side
+            a[t] *= -1
+        turn.append(t)
+    tA, tB = turn
+    lean = 0.5 * (lA[:, None] * dA + lB[:, None] * dB)            # between what the two planes show
     d0 = plan_distance(foot, road, COLL_R[1] + COLL_GAP)
     d1 = plan_distance(foot + lean, road, COLL_R[1] + COLL_GAP)
     ok = np.minimum(d0, d1) - R >= COLL_GAP
     stats["too_close"] = int((~ok).sum())
-    idx, R, sA, sB, lA, lB, mA, mB, unseen, lean, foot = (a[ok] for a in (idx, R, sA, sB, lA, lB, mA, mB, unseen, lean, foot))
+    idx, R, sA, sB, lA, lB, mA, mB, unseen, lean, foot, tA, tB = (
+        a[ok] for a in (idx, R, sA, sB, lA, lB, mA, mB, unseen, lean, foot, tA, tB))
     if not len(idx):
         return [], stats
     P["shiftA"][idx], P["shiftB"][idx] = sA, sB
+    P["flip"][idx] ^= tA
+    P["flipB"][idx] ^= tB
     # how far the drawn trunk of either plane is from the axis, halfway up and at the top
     err = np.concatenate([np.hypot(a - 0.5 * f * l, 0.5 * f * o) for f, a, l, o in
                           ((0.5, mA, lA, lB), (0.5, mB, lB, lA), (1.0, lA, lA, lB), (1.0, lB, lB, lA))])
