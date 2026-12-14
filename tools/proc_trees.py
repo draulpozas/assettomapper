@@ -77,7 +77,7 @@ SPECIES = {
             old=dict(H=30, dh=2, hb=0.54, R=0.225, masses=20, mass_r=0.34, env="flat", r0=0.37, angle=16, gnarl=0.45,
                      lead=0.86, lean=0.03, cards=20000, stubs=14, flat=0.32))),
     "proc_pino_pinonero": dict(   # Pinus pinea (stone pine): a wide dome on a short thick trunk that opens into big limbs, hollow underneath
-        leaf=dict(needles=0.15, rgb=(0.45, 0.545, 0.26), var=0.17, tufts=13, n=75),
+        leaf=dict(needles=0.15, rgb=(0.545, 0.61, 0.24), var=0.19, tufts=13, n=75),
         bark=dict(photo=_PINE_BARK, rgb=(0.46, 0.34, 0.26)),
         common=dict(_PINE, lead=0.5, flat=0.62, up=0.2, angle=42, gnarl=0.25, lean=0.04, clumps=9, clump_r=0.40),
         forms=dict(
