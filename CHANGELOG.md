@@ -8,6 +8,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Added
+- Tree trunks are solid near the road (`TREE_COLLISION`, 10 m from the asphalt by default): the car hits trees of 4 m or
+  more, and still goes through bushes. To get it in a map that is already made, build it again from **trees**.
 - A logo: in the README, in the header and the browser tab of the app, and as the icon of `AssettoMapper.exe`.
 
 ## [0.2.1] - 2026-12-14

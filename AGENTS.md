@@ -90,6 +90,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `gradeline.py` or `design_profile`, run `tools\selftest_profiles.py` (invented roads, no map).
 - For changes to `curves.py` or `network.smooth_strokes`, run `tools\selftest_curves.py` (invented roads, no map).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
+- For changes to `trunks.py` or the collision prisms of `tree_mesh.py`, run `tools\selftest_collision.py` (invented
+  sprites and trees, no build); with `--map <id>` it checks the KN5 of a built map.
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
@@ -151,6 +153,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
+| `trunks.py` | The trunk of each tree sprite (from its JSON, or measured on the image) and the bushes without one, for the collision prisms of `tree_mesh.py`. |
 | `villages.py`, `building_styles.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles; fences and estate gates; vineyards detected in the photo. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
 | `terrain_tex.py`, `dds.py`, `kn5.py`, `meshutil.py` | Terrain textures, DDS, KN5 reader/writer, mesh utilities. |

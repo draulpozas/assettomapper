@@ -1,6 +1,8 @@
 """Tree meshes from build/trees/instances.npz and atlas.json: two crossed vertical planes (double-sided) and, if the
 atlas has a top view (TREE_VARIATION with top), a horizontal upward plane at the height of the widest part of the
-crown (the crown seen from above: without it, from a pass or on a slope the trees look like crosses)."""
+crown (the crown seen from above: without it, from a pass or on a slope the trees look like crosses).
+
+Near the road, trunk_prisms() makes the invisible solid trunks (TREE_COLLISION) from the same trees."""
 from __future__ import annotations
 
 import json
@@ -8,7 +10,9 @@ from pathlib import Path
 
 import numpy as np
 
+import biomes
 import mapcfg as _M
+import trunks
 
 ROOT = Path(__file__).resolve().parents[1]
 TREES = _M.BUILD / "trees"
@@ -16,12 +20,22 @@ TILE = 500.0
 VERTS_MAX = 64000         # uint16 indices: <= 65 k vertices per mesh (16 or 20 per tree)
 SINK = 0.25               # m the foot is buried on flat ground
 SINK_SLOPE = 0.35         # + fraction of the drop under half a crown on a slope (the low side of the crown does not hang)
+# collision prisms (TREE_COLLISION)
+COLL_TILE = 250.0
+COLL_MIN_H = 4.0          # m: smaller trees have none
+COLL_HEIGHT = 2.5         # m, of which COLL_BURY under the ground
+COLL_BURY = 0.3
+COLL_R = (0.08, 0.6)      # m, radius
+COLL_R_H = 0.02           # radius as a fraction of the height, if the sprite does not show its trunk
+COLL_GAP = 1.0            # m: a prism closer than this to the asphalt is left out
+COLL_LEAN = 0.8           # m: most a plane's trunk is believed to move over the prism (more = a bad measure)
+COLL_MAX = 5000           # prisms per mesh (12 vertices each, 16-bit indices)
 
 
-def tree_groups(L, zfun=None, drop=None):
-    """Yields (name, pos, uv, tris, normals, near, number of trees) per 500 m tile and band.
-    L: function (east, north) -> (X, Z) of the KN5. zfun: height of the real terrain mesh (that of the DEM
-    differs from the 10-40 m mesh and from the cut slopes next to the road)."""
+def prepare(zfun=None, drop=None):
+    """One array per tree (position, height, atlas entry…): what the visible meshes and the collision prisms are made
+    from. zfun: height of the real terrain mesh (that of the DEM differs from the 10-40 m mesh and from the cut slopes
+    next to the road)."""
     inst = np.load(TREES / "instances.npz", allow_pickle=True)
     cells = json.loads((TREES / "atlas.json").read_text())
     vary = cells.pop("_vary", {})
@@ -69,6 +83,18 @@ def tree_groups(L, zfun=None, drop=None):
         tn /= np.linalg.norm(tn, axis=1, keepdims=True)
     P = dict(sgnB=np.where((uvA == uvB).all(1), -1.0, 1.0),x=x, y=y, z=z - sink, h=h, yaw=yaw, uvA=uvA, aspA=aspA, uvB=uvB, aspB=aspB, has_top=has_top, uvT=uvT,
              crown=crown, tsz=tsz, ws=ws, flip=flip, tn=tn)
+    # sideways shift of the planes A and B (m), so that the trunk drawn on each stands on the tree's point
+    P.update(sink=sink, near=near, shiftA=np.zeros(n), shiftB=np.zeros(n), ent=E,
+             name=np.array(species, object)[sp] if n else np.zeros(0, object))
+    return P
+
+
+def tree_groups(L, zfun=None, drop=None, P=None):
+    """Yields (name, pos, uv, tris, normals, near, number of trees) per 500 m tile and band.
+    L: function (east, north) -> (X, Z) of the KN5. P: the trees of prepare(zfun, drop), if they are made already."""
+    if P is None:
+        P = prepare(zfun, drop)
+    x, y, near, has_top = P["x"], P["y"], P["near"], P["has_top"]
     key = np.floor(x / TILE).astype(int) * 1000 + np.floor(y / TILE).astype(int) * 1 + near.astype(int) * 10_000_000
     order = np.argsort(key, kind="stable")
     bounds = np.flatnonzero(np.diff(key[order])) + 1
@@ -109,7 +135,9 @@ def _build(idx, P, L, is_near):
     pos = np.zeros((n, 16, 3)); uv = np.zeros((n, 16, 2))
     for p, (d, uvk, aspk) in enumerate(((d0, "uvA", "aspA"), (eB, "uvB", "aspB"))):
         W2 = (H * P[aspk][idx] * ws / 2)[:, None] * d
-        quad = np.stack([base - W2, base + W2, base + W2 + up, base - W2 + up], 1)       # (n, 4, 3)
+        off = P["shiftA" if p == 0 else "shiftB"][idx][:, None] * d
+        foot = base + off
+        quad = np.stack([foot - W2, foot + W2, foot + W2 + up, foot - W2 + up], 1)       # (n, 4, 3)
         u0, v0, u1, v1 = P[uvk][idx].T
         if p == 0:                                        # mirror: only the x axis of the model (plane A and top)
             u0, u1 = np.where(flip, u1, u0), np.where(flip, u0, u1)
@@ -152,3 +180,138 @@ def _build(idx, P, L, is_near):
     cx, cy = np.floor(P["x"][idx[0]] / TILE), np.floor(P["y"][idx[0]] / TILE)
     name = f"TREES_{'N' if is_near else 'F'}_{int(cx)}_{int(cy)}_{idx[0]}"
     return name, pos, uv, tris, nrm, is_near, n
+
+
+# ------------------------------------------------------------------------------ solid trunks
+def plan_distance(points, tris, limit):
+    """Distance in plan from each point (n, 2) to the nearest triangle (m, 3, 2); inf beyond `limit`."""
+    from scipy.spatial import cKDTree
+    out = np.full(len(points), np.inf)
+    if not len(points) or not len(tris):
+        return out
+    kd = cKDTree(points)
+    for c0 in range(0, len(tris), 50000):
+        T = tris[c0:c0 + 50000]
+        c = T.mean(1)
+        reach = np.linalg.norm(T - c[:, None, :], axis=2).max(1) + limit
+        hits = kd.query_ball_point(c, reach)
+        ti = np.repeat(np.arange(len(T)), [len(h) for h in hits])
+        if not len(ti):
+            continue
+        pi = np.concatenate([np.asarray(h, int) for h in hits if len(h)])
+        p, t = points[pi], T[ti]
+        e = np.roll(t, -1, axis=1) - t                                    # the three sides
+        w = p[:, None, :] - t
+        u = np.clip((w * e).sum(2) / np.maximum((e * e).sum(2), 1e-12), 0, 1)
+        d = np.linalg.norm(w - u[..., None] * e, axis=2).min(1)
+        side = e[..., 0] * w[..., 1] - e[..., 1] * w[..., 0]
+        area = e[:, 0, 0] * e[:, 1, 1] - e[:, 0, 1] * e[:, 1, 0]
+        d[((side >= 0).all(1) | (side <= 0).all(1)) & (np.abs(area) > 1e-9)] = 0.0      # inside
+        np.minimum.at(out, pi, d)
+    out[out > limit] = np.inf
+    return out
+
+
+def _prisms(base, top, r):
+    """Closed six-sided prisms from the rings at base (k, 3) to top (k, 3), KN5 coordinates: (positions, triangles)."""
+    k = len(r)
+    a = np.arange(6) * np.pi / 3
+    ring = np.column_stack([np.cos(a), np.zeros(6), np.sin(a)])[None] * r[:, None, None]
+    pos = np.concatenate([base[:, None, :] + ring, top[:, None, :] + ring], 1).reshape(-1, 3)
+    t = []
+    for i in range(6):
+        j = (i + 1) % 6
+        t += [[i, i + 6, j + 6], [i, j + 6, j]]                        # sides, outwards
+    for i in range(1, 5):
+        t += [[6, 6 + i + 1, 6 + i], [0, i, i + 1]]                    # top (up) and bottom (down)
+    tris = (np.array(t)[None] + 12 * np.arange(k)[:, None, None]).reshape(-1, 3)
+    return pos, tris
+
+
+def trunk_prisms(P, L, road, reach, sprites=None):
+    """Collision prisms of the trunks near the road, for the trees of prepare(). road: asphalt triangles (m, 3, 2) in
+    local metres (east, north). reach: m from the edge of the asphalt to the trunk (0 or None = none). Moves the planes of
+    those trees in P (shiftA, shiftB) so that the drawn trunk stands on the prism. Returns ([(name, positions,
+    triangles)] per 250 m tile, numbers for the log)."""
+    sprites = Path(sprites or _M.SPRITES)
+    stats = dict(trunks=0, triangles=0, too_close=0, unmeasured=0, no_source=0, error=0.0, error_typical=0.0)
+    n = len(P["x"])
+    if not reach or not n:
+        return [], stats
+    xy = np.column_stack([P["x"], P["y"]])
+    cand = np.flatnonzero(P["h"] >= COLL_MIN_H)
+    dist = plan_distance(xy[cand], road, max(float(reach), COLL_R[1] + COLL_GAP))
+    cand, dist = cand[dist <= reach], dist[dist <= reach]
+    infos, rows = {}, []                              # (tree, radius, shift A, shift B, lean A, lean B)
+    z = np.array([0.0, COLL_HEIGHT - COLL_BURY, (COLL_HEIGHT - COLL_BURY) / 2, 1.0])   # above the ground
+    for i in cand:
+        e = P["ent"][i]
+        src = e[7] if len(e) > 7 else None
+        h, ws, mirror = float(P["h"][i]), float(P["ws"][i]), -1.0 if P["flip"][i] else 1.0
+        T = [None, None]
+        if src:
+            model, vi, *views = src
+            if model not in infos:
+                info = json.loads((sprites / f"{model}.json").read_text())
+                infos[model] = info if isinstance(info, list) else [info]
+            info = infos[model][vi]
+            if trunks.is_shrub(model, info):
+                continue
+            T = [trunks.sprite_trunk(sprites, info, f) for f in views]
+        else:                                              # atlas without its sources: the bushes by their species
+            spec = (getattr(_M.C, "TREE_SPECIES", None) or {}).get(P["name"][i])
+            if (spec[0] if spec else biomes.SPECIES.get(P["name"][i], {}).get("model")) in trunks.SHRUBS:
+                continue
+            stats["no_source"] += 1
+        shift, lean, rel_mid, radii = [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], []
+        for v, t in enumerate(T):
+            if t is None:
+                continue
+            off, r = t.at((P["sink"][i] + z) / h)
+            off = off * h * ws * (mirror if v == 0 else 1.0)      # only plane A is mirrored
+            shift[v] = -off[0]
+            lean[v] = float(np.clip(off[1] - off[0], -COLL_LEAN, COLL_LEAN))
+            rel_mid[v] = float(np.clip(off[2] - off[0], -COLL_LEAN, COLL_LEAN))
+            radii.append(r[3] * h * ws)
+        R = float(np.clip(np.mean(radii) if radii else COLL_R_H * h, *COLL_R))
+        rows.append((i, R, shift[0], shift[1], lean[0], lean[1], rel_mid[0], rel_mid[1], not radii))
+    if not rows:
+        return [], stats
+    rows = np.array(rows, float)
+    idx = rows[:, 0].astype(int)
+    R, sA, sB, lA, lB, mA, mB, unseen = rows[:, 1:].T
+    yaw, sgn = P["yaw"][idx], P["sgnB"][idx]
+    dA = np.column_stack([np.cos(yaw), -np.sin(yaw)])             # plan directions of the planes, local (east, north)
+    dB = np.column_stack([np.sin(yaw), np.cos(yaw)]) * sgn[:, None]
+    lean = 0.5 * (lA[:, None] * dA + lB[:, None] * dB)            # between what the two planes show
+    foot = xy[idx]
+    d0 = plan_distance(foot, road, COLL_R[1] + COLL_GAP)
+    d1 = plan_distance(foot + lean, road, COLL_R[1] + COLL_GAP)
+    ok = np.minimum(d0, d1) - R >= COLL_GAP
+    stats["too_close"] = int((~ok).sum())
+    idx, R, sA, sB, lA, lB, mA, mB, unseen, lean, foot = (a[ok] for a in (idx, R, sA, sB, lA, lB, mA, mB, unseen, lean, foot))
+    if not len(idx):
+        return [], stats
+    P["shiftA"][idx], P["shiftB"][idx] = sA, sB
+    # how far the drawn trunk of either plane is from the axis, halfway up and at the top
+    err = np.concatenate([np.hypot(a - 0.5 * f * l, 0.5 * f * o) for f, a, l, o in
+                          ((0.5, mA, lA, lB), (0.5, mB, lB, lA), (1.0, lA, lA, lB), (1.0, lB, lB, lA))])
+    worst = err.reshape(4, -1).max(0)                                # of each tree
+    stats.update(trunks=len(idx), triangles=20 * len(idx), unmeasured=int(unseen.sum()), error=float(worst.max()),
+                 error_typical=float(np.median(worst)))
+    ground = P["z"][idx] + P["sink"][idx]
+    up = COLL_HEIGHT - COLL_BURY
+    ends = []
+    for h_ in (-COLL_BURY, up):
+        q = foot + lean * (h_ / up)
+        X, Z = L(q[:, 0], q[:, 1])
+        ends.append(np.column_stack([X, ground + h_, Z]))
+    cell = np.floor(foot / COLL_TILE).astype(int)
+    meshes = []
+    for cx, cy in sorted(set(map(tuple, cell.tolist()))):
+        sel = np.flatnonzero((cell[:, 0] == cx) & (cell[:, 1] == cy))
+        for c, i0 in enumerate(range(0, len(sel), COLL_MAX)):
+            s_ = sel[i0:i0 + COLL_MAX]
+            pos, tris = _prisms(ends[0][s_], ends[1][s_], R[s_])
+            meshes.append((f"1WALL_trees_{cx}_{cy}_{c}", pos, tris))
+    return meshes, stats

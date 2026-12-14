@@ -189,10 +189,11 @@ class _Packer:
 
 def build_atlas():
     """Sprite atlas. atlas.json: species -> [(cell, uv view A, aspect A, uv view B, aspect B, overhead uv or
-    None, (height of the widest canopy, side of the overhead view) as fractions of the height)]; uv = (u0, v0, u1, v1); and
+    None, (height of the widest canopy, side of the overhead view) as fractions of the height, [model, variant, sprite of
+    view A, of view B])]; uv = (u0, v0, u1, v1); and
     "_vary" -> species -> dict(wh, mirror). Without TREE_VARIATION, view B is the same as A and each view of the
     model is one entry (the usual look)."""
-    items = []          # (species, image A, image B, overhead image, (canopy, overhead scale))
+    items = []          # (species, image A, image B, overhead image, (canopy, overhead scale), source of A, of B)
     for sp, spec in SPECIES.items():
         model, mul, sat = spec[0], spec[1], spec[2]
         v = species_vary(sp)
@@ -203,7 +204,7 @@ def build_atlas():
         if len(vis) > v["max_variants"]:           # the tallest ones (the most "tree-like") first, spread out
             vis = sorted(vis, key=lambda i: -info[i]["height"])[:int(v["max_variants"])]
         for vi in vis:
-            views = []
+            views, files = [], []
             for ang in (0, 90):
                 f = SPR / f"{model}_{vi}_{ang}.png"
                 if not f.exists():
@@ -212,6 +213,7 @@ def build_atlas():
                     im = _load_sprite(f)
                     if im is not None:
                         views.append(_fit(im, CELL_W, CELL_H))
+                        files.append(f.name)
             if not views:
                 continue
             ft = SPR / f"{model}_{vi}_top.png"
@@ -222,12 +224,12 @@ def build_atlas():
                 tv = [bleed(tint(im, mul_t, sat_t)) for im in views]
                 tt = bleed(tint(top, mul_t, sat_t)) if top is not None else None
                 if v["paired"]:
-                    items.append((sp, tv[0], tv[-1], tt, crown))
+                    items.append((sp, tv[0], tv[-1], tt, crown, [model, vi, files[0], files[-1]]))
                     if len(tv) > 1:
-                        items.append((sp, tv[1], tv[0], tt, crown))
+                        items.append((sp, tv[1], tv[0], tt, crown, [model, vi, files[1], files[0]]))
                 else:
-                    for im in tv:
-                        items.append((sp, im, im, tt, crown))
+                    for im, fn in zip(tv, files):
+                        items.append((sp, im, im, tt, crown, [model, vi, fn, fn]))
     # pack: each distinct image once (ids by object identity). With variation, if it does not fit in
     # atlas_h px of height, all cells are reduced (scale sc) until it fits.
     def pack(sc):
@@ -249,10 +251,10 @@ def build_atlas():
             ox = x + (cw - nw) // 2; oy = y + ch - nh if ch == ch_ else y + (ch - nh) // 2   # foot of the tree at the bottom
             slots[id(im)] = (ox, oy, nw, nh, im2)
             return slots[id(im)]
-        for sp, A, B, T, crown in items:
+        for sp, A, B, T, crown, src in items:
             ra = place(A, cw_, ch_); rb = place(B, cw_, ch_)
             rt = place(T, cw_, cw_) if T is not None else None
-            cells.setdefault(sp, []).append([k, ra, rb, rt, crown]); k += 1
+            cells.setdefault(sp, []).append([k, ra, rb, rt, crown, src]); k += 1
         return pk, slots, cells, k
     sc = 1.0
     pk, slots, cells, k = pack(sc)
@@ -273,8 +275,8 @@ def build_atlas():
         return [ox / ATLAS_W, oy / H, (ox + nw) / ATLAS_W, (oy + nh) / H]
     out = {"_vary": {sp: dict(wh=species_vary(sp)["wh"], mirror=bool(species_vary(sp)["mirror"])) for sp in SPECIES}}
     for sp, lst in cells.items():
-        out[sp] = [(c, uv(ra), ra[2] / ra[3], uv(rb), rb[2] / rb[3], uv(rt) if rt else None, crown)
-                   for c, ra, rb, rt, crown in lst]
+        out[sp] = [(c, uv(ra), ra[2] / ra[3], uv(rb), rb[2] / rb[3], uv(rt) if rt else None, crown, src)
+                   for c, ra, rb, rt, crown, src in lst]
     # bleeding: the pixels that are not seen (alpha < 0.5) take the colour of the nearest visible one. Some almost
     # transparent ones carry garbage colours (pure red with alpha 1/255) that the DXT compressor took as the end of
     # the block, painting the 4 x 4 pixels red, yellow or purple; this way the mipmaps also do not darken.

@@ -128,7 +128,8 @@ disk.
    the part of a reservoir's outline that is dry in the elevation model.
 9. **Guardrails**: solid collision prisms.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
-11. **Trees, vineyards and villages.**
+11. **Trees, vineyards and villages.** Near the road the trees get a collision prism around their trunk
+    (`TREE_COLLISION`, meshes `1WALL_trees_*`).
 12. **Signs and street lights.**
 13. **Validation.**
 14. **Output**: KN5 files per sector, then layouts. The AI line is fitted to the asphalt, followed by spawns,

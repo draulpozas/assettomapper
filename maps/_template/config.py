@@ -101,6 +101,9 @@ TREE_ZONES = []
 TREE_VARIATION = dict()
 # tree shadows baked into the terrain texture (trees.py, after terrain_tex.py); None = no shadow
 TREE_SHADOW = dict(strength=0.35, size=0.8)
+# solid trunks: trees of 4 m or more within this distance (m) of the edge of the asphalt; bushes never; None = no
+# collision
+TREE_COLLISION = 10.0
 # house style (building_styles.py): castilian, rioja, sierra, tuscan (Tuscany), whitewashed (Spanish coast),
 # alpine, or dict(base=..., ...)
 # to change finishes, colours or types; None = the 5 textures of the first maps

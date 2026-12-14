@@ -228,6 +228,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `gradeline.py` or `design_profile`, run `tools\selftest_profiles.py` (invented roads, no map).
 - For changes to `curves.py` or `network.smooth_strokes`, run `tools\selftest_curves.py` (invented roads, no map).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
+- For changes to `trunks.py` or the collision prisms of `tree_mesh.py`, run `tools\selftest_collision.py` (invented
+  sprites and trees, no build); with `--map <id>` it checks the KN5 of a built map.
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
@@ -289,6 +291,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
+| `trunks.py` | The trunk of each tree sprite (from its JSON, or measured on the image) and the bushes without one, for the collision prisms of `tree_mesh.py`. |
 | `villages.py`, `building_styles.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles; fences and estate gates; vineyards detected in the photo. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
 | `terrain_tex.py`, `dds.py`, `kn5.py`, `meshutil.py` | Terrain textures, DDS, KN5 reader/writer, mesh utilities. |
@@ -1475,6 +1478,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `tree_weights(z, shade, smoothstep)` | none | your own function returning species → weight at altitude `z` (m) and `shade` (0 sunny side … 1 north-facing). It can take `forest=` (OSM forest patches by leaf type) and `xy=` (UTM) keyword arguments. If it exists it rules: `TREE_BIOME` and `TREE_ZONES` are ignored (the maps made before biomes keep theirs) |
 | `TREE_VARIATION` | `None` (template: `dict()`) | per-tree variation: `dict(tints=3, bright=0.12, hue=0.05, wh=0.15, mirror=True, top=True, paired=True, max_variants=4)` |
 | `TREE_SHADOW` | `None` (template: `dict(strength=0.35, size=0.8)`) | tree shadows baked into the terrain texture |
+| `TREE_COLLISION` | `10.0` (m) | solid trunks: each tree of 4 m or more whose trunk is at most this far from the edge of the asphalt gets an invisible six-sided prism, 2.5 m tall, of the radius of the trunk drawn in its sprite. Bushes (`matorral`, `macchia`, `enebro`, `boj`) have none, and neither has a tree whose prism would be less than 1 m from the asphalt. The two planes of a colliding tree are moved sideways so that the drawn trunk stands on the tree's point: less than half a metre with most sprites, up to about 3 m with the two whose trunk starts far from the middle of the crown (`tree_small_02`, `island_tree_02`). `None` or `0`: no collision |
 | `CANOPY` | `"green"` | how `trees.py` finds tree canopy in the orthophoto. `"green"`: green and dark pixels. `"dry"`: also dark blobs of any hue except blue and grey, at least ~3 m across, for summer Mediterranean photos where olives, cork oaks, pines and maquis look dark olive-brown (green < red) and `"green"` finds almost nothing. `"dry"` never finds less than `"green"`; it takes ~1 s more per photo block. Check `out/trees_map.png` after `trees.py` |
 | `TREE_ALPHA` | `"sharp"` | `"soft"` = the old averaged alpha of the tree atlas |
 | `TREE_COLORS` | `None` (with a biome: the catalogue's) | species → colour on `out/trees_map.png` |
@@ -1689,7 +1693,8 @@ disk.
    the part of a reservoir's outline that is dry in the elevation model.
 9. **Guardrails**: solid collision prisms.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
-11. **Trees, vineyards and villages.**
+11. **Trees, vineyards and villages.** Near the road the trees get a collision prism around their trunk
+    (`TREE_COLLISION`, meshes `1WALL_trees_*`).
 12. **Signs and street lights.**
 13. **Validation.**
 14. **Output**: KN5 files per sector, then layouts. The AI line is fitted to the asphalt, followed by spawns,
@@ -2207,6 +2212,8 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
 - Invisible collision meshes use `visible=True, renderable=False`, the Kunos convention. `visible=False` disables
   them for physics, even though CSP still logs their surface type.
 - Walls need thickness: a closed prism. Two coincident faces back to back let cars through at some angles.
+- Tree trunks near the road are six-sided closed prisms (`1WALL_trees_*`, one mesh per 250 m tile). The crossed planes
+  of a tree are not physical.
 - The island kerb of the large roundabouts (`1KERB_roundabout_*`, surface `KEY=KERB`) can be climbed: both sides are
   slopes (0.18 m up in 0.15 m), the feet are 5 cm under the ground and the mesh is the same one that is seen. It is not a
   `1WALL_*`: a vertical face would stop the car dead.

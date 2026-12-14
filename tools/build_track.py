@@ -2846,7 +2846,30 @@ def main():
         def drop_fn(x, y):
             return np.logical_or.reduce([d_(x, y) for d_ in drops])
         nvt = 0
-        for name, p, u, t, nr, is_near, nt in tree_mesh.tree_groups(L, terrain_sampler(tiles), drop=drop_fn if drops else None):
+        trees_ = tree_mesh.prepare(terrain_sampler(tiles), drop=drop_fn if drops else None)
+        reach = getattr(M.C, "TREE_COLLISION", 10.0)
+        if reach:                                      # solid trunks near the asphalt; before the meshes, which they shift
+            t0 = time.time()
+            asphalt = []
+            for nd in root.walk():
+                if nd.cls == 2 and nd.name.startswith("1ROAD") and not nd.name.startswith("1ROAD_TUN"):
+                    p_ = nd.vertices["pos"].astype(float)
+                    asphalt.append(np.column_stack([p_[:, 0] + OX, OY - p_[:, 2]])[nd.indices.reshape(-1, 3).astype(int)])
+            prisms, cs = tree_mesh.trunk_prisms(trees_, L, np.concatenate(asphalt), reach)
+            coll = kn5.Node("TREE_COLLISION"); root.children.append(coll)
+            for name, p, t in prisms:
+                node = kn5.make_mesh(name, p, np.zeros((len(p), 2)), t, mid["concrete"])
+                node.visible = True; node.renderable = False; node.cast_shadows = False      # physics only, as guardrails
+                coll.children.append(node)
+            log(f"trunks with collision: {cs['trunks']} ({cs['triangles']} triangles, {len(prisms)} meshes), "
+                f"{cs['too_close']} left out closer than {tree_mesh.COLL_GAP:.0f} m to the asphalt, "
+                f"{cs['unmeasured']} with the radius from the height (trunk not seen in the sprite); trunk drawn "
+                f"{cs['error_typical'] * 100:.0f} cm from its prism (median), up to {cs['error'] * 100:.0f} cm "
+                f"({time.time() - t0:.1f} s)")
+            if cs["no_source"]:
+                log(f"   {cs['no_source']} of them with an atlas from an older version: run trees again to stand each "
+                    "prism on the drawn trunk")
+        for name, p, u, t, nr, is_near, nt in tree_mesh.tree_groups(L, P=trees_):
             node = kn5.make_mesh(name, p, u, t, mid["trees"], normals=nr)
             node.lod_out = 900.0 if is_near else 2500.0
             node.cast_shadows = is_near

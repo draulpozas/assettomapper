@@ -31,6 +31,8 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
 - Invisible collision meshes use `visible=True, renderable=False`, the Kunos convention. `visible=False` disables
   them for physics, even though CSP still logs their surface type.
 - Walls need thickness: a closed prism. Two coincident faces back to back let cars through at some angles.
+- Tree trunks near the road are six-sided closed prisms (`1WALL_trees_*`, one mesh per 250 m tile). The crossed planes
+  of a tree are not physical.
 - The island kerb of the large roundabouts (`1KERB_roundabout_*`, surface `KEY=KERB`) can be climbed: both sides are
   slopes (0.18 m up in 0.15 m), the feet are 5 cm under the ground and the mesh is the same one that is seen. It is not a
   `1WALL_*`: a vertical face would stop the car dead.

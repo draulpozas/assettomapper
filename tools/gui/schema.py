@@ -131,6 +131,8 @@ SCHEMA = [
               F("mirror", "bool", True), F("top", "bool", True), F("paired", "bool", True), F("max_variants", "int", 4)]),
     O("TREE_SHADOW", _G[8], "dict", None, "Tree shadows baked into the terrain texture. Off = none", nullable=True,
       fields=[F("strength", "num", 0.35), F("size", "num", 0.8)]),
+    O("TREE_COLLISION", _G[8], "num", 10.0, "m from the edge of the asphalt: trees of 4 m or more this close have a solid "
+      "trunk; 0 = none"),
     O("CANOPY", _G[8], "choice", "green", "'dry' for summer Mediterranean photos", choices=["green", "dry"]),
     O("TREE_ALPHA", _G[8], "choice", "sharp", "'soft' = the old averaged alpha", choices=["sharp", "soft"]),
     O("TREE_COLORS", _G[8], "literal", None, "species -> colour on trees_map.png"),
