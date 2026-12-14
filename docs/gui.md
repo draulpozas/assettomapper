@@ -315,7 +315,9 @@ it to the Recycle Bin after asking. The track installed in Assetto Corsa is not 
 **Open** loads `config.py` into two forms. **General** has the basic settings under plain names: track name, short name,
 place, country, description language, season, house style, where the buildings come from, distant mountains
 (`HORIZON`), AI opponents, the AI loop (below) and traffic. Some need the build to start at an earlier step, and their
-description says which. **Advanced config** has the other options, grouped as in [config-reference.md](config-reference.md).
+description says which. **House style** is **Automatic (by region)** in new maps; under it, **Here:** says which styles that
+gives in this map (from the buildings if they are downloaded, else from the window). The other choices are one style for the whole
+map, and **Plain**. **Advanced config** has the other options, grouped as in [config-reference.md](config-reference.md).
 
 **AI loop** (under General) writes `LOOP`, the closed circuit the AI drives. **Mark points** and click on the roads in
 the order to drive them: the GUI joins them by the shortest way a car can take, without turning back in the middle of a

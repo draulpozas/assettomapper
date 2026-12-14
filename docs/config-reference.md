@@ -175,7 +175,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `VINEYARDS` | `None` (template: `"auto"`) | Vine rows detected in the photo. `"auto"`: only if OSM has `landuse=vineyard` plots within reach of the roads (otherwise the step is skipped), with `max_z` taken from the height of those plots (95th percentile + 30 m). `dict(max_z=m, south_of=[(x, y)…] or None)`: always on, below `max_z` (left out: measured as in `"auto"`, or unlimited if there are no plots) and south of a ridge line. `None` / `False`: off. Rows are only detected in the strip next to the roads |
 | `CROPS` | `None` (template: `"auto"`) | [orchards](#crops) of OSM near the roads, tree by tree. `"auto"`: all of them; `dict(unknown="olivo")`: the same, saying what the orchards without a tree name are (a tree crop, or `"none"` = leave them alone); `None` / `False`: off |
 | `CROP_ZONES` | `[]` | parcels drawn by hand: `[dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]`. They win over OSM and count with any `CROPS`, also `None`. `crop="none"`: leave the OSM parcel there alone. `spacing` and `angle` (rows, from east towards north) are measured in the photo if left out, or typical ones if it shows nothing |
-| `BUILDING_STYLE` | `None` (template: `"castilian"`) | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish coast: white render, many flat roofs), `"alpine"`, or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures. Lighthouses (OSM `man_made=lighthouse`) get an invented tower in every style: `height` tag or 15 m, white or the `lighthouse:colour` / `colour` tag (two colours = bands), and the buildings touching it have 1 storey unless tagged. Minor lights (`seamark:type=light_minor` or `lighthouse=minor` / `light_minor`) without `height` are a single 5 m body with a lantern and no keeper's house. Data downloaded before 0.1.2: delete `data/osm/buildings.json` and run `fetch_osm.py` again |
+| `BUILDING_STYLE` | `None` (template: `"auto"`) | `"auto"` (each house the style of the region where it is), the name of one of the [building styles](#building-styles), or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures. Lighthouses (OSM `man_made=lighthouse`) get an invented tower in every style: `height` tag or 15 m, white or the `lighthouse:colour` / `colour` tag (two colours = bands), and the buildings touching it have 1 storey unless tagged. Minor lights (`seamark:type=light_minor` or `lighthouse=minor` / `light_minor`) without `height` are a single 5 m body with a lantern and no keeper's house. Data downloaded before 0.1.2: delete `data/osm/buildings.json` and run `fetch_osm.py` again |
 | `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
 | `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
 | `GATE_NAME`, `GATE_NOTICE` | `""`, `("", "", "")` | text of the estate sign and its notice lines |
@@ -200,6 +200,44 @@ own option, `VINEYARDS`; there are no other crops in rows.
 - An orchard without a tree name is the commonest named one of the window; if none is named, olive in the Spanish and Italian
   biomes and `frutal` in `generic` and `generic_mountains`. `unknown=` rules over both.
 - The leaves of almond and fruit trees follow `SEASON`.
+
+### Building styles
+
+`BUILDING_STYLE` is the look of the houses, churches and other buildings of the villages.
+
+| Name | Look |
+|---|---|
+| `spain_castile` | golden sandstone and light renders, wooden shutters, clay tiles |
+| `spain_rioja` | yellow sandstone, ochre renders, 3-storey houses |
+| `spain_mountains_central` | grey granite, white render, dark tiles (Sierra de Madrid, Gredos) |
+| `spain_mediterranean` | white lime render, blue or green shutters, many flat roofs (coast and Balearics) |
+| `italy_tuscan` | coloured renders, green louvred shutters |
+| `alpine` | stone plinth, wooden upper floor, stone slabs and slate |
+| `spain_galicia` | granite and white render, granite surrounds, tiles and some slate |
+| `spain_cantabrian` | white and soft colours, some stone ground floors, dark, green or red woodwork, reddish tiles |
+| `pyrenees` | dark stone, 2 or 3 storeys, steep roofs of slate or stone slabs |
+| `spain_aragon` | ochre render and brick, low-pitch tiles, brick church towers |
+| `spain_catalonia` | masia: stone and ochre render, green or brown louvred shutters |
+| `spain_manchego` | whitewash, some houses with an indigo or ochre painted plinth |
+| `spain_andalusia` | whitewash, window grilles, some ochre plinths, a few flat roofs |
+| `sardinia_corsica` | coloured renders and granite, low-pitch tiles |
+| `city_mediterranean` | blocks of 4 to 8 storeys, balconies and awnings, shops at street level, flat roofs |
+| `generic` | light render and tiles, nothing regional |
+
+With `"auto"` each house takes the style of the region where its centre is. The regions are rough areas of their own (not the
+[vegetation biomes](#biomes), although some names are the same), and the altitude does not count. They cover Spain, Sardinia and
+Corsica, Tuscany and the Alps; a circle of 10 km round Madrid, of 8 km round Barcelona, Valencia, Seville, Zaragoza and Málaga and of
+5 km round Bilbao is `city_mediterranean`; anywhere else is `generic`. Within 2 km of the border between two regions (1 km round a
+city) the two styles are mixed, more of its own the farther a house is from the border; the same house always gets the same style.
+The build log says how many buildings took each one. `tools/building_regions.py` has the polygons.
+
+A dict cannot have `base="auto"`. Besides `walls`, `roofs` and `kinds`, a dict (or a style) takes `plinth` (m, height of the base
+finish of `kinds`), `parapet` (m, flat roofs), `roof_max` and `roof_rise` (how tall a roof can get over the eaves: m, and m per
+root of the footprint's m²), `storeys=True` (upper storeys without doors or painted plinth, and blank wall over the last one, as in
+the styles from `spain_galicia` down) and `big_yes` (type of a large `building=yes`, instead of an industrial building).
+
+The names of 0.2 (`castilian`, `rioja`, `sierra`, `whitewashed`, `tuscan`) work for one version, with a note in the log;
+`tools\migrate_config.py` rewrites them. Neither way does the app report the built map as out of date.
 
 ### Biomes
 

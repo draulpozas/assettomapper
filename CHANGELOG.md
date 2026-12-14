@@ -8,6 +8,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Added
+- Building styles by region. `BUILDING_STYLE = "auto"` gives each house the style of the region where it is, mixed near the borders;
+  it is the default of new maps, and **Automatic (by region)** in **House style** of the app, which says what it gives in the map.
+  Ten new styles: `spain_galicia`, `spain_cantabrian`, `pyrenees`, `spain_aragon`, `spain_catalonia`, `spain_manchego`,
+  `spain_andalusia`, `sardinia_corsica`, `city_mediterranean` and `generic` ([details](docs/config-reference.md#building-styles)).
+  The maps that are already made do not change. `tools\selftest_regions.py` checks the regions.
 - `ROUTE["exact"]`: the route keeps its OpenStreetMap line at the junctions, and the other roads come to it. Before, each junction
   went to the middle of its roads and could move the route by tens of metres. It is on in new corridor maps and new routes of the
   app (**keep the exact line at junctions** in the Route tab), and off in the maps that are already made: they do not change unless you
@@ -28,6 +33,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   give way, the AI line, the traffic and the starts use the ramp of their direction. `ROUNDABOUT_LANE` is the width of the ramps (4.5 m).
   It is on in new maps and off in the maps that are already made: they do not change unless you turn it on and build from **network**.
   `tools\selftest_islands.py` checks it on an invented map (`maps/testbed/islands.py`).
+
+### Changed
+- The building styles that belong to one country have it in their name: `castilian` is `spain_castile`, `rioja` is `spain_rioja`,
+  `sierra` is `spain_mountains_central`, `whitewashed` is `spain_mediterranean` and `tuscan` is `italy_tuscan`. The old names work
+  for one version, and `tools\migrate_config.py` rewrites them. They look the same, and neither way is the map out of date.
 
 ## [0.2.1] - 2026-12-14
 

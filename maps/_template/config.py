@@ -103,10 +103,10 @@ TREE_ZONES = []
 TREE_VARIATION = dict()
 # tree shadows baked into the terrain texture (trees.py, after terrain_tex.py); None = no shadow
 TREE_SHADOW = dict(strength=0.35, size=0.8)
-# house style (building_styles.py): castilian, rioja, sierra, tuscan (Tuscany), whitewashed (Spanish coast),
-# alpine, or dict(base=..., ...)
-# to change finishes, colours or types; None = the 5 textures of the first maps
-BUILDING_STYLE = "castilian"
+# house style (building_styles.py): "auto" = each house that of the region where it is, or one for the whole map:
+# spain_castile, spain_galicia, pyrenees... (docs/config-reference.md), or dict(base=..., ...) to change finishes,
+# colours or types; None = the 5 textures of the first maps
+BUILDING_STYLE = "auto"
 
 # vineyard (vineyards.py): "auto" = only if OSM has vineyard plots near the roads (max_z from their height);
 # None = no vineyard; dict(max_z=maximum height or omitted, south_of=[(x, y) UTM...] or None) = always

@@ -27,7 +27,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `missing …network.json: run tools/network.py --map <id>` | a step that needs the network ran before `network.py` | run `network.py` |
 | `ModuleNotFoundError: No module named 'numpy'` (or another module) | run with the system Python | always use `.venv\Scripts\python.exe` |
 | A `.ps1` script "cannot be loaded because running scripts is disabled" | PowerShell execution policy | run it as `powershell -ExecutionPolicy Bypass -File <script>` |
-| `note: config option TALUD is now SLOPES …`, `note: BUILDING_STYLE "castellano" …` | option names from an older version | `tools\migrate_config.py --map <id>` |
+| `note: config option TALUD is now SLOPES …`, `note: BUILDING_STYLE "castilian" …` | option names from an older version | `tools\migrate_config.py --map <id>` |
 | The PC stops responding during a build | the build uses every core at normal priority | run long steps with `tools\rebuild.ps1` (it runs them at BelowNormal priority), or lower the priority of `python.exe` in Task Manager |
 
 ## Downloads

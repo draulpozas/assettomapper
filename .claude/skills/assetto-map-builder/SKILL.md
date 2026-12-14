@@ -15,7 +15,7 @@ the code rules.
    - area or single road (corridor mode);
    - size (10 × 10 km is a good start);
    - road types;
-   - season (`SEASON`), sign style (`SIGN_STYLE`), building style (`BUILDING_STYLE`);
+   - season (`SEASON`), sign style (`SIGN_STYLE`), building style (`BUILDING_STYLE`, `"auto"` = by region, the default of new maps);
    - start points: inside villages.
 
    Then offer the optional layers as a checklist with your recommendation for that map:

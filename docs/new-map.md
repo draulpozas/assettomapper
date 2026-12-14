@@ -125,7 +125,7 @@ these for your region and write it in the config. Each option is described in
 
 | Decide | Option | What it does | Default |
 |---|---|---|---|
-| Houses | `BUILDING_STYLE` | `"castilian"`, `"rioja"`, `"sierra"`, `"tuscan"` (Tuscany: ochre render, green shutters), `"whitewashed"` (Spanish Mediterranean and southern coast: white render, blue or green shutters) or `"alpine"`. The template uses `"castilian"`. No style fits every coast: change colours with `dict(base="whitewashed", walls=…)`, see [config-reference.md](config-reference.md) | template: castilian |
+| Houses | `BUILDING_STYLE` | `"auto"`: each house the style of the region where it is, so nothing to choose. Or one style for the whole map (in the app, **House style** in the General tab); see [building styles](config-reference.md#building-styles) | template: auto |
 | Species | `TREE_BIOME`, `TREE_ZONES` | which trees grow at each altitude and slope aspect: the biome `new_map.py` proposed for the place ([list](config-reference.md#biomes)); zones for a wood the biome does not know (a chestnut grove…). Check it with `trees.py --preview` | proposed |
 | Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | summer (new maps) |
 | Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |
