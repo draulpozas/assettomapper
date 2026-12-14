@@ -118,8 +118,13 @@ def species_vary(sp):
     return v
 
 
-def _load_sprite(f, crop=True):
-    """RGBA (+ 5th channel: leaf mask, 1 = leaf, if <sprite>_leaf.png of the same size exists)."""
+# forms of the sprites that say theirs (tools/proc_trees.py) used in the atlas; the others wait for sizes by form
+FORMS = ("open", "forest")
+
+
+def _load_sprite(f, crop=True, foot=False):
+    """RGBA (+ 5th channel: leaf mask, 1 = leaf, if <sprite>_leaf.png of the same size exists). foot: the foot of the
+    trunk is at the centre of the image ("foot" in the JSON), and stays there after cropping."""
     im = np.asarray(Image.open(f).convert("RGBA")).astype(np.float32) / 255
     fm = f.with_name(f.stem + "_leaf.png")
     if fm.exists():
@@ -132,7 +137,10 @@ def _load_sprite(f, crop=True):
         ys, xs = np.where(im[..., 3] > 0.05)
         if len(xs) == 0:
             return None
-        im = im[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        x0, x1 = xs.min(), xs.max() + 1
+        if foot:
+            x0 = min(x0, im.shape[1] - x1); x1 = im.shape[1] - x0
+        im = im[ys.min():ys.max() + 1, x0:x1]
     return im
 
 
@@ -200,7 +208,7 @@ def build_atlas():
         info = json.loads((SPR / f"{model}.json").read_text())
         if isinstance(info, dict):                 # sprites with a single variant and one view (e.g. shrub_02)
             info = [info]
-        vis = [vi for vi, var in enumerate(info) if var["height"] >= 0.5]
+        vis = [vi for vi, var in enumerate(info) if var["height"] >= 0.5 and var.get("form", FORMS[0]) in FORMS]
         if len(vis) > v["max_variants"]:           # the tallest ones (the most "tree-like") first, spread out
             vis = sorted(vis, key=lambda i: -info[i]["height"])[:int(v["max_variants"])]
         for vi in vis:
@@ -210,7 +218,7 @@ def build_atlas():
                 if not f.exists():
                     f = SPR / f"{model}_{vi}.png"      # a single view: used in both crossed planes
                 if f.exists():
-                    im = _load_sprite(f)
+                    im = _load_sprite(f, foot=info[vi].get("foot", False))
                     if im is not None:
                         views.append(_fit(im, CELL_W, CELL_H))
                         files.append(f.name)
