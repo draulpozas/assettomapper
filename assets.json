@@ -137,6 +137,114 @@
       "files": {
         "japanese_zelkova_bark_diff_1k.jpg": "ffa12bbfffb23c64ac4cc2c1fce00de729116cbfeea154ae35b134f928e74bce"
       }
+    },
+    {
+      "id": "LeafSet013",
+      "license": "CC0 1.0",
+      "url": "https://ambientcg.com/get?file=LeafSet013_2K-JPG.zip",
+      "files": {
+        "LeafSet013_2K-JPG_Color.jpg": "6c26ae34936e532d84305327e407a4959663771f111e02cae18706f49568150a",
+        "LeafSet013_2K-JPG_Opacity.jpg": "d2cbfec7d7484f29bda94689f77919afd5195ec0d9c3fba07df4e02bcff262e8"
+      }
+    },
+    {
+      "id": "LeafSet014",
+      "license": "CC0 1.0",
+      "url": "https://ambientcg.com/get?file=LeafSet014_2K-JPG.zip",
+      "files": {
+        "LeafSet014_2K-JPG_Color.jpg": "cd886f93c8e8d5ded48bd8478f0a949abf8de40367cbdbb2b105dbbaeb75da4f",
+        "LeafSet014_2K-JPG_Opacity.jpg": "a855f0863d731adce2776a23e910819ed0fd01728b160b7e9d001cbc831fe861"
+      }
+    },
+    {
+      "id": "LeafSet016",
+      "license": "CC0 1.0",
+      "url": "https://ambientcg.com/get?file=LeafSet016_2K-JPG.zip",
+      "files": {
+        "LeafSet016_2K-JPG_Color.jpg": "3abc7e28cac20179f9b7b537ee1bd0c688da45d65014f77160ae64921d93e40e",
+        "LeafSet016_2K-JPG_Opacity.jpg": "7e01401a45c612d28074535e904729a74f5c3d1a2e3acafc38666bf8c7ca8530"
+      }
+    },
+    {
+      "id": "LeafSet023",
+      "license": "CC0 1.0",
+      "url": "https://ambientcg.com/get?file=LeafSet023_2K-JPG.zip",
+      "files": {
+        "LeafSet023_2K-JPG_Color.jpg": "092611a4107f36b12e661f8e43e1b5eaf93fcb671d5188abab94abf84aa34401",
+        "LeafSet023_2K-JPG_Opacity.jpg": "45f839d410dc9639704ad088a3e173d3604cc190baf2a9b167366aeb9355bee2"
+      }
+    },
+    {
+      "id": "Bark004",
+      "license": "CC0 1.0",
+      "url": "https://ambientcg.com/get?file=Bark004_1K-JPG.zip",
+      "files": {
+        "Bark004_1K-JPG_Color.jpg": "63efa0c70f9a93edc15a3c568026066a55dc2c26de096b7b5aa327d5e9c6eee1"
+      }
+    },
+    {
+      "id": "Bark006",
+      "license": "CC0 1.0",
+      "url": "https://ambientcg.com/get?file=Bark006_1K-JPG.zip",
+      "files": {
+        "Bark006_1K-JPG_Color.jpg": "f9a3a95bcfbb92cc9615bf04d8f4e3b033ce5791d5d7c9c6a486ef6efa8b9915"
+      }
+    },
+    {
+      "id": "Bark007",
+      "license": "CC0 1.0",
+      "url": "https://ambientcg.com/get?file=Bark007_1K-JPG.zip",
+      "files": {
+        "Bark007_1K-JPG_Color.jpg": "8dc5c5ac6366c8030c96da04d77d3a42dfd52d9c806b44630618b7db97c907b5"
+      }
+    },
+    {
+      "id": "Bark009",
+      "license": "CC0 1.0",
+      "url": "https://ambientcg.com/get?file=Bark009_1K-JPG.zip",
+      "files": {
+        "Bark009_1K-JPG_Color.jpg": "6fde1cecb7c179116af60dcc297ab22a6a74e3ff83de9e608bf253e18d415755"
+      }
+    },
+    {
+      "id": "bark_willow_02",
+      "license": "CC0 1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/bark_willow_02/bark_willow_02_diff_1k.jpg",
+      "files": {
+        "bark_willow_02_diff_1k.jpg": "95e1380566834aab220bd8ea9a5287f3bfff46910c18017fcb46ebbbe832024f"
+      }
+    },
+    {
+      "id": "chinese_cedar_bark",
+      "license": "CC0 1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/chinese_cedar_bark/chinese_cedar_bark_diff_1k.jpg",
+      "files": {
+        "chinese_cedar_bark_diff_1k.jpg": "53e388eda1394bcb322d5c36f4fceeee23fd6888245a59bbd229d0319f4646cd"
+      }
+    },
+    {
+      "id": "metasequoia_bark",
+      "license": "CC0 1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/metasequoia_bark/metasequoia_bark_diff_1k.jpg",
+      "files": {
+        "metasequoia_bark_diff_1k.jpg": "38821f7d363a5df6ed29a36c6fa331be22290f01ebfd9ce1619edaf165739a77"
+      }
+    },
+    {
+      "id": "palm_bark",
+      "license": "CC0 1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/palm_bark/palm_bark_diff_1k.jpg",
+      "files": {
+        "palm_bark_diff_1k.jpg": "80cbe5ee11af799db082cdb342601a70b81a5f54b98eb587e87dcb5bf5e1f395"
+      }
+    },
+    {
+      "id": "palm_tree_bark",
+      "license": "CC0 1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/palm_tree_bark/palm_tree_bark_diff_1k.jpg",
+      "files": {
+        "palm_tree_bark_diff_1k.jpg": "38da1d987ea88af120cedd66ad7d2f26ea3351d23c061e7d22bebc37ed22d9ef"
+      }
     }
   ]
 }
