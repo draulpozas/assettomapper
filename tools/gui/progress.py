@@ -11,9 +11,9 @@ import numpy as np
 
 import shape
 
-STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "layouts", "refmap"]
+STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "trees", "vines", "build", "layouts", "refmap"]
 # typical minutes of each step (docs/pipeline.md), only to weigh the overall progress
-WEIGHT = dict(osm=2, dem=1, horizon=8, network=0.5, ortho=25, buildings=30, widths=1.5, terrain=10, trees=5, vines=10,
+WEIGHT = dict(osm=2, dem=1, horizon=8, network=0.5, ortho=25, buildings=30, widths=1.5, profiles=0.5, terrain=10, trees=5, vines=10,
               build=15, layouts=2, refmap=1)
 # lines of build_track.py -> part of the track that is meshed from then on, and the fraction of the step (rough)
 BUILD_MARKS = [("strokes,", None, 0.02), ("roads ready", "asphalt", 0.15), ("terrain:", "land", 0.4),
@@ -142,6 +142,7 @@ RULES = [(level, re.compile(rx), why) for level, rx, why in (
     ("warning", r"route: detour of", "A detour of the route was left out here."),
     ("warning", r"^\s+(?P<v>[\d.]+) m at UTM", "The route runs {v} m away from its OpenStreetMap line here."),
 )]
+JOINS = re.compile(r"\bkink .*\sjoins (?P<j>.+?)\s*$")     # the road a step joins (build_track.surface_kinks)
 
 
 def position(line: str) -> tuple[float, float] | None:
@@ -159,17 +160,18 @@ def _road(name: str | None, roads) -> str | None:
 
 def issues(lines: list[str], roads=(), step: str = "") -> list[dict]:
     """Errors, warnings and information of the output of a rebuild (its log), of network.py or of build_track.py, as
-    dict(level, step, text, why, x, y, roads); x and y are UTM, or None. It only reads the text of the lines, so any
+    dict(level, step, text, why, x, y, roads), and for a kink also v (m) and joins; x and y are UTM, or None.
+    It only reads the text of the lines, so any
     step that prints the same messages is covered. A failed run with no error that has a position adds its last
     message as an error without one."""
     out, seen, last, failed = [], set(), "", None
 
-    def add(level, text, why, at, names=()):
+    def add(level, text, why, at, names=(), **more):
         key = (text, at)
         if key not in seen:
             seen.add(key)
             out.append(dict(level=level, step=step, text=text, why=why, x=at[0] if at else None,
-                            y=at[1] if at else None, roads=[r for r in names if r]))
+                            y=at[1] if at else None, roads=[r for r in names if r], **more))
 
     for raw in lines:
         ln = STAMP.sub("", raw.rstrip())
@@ -199,7 +201,11 @@ def issues(lines: list[str], roads=(), step: str = "") -> list[dict]:
             for x, y in PAIR.findall(ln) or [(None, None)]:
                 add(level, ln.strip(), why, (float(x), float(y)) if x else None, names)
         else:
-            add(level, ln.strip(), why, at, names)
+            more = {}
+            if "kink " in ln:
+                j = JOINS.search(ln)
+                more = dict(v=g.get("v"), joins=_road(j["j"], roads) if j else None)
+            add(level, ln.strip(), why, at, names, **more)
     if failed is not None and last and not any(i["level"] == "error" and i["x"] is not None for i in out):
         step = failed
         add("error", last, "The step stopped with this message.", None)
@@ -232,7 +238,7 @@ def marks(items: list[dict]) -> tuple[list[dict], list[dict]]:
             if level == "error":
                 own = {r for i in g for r in i["roads"]}
                 rel = [w for w in warnings if (not own or own & set(w["roads"])) and any(_dist(w, i) <= NEAR for i in g)]
-                near = {r for w in rel for r in w["roads"]} - own
+                near = ({r for w in rel for r in w["roads"]} | {i["joins"] for i in g if i.get("joins")}) - own
                 rel += [w for w in items if w["level"] == "warning" and w["x"] is None
                         and own & set(w["roads"]) and near & set(w["roads"])]
                 m.update(related=rel, near=sorted(near) if own else [])

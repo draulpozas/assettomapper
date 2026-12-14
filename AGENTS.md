@@ -145,7 +145,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `curves.py` | Centreline of each road from its OSM points: the curve with the least change of curvature within a tolerance of them (`network.smooth_strokes`). |
 | `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Invented data for `testbed`. |
 | `road_widths.py`, `widthmap.py` | Asphalt width measured on the orthophoto → `widths.json`; half-width per centreline point (`Stroke.hwv`). |
-| `build_track.py` | Profiles, junctions (`zover`, fillets, verges), kink validation, terrain, meshes, validation, KN5 per sector, layouts, `install()`. `--check` stops after the profiles and the junction report. |
+| `build_track.py` | Profiles, junctions (`zover`, fillets, verges), kink validation, terrain, meshes, validation, KN5 per sector, layouts, `install()`. `--check` stops after the profiles and the junction report; `--profiles` only looks for steps in the road (rebuild step, and the app after Network). |
 | `gradeline.py` | The bounded least squares of each grade line (`build_track.design_profile`), with banded solves. |
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |

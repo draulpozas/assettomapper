@@ -1,9 +1,11 @@
 """Full track of the active map: grade lines, junctions, terrain, meshes, props, validation, KN5 and layouts.
 
-Usage:  .venv\\Scripts\\python.exe tools\\build_track.py [--map <id>] [--install] [--check]
+Usage:  .venv\\Scripts\\python.exe tools\\build_track.py [--map <id>] [--install] [--check | --profiles]
 Inputs: maps/<id>/network.json (network.py), data/dem (fetch_dem.py), build/tex|trees|vines (terrain_tex,
         trees, vineyards)
-Output: maps/<id>/build/track/<TRACK_ID>/ (+ copy in AC with --install); --check: only grade lines and junctions
+Output: maps/<id>/build/track/<TRACK_ID>/ (+ copy in AC with --install); --check: only grade lines and junctions;
+        --profiles: only the steps in the carriageway (rebuild.ps1 and the app run it before the long ones): writes
+        nothing, needs no LAYOUTS and ends with exit code KINK_EXIT if the build would stop
 KN5 coordinates: X = east, Y = height, Z = south; origin at the centre of the window.
 """
 from __future__ import annotations
@@ -868,6 +870,7 @@ def resolve_junctions(strokes):
     for st in strokes:
         if st.zover is None:
             st.zover = np.full((len(st.xy), 5), np.nan)
+        st.joins = {}                       # row -> (distance from that end, ref of the main road): surface_kinks()
     offs_rel = np.array([-1, -0.5, 0, 0.5, 1])
     for st in strokes:
         for k, n in enumerate(st.ends):
@@ -942,6 +945,10 @@ def resolve_junctions(strokes):
             zz = np.where(cap, np.minimum(zz, zpl - 0.01), zz)
             cur = st.zover[rows]
             st.zover[rows] = np.where(np.isnan(cur), zz, np.minimum(cur, zz))
+            for r in np.flatnonzero(dist[rows] <= s_exit + blend + STEP):       # where this join shapes the surface
+                row, d = int(rows[r]), float(dist[rows[r]])
+                if d < st.joins.get(row, (np.inf, ""))[0]:
+                    st.joins[row] = (d, main.ref)
             # verges of the secondary: on each side, none while its edge runs inside the main road (formerly both until
             # it fully left: in a tight Y the outer edge was 15 m in the air, without a verge and with a step)
             for c, side in ((4, +1), (0, -1)):
@@ -2283,11 +2290,15 @@ def junction_report(strokes):
 
 KINK_WARN = 0.08    # m: 2nd difference (every 2 m) of the final surface from which a warning is given
 KINK_MAX = 0.25     # m: from here on the build stops (step or bump in the carriageway)
+KINK_GROUP = 20.0   # m: kinks of a road closer than this are one line of the report (that of the worst)
+KINK_WARNS = 10     # warnings listed (the worst); every kink over KINK_MAX is listed
+KINK_EXIT = 3       # exit code of --profiles when the build would stop (any other failure ends with another one)
 
 
 def surface_kinks(strokes):
     """Kinks of the final surface (grade line + junction planes zover) along the WHOLE road, at the 5 columns:
-    a bump the join leaves far from the junction did not show up in the joins report."""
+    a bump the join leaves far from the junction did not show up in the joins report. Lists every place over KINK_MAX
+    (fixing only the worst one of each road would show the next one in the following build), then the worst warnings."""
     offs_rel = np.array([-1, -0.5, 0, 0.5, 1])
     bad = []
     for st in strokes:
@@ -2301,17 +2312,24 @@ def surface_kinks(strokes):
         run = np.r_[True, np.diff(rows) == 1]               # only consecutive rows (not across the trim)
         d2 = np.abs(Z[2:] - 2 * Z[1:-1] + Z[:-2]).max(1)
         d2[~(run[2:] & run[1:-1])] = 0
-        k = int(np.argmax(d2)); v = float(d2[k])
-        if v > KINK_WARN:
-            i = rows[k + 1]
-            bad.append((v, st.ref, st.s[i], st.xy[i] + [WIN["x0"], WIN["y0"]]))
+        for k in np.flatnonzero(d2 > KINK_WARN):
+            i = int(rows[k + 1])
+            join = getattr(st, "joins", {}).get(i, (0, ""))[1]
+            bad.append((float(d2[k]), st.ref, float(st.s[i]), st.xy[i] + [WIN["x0"], WIN["y0"]], join))
     if not bad:
         log(f"carriageway kinks: none > {KINK_WARN:.2f} m (2nd diff. every 2 m)")
         return
-    for v, ref, s_, (ux, uy) in sorted(bad, reverse=True)[:10]:
-        log(f"   kink {v:.2f} m on {ref} at {s_:.0f} m (UTM {ux:.0f} {uy:.0f})" + ("  <-- ERROR" if v > KINK_MAX else ""))
-    if bad[0][0] > KINK_MAX or max(b[0] for b in bad) > KINK_MAX:
-        raise SystemExit(f"kink of {max(b[0] for b in bad):.2f} m in the carriageway (> {KINK_MAX} m): step or bump")
+    found = []                                              # worst first, one per place of each road
+    for b in sorted(bad, key=lambda b: (-b[0], b[1], b[2])):
+        if all(f[1] != b[1] or np.linalg.norm(f[3] - b[3]) >= KINK_GROUP for f in found):
+            found.append(b)
+    errors = [f for f in found if f[0] > KINK_MAX]
+    for v, ref, s_, (ux, uy), join in errors + [f for f in found if f[0] <= KINK_MAX][:KINK_WARNS]:
+        # tools/gui/progress.py reads these lines: what is added goes after «<-- ERROR»
+        log(f"   kink {v:.2f} m on {ref} at {s_:.0f} m (UTM {ux:.0f} {uy:.0f})" + ("  <-- ERROR" if v > KINK_MAX else "")
+            + (f"  joins {join}" if join and join != ref else ""))
+    if errors:
+        raise SystemExit(f"kink of {errors[0][0]:.2f} m in the carriageway (> {KINK_MAX} m): step or bump")
 
 
 def junction_views(strokes, fillets, out):
@@ -2351,19 +2369,35 @@ def junction_views(strokes, fillets, out):
 
 
 # ------------------------------------------------------------------------------ main
-def main():
-    # before anything is built: what would make the layouts, at the end, fail or leave a track AC cannot load
-    relayout.check_config(full_build=True, ai_line="--check" not in sys.argv)
-    rng = np.random.default_rng(7)
-    sample, ext = load_dem()
-    global EXT_EXTRA, WATER_MATS
+def profiles(sample, picture=None):
+    """Grade lines and junctions: all that decides the heights of the carriageway, for the build, --check and
+    --profiles. picture: file for the profiles of the structures. Returns (strokes, fillets)."""
     strokes = [Stroke(d) for d in NET["strokes"]]
     log(f"{len(strokes)} strokes, {sum(s.s[-1] for s in strokes) / 1000:.1f} km")
     SX.detect(strokes)
     strokes = solve_profiles(strokes, sample, NET["nodes"])
     SX.classify(strokes, sample, log)
-    SX.plot(strokes, sample, M.OUT / "structures.png")
-    fillets = resolve_junctions(strokes)
+    if picture:
+        SX.plot(strokes, sample, picture)
+    return strokes, resolve_junctions(strokes)
+
+
+def main():
+    only_profiles = "--profiles" in sys.argv
+    # before anything is built: what would make the layouts, at the end, fail or leave a track AC cannot load
+    if not only_profiles:                               # the app runs it before there is any start
+        relayout.check_config(full_build=True, ai_line="--check" not in sys.argv)
+    rng = np.random.default_rng(7)
+    sample, ext = load_dem()
+    global EXT_EXTRA, WATER_MATS
+    strokes, fillets = profiles(sample, None if only_profiles else M.OUT / "structures.png")
+    if only_profiles:
+        try:
+            surface_kinks(strokes)
+        except SystemExit as e:
+            log(e)
+            sys.exit(KINK_EXIT)
+        return
     verge_conflicts(strokes, fillets)
     fillet_edges(strokes, fillets)
     aprons = apron_edges(strokes, fillets)

@@ -270,9 +270,28 @@ ticked too: without it the build keeps the terrain and widths of the old roads.
 The picture follows any command while it is open. The mouse wheel zooms it, dragging moves it and a double click shows
 the whole map again.
 
+## Steps in the road, checked after Network
+
+When **Network** ends well, the app checks the heights of the road with the elevation model (`build_track.py --profiles`):
+the same grade lines and junctions as the build, with no mesh, no images and no downloads. It takes a few seconds (about 13 s
+for 135 km of road). A line under the map says how it went:
+
+- **Checking slopes and junctions…**: you can go on editing. Any other command cancels the check, and a new **Network** starts
+  it again.
+- **No steps found.**
+- **This network will not build: 0.72 m step on ruta, where it joins main_link**: the build would stop on it. Every such place
+  is marked on the map (see below); **Show on map** goes to the worst one. See the case `kink … step or bump` of
+  [troubleshooting.md](troubleshooting.md#build-build_trackpy).
+- **Not checked**: there is no elevation yet (**Elevation** in the step bar), the map is being built, or another command
+  cancelled the check. **Network** checks again. If the check itself fails, the line shows its last message.
+
+It reads `config.py` from disk and `widths.json` as it is. Before the widths are measured it uses those of the road class, so
+the result can change a little: the build checks again after measuring them (its step **profiles**) and stops there, before
+the long steps. The check writes nothing in the map.
+
 ## Errors on the map
 
-When a build, **Network** or `build_track.py --check` fails, the map shows a red diamond on each error whose line names a point,
+When a build, **Network** or `build_track.py --check` fails, or the check above finds a step, the map shows a red diamond on each error whose line names a point,
 and a notice under the map and in the **Build** tab with **Show on map**. Click a marker to read the line, what it means and the
 warnings of the same road within 150 m. **Near here** names another road of those warnings: a hint of where to look, not the
 cause. Errors closer than 20 m share a marker with their number. An error without a point is only in the notice («no position in
@@ -284,7 +303,8 @@ the log»).
 - The errors of the build are read from the last `rebuild_*.log` that failed or got through the step **build**, so they are also
   there after a build from a terminal, a reload or a restart. A good build removes them. A chain without that step (**from
   layouts**) keeps them.
-- Those of **Network** and of the check are kept until the app is closed, or until the same command ends well.
+- Those of **Network** and of the checks are kept until the app is closed, or until the same command runs again. Those of the
+  check after Network are also dropped when `network.json` or `widths.json` change.
 - A marker is faint («from the last build») when the network was made again or the road options changed after that run.
 
 ## Open, edit, save
@@ -329,7 +349,7 @@ priority, and show their output. One command at a time; **Stop** kills it.
 | Step or button | Runs |
 |---|---|
 | Map data / Elevation | `fetch_osm.py`, `fetch_dem.py` |
-| Network | `network.py` (then the **network** view shows `out/network.png`) |
+| Network | `network.py` (then the **network** view shows `out/network.png`), and by itself the [check of steps in the road](#steps-in-the-road-checked-after-network) |
 | Photo | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs the network first (the block resolution depends on the roads) |
 | build_track.py --check | profiles and junction report only, no mesh |
 | rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |

@@ -18,6 +18,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   same road around it and **Show on map**. Network and `build_track.py --check` are marked too, and the other warnings can be shown
   with a box. Lines of the output that name a point can be clicked.
 - `tools\selftest_route.py` checks it on an invented map (`maps/testbed/route.py`) without building it.
+- Steps in the road are found early. After **Network** the app checks the slopes and junctions with the elevation model, without
+  blocking, and says **This network will not build** with the size of the step, the road it joins and markers on the map.
+  `rebuild.ps1` has a new step, `profiles` (after `widths`), that stops the chain there instead of at the end
+  (`build_track.py --profiles`). The report of `kink` lines lists every place over the limit, not one per road, and says which
+  road each one joins.
 
 ## [0.2.1] - 2026-12-14
 

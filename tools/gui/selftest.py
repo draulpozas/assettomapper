@@ -144,11 +144,17 @@ FAILED in build (exit code 1, 0.4 min). To go on from here: -From build
 Log: x"""
 
 # messages the rules of progress.py read -> the script that prints them
+# the report of build_track.py --profiles: a step that joins another road, which no warning names
+STEPS_LOG = """[12:00:01]    kink 1.46 m on CT-L at 20 m (UTM 384445 4066438)  <-- ERROR  joins CT-1
+[12:00:01]    kink 0.20 m on CT-L at 131 m (UTM 384520 4066373)  joins CT-4
+[12:00:01] kink of 1.46 m in the carriageway (> 0.25 m): step or bump
+[exit code 3]"""
+
 PRINTED = {"<-- ERROR": "build_track.py", "without asphalt: local": "build_track.py", "kink {v:.2f} m on {ref} at": "build_track.py",
            "overlap at grade without a structure in OSM: {a.ref} / {b.ref} (UTM": "build_track.py",
            "long join: {st.ref} into {main.ref}, height difference": "build_track.py", ": min clearance {g:.2f} m, {b} points (UTM": "build_track.py",
            "no path between (": "network.py", "does not pass near (": "network.py", "stay one road at UTM": "network.py",
-           "route: detour of": "network.py", " m at UTM {utm(q)}: {why}": "network.py"}
+           "  joins {join}": "build_track.py", "route: detour of": "network.py", " m at UTM {utm(q)}: {why}": "network.py"}
 
 
 def check_issues() -> list[str]:
@@ -179,6 +185,14 @@ def check_issues() -> list[str]:
     marks, nopos = progress.marks(progress.issues(NO_POSITION.splitlines()))
     want(not marks and [(i["text"], i["step"]) for i in nopos] == [("invalid vertices: the KN5 is not written", "build")],
          "a failed step without a position is not reported")
+    items = progress.issues(STEPS_LOG.splitlines(), {"CT-L", "CT-1", "CT-4"}, "profiles")
+    marks, nopos = progress.marks(items)
+    err = [m for m in marks if m["level"] == "error"]
+    want(len(err) == 1 and not nopos, "a step of the check of slopes and junctions is not one error with a position")
+    if err:
+        first = err[0]["lines"][0]
+        want((first["v"], first["roads"], first["joins"]) == ("1.46", ["CT-L"], "CT-1") and err[0]["near"] == ["CT-1"],
+             f"the step: {first['v']} m on {first['roads']} joins {first['joins']}, near {err[0]['near']}")
     want(not progress.issues(["=== build  12:00:00", "[12:00:01] roads ready", "--- build OK (2.0 min)"]), "a good build has issues")
     for text, script in PRINTED.items():
         want(text in (HERE.parent / script).read_text(encoding="utf-8"),

@@ -636,7 +636,7 @@ new MutationObserver(renderLog).observe($("log"), { childList: true });
 // ------------------------------------------------------------------------------------- warnings under the map
 function renderWarns() {
   const box = $("warns"); box.textContent = "";
-  const add = (...kids) => box.append(el("div", {}, ...kids));
+  const add = (...kids) => { const d = el("div", {}, ...kids); box.append(d); return d; };
   if (tool) add(`Tool active on the map: ${TOOL_NAMES[tool] || tool}`, el("button", { textContent: "Stop tool", onclick: () => setTool(null) }));
   if (!cur) return;
   if (typeof issueWarns === "function") issueWarns(add);
@@ -648,7 +648,7 @@ function renderWarns() {
   if (out) add(`${out} point(s) of the route outside the window (the dashed red box is how it would grow). Save offers to enlarge it.`);
 }
 
-const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "layouts", "refmap"];
+const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "trees", "vines", "build", "layouts", "refmap"];
 FROMS.forEach((f) => $("fromSel").append(el("option", { value: f, textContent: "from " + f })));
 
 // opts: options of the chain for this run only, instead of the ones chosen under the map
@@ -694,11 +694,13 @@ async function poll(since) {
     await fineAfterJob(r);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;
+      const id = cur.id;
       if (cur.layouts.items.length === 0 && cur.layouts.editable && rtPts.length > 1 && !rtDirty) {   // first start: A → B of the route
-        try { const a = await api(`/api/map/${cur.id}/layout`, { auto: true }); await openMap(cur.id); status(`start "a_to_b" added automatically (first to last point of ROUTE, road ${a.layout.road})`, "ok"); return; }
+        try { const a = await api(`/api/map/${cur.id}/layout`, { auto: true }); await openMap(cur.id); status(`start "a_to_b" added automatically (first to last point of ROUTE, road ${a.layout.road})`, "ok"); guard(() => checkStart(id)); return; }
         catch (e) { status(e.message, "err"); }
       }
       showNetwork(false); scheduleShape(); if ($("candOn").checked) loadCandidates();
+      guard(() => checkStart(id));
     }
   }
 }

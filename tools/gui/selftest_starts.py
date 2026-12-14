@@ -192,7 +192,7 @@ def chains(ws: Path, src: str) -> None:
         return " ".join(r["steps"]), [m["step"] for m in r["missing"]]
 
     real = "IGN MDT05"
-    rest = "widths terrain trees build refmap"       # vines left out: only if testbed uses them
+    rest = "widths profiles terrain trees build refmap"       # vines left out: only if testbed uses them
     same("full", case("full", src, real, full=True)[0].replace(" vines", ""),
          f"osm network ortho {rest}")
     steps = case("nodem", src, real, files=(), full=True)[0]
@@ -238,10 +238,10 @@ def stopping(ws: Path, src: str) -> None:
 
 def resuming(ws: Path) -> None:
     import progress
-    full = "osm network ortho widths terrain trees build refmap"
+    full = "osm network ortho widths profiles terrain trees build refmap"
     cases = [("failed at network, full chain", full, "network", True, ("network", True)),
              ("stopped at network, full chain", full, "network", False, ("network", True)),
-             ("-From network on purpose", "network widths terrain trees build refmap", "network", True, ("network", False)),
+             ("-From network on purpose", "network widths profiles terrain trees build refmap", "network", True, ("network", False)),
              ("failed at ortho", full, "ortho", True, ("ortho", False)),
              ("failed at osm", full, "osm", True, ("osm", False))]
     for i, (what, steps, at, failed, want) in enumerate(cases):

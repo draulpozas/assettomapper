@@ -35,7 +35,8 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
    streets and unnumbered roads can be joined with **New link**. In an A → B map the road comes from the points: correct
    them in the **Route** tab.
 5. **Network**: click the step and look at the blue roads on the map. A missing road goes back to step 4. If an A → B
-   route takes the wrong way, add a point on the right road where it goes wrong.
+   route takes the wrong way, add a point on the right road where it goes wrong. The app then checks the slopes and
+   junctions: if it says **This network will not build**, fix that place now ([what it shows](gui.md#steps-in-the-road-checked-after-network)).
 6. **Photo**: the longest download (15–40 minutes for 10 × 10 km). It can be stopped and continued.
 7. **Start**: add at least one in the **Starts** tab, best inside a village. A → B maps get a timed one by themselves.
 8. **Options.** In **General**: the place, the season, the style of the houses, distant mountains, AI and traffic. In
@@ -263,6 +264,7 @@ such junctions prints `0 junctions with signs` and an empty list.
 ```powershell
 .venv\Scripts\python.exe tools\fetch_ortho.py
 .venv\Scripts\python.exe tools\road_widths.py
+.venv\Scripts\python.exe tools\build_track.py --profiles
 ```
 
 - `fetch_ortho.py` downloads 1 km blocks into `data/pnoa/`. It takes 15–40 minutes for a 10 × 10 km map, and can
@@ -271,6 +273,9 @@ such junctions prints `0 junctions with signs` and an empty list.
 - `road_widths.py` measures the asphalt width on the orthophoto every ~500 m and writes `widths.json`, plus
   `out/widths.png` to check it. If a road comes out too wide or too narrow, fix that stretch with
   `WIDTH_OVERRIDES` (kept when you measure again) or limit all measurements with `WIDTH_CLAMP`.
+
+- `build_track.py --profiles` says now, before the long steps, whether the road has a step that would stop the build
+  ([troubleshooting.md](troubleshooting.md#build-build_trackpy)). `rebuild.ps1` runs it at the same place.
 
 Look at the orthophoto along each road to fill in `MARKINGS`: edge lines yes/no and centre line yes/no, per road.
 Roads that are not listed get both. Use `EDGE_RANGES` / `CENTER_RANGES` for roads that change along the way. The
@@ -340,7 +345,8 @@ Before driving, read the validation lines of the log (see [pipeline.md](pipeline
 
 - `validation: road points with terrain above: 0`, or a few at 1–2 cm inside junctions;
 - `vertex data: OK`;
-- `carriageway kinks: none > 0.08 m`, or a list of `kink X m on REF …`. The build stops above 0.25 m;
+- `carriageway kinks: none > 0.08 m`, or a list of `kink X m on REF …`. The build stops above 0.25 m (already at its step
+  `profiles`);
 - the summary lines of the optional layers: `structures:`, `walls:`, `region signs:`, `direction signs:`, `passes:`.
 
 Then make the reference map. `rebuild.ps1` already does this as its last step:

@@ -46,13 +46,14 @@ TOKEN = secrets.token_urlsafe(16)
 ID_RE = re.compile(r"[a-z0-9_]+$")
 IMAGES = ["network.png", "structures.png", "junctions.png", "vines_map.png", "trees_preview.png", "trees_map.png",
           "widths.png", "reference_map.png"]
-FROM_STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "layouts", "refmap"]
+FROM_STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "trees", "vines", "build", "layouts", "refmap"]
 PY_ACTIONS = {                  # action -> script and fixed arguments
     "fetch_osm": ["tools/fetch_osm.py"],
     "fetch_dem": ["tools/fetch_dem.py"],
     "fetch_ortho": ["tools/fetch_ortho.py"],
     "network": ["tools/network.py"],
     "check": ["tools/build_track.py", "--check"],
+    "profiles": ["tools/build_track.py", "--profiles"],
     "vineyards": ["tools/vineyards.py"],
     "trees_preview": ["tools/trees.py", "--preview"],
     "widths": ["tools/road_widths.py"],
@@ -65,6 +66,7 @@ STEP_HELP = dict(
     ortho="download the orthophoto blocks that are missing (only with «full», or a chain from osm, dem, horizon, ortho or buildings)",
     buildings="download the cadastre (only with BUILDINGS_SOURCE = catastro)",
     widths="measure the road widths again: widths.json is rewritten (WIDTH_OVERRIDES stay)",
+    profiles="check that the road has no steps (the build would stop on them, later)",
     terrain="terrain textures from the orthophoto", trees="place the trees", vines="detect the vine rows (only with VINEYARDS)",
     build="the track itself: meshes, signs, starts, AI line",
     layouts="only the starts, the AI line and the traffic of the built track (only when the chain starts here: build does it too)",
@@ -385,6 +387,8 @@ def save_window(mid: str, body: dict) -> dict:
     cfg = d / "config.py"
     if any(j["map"] == mid for j in jobs_running()["jobs"]):
         raise ConfigError("a command of this map is running: stop it or wait before changing the window")
+    cancel_checks(mid)                      # it reads data/, which is about to move
+    NOT_CHECKED.pop(mid, None)
     src, ns = configio.load(cfg)
     stmts = configio.scan(src)
     for name in ("WINDOW", "CRS"):
@@ -704,6 +708,8 @@ def delete_map(mid: str, body: dict) -> dict:
         raise ConfigError(f"{d} is a link to another folder: delete it by hand")
     if any(j["map"] == mid for j in jobs_running()["jobs"]):
         raise ConfigError("a command of this map is running: stop it or wait before deleting the map")
+    cancel_checks(mid)
+    NOT_CHECKED.pop(mid, None)
     _recycle(d)
     for jid in [k for k, j in JOBS.items() if j.title.split(" ")[-1] == mid]:     # a new map may take the same id
         del JOBS[jid]
@@ -1206,6 +1212,80 @@ class Job:
 JOBS: dict[str, Job] = {}
 JOBS_LOCK = threading.Lock()
 
+# The check of slopes and junctions (build_track.py --profiles), which the page starts after Network. It is the only job
+# that does not count as a command running: it blocks nothing, and any command cancels it
+CHECK = "profiles"
+KINK_EXIT = 3                                   # build_track.KINK_EXIT: the check ran and the build would stop
+NOT_CHECKED: dict[str, str] = {}                # map -> why its network has no result
+
+
+def is_check(j: Job) -> bool:
+    return j.title.split(" ")[0] == CHECK
+
+
+def cancel_checks(mid: str | None = None) -> None:
+    """Stops the checks this server started (of one map, or of all); a build from a terminal is not ours to stop."""
+    for j in list(JOBS.values()):
+        m = j.title.split(" ")[-1]
+        if is_check(j) and j.code is None and mid in (None, m):
+            stop_job(j.id)
+            try:
+                j.proc.wait(timeout=10)             # so that it holds no file of the map any more
+            except subprocess.TimeoutExpired:
+                pass
+            NOT_CHECKED[m] = "another command cancelled the check"
+
+
+def network_stamp(d: Path) -> list:
+    """What a check was made from: a result for another network.json or widths.json is dropped."""
+    out = []
+    for name in ("network.json", "widths.json"):
+        f = d / name
+        out.append((f.stat().st_mtime_ns, f.stat().st_size) if f.exists() else None)
+    return out
+
+
+def start_check(mid: str) -> dict:
+    d = need_map(mid)
+    with JOBS_LOCK:
+        if any(j.code is None and not is_check(j) for j in JOBS.values()):
+            raise ConfigError("another command is still running")
+        cancel_checks()
+        NOT_CHECKED.pop(mid, None)
+        if progress.state(d)["run"] == "running":                        # from a terminal: its step profiles does it
+            why = "the map is being built, and the build checks it"
+        elif not (d / "data/dem/mdt05.npy").exists():
+            why = "download the elevation first"
+        elif not (d / "network.json").exists():
+            why = "there is no network yet"
+        else:
+            why = ""
+        if why:
+            NOT_CHECKED[mid] = why
+            return {}
+        stamp = network_stamp(d)
+        jid = secrets.token_hex(4)
+        s = PY_ACTIONS[CHECK]
+        JOBS[jid] = Job(jid, f"{CHECK} {mid}", [sys.executable, "-u", str(ROOT / s[0]), *s[1:], "--map", mid], ROOT)
+        JOBS[jid].stamp = stamp
+    return dict(job=jid)
+
+
+def check_state(d: Path, mid: str) -> tuple[dict | None, Job | None]:
+    """(state of the check for map_issues, its job if it ran to the end)."""
+    if mid in NOT_CHECKED:
+        return dict(state="not_checked", text=NOT_CHECKED[mid]), None
+    j = next((j for j in reversed(list(JOBS.values())) if j.title == f"{CHECK} {mid}"), None)
+    if j is None or j.stopped or j.stamp != network_stamp(d):
+        return None, None
+    widths = (d / "widths.json").exists()
+    if j.code is None:
+        return dict(state="running"), None
+    if j.code in (0, KINK_EXIT):
+        return dict(state="errors" if j.code else "ok", widths=widths), j
+    last = next((x for x in reversed(j.lines) if x.strip() and not x.startswith("[exit code")), "")
+    return dict(state="failed", text=last.strip() or f"exit code {j.code}"), None
+
 
 ROAD_KEYS = ("ROUTE", "INCLUDE", "WAY_INCLUDE", "LINKS", "SYNTH_ROADS")
 
@@ -1261,7 +1341,7 @@ def missing_data(mid: str) -> list[dict]:
 
 def jobs_running() -> dict:
     return dict(jobs=[dict(job=j.id, title=j.title, action=j.title.split(" ")[0], map=j.title.split(" ")[-1])
-                      for j in JOBS.values() if j.code is None])
+                      for j in JOBS.values() if j.code is None and not is_check(j)])
 
 
 def map_progress(mid: str) -> dict:
@@ -1296,8 +1376,10 @@ def map_previews(mid: str) -> dict:
 def start_job(mid: str, body: dict) -> dict:
     need_map(mid)
     action = body.get("action")
+    if action == CHECK:
+        return start_check(mid)
     with JOBS_LOCK:
-        if any(j.code is None for j in JOBS.values()):
+        if any(j.code is None and not is_check(j) for j in JOBS.values()):
             raise ConfigError("another command is still running")
         if action == "trees_preview" and (miss := preview_missing(need_map(mid))):
             raise ConfigError("the species preview needs " + ", ".join(miss) + ": run those first (buttons below the map)")
@@ -1308,6 +1390,10 @@ def start_job(mid: str, body: dict) -> dict:
             cmd = rebuild_cmd(mid, body, action == "dryrun")
         else:
             raise ConfigError("unknown action")
+        cancel_checks()
+        # a new Network brings its own check, a build checks by itself and a new elevation makes the note out of date
+        if action in ("network", "generate", "fetch_dem"):
+            NOT_CHECKED.pop(mid, None)
         jid = secrets.token_hex(4)
         title = f"{action} {mid}"
         JOBS[jid] = Job(jid, title, cmd, ROOT)
@@ -1352,8 +1438,8 @@ def to_latlon(ns: dict, pts: list) -> list[list[float]]:
 
 def map_issues(mid: str) -> dict:
     """What went wrong, placed on the map. Two sources, each replaced only by its own next result: the last build (its
-    log, so it also follows a build from a terminal and survives a restart of this server) and the last Network and
-    Check started here (kept in memory)."""
+    log, so it also follows a build from a terminal and survives a restart of this server) and the last Network, Check
+    and check of slopes and junctions started here (kept in memory)."""
     d = need_map(mid)
     ns = configio.load(d / "config.py")[1]
     net = d / "network.json"
@@ -1365,12 +1451,22 @@ def map_issues(mid: str) -> dict:
         done = [j for j in list(JOBS.values()) if j.title == f"{act} {mid}" and j.code is not None and not j.stopped]
         if done:
             sources.append((act, list(done[-1].lines), done[-1].ended))
+    check, job = check_state(d, mid)
+    if job:
+        sources.append((CHECK, list(job.lines), job.ended))
     stale = network_stale(d, ns)
     marks, failed, seen = [], [], set()
     for source, lines, when in sorted(sources, key=lambda s: -s[2]):
         # the network made again, or its road options changed, after that run (not before: a failed Network leaves it stale)
         old = (net.exists() and net.stat().st_mtime > when + 1) or (stale and (d / "config.py").stat().st_mtime > when + 1)
-        found, nopos = progress.marks(progress.issues(lines, roads, "" if source == "build" else source))
+        items = progress.issues(lines, roads, "" if source == "build" else source)
+        found, nopos = progress.marks(items)
+        if source == CHECK:                                              # its notice is that of `check`, not of `failed`
+            steps = [i for i in items if i["level"] == "error" and i.get("v") and i["x"] is not None]
+            if steps:                                                    # the report lists the worst first
+                check.update(places=len(progress.marks(steps)[0]), v=steps[0]["v"], road=(steps[0]["roads"] or [""])[0],
+                             joins=steps[0].get("joins"), ll=to_latlon(ns, [(steps[0]["x"], steps[0]["y"])])[0],
+                             old=bool(stale and (d / "config.py").stat().st_mtime > when + 1))
         errors = 0
         for m in found:
             key = (m["level"], m["x"], m["y"], tuple(i["text"] for i in m["lines"]))
@@ -1381,12 +1477,12 @@ def map_issues(mid: str) -> dict:
             slim = lambda items: [dict(text=i["text"], why=i["why"], step=i["step"]) for i in items]      # noqa: E731
             marks.append(dict(level=m["level"], x=m["x"], y=m["y"], lines=slim(m["lines"]), related=slim(m["related"]),
                               near=m["near"], source=source, old=old))
-        if errors or nopos:
+        if (errors or nopos) and source != CHECK:
             failed.append(dict(source=source, old=old, errors=errors,
                                nopos=[dict(text=i["text"], step=i["step"]) for i in nopos]))
     for m, ll in zip(marks, to_latlon(ns, [(m.pop("x"), m.pop("y")) for m in marks])):
         m["ll"] = ll
-    return dict(marks=marks, failed=failed)
+    return dict(marks=marks, failed=failed, check=check)
 
 
 def stop_job(jid: str) -> dict:

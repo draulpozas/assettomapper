@@ -278,7 +278,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `curves.py` | Centreline of each road from its OSM points: the curve with the least change of curvature within a tolerance of them (`network.smooth_strokes`). |
 | `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Invented data for `testbed`. |
 | `road_widths.py`, `widthmap.py` | Asphalt width measured on the orthophoto → `widths.json`; half-width per centreline point (`Stroke.hwv`). |
-| `build_track.py` | Profiles, junctions (`zover`, fillets, verges), kink validation, terrain, meshes, validation, KN5 per sector, layouts, `install()`. `--check` stops after the profiles and the junction report. |
+| `build_track.py` | Profiles, junctions (`zover`, fillets, verges), kink validation, terrain, meshes, validation, KN5 per sector, layouts, `install()`. `--check` stops after the profiles and the junction report; `--profiles` only looks for steps in the road (rebuild step, and the app after Network). |
 | `gradeline.py` | The bounded least squares of each grade line (`build_track.design_profile`), with banded solves. |
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
@@ -572,7 +572,8 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
    streets and unnumbered roads can be joined with **New link**. In an A → B map the road comes from the points: correct
    them in the **Route** tab.
 5. **Network**: click the step and look at the blue roads on the map. A missing road goes back to step 4. If an A → B
-   route takes the wrong way, add a point on the right road where it goes wrong.
+   route takes the wrong way, add a point on the right road where it goes wrong. The app then checks the slopes and
+   junctions: if it says **This network will not build**, fix that place now ([what it shows](gui.md#steps-in-the-road-checked-after-network)).
 6. **Photo**: the longest download (15–40 minutes for 10 × 10 km). It can be stopped and continued.
 7. **Start**: add at least one in the **Starts** tab, best inside a village. A → B maps get a timed one by themselves.
 8. **Options.** In **General**: the place, the season, the style of the houses, distant mountains, AI and traffic. In
@@ -800,6 +801,7 @@ such junctions prints `0 junctions with signs` and an empty list.
 ```powershell
 .venv\Scripts\python.exe tools\fetch_ortho.py
 .venv\Scripts\python.exe tools\road_widths.py
+.venv\Scripts\python.exe tools\build_track.py --profiles
 ```
 
 - `fetch_ortho.py` downloads 1 km blocks into `data/pnoa/`. It takes 15–40 minutes for a 10 × 10 km map, and can
@@ -808,6 +810,9 @@ such junctions prints `0 junctions with signs` and an empty list.
 - `road_widths.py` measures the asphalt width on the orthophoto every ~500 m and writes `widths.json`, plus
   `out/widths.png` to check it. If a road comes out too wide or too narrow, fix that stretch with
   `WIDTH_OVERRIDES` (kept when you measure again) or limit all measurements with `WIDTH_CLAMP`.
+
+- `build_track.py --profiles` says now, before the long steps, whether the road has a step that would stop the build
+  ([troubleshooting.md](troubleshooting.md#build-build_trackpy)). `rebuild.ps1` runs it at the same place.
 
 Look at the orthophoto along each road to fill in `MARKINGS`: edge lines yes/no and centre line yes/no, per road.
 Roads that are not listed get both. Use `EDGE_RANGES` / `CENTER_RANGES` for roads that change along the way. The
@@ -877,7 +882,8 @@ Before driving, read the validation lines of the log (see [pipeline.md](pipeline
 
 - `validation: road points with terrain above: 0`, or a few at 1–2 cm inside junctions;
 - `vertex data: OK`;
-- `carriageway kinks: none > 0.08 m`, or a list of `kink X m on REF …`. The build stops above 0.25 m;
+- `carriageway kinks: none > 0.08 m`, or a list of `kink X m on REF …`. The build stops above 0.25 m (already at its step
+  `profiles`);
 - the summary lines of the optional layers: `structures:`, `walls:`, `region signs:`, `direction signs:`, `passes:`.
 
 Then make the reference map. `rebuild.ps1` already does this as its last step:
@@ -1263,9 +1269,28 @@ ticked too: without it the build keeps the terrain and widths of the old roads.
 The picture follows any command while it is open. The mouse wheel zooms it, dragging moves it and a double click shows
 the whole map again.
 
+## Steps in the road, checked after Network
+
+When **Network** ends well, the app checks the heights of the road with the elevation model (`build_track.py --profiles`):
+the same grade lines and junctions as the build, with no mesh, no images and no downloads. It takes a few seconds (about 13 s
+for 135 km of road). A line under the map says how it went:
+
+- **Checking slopes and junctions…**: you can go on editing. Any other command cancels the check, and a new **Network** starts
+  it again.
+- **No steps found.**
+- **This network will not build: 0.72 m step on ruta, where it joins main_link**: the build would stop on it. Every such place
+  is marked on the map (see below); **Show on map** goes to the worst one. See the case `kink … step or bump` of
+  [troubleshooting.md](troubleshooting.md#build-build_trackpy).
+- **Not checked**: there is no elevation yet (**Elevation** in the step bar), the map is being built, or another command
+  cancelled the check. **Network** checks again. If the check itself fails, the line shows its last message.
+
+It reads `config.py` from disk and `widths.json` as it is. Before the widths are measured it uses those of the road class, so
+the result can change a little: the build checks again after measuring them (its step **profiles**) and stops there, before
+the long steps. The check writes nothing in the map.
+
 ## Errors on the map
 
-When a build, **Network** or `build_track.py --check` fails, the map shows a red diamond on each error whose line names a point,
+When a build, **Network** or `build_track.py --check` fails, or the check above finds a step, the map shows a red diamond on each error whose line names a point,
 and a notice under the map and in the **Build** tab with **Show on map**. Click a marker to read the line, what it means and the
 warnings of the same road within 150 m. **Near here** names another road of those warnings: a hint of where to look, not the
 cause. Errors closer than 20 m share a marker with their number. An error without a point is only in the notice («no position in
@@ -1277,7 +1302,8 @@ the log»).
 - The errors of the build are read from the last `rebuild_*.log` that failed or got through the step **build**, so they are also
   there after a build from a terminal, a reload or a restart. A good build removes them. A chain without that step (**from
   layouts**) keeps them.
-- Those of **Network** and of the check are kept until the app is closed, or until the same command ends well.
+- Those of **Network** and of the checks are kept until the app is closed, or until the same command runs again. Those of the
+  check after Network are also dropped when `network.json` or `widths.json` change.
 - A marker is faint («from the last build») when the network was made again or the road options changed after that run.
 
 ## Open, edit, save
@@ -1322,7 +1348,7 @@ priority, and show their output. One command at a time; **Stop** kills it.
 | Step or button | Runs |
 |---|---|
 | Map data / Elevation | `fetch_osm.py`, `fetch_dem.py` |
-| Network | `network.py` (then the **network** view shows `out/network.png`) |
+| Network | `network.py` (then the **network** view shows `out/network.png`), and by itself the [check of steps in the road](#steps-in-the-road-checked-after-network) |
 | Photo | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs the network first (the block resolution depends on the roads) |
 | build_track.py --check | profiles and junction report only, no mesh |
 | rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
@@ -1632,6 +1658,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 3 more rounds) | 15–40 min | window change; corridor maps: after `network.py` |
 | 4b | `fetch_buildings.py` *(only with `BUILDINGS_SOURCE = "catastro"`)* | `data/catastro/buildings.json` | ~30 min | window change |
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
+| 5b | `build_track.py --profiles` | nothing: it stops the chain (exit code 3) if the road has a step | 3 s for 40 km, 13 s for 135 km | network, widths, elevation |
 | 6 | `terrain_tex.py` | `build/tex/blk_*_{d,m}.dds` and detail textures | ~10 min | network or window |
 | 7 | `trees.py` | `build/trees/instances.npz`, `atlas.dds`, `out/trees_map.png` | ~5 min | network, window, species |
 | 8 | `vineyards.py` *(only with `VINEYARDS`; `"auto"` skips itself without OSM vineyard plots near the roads)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
@@ -1651,7 +1678,7 @@ powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 <id> -From osm
 ```
 
 It runs, in order: `fetch_osm.py` → `fetch_dem.py` → `horizon.py` (only with `HORIZON`) → `network.py` →
-`fetch_ortho.py` → `fetch_buildings.py` (only with the cadastre) → `road_widths.py` → `terrain_tex.py` → `trees.py` →
+`fetch_ortho.py` → `fetch_buildings.py` (only with the cadastre) → `road_widths.py` → `build_track.py --profiles` → `terrain_tex.py` → `trees.py` →
 `vineyards.py` (only with `VINEYARDS`) → `build_track.py --install` → `reference_map.py`. It stops at the first failure;
 resume with `-From <step>` (the downloads that were done are kept, and the ones that failed only fetch what is missing).
 For an area map you normally run the first steps by hand and choose the roads in between (see
@@ -1675,10 +1702,11 @@ starts at `terrain` if the config has `TREE_SHADOW`.
   the cadastre, say) stops the chain; go on with `-From <step>`, or with `-Full` again if it stopped at `network`
   (`-From network` skips the downloads of the photo and the cadastre). A map with invented data (`synth_map.py`, such as
   `testbed`) starts at `network` and downloads nothing. With `-From`, `-From` says where the chain starts.
-- `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `terrain`, `trees`,
-  `vines`, `build`, `layouts` or `refmap`. With `osm` or `dem` the elevation is downloaded again. With `osm`, `dem` or
+- `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `profiles`, `terrain`,
+  `trees`, `vines`, `build`, `layouts` or `refmap`. With `osm` or `dem` the elevation is downloaded again. With `osm`, `dem` or
   `horizon` the chain includes the orthophoto (and the cadastre with `BUILDINGS_SOURCE = "catastro"`); `horizon` and
   `vines` only run if the config uses them.
+- The step `profiles` only runs in a chain that starts at it or before it: from `terrain` on, `build` does the same check.
 - `-From layouts`: `relayout.py --install` → reference map. Only the starts, the AI line and the traffic of a map that is
   already built: the world KN5 are not touched. It also deletes the files of the starts that are no longer in `LAYOUTS`.
   It does not include any other change of the config. The other chains skip this step, because `build` does it too.
@@ -1711,6 +1739,8 @@ disk.
 
 - `network.py`, and the `out/network.png` it draws.
 - `build_track.py --check`: vertical profiles and the junction report only, in seconds to minutes.
+- `build_track.py --profiles`: only the steps and bumps of the road (the `kink` lines), in seconds. It writes nothing, needs
+  no `LAYOUTS` and ends with exit code 3 if the build would stop. The app runs it after **Network**.
 - `rebuild.ps1 <id> -DryRun`.
 - `direction_signs.py`, `region_signs.py`, `pass_signs.py`: list the signs over `network.json`.
   `direction_signs.py --json` prints the junctions, destinations and candidate towns as JSON; `--towns '["A","B"]'` tries
@@ -1746,7 +1776,7 @@ disk.
 | `validation: road points with terrain above: N; minimum clearance …` | 0, or a few at 1–2 cm inside junctions |
 | `step on leaving the asphalt without a verge: median …, p95 …` | median ≲ 0.3 m. Only printed when some road edge has no verge |
 | `vertex data: OK` | otherwise the KN5 is not written |
-| `carriageway kinks: none > 0.08 m (…)`, or `kink X m on REF at S m (UTM …)` | the build stops above 0.25 m (`<-- ERROR`) |
+| `carriageway kinks: none > 0.08 m (…)`, or `kink X m on REF at S m (UTM …)` (`joins OTHER` if a junction shapes the road there) | the build stops above 0.25 m (`<-- ERROR`). Every place over it is listed, one per 20 m of road, then the 10 worst below it |
 | junction report: `REF junction N: … <-- check` | look at flagged junctions with `junction_views.py --check` |
 | `AI line on the physical carriageway: … 0 without asphalt` | only with `AI_LINE`; otherwise the build stops |
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
@@ -1878,7 +1908,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 
 | Message / symptom | Cause | What to do |
 |---|---|---|
-| `kink of X m in the carriageway (> 0.25 m): step or bump`, with the list `kink X m on REF at S m (UTM …)  <-- ERROR` | a step or bump in the final road surface, usually at a junction or a structure | in the app, press **Show on map** in the notice of the failed build and click the red marker: it shows the warnings around it and names the other road there, if any (not necessarily the cause). Usual fixes: a wrong grade separation (`GRADE_SEP_REMOVE`), a road width that is too large at a junction (`WIDTH_OVERRIDES`), or a false structure (`STRUCTURES` with `kind="none"`) |
+| `kink of X m in the carriageway (> 0.25 m): step or bump`, with the list `kink X m on REF at S m (UTM …)  <-- ERROR  joins OTHER`; **This network will not build** in the app; `FAILED in profiles` | a step or bump in the final road surface, usually at a junction or a structure. Common causes: a link that joins a road at another height than it can climb to (a short link between two levels of a hillside), or a bridge that OpenStreetMap does not tag, so two levels are joined | in the app, press **Show on map** in the notice and click the red marker: it shows the warnings around it and names the other road there, if any (not necessarily the cause). Usual fixes: leave the link out or join it elsewhere (`INCLUDE`, `WAY_EXCLUDE`, `LINKS`), add the missing bridge (`STRUCTURES`), a wrong grade separation (`GRADE_SEP_REMOVE`), a road width that is too large at a junction (`WIDTH_OVERRIDES`), or a false structure (`STRUCTURES` with `kind="none"`). After a change of the roads, run **Network** again (`rebuild.ps1 <id> -From network`): `-From profiles` checks the network as it is |
 | `grade separation: A over B (…)` where the roads really meet at the same level | two roads overlap in plan away from their junction (wide roads, a Y fork) | `GRADE_SEP_REMOVE = [(x, y)]` |
 | `overlap at grade without a structure in OSM: A / B (UTM …)` | two roads overlap without a junction and without a bridge in OSM | usually harmless; if a road should pass over, add the bridge with `STRUCTURES` |
 | `grade line X: does not reach both of its ends …`, `long join: X into Y …` | the road is too steep between two fixed points, so the profile was relaxed | check that place in the game; usually acceptable |

@@ -48,6 +48,7 @@ summary { cursor: pointer; padding: 4px 8px; font-weight: 600; background: #e8ed
 #warns div, #status { padding: 1px 8px; }
 #warns div { color: #8a4600; background: #fff3dc; border-bottom: 1px solid #f0e0bd; }
 #warns button { margin-left: 6px; font: inherit; }
+#warns div.note { color: #23527c; background: #eaf2fb; border-bottom-color: #d5e3f3; }
 #status:empty { display: none; }
 #status.err { color: #b00; } #status.ok { color: #1a6b2a; }
 [hidden] { display: none !important; }

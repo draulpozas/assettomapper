@@ -27,6 +27,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 3 more rounds) | 15–40 min | window change; corridor maps: after `network.py` |
 | 4b | `fetch_buildings.py` *(only with `BUILDINGS_SOURCE = "catastro"`)* | `data/catastro/buildings.json` | ~30 min | window change |
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
+| 5b | `build_track.py --profiles` | nothing: it stops the chain (exit code 3) if the road has a step | 3 s for 40 km, 13 s for 135 km | network, widths, elevation |
 | 6 | `terrain_tex.py` | `build/tex/blk_*_{d,m}.dds` and detail textures | ~10 min | network or window |
 | 7 | `trees.py` | `build/trees/instances.npz`, `atlas.dds`, `out/trees_map.png` | ~5 min | network, window, species |
 | 8 | `vineyards.py` *(only with `VINEYARDS`; `"auto"` skips itself without OSM vineyard plots near the roads)* | `build/vines/rows.npz`, `mask.npz`, `out/vines_map.png` | ~10 min | network or window |
@@ -46,7 +47,7 @@ powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 <id> -From osm
 ```
 
 It runs, in order: `fetch_osm.py` → `fetch_dem.py` → `horizon.py` (only with `HORIZON`) → `network.py` →
-`fetch_ortho.py` → `fetch_buildings.py` (only with the cadastre) → `road_widths.py` → `terrain_tex.py` → `trees.py` →
+`fetch_ortho.py` → `fetch_buildings.py` (only with the cadastre) → `road_widths.py` → `build_track.py --profiles` → `terrain_tex.py` → `trees.py` →
 `vineyards.py` (only with `VINEYARDS`) → `build_track.py --install` → `reference_map.py`. It stops at the first failure;
 resume with `-From <step>` (the downloads that were done are kept, and the ones that failed only fetch what is missing).
 For an area map you normally run the first steps by hand and choose the roads in between (see
@@ -70,10 +71,11 @@ starts at `terrain` if the config has `TREE_SHADOW`.
   the cadastre, say) stops the chain; go on with `-From <step>`, or with `-Full` again if it stopped at `network`
   (`-From network` skips the downloads of the photo and the cadastre). A map with invented data (`synth_map.py`, such as
   `testbed`) starts at `network` and downloads nothing. With `-From`, `-From` says where the chain starts.
-- `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `terrain`, `trees`,
-  `vines`, `build`, `layouts` or `refmap`. With `osm` or `dem` the elevation is downloaded again. With `osm`, `dem` or
+- `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `profiles`, `terrain`,
+  `trees`, `vines`, `build`, `layouts` or `refmap`. With `osm` or `dem` the elevation is downloaded again. With `osm`, `dem` or
   `horizon` the chain includes the orthophoto (and the cadastre with `BUILDINGS_SOURCE = "catastro"`); `horizon` and
   `vines` only run if the config uses them.
+- The step `profiles` only runs in a chain that starts at it or before it: from `terrain` on, `build` does the same check.
 - `-From layouts`: `relayout.py --install` → reference map. Only the starts, the AI line and the traffic of a map that is
   already built: the world KN5 are not touched. It also deletes the files of the starts that are no longer in `LAYOUTS`.
   It does not include any other change of the config. The other chains skip this step, because `build` does it too.
@@ -106,6 +108,8 @@ disk.
 
 - `network.py`, and the `out/network.png` it draws.
 - `build_track.py --check`: vertical profiles and the junction report only, in seconds to minutes.
+- `build_track.py --profiles`: only the steps and bumps of the road (the `kink` lines), in seconds. It writes nothing, needs
+  no `LAYOUTS` and ends with exit code 3 if the build would stop. The app runs it after **Network**.
 - `rebuild.ps1 <id> -DryRun`.
 - `direction_signs.py`, `region_signs.py`, `pass_signs.py`: list the signs over `network.json`.
   `direction_signs.py --json` prints the junctions, destinations and candidate towns as JSON; `--towns '["A","B"]'` tries
@@ -141,7 +145,7 @@ disk.
 | `validation: road points with terrain above: N; minimum clearance …` | 0, or a few at 1–2 cm inside junctions |
 | `step on leaving the asphalt without a verge: median …, p95 …` | median ≲ 0.3 m. Only printed when some road edge has no verge |
 | `vertex data: OK` | otherwise the KN5 is not written |
-| `carriageway kinks: none > 0.08 m (…)`, or `kink X m on REF at S m (UTM …)` | the build stops above 0.25 m (`<-- ERROR`) |
+| `carriageway kinks: none > 0.08 m (…)`, or `kink X m on REF at S m (UTM …)` (`joins OTHER` if a junction shapes the road there) | the build stops above 0.25 m (`<-- ERROR`). Every place over it is listed, one per 20 m of road, then the 10 worst below it |
 | junction report: `REF junction N: … <-- check` | look at flagged junctions with `junction_views.py --check` |
 | `AI line on the physical carriageway: … 0 without asphalt` | only with `AI_LINE`; otherwise the build stops |
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |

@@ -5,13 +5,13 @@
 #
 #   <map>           map id (folder in <workspace>\maps\), e.g. testbed. The workspace is
 #                   ASSETTOMAPPER_WORKSPACE, or "workspace" in settings.json, or this repository (tools\workspace.py)
-#   -From <step>    start at another step: osm, dem, horizon, network, ortho, widths, terrain, trees, vines, build,
+#   -From <step>    start at another step: osm, dem, horizon, network, ortho, widths, profiles, terrain, trees, vines, build,
 #                   layouts, refmap (default trees, or terrain if the config has TREE_SHADOW; refmap = only the
 #                   reference map).
 #                   -From layouts updates only the starts, the AI line and the traffic of a map that is already built
 #                   (about 2 minutes); the other chains do not run that step, because build does it too.
 #                   -From osm is the whole chain of a new map: downloads (OSM, elevation, horizon ring, orthophoto,
-#                   cadastre) -> network -> widths -> textures -> trees -> build -> reference map. horizon, the
+#                   cadastre) -> network -> widths -> profiles -> textures -> trees -> build -> reference map. horizon, the
 #                   cadastre and vines only run if the config uses them. The orthophoto and cadastre downloads only
 #                   run when starting at osm, dem, horizon, ortho or buildings.
 #   -Full           the whole chain, with the downloads that are missing: the same as -From osm, except that the
@@ -45,7 +45,7 @@
 # that had still to download the photo).
 param(
     [Parameter(Position = 0)][string]$Map = "",
-    [ValidateSet("osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "terrain", "trees", "vines", "build", "layouts", "refmap")][string]$From = "",
+    [ValidateSet("osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "trees", "vines", "build", "layouts", "refmap")][string]$From = "",
     [switch]$Full,
     [switch]$NoInstall,
     [switch]$DryRun,
@@ -196,6 +196,7 @@ $steps = @(
     @{ id = "ortho";   args = @("tools\fetch_ortho.py") },
     @{ id = "buildings"; args = @("tools\fetch_buildings.py"); skip = (-not $catastro) },
     @{ id = "widths";  args = @("tools\road_widths.py") },
+    @{ id = "profiles"; args = @("tools\build_track.py", "--profiles") },     # a step in the road stops the chain here
     @{ id = "terrain"; args = @("tools\terrain_tex.py") },
     @{ id = "trees";   args = @("tools\trees.py") },
     @{ id = "vines";   args = @("tools\vineyards.py"); skip = (-not $vines) },
