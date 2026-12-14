@@ -1,4 +1,9 @@
-# AssettoMapper
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo/logo-dark.svg">
+  <img src="docs/img/logo/logo.svg" alt="AssettoMapper" width="480">
+</picture>
+</h1>
 
 Builds drivable [Assetto Corsa](https://www.assettocorsa.it/) maps of real places, for Content Manager with Custom
 Shaders Patch (CSP). It uses real data for the terrain (a 5 m elevation model), the roads (OpenStreetMap) and the

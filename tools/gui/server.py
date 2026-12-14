@@ -1382,8 +1382,9 @@ class Handler(BaseHTTPRequestHandler):
             f = (HERE / "static" / p[8:]).resolve()
             if HERE / "static" not in f.parents or not f.is_file():
                 return self._send(404, b"not found", "text/plain")
-            ct = {".js": "text/javascript", ".css": "text/css"}.get(f.suffix, "application/octet-stream")
-            return self._send(200, f.read_bytes(), ct + "; charset=utf-8")
+            ct = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+                  ".ico": "image/x-icon"}.get(f.suffix, "application/octet-stream")
+            return self._send(200, f.read_bytes(), ct)
         tok = self.headers.get("X-GUI-Token") or parse_qs(u.query).get("tok", [""])[0]      # <img> cannot send headers
         if not p.startswith("/api/") or not secrets.compare_digest(tok, TOKEN):
             return self._send(403, b"forbidden", "text/plain")

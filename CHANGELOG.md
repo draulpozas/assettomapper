@@ -7,6 +7,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- A logo: in the README, in the header and the browser tab of the app, and as the icon of `AssettoMapper.exe`.
+
 ## [0.2.1] - 2026-12-14
 
 Smoother bends, better water and roundabouts, and much faster builds of big maps. Configs work as before.
