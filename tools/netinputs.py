@@ -15,6 +15,8 @@ import json
 from pathlib import Path
 from types import CodeType, ModuleType
 
+from building_regions import RENAMED
+
 OPTIONS = ("WINDOW", "CRS", "INCLUDE", "WAY_INCLUDE", "WAY_EXCLUDE", "X_CUT", "CUT", "SEGMENT", "ROUTE", "LINKS",
            "KEEP_ROUNDABOUTS", "ROUNDABOUT_MIN_R", "ROUNDABOUT_ISLANDS", "TRIANGLE_MAX", "PRUNE_WAY_SPURS", "PRUNE_CUT_STUBS", "TRANSITION_AUTO",
            "TRANSITIONS", "TRANSITION_STUB", "MIN_RADIUS", "SYNTH_ROADS", "SYNTH_TERRAIN")
@@ -72,6 +74,18 @@ def _hash(vals: dict) -> str:
     return hashlib.sha1(json.dumps(vals, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
+def _before_rename(name, v):
+    """A value renamed with no effect on the track counts as the old one, so that neither a config rewritten by
+    migrate_config.py nor one still with the old name is out of date."""
+    if name == "BUILDING_STYLE":
+        old = {new: was for was, new in RENAMED.items()}
+        if isinstance(v, str):
+            return old.get(v, v)
+        if isinstance(v, dict) and v.get("base") in old:
+            return dict(v, base=old[v["base"]])
+    return v
+
+
 def _names(cfg) -> dict:
     ns = cfg if isinstance(cfg, dict) else vars(cfg)
     return {k: v for k, v in ns.items() if not k.startswith("__") and not isinstance(v, ModuleType)}
@@ -84,7 +98,7 @@ def starts_fingerprint(cfg) -> str:
 def world_fingerprint(cfg) -> str:
     """Everything in the config that is not a start option, its functions and helper values too. A missing option and one
     set to None are not the same here: for many of them None turns off what is on by default."""
-    return _hash({k: _value(v) for k, v in _names(cfg).items() if k not in START_OPTIONS})
+    return _hash({k: _value(_before_rename(k, v)) for k, v in _names(cfg).items() if k not in START_OPTIONS})
 
 
 def read_built(d: Path) -> dict:

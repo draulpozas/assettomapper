@@ -27,6 +27,7 @@ ROOT = TOOLS.parent
 sys.path[:0] = [str(HERE), str(TOOLS)]
 
 import biomes  # noqa: E402
+import building_regions  # noqa: E402
 import candidates  # noqa: E402
 import configio  # noqa: E402
 import crops  # noqa: E402
@@ -212,6 +213,8 @@ def map_payload(mid: str) -> dict:
         o = schema.option(name)
         in_file = name in ns
         val = ns[name] if in_file else o["default"]
+        if name == "BUILDING_STYLE" and isinstance(val, str):      # an old name shows as the new one; nothing is written
+            val = building_regions.ALIASES.get(val, val)
         enc, editable, why = schema.encode(o, val)
         if in_file and (name not in stmts or not stmts[name].plain):
             editable, why = False, "code or has comments inside: edit it in config.py"
@@ -230,6 +233,7 @@ def map_payload(mid: str) -> dict:
                 has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(), **data_state(d),
                 links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")),
                 veg=veg_info(ns, stmts, d), loop=loop_info(ns, stmts, d),
+                building=dict(names=building_regions.NAMES, here=styles_here(ns, d)),
                 built=(d / "build/track").exists(), **build_outdated(d, ns), roads_chosen=any(ns.get(k) for k in ROAD_KEYS))
 
 
@@ -841,6 +845,50 @@ def edit_links_cfg(cfg: Path, body: dict) -> dict:
 
 def edit_links(mid: str, body: dict) -> dict:
     return edit_links_cfg(need_map(mid) / "config.py", body)
+
+
+# ------------------------------------------------------------------------------------------------ house styles
+_HERE: dict = {}                                        # footprints file -> (date, lat, lon)
+
+
+def _footprints(f: Path, crs: str | None):
+    """(lat, lon) arrays of one point of each building of a download: OSM's buildings.json, or (with crs) the
+    Catastro's, in map coordinates."""
+    import numpy as np
+    stamp = f.stat().st_mtime
+    if _HERE.get(f, (None,))[0] != stamp:
+        data = json.loads(f.read_text(encoding="utf-8"))
+        if crs:
+            from pyproj import Transformer
+            xy = np.array([p["rings"][0][0] for p in data if p.get("rings")], float).reshape(-1, 2)
+            lon, lat = Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform(xy[:, 0], xy[:, 1])
+        else:
+            g = [e["geometry"][0] for e in data["elements"] if e.get("geometry")]
+            lat, lon = np.array([q["lat"] for q in g]), np.array([q["lon"] for q in g])
+        _HERE[f] = (stamp, np.asarray(lat), np.asarray(lon))
+    return _HERE[f][1:]
+
+
+def styles_here(ns: dict, d: Path) -> list[str]:
+    """What "Automatic" would give in this map, the commonest first: by its buildings if they are downloaded, else by
+    the area of the window."""
+    import numpy as np
+    try:
+        lat = lon = np.zeros(0)
+        cat = ns.get("BUILDINGS_SOURCE") == "catastro"
+        f = d / "data" / ("catastro" if cat else "osm") / "buildings.json"
+        if f.exists():
+            lat, lon = _footprints(f, ns["CRS"] if cat else None)
+        if not len(lat):
+            from pyproj import Transformer
+            w = ns["WINDOW"]
+            x, y = np.meshgrid(w["x0"] + w["w"] * np.linspace(0, 1, 21), w["y0"] + w["h"] * np.linspace(0, 1, 21))
+            lon, lat = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True).transform(x.ravel(), y.ravel())
+        got, n = np.unique(building_regions.style_at(lat, lon), return_counts=True)
+        order = np.argsort(-n)
+        return [str(got[i]) for i in order if n[i] >= 0.02 * n.sum()]
+    except Exception:           # noqa: BLE001  (no window, an unreadable download: no hint)
+        return []
 
 
 # ------------------------------------------------------------------------------------------- vegetation (phase 3)

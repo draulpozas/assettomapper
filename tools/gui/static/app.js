@@ -367,8 +367,7 @@ const GENERAL = [
   ["UI_LANG", "Description language", "Language of the automatic sentences of the track description.", { en: "English", es: "Español" }],
   ["SEASON", "Season", "Autumn regrades the colours of the photo and of the vegetation. After changing it, generate «from terrain».",
     { summer: "Summer", autumn: "Autumn" }],
-  ["BUILDING_STYLE", "House style", "", { "": "Plain", castilian: "Castilian", rioja: "Rioja", sierra: "Sierra (central mountains)",
-    tuscan: "Tuscan", whitewashed: "Whitewashed (Mediterranean coast)", alpine: "Alpine" }],
+  ["BUILDING_STYLE", "House style"],
   ["BUILDINGS_SOURCE", "Buildings from", "The cadastre draws towns more completely but is a long download. Spain only; the Basque " +
     "provinces and Navarre keep their own: Álava and Navarre need CATASTRO_SOURCE in Advanced config, Biscay and Gipuzkoa are not " +
     "supported yet. After changing it, generate «from buildings».", { osm: "OpenStreetMap", catastro: "Cadastre (Spain)" }],
@@ -400,6 +399,14 @@ function addOption(parent, o, c, label, help) {
   parent.append(row);
 }
 
+// help text and names of the House style selector: the names of the styles and what Automatic gives here come with the map
+function houseStyles() {
+  const { names, here } = cur.building;
+  const hint = here.length ? ` Here: ${here.map((s) => names[s] || s).join(", ")}.` : "";
+  return ["Automatic gives each house the style of the region where it is." + hint +
+    " After changing it, generate «from build».", { "": "Plain", auto: "Automatic (by region)", ...names }];
+}
+
 function renderGeneral() {
   const box = $("general"); box.textContent = "";
   const opt = (name) => cur.options.find((o) => o.name === name);
@@ -407,6 +414,7 @@ function renderGeneral() {
     const o = opt(name);
     if (!o) return;
     const c = name === "HORIZON" ? onOffControl(o, HORIZON_DEFAULT) : control(o);
+    if (name === "BUILDING_STYLE") [help, names] = houseStyles();
     if (names) c.node.querySelectorAll("option").forEach((x) => (x.textContent = names[x.value] ?? x.textContent));
     if (name === "AI_LINE") {
       help += cur.loop.exists ? " It drives the loop below." : " It needs a loop: mark it below.";

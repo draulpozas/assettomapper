@@ -12,6 +12,7 @@ Options that are not here are listed under "Other" as literals. Code (tree_weigh
 from __future__ import annotations
 
 import biomes
+import building_regions
 import crops
 from configio import ConfigError, fmt, safe_eval
 
@@ -147,8 +148,8 @@ SCHEMA = [
       nullable=True, auto=True, fields=[F("unknown", "choice", None, [*crops.TREES, crops.NONE])]),
     O("CROP_ZONES", _G[8], "literal", [], "Parcels drawn by hand: [dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]. "
       "They win over OSM; crop='none' leaves a parcel alone. Drawn and edited in the Vegetation bar"),
-    O("BUILDING_STYLE", _G[8], "choice", None, "House style (a dict with finishes is custom: edit it in config.py)",
-      choices=[None, "castilian", "rioja", "sierra", "tuscan", "whitewashed", "alpine"]),
+    O("BUILDING_STYLE", _G[8], "choice", None, "House style: 'auto' = each house that of its region; empty = plain. A dict with "
+      "finishes is custom: edit it in config.py", choices=[building_regions.AUTO, *building_regions.NAMES, None]),
     O("FENCES", _G[8], "literal", [], "Fences along a stretch"),
     O("GATES", _G[8], "literal", [], "Housing estate gates"),
     O("GATE_NAME", _G[8], "str", "", "Text of the estate sign"),

@@ -131,7 +131,7 @@ CROP_ZONES = [dict(name="Almendral a mano", crop="almendro",      # not in OSM n
                    poly=[(500120, 4401400), (500288, 4401400), (500288, 4401520), (500120, 4401520)])]
 VINEYARDS = "auto"
 BUILDINGS_SOURCE = "osm"
-BUILDING_STYLE = "castilian"           # house style (tools/building_styles.py)
+BUILDING_STYLE = "spain_castile"           # house style (tools/building_styles.py)
 TREE_VARIATION = dict()                 # per-tree variation (tones, views, overhead canopy, width, mirroring)
 TREE_SHADOW = dict(strength=0.35, size=0.8)   # tree shadows baked into the terrain texture
 

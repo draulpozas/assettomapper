@@ -18,6 +18,7 @@ from PIL import Image
 from pyproj import Transformer
 from scipy.ndimage import gaussian_filter
 
+import building_regions
 import building_styles
 import corridor
 import mapcfg as _M
@@ -29,11 +30,17 @@ NET = _M.network()
 WIN = NET["window"]
 
 LEVEL_H = 3.0
+# storeys=True styles: heights of the facade texture (m from its foot) with no openings between them, to draw blank wall
+BLANK = dict(flats=(2.55, 3.1), persiane_flats=(2.55, 3.1))
+BLANK_DEF = (2.55, 3.75)
 FACADE = 6.0               # m covered by the facade texture (2 storeys, windows every 3 m)
 ROOF_TEX = 2.0             # m per tile repeat
 TILE = 250.0
-# building style (config BUILDING_STYLE, see building_styles.py); None = the usual one
-STYLE = building_styles.style(getattr(_M.C, "BUILDING_STYLE", None))
+# building style (config BUILDING_STYLE, see building_styles.py): None = the usual one; "auto" = each house that of the
+# region where it is, and then STYLE is None and AUTO holds the styles
+_CFG = getattr(_M.C, "BUILDING_STYLE", None)
+AUTO = building_styles.Auto() if _CFG == building_regions.AUTO else None
+STYLE = None if AUTO else building_styles.style(_CFG)
 
 
 # ------------------------------------------------------------------------------ data
@@ -629,23 +636,28 @@ def _wall_piece(P, a, b, s0, floor, out2d, tag):
     return (tag, P, uv, _orient(P, tris, out2d))
 
 
-def building_parts_styled(poly, tg, zfun, rng, isolated):
-    """Like building_parts but with the map's style (STYLE): building type by tags, finish and colour per
-    house, plinth, gabled and hipped roofs, single-pitch (garages) and flat roofs with parapet."""
-    S = STYLE
+def building_parts_styled(poly, tg, zfun, rng, isolated, sid=None):
+    """Like building_parts but with a style: building type by tags, finish and colour per house, plinth, gabled and
+    hipped roofs, single-pitch (garages) and flat roofs with parapet. The style is that of the map (STYLE) or, with
+    "auto", that of the house (sid)."""
+    S = STYLE if sid is None else AUTO.styles[sid]
+    def mat(fam, name, i):
+        return f"{'w_' if fam == 'walls' else 'roof_'}{name}_{i}" if sid is None else AUTO.names[sid, fam, name, int(i)]
     area = area2(poly)
     kd = building_styles.kind_of(tg, area, isolated)
+    if kd == "industrial" and tg.get("building", "yes") == "yes":
+        kd = S.get("big_yes", kd)
     K = S["kinds"][kd]
     wall = building_styles.pick(rng, K["walls"])
-    wmat = f"w_{wall}_{rng.integers(len(S['walls'][wall]['colors']))}"
+    wmat = mat("walls", wall, rng.integers(len(S["walls"][wall]["colors"])))
     base_f = building_styles.pick(rng, K.get("base", {"none": 1.0}))
-    bmat = None if base_f == "none" else f"w_{base_f}_{rng.integers(len(S['walls'][base_f]['colors']))}"
+    bmat = None if base_f == "none" else mat("walls", base_f, rng.integers(len(S["walls"][base_f]["colors"])))
     roof_f = building_styles.pick(rng, K["roofs"])
-    rmat = f"roof_{roof_f}_{rng.integers(len(S['roofs'][roof_f]['colors']))}"
+    rmat = mat("roofs", roof_f, rng.integers(len(S["roofs"][roof_f]["colors"])))
     shape = tg.get("roof:shape") if tg.get("roof:shape") in ("flat", "gabled", "hipped", "skillion") else None
     shape = {"gabled": "gable"}.get(shape, shape) or building_styles.pick(rng, K["shapes"])
     if shape == "flat":
-        rmat = f"roof_flat_0" if "flat" in S["roofs"] else rmat
+        rmat = mat("roofs", "flat", 0) if "flat" in S["roofs"] else rmat
     try:
         lv = float(str(tg.get("building:levels", "")).split(";")[0])
     except ValueError:
@@ -684,6 +696,34 @@ def building_parts_styled(poly, tg, zfun, rng, isolated):
                 return True
         return False
     parapet = float(S.get("parapet", 0.6)) if shape == "flat" else 0.0
+    storeys = max(1, int((wall_h + 1e-6) / LEVEL_H)) if S.get("storeys") else 0
+    windows = S["walls"][wall].get("windows")
+    blank = BLANK.get(windows, BLANK_DEF) if storeys and windows else None
+
+    def facade(P, a, b, s0, sd):                       # the wall (not the base finish) of one side of an edge
+        if not storeys:
+            out.append(_wall_piece(P, a, b, s0, floor, sd, wmat))
+            return
+
+        def band(z0, z1, foot):                        # the part between z0 and z1, the texture's foot at height `foot`
+            Q = P if z0 is None else _clip_z(P, z0, False)
+            if Q is not None and z1 is not None:
+                Q = _clip_z(Q, z1, True)
+            if Q is not None and np.ptp(Q[:, 2]) > 1e-3:
+                out.append(_wall_piece(Q, a, b, s0, foot, sd, wmat))
+        top = floor + storeys * LEVEL_H
+        band(None, floor + LEVEL_H, floor)             # ground floor: the lower row
+        for k in range(1, storeys):                    # the others: the upper row
+            band(floor + k * LEVEL_H, floor + (k + 1) * LEVEL_H, floor + (k - 1) * LEVEL_H)
+        if blank is None:
+            band(top, None, floor)
+            return
+        z, step = top, blank[1] - blank[0]
+        while z < P[:, 2].max() - 1e-3:
+            band(z, z + step, z - blank[0])
+            z += step
+    def ridge(q):                                      # tallest roof over the eaves (steep styles need more)
+        return min(S.get("roof_max", 4.0), S.get("roof_rise", 0.25) * np.sqrt(abs(area2(q))) + 1.5)
     for pp in pieces:
         m = len(pp)
         edges = [(pp[i], pp[(i + 1) % m]) for i in range(m)]
@@ -698,10 +738,10 @@ def building_parts_styled(poly, tg, zfun, rng, isolated):
         elif rect and shape == "gable":
             long_first = Ls[0] + Ls[2] >= Ls[1] + Ls[3]
             roof_e = [e for i, e in enumerate(edges) if (i % 2 == 0) == long_first]
-            cap = min(4.0, 0.25 * np.sqrt(abs(area2(pp))) + 1.5)
+            cap = ridge(pp)
         else:
             roof_e = exterior or edges
-            cap = min(4.0, 0.25 * np.sqrt(abs(area2(pp))) + 1.5)
+            cap = ridge(pp)
         roof = Roof(pp, roof_e, eave, pitch, cap=cap)
         for fp, pi in roof.faces():
             hz = roof.h(fp)
@@ -722,18 +762,18 @@ def building_parts_styled(poly, tg, zfun, rng, isolated):
             sides = [nrm] if is_ext else [nrm, -nrm]
             if parapet and is_ext:                      # inner face of the parapet (seen from above)
                 Q = np.array([np.r_[a, eave], np.r_[b, eave], np.r_[b, eave + parapet], np.r_[a, eave + parapet]])
-                out.append(_wall_piece(Q, a, b, s0, floor, -nrm, wmat))
+                out.append(_wall_piece(Q, a, b, s0, eave - blank[0] if blank else floor, -nrm, wmat))
             for sd in sides:
                 if bmat and plinth < eave:
                     lo, hi = _clip_z(P, plinth, True), _clip_z(P, plinth, False)
                     if lo is not None:
                         out.append(_wall_piece(lo, a, b, s0, floor, sd, bmat))
                     if hi is not None:
-                        out.append(_wall_piece(hi, a, b, s0, floor, sd, wmat))
+                        facade(hi, a, b, s0, sd)
                 else:
-                    out.append(_wall_piece(P, a, b, s0, floor, sd, wmat))
+                    facade(P, a, b, s0, sd)
     if kd == "church":
-        tw = f"w_{K.get('tower', wall)}_0"
+        tw = mat("walls", K.get("tower", wall), 0)
         out += [((tw if m_ == "stone_plain" else rmat), P, uv, t) for m_, P, uv, t in tower(poly, floor, base, eave, rng)]
     return out
 
@@ -905,6 +945,18 @@ def _minor_tower(c, r, floor, base, cols):
     return res
 
 
+def house_styles(blds):
+    """With "auto", the style of each footprint of load_buildings(): that of the region at its centre, mixed near the
+    borders. What decides there is its position (the building reference in the Catastro, so that the parts of a
+    building stay together), not the order."""
+    if not blds:
+        return []
+    c = np.array([p.mean(0) for p, _ in blds]) + (WIN["x0"], WIN["y0"])
+    lon, lat = _M.to_utm().transform(c[:, 0], c[:, 1], direction="INVERSE")
+    keys = [tg.get("catastro") or f"{x:.0f} {y:.0f}" for (x, y), (_, tg) in zip(c, blds)]
+    return building_regions.pick(lat, lon, keys)
+
+
 def village_meshes(zfun, road_xy, road_hw):
     """List of (material, unconverted KN5 pos (x east, y north, z), uv, tris) grouped by tile."""
     from scipy.spatial import cKDTree
@@ -913,7 +965,9 @@ def village_meshes(zfun, road_xy, road_hw):
     tree = cKDTree(road_xy)
     parts, dropped, nb = [], 0, 0
     lighthouses = load_lighthouses()
-    if STYLE is not None:                              # detached houses: no other within 3 m
+    sids = house_styles(blds) if AUTO else [None] * len(blds)
+    per_style = defaultdict(int)
+    if STYLE is not None or AUTO:                      # detached houses: no other within 3 m
         vid = np.concatenate([np.full(len(p_), i) for i, (p_, _) in enumerate(blds)]) if blds else np.zeros(0, int)
         vtree = cKDTree(np.vstack([p_ for p_, _ in blds])) if blds else None
     for bi, (poly, tg) in enumerate(blds):
@@ -939,11 +993,14 @@ def village_meshes(zfun, road_xy, road_hw):
             if MPath(p).contains_points(worship).any() and abs(area2(p)) > 80:
                 tg = dict(tg, building="church")
         try:
-            if STYLE is None:
+            if STYLE is None and not AUTO:
                 parts += building_parts(p, tg, zfun, rng)
             else:
                 near_ids = {int(vid[j]) for q in poly for j in vtree.query_ball_point(q, 3.0)}
-                parts += building_parts_styled(p, tg, zfun, rng, isolated=near_ids <= {bi})
+                got = building_parts_styled(p, tg, zfun, rng, isolated=near_ids <= {bi}, sid=sids[bi])
+                parts += got
+                if AUTO and got:
+                    per_style[sids[bi]] += 1
             nb += 1
         except Exception:
             continue
@@ -961,6 +1018,8 @@ def village_meshes(zfun, road_xy, road_hw):
         got = lighthouse(c, lh["tags"], zfun)
         parts += got
         nl += bool(got)
+    if per_style:
+        print(f"villages: {sum(per_style.values())} buildings by style — " + ", ".join(f"{k} {v}" for k, v in sorted(per_style.items(), key=lambda q: -q[1])))
     if nl:
         print(f"lighthouses: {nl}")
     return parts, nb + nl, dropped
@@ -1068,6 +1127,8 @@ def tex_roof(seed=3, size=512):
 def textures(used=None):
     """dict name -> uint8 RGB image (with BUILDING_STYLE, only those of the materials in `used`)."""
     extra = {n: _lh_texture(n) for n in sorted(used or ()) if n == "roof_lh" or n.startswith("lh_")}
+    if AUTO:
+        return {**AUTO.textures(AUTO.finish if used is None else used), **extra}
     if STYLE is not None:
         return {**building_styles.textures(STYLE, used), **extra}
     to8 = lambda a: (np.clip(a, 0, 1) * 255).astype(np.uint8)

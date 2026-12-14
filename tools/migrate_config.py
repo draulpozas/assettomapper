@@ -4,9 +4,12 @@ Usage:  .venv\\Scripts\\python.exe tools\\migrate_config.py [--map <id> | --all]
 
 Renames (the old names still work for one version, with a note in the log):
   TALUD                                       -> SLOPES
-  BUILDING_STYLE "castellano" / "riojano" /   -> "castilian" / "rioja" /
-                 "alpino"                        "alpine" (also as base= of a dict)
-  BUILDING_STYLE "mediterranean" /            -> "tuscan" (also as base= of a dict)
+  BUILDING_STYLE "castilian" / "rioja" /      -> "spain_castile" / "spain_rioja" /
+                 "sierra" / "whitewashed" /      "spain_mountains_central" / "spain_mediterranean" /
+                 "tuscan"                        "italy_tuscan" (also as base= of a dict, like the next ones)
+  BUILDING_STYLE "castellano" / "riojano" /   -> "spain_castile" / "spain_rioja" /
+                 "alpino"                        "alpine"
+  BUILDING_STYLE "mediterranean" /            -> "italy_tuscan"
                  "mediterraneo"
   BRIDGE_STYLE, STRUCTURES and WALLS styles   -> "piedra" -> "stone", "hormigon" -> "concrete"
 
@@ -24,13 +27,13 @@ import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+from building_regions import ALIASES  # noqa: E402
 from workspace import MAPS, map_dir  # noqa: E402
 
 OPTIONS = {"TALUD": "SLOPES"}
 # option (top-level assignment) -> {old string value: new}
 VALUES = {
-    "BUILDING_STYLE": {"castellano": "castilian", "riojano": "rioja", "mediterraneo": "tuscan", "alpino": "alpine",
-                       "mediterranean": "tuscan"},
+    "BUILDING_STYLE": ALIASES,
     "BRIDGE_STYLE": {"piedra": "stone", "hormigon": "concrete"},
     "STRUCTURES": {"piedra": "stone", "hormigon": "concrete"},
     "WALLS": {"piedra": "stone", "hormigon": "concrete"},
