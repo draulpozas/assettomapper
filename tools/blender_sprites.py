@@ -172,7 +172,7 @@ info = []
 for vi, (name, objs, mn, mx) in enumerate(variants):
     for _, others, _, _ in variants:
         for o in others:
-            o.hide_render = o not in objs
+            o.hide_render = o not in objs or o.name.endswith("_twigs")       # twigs: only in the bare views
     root = root_of(objs[0])
     foot = bool(root.get("foot"))
     if foot:
@@ -196,22 +196,22 @@ for vi, (name, objs, mn, mx) in enumerate(variants):
         scene.render.filepath = f"{prefix}_{vi}_{ang}{'_leaf' if leaf_mask else ''}.png"
         bpy.ops.render.render(write_still=True)
     info.append({"name": name, "height": height, "width": width, "res": side_res})
-    if quick:
+    if quick and not root.get("bare"):
         continue
-    # top view: camera looking down, image x = +x of the model (what view 0 sees across, facing it),
-    # image up = +y; square framing of the model width
-    cam.data.ortho_scale = width * 1.02
-    set_res((max(64, res // 2),) * 2, f"{prefix}_{vi}_top.png")
-    cam.location = (cx, cy, mx.z + 200)
-    cam.rotation_euler = (0, 0, 0)
-    sun.rotation_euler = (math.radians(35), 0, math.radians(25))
-    scene.render.filepath = f"{prefix}_{vi}_top{'_leaf' if leaf_mask else ''}.png"
-    bpy.ops.render.render(write_still=True)
-    if root.get("bare") and not leaf_mask:
+    if not quick:
+        # top view: camera looking down, image x = +x of the model (what view 0 sees across, facing it),
+        # image up = +y; square framing of the model width
+        cam.data.ortho_scale = width * 1.02
+        set_res((max(64, res // 2),) * 2, f"{prefix}_{vi}_top.png")
+        cam.location = (cx, cy, mx.z + 200)
+        cam.rotation_euler = (0, 0, 0)
+        sun.rotation_euler = (math.radians(35), 0, math.radians(25))
+        scene.render.filepath = f"{prefix}_{vi}_top{'_leaf' if leaf_mask else ''}.png"
+        bpy.ops.render.render(write_still=True)
+    if root.get("bare") and not leaf_mask and not top_only:
         for o in objs:
             o.hide_render = o.name.endswith("_leaves")
-        shots = [(0, height / 2), (90, height / 2), ("top", None)]
-        for ang, _ in shots:
+        for ang in (0,) if quick else (0, 90, "top"):
             if ang == "top":
                 cam.data.ortho_scale = width * 1.02
                 cam.location = (cx, cy, mx.z + 200); cam.rotation_euler = (0, 0, 0)

@@ -292,7 +292,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
-| `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `tree_grow.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models (catalogue, textures and sprites; `tree_grow.py` grows the crowns by masses, in several forms); sprite renders in Blender. |
+| `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `tree_grow.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models (catalogue, textures and sprites; `tree_grow.py` grows the crowns by masses, in several forms, and the palms and the clumps of shrubs of the edge of a wood); sprite renders in Blender. |
 | `trunks.py` | The trunk of each tree sprite (from its JSON, or measured on the image) and the bushes without one, for the collision prisms of `tree_mesh.py`. |
 | `villages.py`, `building_styles.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles; fences and estate gates; vineyards detected in the photo. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
@@ -2372,7 +2372,7 @@ FILE: docs/licensing.md
 | Textures in `assets/cc0/` | [ambientCG](https://ambientcg.com) | CC0 1.0 |
 | Tree models in `assets/polyhaven/` (optional) | [Poly Haven](https://polyhaven.com) | CC0 1.0 |
 | Tree sprites in `assets/sprites/` | rendered by this project from the Poly Haven models and the procedural trees | CC0 1.0 |
-| Leaves and barks in `assets/foliage/` (optional, for the procedural trees) | [ambientCG](https://ambientcg.com) (LeafSet001, Bark001) and [Poly Haven](https://polyhaven.com) (pine_bark, japanese_zelkova_bark) | CC0 1.0 |
+| Leaves and barks in `assets/foliage/` (optional, for the procedural trees) | [ambientCG](https://ambientcg.com) (LeafSet001, 013, 014, 016 and 023; Bark001, 004, 006, 007 and 009) and [Poly Haven](https://polyhaven.com) (pine_bark, japanese_zelkova_bark, bark_willow_02, chinese_cedar_bark, metasequoia_bark, palm_bark, palm_tree_bark) | CC0 1.0 |
 | Procedural trees in `assets/procedural/` (optional) | made by `tools/proc_trees.py`, with the images of `assets/foliage/` | CC0 1.0 |
 
 CC0 needs no attribution. The built tracks contain these textures, so sharing a track is allowed.

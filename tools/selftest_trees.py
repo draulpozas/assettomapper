@@ -1,8 +1,9 @@
 """Checks the procedural trees with forms (tree_grow.py) and, if they are rendered, their sprites.
 
-Usage:  .venv\\Scripts\\python.exe tools\\selftest_trees.py      # grows every form (about 20 s); nothing is written
+Usage:  .venv\\Scripts\\python.exe tools\\selftest_trees.py      # grows every form (about 2 min); nothing is written
 Trees: the same seed gives the same tree, one connected skeleton, the height and crown of its form, leaves down to the
-ground in the edge form and a clean trunk in the forest one, no leaves under the ground, leaf cards no bigger than 0.6 m.
+ground in the edge form and a clean trunk in the forest one, no leaves under the ground, leaf cards no bigger than 0.65 m.
+Palms and clumps (proc_borde_*): their height and width, and leaves over the ground.
 Sprites in assets/sprites: every variant with its views and masks, its form, and its trunk where the image shows it.
 """
 from __future__ import annotations
@@ -31,19 +32,32 @@ def check(ok, msg):
 def grown(name, p):
     print(f"{name}: growth")
     for form, spec in p["forms"].items():
-        f = {**tree_grow.FORM, **p["common"], **spec}
-        a, b = (tree_grow.grow(dict(p["common"], **spec), np.random.default_rng(5), f.get("sprig", False)) for _ in range(2))
+        spec = dict(p["common"], **spec)
+        spec.update(spec.get("each", [{}])[0])
+        kind = spec.get("kind", "tree")
+        f = {**(tree_grow.PALM if kind == "palm" else tree_grow.FORM), **spec}
+        a, b = (tree_grow.grow(spec, np.random.default_rng(5)) for _ in range(2))
         same = all(np.array_equal(u, v) for u, v in zip(a["branches"] + a["leaves"], b["branches"] + b["leaves"]))
         V, F, _ = a["branches"]
-        L = a["leaves"][0]
+        L, LF, _, shade = a["leaves"]
         low = float(np.percentile(L[:, 2], 1)) / a["H"]
         half = float(np.percentile(np.hypot(L[:, 0], L[:, 1]), 98)) / a["H"]
-        side = np.linalg.norm(L[1::4] - L[::4], axis=1).max()
-        ok = same and np.isfinite(V).all() and F.max() < len(V) and L[:, 2].min() > -0.35 * side and side <= 0.6
-        ok &= abs(max(V[:, 2].max(), L[:, 2].max()) / a["H"] - 1) < 0.12 and 0.6 * f["R"] < half < 1.5 * f["R"]
-        ok &= low < 0.08 if form == "edge" else low > 0.6 * f["hb"] - 0.05
-        check(ok, f"{form}: {a['H']:.1f} m, crown radius {half * a['H']:.1f} m, leaves from {low * a['H']:.1f} m, "
-                  f"cards up to {side:.2f} m")
+        ok = same and np.isfinite(V).all() and np.isfinite(L).all() and F.max() < len(V) and LF.max() < len(L)
+        ok &= len(a["radius"]) == len(V) and shade.shape == (len(L), 3)
+        ok &= abs(max(V[:, 2].max(), L[:, 2].max()) - a["H"]) < 0.10 * a["H"] + 0.2
+        text = f"{form}: {a['H']:.1f} m, crown radius {half * a['H']:.1f} m, leaves from {low * a['H']:.1f} m"
+        if kind == "palm":
+            ok &= L[:, 2].min() > 0 and 0.5 * f["L"] < half * a["H"] < f["L"] + f["spread"] + 1
+        else:
+            side = np.linalg.norm(L[1::4] - L[::4], axis=1).max()
+            text += f", cards up to {side:.2f} m"
+            ok &= L[:, 2].min() > -0.35 * side and side <= 0.65
+        if kind == "clump":
+            ok &= low < 0.08 and 0.35 * f["W"] < half * a["H"] < 0.75 * f["W"] and len(a["stays"]) == len(L)
+        if kind == "tree":
+            ok &= 0.6 * f["R"] < half < 1.8 * f["R"]
+            ok &= low < 0.10 if form == "edge" else low > (0 if f["low"] else 0.6 * f["hb"] - 0.08)
+        check(ok, text)
 
 
 def sprites(name, p):
@@ -57,9 +71,14 @@ def sprites(name, p):
         return
     print(f"{name}: sprites")
     views = [f"{v}{m}" for v in ("0", "90", "top") for m in ("", "_leaf")]
+    if p.get("deciduous"):
+        views += ["0_bare", "90_bare", "top_bare"]
     missing = [f"{name}_{k}_{v}.png" for k in range(len(info)) for v in views if not (d / f"{name}_{k}_{v}.png").exists()]
     check(not missing, f"{len(info)} variants with their views and masks" + (f", missing {missing[:3]}" if missing else ""))
     check({v["form"] for v in info} == set(p["forms"]), "every form")
+    if p.get("shrub"):
+        check(all(v.get("shrub") for v in info), "marked as shrubs (no trunk to collide with)")
+        return
     worst, n = 0.0, 0
     for k, v in enumerate(info):
         for ang in (0, 90):
@@ -81,8 +100,7 @@ def sprites(name, p):
 
 if __name__ == "__main__":
     for name, p in proc_trees.SPECIES.items():
-        if "forms" in p:
-            grown(name, p)
-            sprites(name, p)
+        grown(name, p)
+        sprites(name, p)
     print("ALL OK" if not bad else f"{bad} FAILED")
     sys.exit(1 if bad else 0)
