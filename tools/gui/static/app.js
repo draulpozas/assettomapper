@@ -249,10 +249,10 @@ async function saveAll({ window: win = null, note = "", fit = false }) {
   if (Object.keys(ch).length) done.push(...(await api(`/api/map/${cur.id}/save`, { changes: ch })).saved);
   let moved = null, kept = [];
   if (win) {
-    const r = await api(`/api/map/${cur.id}/window`, { window: win, points: route ? rtPts : null, main_roads: $("rtMain").checked });
+    const r = await api(`/api/map/${cur.id}/window`, { window: win, points: route ? rtPts : null, main_roads: $("rtMain").checked, exact: $("rtExact").checked });
     done.push(...r.saved); moved = r.moved; kept = r.kept || [];
     pgReset();
-  } else if (route) done.push(...(await api(`/api/map/${cur.id}/route`, { points: rtPts, main_roads: $("rtMain").checked })).saved);
+  } else if (route) done.push(...(await api(`/api/map/${cur.id}/route`, { points: rtPts, main_roads: $("rtMain").checked, exact: $("rtExact").checked })).saved);
   rtDirty = false; setTool(null);
   await openMap(cur.id);
   status(done.length ? `saved ${[...new Set(done)].join(", ")}` + (moved ? (kept.length ? `; reused: ${kept.join(", ")}` : "") + `; the rest of the old downloads is in ${moved}` : " (previous file: config.py.bak)") : "no value differs from the file", "ok");
@@ -773,8 +773,8 @@ function loadRoute(fit) {
   const rt = cur.route;
   rtPts = rt.points.map((p) => p.slice()); rtSel = -1; rtDirty = false;
   $("routebar").hidden = !(cur.corridor || rtPts.length);
-  ["rtAdd", "rtDel", "rtClear", "rtMain"].forEach((i) => ($(i).disabled = !rt.editable));
-  $("rtMain").checked = rt.main_roads;
+  ["rtAdd", "rtDel", "rtClear", "rtMain", "rtExact"].forEach((i) => ($(i).disabled = !rt.editable));
+  $("rtMain").checked = rt.main_roads; $("rtExact").checked = rt.exact;
   drawRoute(fit);
   $("layoutbar").hidden = false;
 }
@@ -928,7 +928,7 @@ $("rtDel").onclick = () => {
 };
 $("rtClear").onclick = () => { if (rtPts.length && confirm("Delete all the points of ROUTE?")) { rtPts = []; rtSel = -1; rtDirty = true; drawRoute(); } };
 $("rtSave").onclick = () => guard(() => saveAll({}));
-$("rtMain").onchange = () => { rtDirty = true; drawRoute(); };
+$("rtMain").onchange = $("rtExact").onchange = () => { rtDirty = true; drawRoute(); };
 $("rtWin").onclick = () => guard(async () => {
   if (rtPts.length < 2) throw new Error("mark at least two points");
   await saveAll({ fit: true });

@@ -7,6 +7,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- `ROUTE["exact"]`: the route keeps its OpenStreetMap line at the junctions, and the other roads come to it. Before, each junction
+  went to the middle of its roads and could move the route by tens of metres. It is on in new corridor maps and new routes of the
+  app (**keep the exact line at junctions** in the Route tab), and off in the maps that are already made: they do not change unless you
+  turn it on and build from **network**. The log lists the places that are still more than 1 m away, and why
+  ([details](docs/config-reference.md#the-exact-line-of-a-route)).
+- `tools\selftest_route.py` checks it on an invented map (`maps/testbed/route.py`) without building it.
+
 ## [0.2.1] - 2026-12-14
 
 Smoother bends, better water and roundabouts, and much faster builds of big maps. Configs work as before.

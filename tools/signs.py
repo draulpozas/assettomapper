@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 from pyproj import Transformer
 from scipy.ndimage import gaussian_filter1d
+from scipy.spatial import cKDTree
 
 import mapcfg as _M
 import roundabouts
@@ -277,7 +278,7 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
         # start: end of the road one arrives by
         e0 = 0 if dr == 1 else n - 1
         end = st.ends[0 if dr == 1 else 1]
-        v0 = 30.0 if isinstance(end, int) and find_main(st, strokes, st.xy[e0]) is not None else vmax(e0)
+        v0 = 30.0 if isinstance(end, int) and find_main(piece(st, e0)[0], strokes, st.xy[e0]) is not None else vmax(e0)
         prev_s, prev_v = st.s[e0], v0
         va, vc = [], []
         for c, je, jx in zip(seq, ent, ext):
@@ -344,6 +345,92 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
     return out
 
 
+class Road:
+    """Strokes of the route (ROUTE['exact']) that go on from one another, as one road: network.py cuts the route on a straight,
+    away from the junction where its name changes, and a driver sees no end there. It has what the placement of signs reads of a
+    stroke; piece() says which stroke a sample is in."""
+
+    def __init__(self, parts):
+        self.parts = parts
+        self.i0 = np.cumsum([0] + [len(st.xy) - 1 for st in parts[:-1]])     # the sample of a cut is in both strokes
+        self.xy = self.join([st.xy for st in parts])
+        s0 = np.cumsum([0.0] + [float(st.s[-1]) for st in parts[:-1]])
+        self.s = self.join([st.s + a for st, a in zip(parts, s0)])
+        for name in ("keep", "k", "left", "hwv"):
+            if all(hasattr(st, name) for st in parts):
+                setattr(self, name, self.join([getattr(st, name) for st in parts]))
+        self.ends = [parts[0].ends[0], parts[-1].ends[1]]
+        self.ref, self.cls, self.ring = parts[0].ref, parts[0].cls, False
+        self.hw = getattr(parts[0], "hw", 3.0)
+        self.tree = cKDTree(self.xy)
+
+    @staticmethod
+    def join(arrays):
+        return np.concatenate([arrays[0]] + [a[1:] for a in arrays[1:]])
+
+    def piece(self, i):
+        n = int(np.searchsorted(self.i0, i, "right")) - 1
+        return self.parts[n], int(i - self.i0[n])
+
+    def lat_z(self, i, o):
+        return np.concatenate([st.lat_z(np.array([j]), o) for st, j in map(self.piece, np.atleast_1d(i))])
+
+    def edge_z(self, i, side):
+        st, j = self.piece(i)
+        return st.edge_z(j, side)
+
+
+def piece(st, i):
+    """(stroke, sample) of a sample of a stroke or of a Road."""
+    return st.piece(i) if isinstance(st, Road) else (st, i)
+
+
+NAME_CUT = 130.0     # m: network.py changes the name of the route at most this far from the junction where OSM does
+
+
+def name_along(st, i, dr, L):
+    """(ref, class) of the road that leaves a junction from sample i in the direction dr, with L m to the next one. The name of
+    the route changes a little after the junction: what counts there is the road it becomes."""
+    here, j = piece(st, i)
+    if isinstance(st, Road):
+        n = st.parts.index(here)
+        if dr < 0 and j == 0 and n:                        # the sample of a cut, backwards
+            n -= 1; here = st.parts[n]; j = len(here.xy) - 1
+        cut = here.s[-1] - here.s[j] if dr > 0 else here.s[j]
+        if cut < min(L - 1.0, NAME_CUT) and 0 <= n + dr < len(st.parts):
+            here = st.parts[n + dr]
+    return here.ref, here.cls
+
+
+def roads(strokes, rows=None):
+    """The strokes, with those of the route that go on from one another as one Road (the same list if there are none). With rows
+    ({id(stroke): one value per sample}): (roads, rows of the roads)."""
+    route = [st for st in strokes if getattr(st, "route", False)]
+    meet, after = {}, {}
+    for st in strokes if route else []:
+        for n in st.ends:
+            meet.setdefault(n, []).append(st)
+    for a in route:
+        n = a.ends[1]
+        b = next((b for b in route if b is not a and b.ends[0] == n), None)
+        if isinstance(n, int) and b is not None and len(meet[n]) == 2 and np.hypot(*(a.xy[-1] - b.xy[0])) < 1.0:
+            after[id(a)] = b
+    if not after:
+        return (strokes, rows) if rows is not None else strokes
+    follows = {id(b) for b in after.values()}
+    out, used = [], set()
+    # (what is left after the chains with a start is a closed loop: it starts at its first stroke)
+    for st in [st for st in strokes if id(st) not in follows] + [st for st in strokes if id(st) in follows]:
+        chain = []
+        while st is not None and id(st) not in used:
+            used.add(id(st)); chain.append(st); st = after.get(id(st))
+        if chain:
+            out.append(Road(chain) if len(chain) > 1 else chain[0])
+    if rows is None:
+        return out
+    return out, {id(r): Road.join([rows[id(st)] for st in r.parts]) if isinstance(r, Road) else rows[id(r)] for r in out}
+
+
 def place(strokes, find_main, tz=None):
     """List of signs: dict(kind, key, stroke, i, dir[, sub]) with i the sample index, dir = +1 / -1 (direction) and sub
     = keys of the complementary panels under the plate (adv:40, len:1,5). The keys of the pieces that depend on
@@ -351,11 +438,18 @@ def place(strokes, find_main, tz=None):
     curves); place.stats counts the curve signs."""
     from matplotlib.path import Path as MPath
     out = []
-    town_of = _town_rows(strokes)
-    place.town_of = town_of                                 # for direction_signs
+    rds = roads(strokes)
+    town_of = _town_rows(rds)
+    place.town_of = dict(town_of)                           # for direction_signs, by stroke
+    road_of = {id(st): (st, 0) for st in strokes}           # stroke -> (its road, its first sample there)
+    for rd in rds:
+        if isinstance(rd, Road):
+            for st, i0 in zip(rd.parts, rd.i0):
+                road_of[id(st)] = (rd, int(i0))
+                place.town_of[id(st)] = town_of[id(rd)][i0:i0 + len(st.xy)]
     # curves: series (P-14) and single curves (P-13) by legal speed profile (curves())
     stats = dict(curve=0, series=0, advise=0, hidden=0)
-    for st in strokes:
+    for st in rds:
         out += curve_signs(st, strokes, find_main, town_of[id(st)], tz, stats)
     place.stats = stats
     # large roundabouts the road goes through (roundabouts.py): P-4 before, give way and R-402 at the entry
@@ -383,6 +477,8 @@ def place(strokes, find_main, tz=None):
                 out.append(dict(kind="round" if key == "stop" else "tri", key=key, st=st, i=int(i), dir=dr))
             _, j = main.tree.query(st.xy[end_i])
             adv = int(ADVANCE[main.cls] / 2)
+            main, i0 = road_of[id(main)]
+            j += i0
             for dr2 in (1, -1):
                 i2 = j - dr2 * adv
                 if 0 <= i2 < len(main.xy) and main.keep[i2]:
@@ -392,7 +488,7 @@ def place(strokes, find_main, tz=None):
     # residential polygons (housing estates, districts) with gaps between them, sometimes interleaved with those of a
     # neighbouring town: per road, _town_labels joins those of each through-town stretch (gaps under TOWN_GAP m) and
     # only gets signs if it lasts more than TOWN_MIN m (formerly, a pair of signs at each edge of each polygon)
-    for st in strokes:
+    for st in rds:
         town = town_of[id(st)]
         cut = np.flatnonzero(town[1:] != town[:-1]) + 1
         for r in np.split(np.arange(len(town)), cut):
@@ -408,6 +504,8 @@ def place(strokes, find_main, tz=None):
                     sty = style_at(st.xy[i])[0]
                     out.append(dict(kind="town", key=f"town:{sty}:{name}", st=st, i=int(i), dir=entering_dir))
                     out.append(dict(kind="town", key=f"townend:{sty}:{name}", st=st, i=int(i), dir=-entering_dir))
+    for x in out:
+        x["st"], x["i"] = piece(x["st"], x["i"])
     # kilometre posts every 1 km, on the right side of the increasing direction (not in the styles without posts)
     rng = np.random.default_rng(5)
     for st in strokes:

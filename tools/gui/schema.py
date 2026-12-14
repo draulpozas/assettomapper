@@ -52,7 +52,7 @@ SCHEMA = [
     O("X_CUT", _G[2], "literal", {}, "ref -> maximum local x"),
     O("CUT", _G[2], "literal", {}, "ref -> dict(x0=, x1=, y0=, y1=) in local m"),
     O("SEGMENT", _G[2], "literal", {}, "stroke -> stretch of a road to keep: [(x, y) start, waypoints…, (x, y) end]"),
-    O("ROUTE", _G[2], "literal", None, "dict(points=[(x, y)…], prefer=[refs], pad_end=True, …): path through OSM"),
+    O("ROUTE", _G[2], "literal", None, "dict(points=[(x, y)…], prefer=[refs], pad_end=True, exact=True, …): path through OSM (exact: the junctions do not move it)"),
     O("LINKS", _G[2], "literal", {}, "name -> points: links without a code"),
     O("TRANSITION_AUTO", _G[2], "bool", False, "Stub or merged curve where the route passes from road A to road B"),
     O("TRANSITIONS", _G[2], "literal", [], "[dict(at=(x, y), mode='stub'|'merge'|'none')]"),

@@ -49,7 +49,7 @@ These have no default. The template sets all of them.
 | `X_CUT` | `{}` | ref → maximum local x: cut a road before the window edge |
 | `CUT` | `{}` | ref → `dict(x0=, x1=, y0=, y1=)` in local m (any of the keys): box the road is trimmed to |
 | `SEGMENT` | `{}` | stroke → `[(x, y) start, (x, y) waypoints…, (x, y) end]`: keep only that stretch. Cut ends become map ends with a turning pad; an end on a junction or at the real end of the road is not cut |
-| `ROUTE` | `None` | `dict(points=[(x, y)…], prefer=[refs], pad_end=True, pad_start=False, split_refs=False, main_roads=False)`: find the path through OSM between the points, respecting one-way roads, preferring `prefer` refs and through-town streets. `main_roads=True`: main roads are not penalised, so the path does not leave them for a parallel street (and takes a bypass instead of the town centre); maps made with the GUI have it. `split_refs=True`: one stroke per ref (needed when the route closes on itself) The stretches take the name of their OSM `ref` (or of the `prefer` ref being followed); one without a `ref` is called `ruta`: run `network.py` to see the names, they are the `road` of `LAYOUTS` and `LOOP`. A stretch that is also in `INCLUDE` or `WAY_INCLUDE` counts once and keeps the name given there; `SEGMENT` never removes a stretch of the route. Put the points on the road, not beside it: a point off the route causes the warning `passes again where it already went`. Example: [new-map.md](new-map.md#example-a-corridor-map-with-route-and-a-timed-layout) |
+| `ROUTE` | `None` | `dict(points=[(x, y)…], prefer=[refs], pad_end=True, pad_start=False, split_refs=False, main_roads=False, exact=False)`: find the path through OSM between the points, respecting one-way roads, preferring `prefer` refs and through-town streets. `main_roads=True`: main roads are not penalised, so the path does not leave them for a parallel street (and takes a bypass instead of the town centre); maps made with the GUI have it. `exact=True`: the junctions do not move the route, see [The exact line of a route](#the-exact-line-of-a-route). `split_refs=True`: one stroke per ref (needed when the route closes on itself) The stretches take the name of their OSM `ref` (or of the `prefer` ref being followed); one without a `ref` is called `ruta`: run `network.py` to see the names, they are the `road` of `LAYOUTS` and `LOOP`. A stretch that is also in `INCLUDE` or `WAY_INCLUDE` counts once and keeps the name given there; `SEGMENT` never removes a stretch of the route. Put the points on the road, not beside it: a point off the route causes the warning `passes again where it already went`. Example: [new-map.md](new-map.md#example-a-corridor-map-with-route-and-a-timed-layout) |
 | `LINKS` | `{}` | name → `[(x, y)…]` or `dict(points=[…], pad=True)`: links without a code in area maps; the shortest OSM path through the points is added with that name. `pad=True`: the last point is a road end with a turning pad |
 | `TRANSITION_AUTO` | `False` (template: `True`) | where the route passes from road A to road B at an OSM junction, draw a 40 m **stub** of the road that carries on (with a turning pad and barrier) or merge A and B into one **curve**, by the turn angle. Log: `transition A -> B (UTM …)` |
 | `TRANSITIONS` | `[]` | `[dict(at=(x, y), mode="stub"\|"merge"\|"none", len=m, radius=m)]`: force the transition within 40 m of a point |
@@ -64,6 +64,29 @@ These have no default. The template sets all of them.
 | `TURN_PAD` | `6.0` | m the turning pad at a road end sticks out of the carriageway |
 | `GRADE_SEP_REMOVE` | `[]` | `[(x, y)]`: cancel an automatic grade separation (one road raised over another) near those points |
 | `SYNTH_ROADS`, `SYNTH_TERRAIN` | `None` | invented roads and smoothed terrain for test maps (`tools/synth_roads.py`) |
+
+### The exact line of a route
+
+Without `exact`, a junction goes to the middle of the roads that meet there, and the route bends to pass through it: by metres in most
+places, by tens of metres in some. With `ROUTE = dict(…, exact=True)` the route stays on its OpenStreetMap line and the other roads come to
+it. It is off by default, so a map that is already made does not change. Corridor maps and new routes made in the app have it on
+(**keep the exact line at junctions** in the Route tab).
+
+- **What exact means**: the route is less than 1 m from the line of OSM once that line is smoothed like any other road, without
+  junctions. It is not compared with the straight lines between the OSM points: the smoothing leaves them on purpose in corners and
+  long bends (0.5–3 % of the route is over 1 m from them, up to a few metres in lone street corners). The log counts those places separately.
+- **Other roads** end on the route at the point where OSM has them. Roads that join it less than 15 m
+  apart share one junction, but each keeps its own end. A triangle leaves one branch on the route. A junction of other roads less than 22 m from
+  the route is taken to it: the two junctions would not fit. A junction whose roads already touch the route does not move.
+- **Heights**: the grade line of the route is solved first and the other roads adapt to it, whatever their class.
+- **Where the route still moves**, always with a line in the log (`exact route: … except N places over 1 m from it`): a small
+  roundabout is crossed through its centre; the entry and the exit of a large one (`KEEP_ROUNDABOUTS`) become a single access; a corner
+  tighter than `MIN_RADIUS` opens; and `TRANSITIONS` with `mode="merge"` draws the curve that you ask for. `TRANSITION_AUTO`
+  does not merge two roads of the route.
+- **`split_refs`**: if the name changes at a junction or a turn, the cut goes to the next straight, about 50 m after it. The signs treat both
+  parts as one road and show the name that the road has after the junction.
+- A waypoint beside the route that makes it go and come back (less than 300 m), or round a small loop (less than 150 m), is ignored: `route:
+  detour of N m left out`.
 
 ## Corridor mode and background
 

@@ -177,6 +177,7 @@ class Stroke:
         self.id, self.ref, self.cls = d["id"], d["ref"], d["cls"]
         self.ends = d["ends"]
         self.ring = bool(d.get("ring", False))              # arc of a whole roundabout (network.py)
+        self.route = bool(d.get("route", False))            # the route, with ROUTE['exact']: the main road of its junctions
         self.exit_s = {}                                    # end -> s where it fully leaves the main road (junctions)
         self.xy = np.array(d["pts"], float)
         self.rounded = 0                                   # vertices moved when rounding tight corners
@@ -277,9 +278,10 @@ class Stroke:
 
 def solve_profiles(strokes, sample, nodes):
     # whole roundabouts first: they are the main road of all their branches (and almost flat)
-    base = sorted(strokes, key=lambda st: (not st.ring, -RANK[st.cls], -st.s[-1]))
+    base = sorted(strokes, key=lambda st: (not st.ring, not st.route, -RANK[st.cls], -st.s[-1]))
     # a road ending in the middle of another of equal or higher rank is solved after it (otherwise the main road
-    # gets anchored to the height of the secondary: a secondary solved before its main road in a test map); cycles: base order
+    # gets anchored to the height of the secondary: a secondary solved before its main road in a test map); cycles: base order.
+    # An exact route (ROUTE['exact']) is the main road of those that end on it, whatever their class
     deps = {}
     for st in base:
         dd = set()
@@ -288,7 +290,7 @@ def solve_profiles(strokes, sample, nodes):
                 continue
             q = st.xy[0 if k == 0 else -1]
             for o in base:
-                if o is st or RANK[o.cls] < RANK[st.cls] or (st.ring and not o.ring):
+                if o is st or (RANK[o.cls] < RANK[st.cls] and not (o.route and not st.route)) or (st.ring and not o.ring):
                     continue
                 d, j = o.tree.query(q)
                 if d < 15 and 3 < j < len(o.xy) - 4:
@@ -516,7 +518,7 @@ def find_main(st, strokes, p_end):
         if d > 15:
             continue
         passing = 8 < j < len(o.xy) - 9
-        score = (2 if passing else 0) + RANK[o.cls] * 0.1 + (0.5 if (RANK[o.cls], o.s[-1]) > (RANK[st.cls], st.s[-1]) else 0)
+        score = (2 if passing else 0) + (1 if passing and o.route and d < 2 else 0) + RANK[o.cls] * 0.1 + (0.5 if (RANK[o.cls], o.s[-1]) > (RANK[st.cls], st.s[-1]) else 0)
         if best is None or score > best[0]:
             best = (score, o, j, passing)
     if best is None:

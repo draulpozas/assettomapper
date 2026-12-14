@@ -50,6 +50,9 @@ SEG_ENDS = []              # SEGMENT cut points (local): they are not stubs and 
 # name of its ref (or that of the previous road if it has none: through-town streets, links). Added to INCLUDE / WAY_INCLUDE.
 ROUTE = getattr(M.C, "ROUTE", None)
 SPLIT_REFS = bool((ROUTE or {}).get("split_refs", False))
+# ROUTE['exact']: the junctions do not move the route. It stays on its OSM line and the other roads come to it (see
+# "exact route" below). Without it, a junction goes to the mean of the ends that meet there
+EXACT = bool((ROUTE or {}).get("exact", False))
 # links without a code in area maps: name -> [(x, y) UTM, ...] or dict(points=[...], pad=True). network.py searches
 # OSM for the shortest path through the points (prefers roads to streets and service tracks) and adds it with that name;
 # the pieces that are already INCLUDE roads keep their ref. pad=True: the last point is a road end (a branch to a
@@ -72,21 +75,8 @@ def find_rings(d, T):
     circle fitted to all of them gives its radius (a short arc of two points has none of its own)."""
     if not KEEP_ROUNDABOUTS:
         return
-    ways = [(e["id"], np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - [WIN_X0, WIN_Y0])
-            for e in d["elements"] if e["type"] == "way" and e.get("tags", {}).get("junction") in RING_TAGS
-            and "highway" in e["tags"] and len(e.get("geometry", ())) > 1 and e["id"] not in WAY_EXCLUDE]
-    groups = []                                    # [(vertices, [(id, points)])]
-    for wid, g in ways:
-        ks, mine = {key(p) for p in g}, [(wid, g)]
-        for o in [o for o in groups if o[0] & ks]:
-            groups.remove(o); ks |= o[0]; mine = o[1] + mine
-        groups.append((ks, mine))
-    for ks, mine in groups:
-        if len(ks) < 3:
-            continue
-        g = np.array(sorted(ks)); o = g.mean(0); x, y = (g - o).T
-        (a, b, c), *_ = np.linalg.lstsq(np.column_stack([x, y, np.ones(len(g))]), x * x + y * y, rcond=None)
-        if np.sqrt(max(c + (a * a + b * b) / 4, 0.0)) < RING_MIN_R:
+    for ks, mine, _, r in _ring_groups(d, T):
+        if r < RING_MIN_R:
             continue
         rid = len(RING_XY)
         RING_OF.update({wid: rid for wid, _ in mine})
@@ -97,6 +87,27 @@ def find_rings(d, T):
                 break
             line = np.vstack([line, left.pop(i)[1:]])
         RING_XY[rid] = line if key(line[0]) == key(line[-1]) else None
+
+
+def _ring_groups(d, T):
+    """Roundabouts of the OSM data: [(vertices, [(way id, points)], centre, radius)]."""
+    ways = [(e["id"], np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - [WIN_X0, WIN_Y0])
+            for e in d["elements"] if e["type"] == "way" and e.get("tags", {}).get("junction") in RING_TAGS
+            and "highway" in e["tags"] and len(e.get("geometry", ())) > 1 and e["id"] not in WAY_EXCLUDE]
+    groups = []                                    # [(vertices, [(id, points)])]
+    for wid, g in ways:
+        ks, mine = {key(p) for p in g}, [(wid, g)]
+        for o in [o for o in groups if o[0] & ks]:
+            groups.remove(o); ks |= o[0]; mine = o[1] + mine
+        groups.append((ks, mine))
+    out = []
+    for ks, mine in groups:
+        if len(ks) < 3:
+            continue
+        g = np.array(sorted(ks)); o = g.mean(0); x, y = (g - o).T
+        (a, b, c), *_ = np.linalg.lstsq(np.column_stack([x, y, np.ones(len(g))]), x * x + y * y, rcond=None)
+        out.append((ks, mine, o + [a / 2, b / 2], float(np.sqrt(max(c + (a * a + b * b) / 4, 0.0)))))
+    return out
 
 
 CLASS_RANK = {"primary": 3, "secondary": 2, "tertiary": 1, "unclassified": 0}
@@ -152,7 +163,14 @@ def load_ways():
     for name, spec in LINKS.items():
         spec = spec if isinstance(spec, dict) else dict(points=spec)
         ways += path_ways(d, T, spec["points"], name=name, pad=spec.get("pad", False))
-    return drop_repeats(ways)
+    ways = drop_repeats(ways)
+    if EXACT:
+        ways = trim_route(ways)
+        n = len(ROUTE_LINE["now"])
+        ways = through_small_rings(ways, d, T)
+        if len(ROUTE_LINE["now"]) != n:            # the route may come back to the centre of a roundabout
+            ways = trim_route(ways)
+    return ways
 
 
 CUT_KEYS = set()           # vertices where a road is cut only for SEGMENT (see drop_repeats); rejoin() joins them again
@@ -242,6 +260,9 @@ def route_ways(d, T):
     # the start is also an end (pad) with ROUTE['pad_start']. Without it, it may join the road it leaves from
     if ROUTE.get("pad_start"):
         SEG_ENDS.append(np.array(out[0]["pts"][0]))
+    if EXACT:
+        line = np.vstack([w["pts"][::-1] if w["back"] else w["pts"] for w in out])
+        ROUTE_LINE["osm"] = ROUTE_LINE["now"] = line[np.r_[True, np.linalg.norm(np.diff(line, axis=0), axis=1) > 0.005]]
     return out
 
 
@@ -360,7 +381,7 @@ def path_ways(d, T, points, prefer=(), name=None, pad=False, main_roads=False):
             cls = "primary"
         out.append(dict(ref=nm, cls=cls, name=t.get("name", ""), bridge=t.get("bridge") == "yes",
                         route=name is None, pts=q, ring=wid in RING_OF, oneway=_oneway(t), id=wid,
-                        src=f"link {name}" if name else "route"))
+                        src=f"link {name}" if name else "route", back=i > j))
         km[nm] += float(np.linalg.norm(np.diff(q, axis=0), axis=1).sum())
     # end (turning pad, no joins with other roads)
     if pad and out:
@@ -581,7 +602,7 @@ def prune_stubs(edges):
             if n == "mapend" and min(q[0], q[1], WIN_W - q[0], WIN_H - q[1]) > CLIP + 5 and not _seg_end(q):
                 dead.append(n)
         hub = [n for n in (a, b) if isinstance(n, int) and deg[n] >= 3]
-        if len(dead) == 1 and hub and L < STUB_MAX:
+        if len(dead) == 1 and hub and L < STUB_MAX and not (EXACT and e.get("route")):
             print(f"  stub removed: {e['ref']} ({L:.0f} m)")
             continue
         out.append(e)
@@ -602,7 +623,7 @@ def prune_way_spurs(edges):
                     deg[n] += 1; refs[n].append(e["ref"])
         drop = None
         for i, e in enumerate(edges):
-            if e["ref"] not in own:
+            if e["ref"] not in own or (EXACT and e.get("route")):
                 continue
             a, b = e["ends"]
             dead = [n for n in (a, b) if isinstance(n, int) and deg[n] == 1]
@@ -885,6 +906,8 @@ def _join_pair(edges, inc, rid, a, b):
     else:
         e = edges[max(used, key=lambda i: CLASS_RANK[edges[i]["cls"]])]
         edges.append(dict(e, pts=q, ends=["?", "?"], route=route, oneway=0, way=None))
+    if EXACT and route:
+        MOVED.append((m, max(a["L"], b["L"]) + 10.0, "single access of a large roundabout"))
     edges[:] = [e for i, e in enumerate(edges) if i not in used]
     for k in {a["v"], b["v"]}:
         _dissolve(edges, k)
@@ -908,6 +931,8 @@ def cluster_nodes(edges):
     group = list(range(len(ends)))                 # end -> its group (the first end of it)
     members = {i: [i] for i in group}
     at_ring = {i: key(p) for i, p in enumerate(pts) if key(p) in on_ring}       # group -> its vertex on a ring
+    if EXACT:                                      # the points where the route meets another road do not move either
+        at_ring.update(_route_contacts(edges, ends, group, members, at_ring))
     near = cKDTree(pts).query_pairs(JUNCTION_MERGE, output_type="ndarray")
     dist = np.linalg.norm(pts[near[:, 0]] - pts[near[:, 1]], axis=1)
     for k in np.lexsort((near[:, 1], near[:, 0], dist)):
@@ -915,6 +940,8 @@ def cluster_nodes(edges):
             break
         a, b = sorted((group[near[k, 0]], group[near[k, 1]]))
         if a == b or (a in at_ring and b in at_ring and at_ring[a] != at_ring[b]):
+            continue
+        if EXACT and not _may_join(pts, members, at_ring, a, b):
             continue
         for i in members[b]:
             group[i] = a
@@ -929,12 +956,23 @@ def cluster_nodes(edges):
         if key(p) in on_ring:
             nodes[label[i]] = p.copy()
             RING_NODES[int(label[i])] = on_ring[key(p)]
+    if EXACT:
+        for i, k in at_ring.items():
+            if k not in on_ring:
+                nodes[label[i]] = np.array(k); ROUTE_NODES.add(int(label[i]))
+            elif any(edges[ends[m][0]].get("route") and not edges[ends[m][0]].get("ring") for m in members[i]):
+                ROUTE_NODES.add(int(label[i]))
     for (ei, side, _), n in zip(ends, label):
         edges[ei]["ends"][side] = int(n)
     # remove edges inside a junction and duplicates
     keep, seen = [], {}
     reached = {n for e in edges if not e.get("ring") for n in e["ends"]}
+    if EXACT:                                      # the route goes first and stays, whatever the others are
+        route = [e for e in edges if e.get("route") and not e.get("ring")]
+        keep += _drop_twins(route)
     for e in edges:
+        if EXACT and e.get("route") and not e.get("ring"):
+            continue
         a, b = e["ends"]
         # arcs of a large roundabout: with a single access they start and end at the same junction, and with two they
         # join the same pair
@@ -943,6 +981,9 @@ def cluster_nodes(edges):
             continue
         L = np.linalg.norm(np.diff(e["pts"], axis=0), axis=1).sum()
         if a == b and isinstance(a, int) and L < max(4 * JUNCTION_MERGE, 2 * TRIANGLE_MAX):
+            continue
+        if EXACT and a in ROUTE_NODES and b in ROUTE_NODES and L < max(4 * JUNCTION_MERGE, 2 * TRIANGLE_MAX) \
+                and _line_gap(nodes[a], nodes[b])[0] < max(4 * JUNCTION_MERGE, 2 * TRIANGLE_MAX):
             continue
         pair = tuple(sorted(map(str, (a, b)))) if "mapend" not in (a, b) else None
         if pair and pair in seen:
@@ -957,9 +998,493 @@ def cluster_nodes(edges):
     for e in keep:
         for side in (0, 1):
             n = e["ends"][side]
-            if isinstance(n, int):
+            if isinstance(n, int) and not (EXACT and key(e["pts"][-side]) in ROUTE_KEYS):
                 e["pts"][0 if side == 0 else -1] = nodes[n]
     return nodes, keep
+
+
+# ------------------------------------------------------------------------------ exact route (ROUTE['exact'])
+# The route stays on its OSM line and the other roads come to it:
+#   - each one ends where it really meets the route, and those less than ROUTE_JOIN m apart along it share the junction (on
+#     the test map the corner fills of two roads 16 m apart on the same side hardly touch);
+#   - a junction of other roads next to the route is taken to it if it is less than JUNCTION_MERGE m from there, and stays
+#     where it is if it is further away (on the test map, left at 18 m it had a step of 16 cm, and at 21 m or more, of 7 cm);
+#   - triangles and Ys: a single branch reaches the route (tidy_laterals);
+#   - the route always goes through, whatever the class and the name of the others (strokes_from), and its grade line
+#     is solved before theirs (build_track.solve_profiles).
+# The route still moves at small roundabouts (through their centre), at the accesses of the large ones (join_ramps) and at
+# the curves of TRANSITIONS. route_report() lists them.
+ROUTE_JOIN = 15.0          # m
+ROUTE_LINE = {}            # "osm": the route in OSM, in order (local). "now": the same, through the centre of small roundabouts
+ROUTE_KEYS = set()         # vertices of the route where an edge ends
+ROUTE_NODES = set()        # junctions on the route
+ROUTE_MEET = []            # places where something could move it: other roads reach it there, or it is cut in two strokes
+MOVED = []                 # (centre, radius, reason): places where the route is moved on purpose
+
+
+def trim_route(ways):
+    """Takes out of the route its short detours: a waypoint off the road, where it goes in and comes back, and a turn round an
+    island that comes back to the same point. What they used counts as any other road."""
+    line = ROUTE_LINE["now"]
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    ks = [key(p) for p in line]
+    path, at = [], {}                              # indices of line that stay; vertex -> its place in path
+    for i, k in enumerate(ks):
+        j = at.get(k)
+        if j is not None:
+            loop = path[j:]
+            back = [ks[x] for x in range(loop[0], i + 1)]
+            if s[i] - s[loop[0]] < (2 * STUB_MAX if back == back[::-1] else STUB_MAX):
+                if s[i] - s[loop[0]] > 0.5:
+                    print(f"  route: detour of {s[i] - s[loop[0]]:.0f} m left out at UTM {line[i][0] + WIN_X0:.0f} {line[i][1] + WIN_Y0:.0f}")
+                for x in loop[1:]:
+                    at.pop(ks[x], None)
+                path = path[:j] + [i]; at[k] = j
+                continue
+        at[k] = len(path); path.append(i)
+    if len(path) == len(ks):
+        return ways
+    if ROUTE_LINE["osm"] is line:
+        ROUTE_LINE["osm"] = line[path]
+        ROUTE_LINE["now"] = ROUTE_LINE["osm"]
+    else:
+        ROUTE_LINE["now"] = line[path]
+    segs = {frozenset((ks[a], ks[b])) for a, b in zip(path[:-1], path[1:])}
+    out = []
+    for w in ways:
+        if not w.get("route"):
+            out.append(w)
+            continue
+        mk = [frozenset((key(a), key(b))) in segs or key(a) == key(b) for a, b in zip(w["pts"][:-1], w["pts"][1:])]
+        i = 0
+        while i < len(mk):
+            j = i + 1
+            while j < len(mk) and mk[j] == mk[i]:
+                j += 1
+            out.append(dict(w, pts=w["pts"][i:j + 1], route=mk[i]))
+            i = j
+    return out
+
+
+def through_small_rings(ways, d, T):
+    """Small roundabouts (those that are not kept whole) on the route: the route goes through their centre, and the roads
+    that reach them end there. Following the ring would leave half a turn round nothing."""
+    out, line = ways, [tuple(p) for p in ROUTE_LINE["now"]]
+    for ks, mine, c, r in _ring_groups(d, T):
+        ids = {wid for wid, _ in mine}
+        if ids & set(RING_OF) or not any(key(p) in ks for p in line):
+            continue
+
+        def centre(pts):
+            q = [c if key(p) in ks else np.asarray(p) for p in pts]
+            return np.array([p for i, p in enumerate(q) if i == 0 or np.hypot(*(p - q[i - 1])) > 0.005])
+        line = [tuple(p) for p in centre(line)]
+        new = []
+        for w in out:
+            if w["id"] in ids:
+                continue
+            if any(key(p) in ks for p in w["pts"]):
+                w = dict(w, pts=centre(w["pts"]))
+                if len(w["pts"]) < 2:
+                    continue
+            new.append(w)
+        out = new
+        for i, q in enumerate(SEG_ENDS):
+            if key(q) in ks:
+                SEG_ENDS[i] = c.copy()
+        MOVED.append((c, r + 40.0, "small roundabout, crossed through its centre"))
+    ROUTE_LINE["now"] = np.array(line)
+    return out
+
+
+def _line_pos(q):
+    """Positions (m along the route) where the route passes through the point q."""
+    p = ROUTE_LINE["now"]
+    if "s" not in ROUTE_LINE or len(ROUTE_LINE["s"]) != len(p):
+        ROUTE_LINE["s"] = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+    a, ab = p[:-1], np.diff(p, axis=0); L = np.maximum((ab * ab).sum(1), 1e-12)
+    t = np.clip(((q - a) * ab).sum(1) / L, 0, 1)
+    dd = np.linalg.norm(a + t[:, None] * ab - q, axis=1)
+    j = np.flatnonzero(dd < dd.min() + 0.05)
+    return ROUTE_LINE["s"][j] + t[j] * np.sqrt(L[j])
+
+
+def _line_gap(a, b):
+    """(m along the route between two of its points by the shortest of its passes, position of the first, of the second)."""
+    sa, sb = _line_pos(np.asarray(a)), _line_pos(np.asarray(b))
+    i, j = np.unravel_index(int(np.argmin(np.abs(sa[:, None] - sb[None]))), (len(sa), len(sb)))
+    return abs(float(sa[i] - sb[j])), float(sa[i]), float(sb[j])
+
+
+def _on_route(edges):
+    return {key(e["pts"][-side]) for e in edges if e.get("route") and not e.get("ring") for side in (0, 1)
+            if e["ends"][side] != "mapend"}
+
+
+def _repeats_route(p, short):
+    """Is p, a road that leaves the route and comes back to it, a turning slip, a remain of a junction or the other carriageway?"""
+    gap = _line_gap(p[0], p[-1])[0]
+    if max(_plen(p), gap) < short:
+        return True
+    q = _at_len(p, np.linspace(0, 1, max(3, int(_plen(p) / 10))))
+    return gap < 2 * _plen(p) and cKDTree(_at_step(ROUTE_LINE["now"], 2.0)).query(q)[0].max() < 25
+
+
+def _at_step(p, step):
+    return _at_len(p, np.linspace(0, 1, max(2, int(_plen(p) / step) + 1)))
+
+
+def tidy_laterals(edges):
+    """The other roads next to the route, before making the junctions: the ones that only leave it and come back are removed,
+    and the two legs of a triangle become one."""
+    short, leg = max(4 * JUNCTION_MERGE, 2 * TRIANGLE_MAX), max(JUNCTION_MERGE, TRIANGLE_MAX)
+    real = set()                                   # pairs of legs that are two different junctions
+    while True:
+        inc, on = _incidence(edges), _on_route(edges)
+        legs = defaultdict(list)
+        drop = None
+        for v in sorted(on):
+            for ei, side in inc[v]:
+                if edges[ei].get("route") or edges[ei].get("ring"):
+                    continue
+                es, pts, ways, tip = [], None, set(), None
+                while True:
+                    e = edges[ei]
+                    p = e["pts"] if side == 0 else e["pts"][::-1]
+                    es.append(ei); ways.add(e.get("oneway", 0) * (1 if side == 0 else -1))
+                    pts = p if pts is None else np.vstack([pts, p[1:]])
+                    if e["ends"][1 - side] == "mapend":
+                        break
+                    tip = key(pts[-1])
+                    nxt = [x for x in inc[tip] if x != (ei, 1 - side)]
+                    if tip in on or _seg_end(pts[-1]) or len(nxt) != 1 or nxt[0][0] in es or edges[nxt[0][0]].get("ring"):
+                        break
+                    tip, (ei, side) = None, nxt[0]
+                if tip in on:
+                    if _repeats_route(pts, short):
+                        drop = es; break
+                elif tip is not None and _plen(pts) < leg and not any(edges[i].get("ring") for i, _ in inc[tip]):
+                    legs[tip].append(dict(v=v, es=es, pts=pts, way=ways.pop() if len(ways) == 1 else 0))
+            if drop:
+                break
+        if drop:
+            edges = [e for i, e in enumerate(edges) if i not in drop]
+            continue
+        pairs = sorted((_line_gap(a["v"], b["v"])[0], tip, i, j) for tip, ls in legs.items() for i, a in enumerate(ls)
+                       for j, b in enumerate(ls) if i < j and not set(a["es"]) & set(b["es"]) and (tip, a["v"], b["v"]) not in real)
+        if not pairs:
+            return edges
+        gap, tip, i, j = pairs[0]
+        if gap > short:
+            real |= {(t, legs[t][i_]["v"], legs[t][j_]["v"]) for _, t, i_, j_ in pairs}
+            continue
+        edges = _join_legs(edges, inc, tip, legs[tip][i], legs[tip][j])
+
+
+def _join_legs(edges, inc, tip, a, b):
+    """Triangle between the route and the vertex tip of another road: of its two legs, the one that goes straight on from
+    that road stays; if neither does, or they are an entry and an exit, a road halfway between them."""
+    used = set(a["es"]) | set(b["es"])
+    rest = [x for x in inc[tip] if x[0] not in used]
+    if rest and not a["way"] * b["way"] < 0:
+        ei, side = max(rest, key=lambda x: (CLASS_RANK[edges[x[0]]["cls"]], _plen(edges[x[0]]["pts"])))
+        out = _dir_from(edges[ei]["pts"] if side == 0 else edges[ei]["pts"][::-1])
+        turn = [180.0 - _ang(_dir_from(q["pts"][::-1]), out) for q in (a, b)]
+        if min(turn) < 20 and max(turn) > min(turn) + 25:
+            out = (b if turn[0] < turn[1] else a)["es"]
+            return [e for i, e in enumerate(edges) if i not in out]
+    _, sa, sb = _line_gap(a["v"], b["v"])
+    line, s = ROUTE_LINE["now"], ROUTE_LINE["s"]
+    m = np.array([np.interp((sa + sb) / 2, s, line[:, k]) for k in (0, 1)])
+    # the route is split there (at its own vertex if there is one next to it)
+    best = None
+    for ei, e in enumerate(edges):
+        if not e.get("route") or e.get("ring"):
+            continue
+        p, q = e["pts"][:-1], np.diff(e["pts"], axis=0)
+        t = np.clip(((m - p) * q).sum(1) / np.maximum((q * q).sum(1), 1e-12), 0, 1)
+        dd = np.linalg.norm(p + t[:, None] * q - m, axis=1); j = int(np.argmin(dd))
+        if best is None or dd[j] < best[0]:
+            best = (float(dd[j]), ei, j)
+    _, ei, j = best
+    e = edges[ei]; p = e["pts"]
+    near = np.linalg.norm(p - m, axis=1); k = int(np.argmin(near))
+    if near[k] < 1.0:
+        m = p[k].copy(); p1, p2 = p[:k + 1], p[k:]
+    else:
+        p1, p2 = np.vstack([p[:j + 1], m]), np.vstack([m, p[j + 1:]])
+    if len(p1) > 1 and len(p2) > 1:
+        edges[ei] = dict(e, pts=p1.copy(), ends=[e["ends"][0], "?"])
+        edges.append(dict(e, pts=p2.copy(), ends=["?", e["ends"][1]]))
+    u = np.linspace(0, 1, max(8, int(max(_plen(a["pts"]), _plen(b["pts"])) / 4)))
+    q = (_at_len(a["pts"][::-1], u) + _at_len(b["pts"][::-1], u)) / 2
+    q += (u ** 2)[:, None] * (m - q[-1])
+    q[0], q[-1] = a["pts"][-1], m
+    if len(rest) == 1 and not _seg_end(q[0]):
+        ei, side = rest[0]; e = edges[ei]
+        edges[ei] = dict(e, pts=np.vstack([q[::-1], e["pts"][1:]]) if side == 0 else np.vstack([e["pts"], q[1:]]))
+    else:
+        e = edges[max(used, key=lambda i: CLASS_RANK[edges[i]["cls"]])]
+        edges.append(dict(e, pts=q, ends=["?", "?"], oneway=0, way=None))
+    return [e for i, e in enumerate(edges) if i not in used]
+
+
+def _route_contacts(edges, ends, group, members, fixed):
+    """cluster_nodes: one group per place where the route meets other roads, {group: vertex of the route}. The contacts less
+    than ROUTE_JOIN m apart along the route are the same place."""
+    at, other = defaultdict(list), set()
+    for i, (ei, side, p) in enumerate(ends):
+        at[key(p)].append(i)
+        if not edges[ei].get("route"):
+            other.add(key(p))
+    other |= {k for k, ix in at.items() if len(ix) > 2}            # the route meets itself
+    on = sorted(_on_route(edges))
+    ROUTE_KEYS.update(on)
+    ROUTE_MEET.extend(k for k in on if k in other)
+    on = [k for k in on if not any(i in fixed for i in at[k])]
+    places = [[(float(_line_pos(np.array(k))[0]), k)] for k in on]
+    meet = sorted((p for p in places if p[0][1] in other), key=lambda p: p[0][0])
+    while len(meet) > 1:
+        span = [b[-1][0] - a[0][0] for a, b in zip(meet[:-1], meet[1:])]
+        i = int(np.argmin(span))
+        if span[i] > ROUTE_JOIN:
+            break
+        meet[i:i + 2] = [meet[i] + meet[i + 1]]
+    out = {}
+    for place in meet + [p for p in places if p[0][1] not in other]:
+        ms = [i for _, k in place for i in at[k]]
+        g = min(ms)
+        for i in ms:
+            group[i] = g
+            if i != g:
+                members.pop(i, None)
+        members[g] = ms
+        mid = np.mean([s for s, _ in place])
+        out[g] = min(place, key=lambda x: abs(x[0] - mid))[1]
+    return out
+
+
+def _may_join(pts, members, fixed, a, b):
+    """cluster_nodes: an end off the route only joins a junction of the route if it is less than JUNCTION_MERGE m from its
+    vertex, not through a chain of other ends."""
+    for g, o in ((a, b), (b, a)):
+        if g in fixed and fixed[g] in ROUTE_KEYS and np.linalg.norm(pts[members[o]] - fixed[g], axis=1).max() > JUNCTION_MERGE:
+            return False
+    return True
+
+
+def _drop_twins(route):
+    """The route may use both ramps of a junction, to go and to come back: they leave the same point and reach the same one."""
+    out, seen = [], set()
+    for e in route:
+        k = tuple(sorted((key(e["pts"][0]), key(e["pts"][-1]))))
+        if _plen(e["pts"]) < 4 * JUNCTION_MERGE:
+            if k in seen:
+                continue
+            seen.add(k)
+        out.append(e)
+    return out
+
+
+def _route_through(inc, edges):
+    """strokes_from: the edges of the route that follow each other at each node go through, in the order of the route (it may
+    pass twice through the same point). Returns that and the nodes where the route does not pass, for the general rule."""
+    line = ROUTE_LINE["now"]
+    at = defaultdict(list)
+    for i in range(1, len(line) - 1):
+        at[key(line[i])].append(i)
+    through, rest = {}, {}
+    for n, lst in inc.items():
+        if n in RING_NODES and sum(bool(edges[ei].get("ring")) for ei, _ in lst) == 2:
+            rest[n] = lst
+            continue
+        here = defaultdict(list)
+        for x in lst:
+            if edges[x[0]].get("route"):
+                here[key(edges[x[0]]["pts"][-x[1]])].append(x)
+        passes = False
+        for v, xs in here.items():
+            free, pairs = list(xs), []
+            way_out = {x: _dir_from(edges[x[0]]["pts"] if x[1] == 0 else edges[x[0]]["pts"][::-1], 0.5) for x in xs}
+            for i in at.get(v, ()) if len(xs) > 2 else ():
+                pair = []
+                for q in (line[i - 1], line[i + 1]):
+                    u = _unit(q - line[i])
+                    x = max((x for x in free if x not in pair), key=lambda x: np.dot(way_out[x], u), default=None)
+                    if x is not None and np.dot(way_out[x], u) > 0.5:
+                        pair.append(x)
+                if len(pair) == 2:
+                    pairs.append(pair); free = [x for x in free if x not in pair]
+            if len(free) == 2 and not pairs:
+                pairs.append(free)
+            for a, b in pairs:
+                through[(n, *a)] = b; through[(n, *b)] = a
+                passes = True
+        if not passes:
+            rest[n] = lst
+    return through, rest
+
+
+def _calm_place(pp, S, busy, lo, hi, target):
+    """Place to cut the route in two strokes, between lo and hi m along pp: straight, away from the junctions (busy) and near
+    target. None if there is no room."""
+    s = np.r_[np.arange(lo, hi, 5.0), S[(S >= lo) & (S <= hi)]]
+    if not len(s):
+        return None
+    xy = lambda v: np.column_stack([np.interp(v, S, pp[:, k]) for k in (0, 1)])
+    a, b, c = xy(s - 20), xy(s), xy(s + 20)
+    u, v = b - a, c - b
+    turn = np.degrees(np.abs(np.arctan2(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0], (u * v).sum(1))))
+    # between two vertices of a bend the curve does not pass through the straight line that joins them
+    t = np.abs(curves._turns(pp)); j = np.clip(np.searchsorted(S, s, "right") - 1, 0, len(S) - 2)
+    at_vertex = np.abs(S[np.clip(np.searchsorted(S, s), 0, len(S) - 1)] - s) < 1e-6
+    sag = np.where(at_vertex, 0, (S[j + 1] - S[j]) * np.minimum(t[j], t[j + 1]) / 8)
+    clear = np.min([np.abs(s - x) for x in busy], axis=0) if len(busy) else np.full(len(s), 1e3)
+    score = turn + 10 * sag + 0.02 * np.abs(s - target) + 5 * np.maximum(40 - clear, 0)
+    i = int(np.argmin(score))
+    return float(s[i]) if clear[i] >= 20 else None
+
+
+def _route_strokes(edges, chain, sides, nodes):
+    """The strokes of a chain of edges of the route. It is only cut where the name changes (ROUTE['split_refs']) and where it
+    would end or pass twice at one of its own junctions; and, so that no junction has two ends facing each other, on a calm
+    place next to it."""
+    pp, S, via = None, [0.0], [edges[chain[0]]["ends"][sides[0]]]
+    for c, s_ in zip(chain, sides):
+        q = edges[c]["pts"] if s_ == 0 else edges[c]["pts"][::-1]
+        pp = q if pp is None else np.vstack([pp, q[1:]])
+        S.append(_plen(pp)); via.append(edges[c]["ends"][1 - s_])
+    keep = np.r_[True, np.linalg.norm(np.diff(pp, axis=0), axis=1) > 1e-6]; pp = pp[keep]
+    sp = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pp, axis=0), axis=1))]
+    L = S[-1]
+    met = {n for e in edges if not e.get("route") for n in e["ends"] if isinstance(n, int)}
+    count = defaultdict(int)
+    spot = lambda i: key([np.interp(S[i], sp, pp[:, k]) for k in (0, 1)])
+    for i in range(len(S)):
+        count[spot(i)] += 1
+    busy = [S[i] for i, n in enumerate(via) if n in met or count[spot(i)] > 1]
+    cuts = {}                                      # m along pp -> node
+    if SPLIT_REFS:
+        for k in range(1, len(chain)):
+            A, B = edges[chain[k - 1]]["ref"], edges[chain[k]]["ref"]
+            if A == B:
+                continue
+            x = lambda v: np.array([np.interp(np.clip(v, 0, L), sp, pp[:, i]) for i in (0, 1)])
+            turn = _ang(_unit(x(S[k]) - x(S[k] - 25)), _unit(x(S[k] + 25) - x(S[k])))
+            if turn <= STRAIGHT_ON and not any(abs(S[k] - b) < 20 for b in busy):
+                at = S[k]
+            else:
+                at = None
+                for lo, hi, t in ((S[k] + 40, min(S[k] + 120, L - 60), S[k] + 50), (max(S[k] - 120, 60), S[k] - 40, S[k] - 50)):
+                    at = at or _calm_place(pp, sp, busy, lo, hi, t)
+            if at is None or min([at, L - at] + [abs(at - c) for c in cuts]) < 60:
+                print(f"  route: {A} and {B} stay one road at UTM {x(S[k])[0] + WIN_X0:.0f} {x(S[k])[1] + WIN_Y0:.0f} (no room to part them)")
+                continue
+            cuts[at] = via[k] if at == S[k] else None
+    # a second pass through the same point ends there, on the first one, like any other crossroads
+    first = set()
+    for i in range(len(S)):
+        if spot(i) in first and 0 < i < len(S) - 1:
+            cuts[S[i]] = via[i]
+        first.add(spot(i))
+    while True:                                    # a stroke cannot end at a junction with itself
+        marks = [0.0] + sorted(cuts) + [L]
+        for a, b in zip(marks[:-1], marks[1:]):
+            na, nb = (via[0] if a == 0 else cuts[a]), (via[-1] if b == L else cuts[b])
+            # (two vertices of the same junction next to each other are not a second pass)
+            inside = [(S[i], via[i]) for i in range(len(S)) if a + 2 * ROUTE_JOIN < S[i] < b - 2 * ROUTE_JOIN]
+            lo = max((s for s, n in inside if n == nb), default=a if na == nb else None) if isinstance(nb, int) else None
+            hi = b if lo is not None else None
+            if lo is None and isinstance(na, int) and any(n == na for _, n in inside):
+                lo, hi = a, min(s for s, n in inside if n == na)
+            if lo is not None:
+                at = _calm_place(pp, sp, busy, lo + 30, hi - 30, (lo + hi) / 2)
+                if at is not None:
+                    cuts[at] = None
+                    break
+        else:
+            break
+    marks = [0.0] + sorted(cuts) + [L]
+    for s in cuts:
+        if cuts[s] is None:
+            nodes.append(np.array([np.interp(s, sp, pp[:, k]) for k in (0, 1)])); cuts[s] = len(nodes) - 1
+            ROUTE_MEET.append(tuple(nodes[-1]))
+    out = []
+    for a, b in zip(marks[:-1], marks[1:]):
+        pt = lambda v: [np.interp(v, sp, pp[:, k]) for k in (0, 1)]
+        q = np.vstack([pt(a), pp[(sp > a + 1e-6) & (sp < b - 1e-6)], pt(b)])
+        part = [(edges[c], min(b, S[i + 1]) - max(a, S[i])) for i, c in enumerate(chain) if S[i + 1] > a and S[i] < b]
+        lens, by_cls = defaultdict(float), defaultdict(float)
+        for e, l in part:
+            lens[e["ref"]] += l; by_cls[e["cls"]] += l
+        big = [c for c, l in by_cls.items() if l > 130 or not SPLIT_REFS] or [max(by_cls, key=by_cls.get)]
+        ends = [via[0] if a == 0 else cuts[a], via[-1] if b == L else cuts[b]]
+        out.append(dict(ref=max(lens, key=lens.get), cls=max(big, key=lambda c: CLASS_RANK[c]), pts=q, ends=ends,
+                        bridge=any(e["bridge"] for e, _ in part), ring=False, rid=None, route=True,
+                        via=[ends[0]] + [via[i] for i in range(len(S)) if a + 1e-6 < S[i] < b - 1e-6] + [ends[1]]))
+    return out
+
+
+def route_links(strokes):
+    """The filters of main() for the remains of junctions leave in the route, and the short roads that are the only thing that
+    joins a junction of other roads to the route."""
+    ends = defaultdict(int)
+    for s in strokes:
+        for n in set(s["via"]):
+            ends[n] += 1
+    pairs = lambda s: {frozenset(p) for p in zip(s["via"][:-1], s["via"][1:]) if all(isinstance(n, int) for n in p)}
+    joined = set().union(*[pairs(s) for s in strokes if s["length"] >= 120])
+    for s in strokes:
+        if s.get("route"):
+            s["link"] = True
+        elif s["length"] < 120 and not s.get("ring") and all(isinstance(n, int) and ends[n] >= 2 for n in s["ends"]) \
+                and sum(n in ROUTE_NODES for n in s["ends"]) == 1 and not pairs(s) <= joined:
+            s["link"] = True; joined |= pairs(s)
+
+
+def route_report(strokes):
+    """Where the route is more than 1 m from its OSM line, and why. The measure is that line smoothed on its own (curves.py),
+    like any other road: street corners and long bends leave the straight lines between the OSM points on purpose, and are
+    only counted."""
+    line = ROUTE_LINE["osm"]
+    if len(line) < 3:
+        return
+    utm = lambda q: f"{q[0] + WIN_X0:.0f} {q[1] + WIN_Y0:.0f}"
+    net = cKDTree(np.vstack([_at_step(np.asarray(s["pts"]), 0.5) for s in strokes if s.get("route") or s.get("ring")]
+                            or [np.full((1, 2), 1e9)]))
+    inside = lambda x: (x > CLIP + 1).all(1) & (x[:, 0] < WIN_W - CLIP - 1) & (x[:, 1] < WIN_H - CLIP - 1)
+    x = _at_step(line, STEP)
+    d = np.where(inside(x), net.query(x)[0], 0)
+    bad = np.flatnonzero(d > 1.0)
+    runs = np.split(bad, np.flatnonzero(np.diff(bad) > 15) + 1) if len(bad) else []
+    meet = cKDTree(np.array(ROUTE_MEET + [tuple(line[0]), tuple(line[-1])]))
+    far, soft = [], []
+    for r in runs:
+        q, v = x[r[np.argmax(d[r])]], float(d[r].max())
+        why = next((w for c, rad, w in MOVED if np.hypot(*(q - c)) < rad), None)
+        if why is None and MIN_RADIUS <= 0 and meet.query(x[r])[0].min() > 60:
+            soft.append((v, q))                    # nothing there but the road itself
+            continue
+        if why is None:
+            a, b = max(r[0] - 75, 0), r[-1] + 75                     # 150 m more on each side
+            s0 = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+            step = s0[-1] / (len(x) - 1)
+            part = np.vstack([x[a], line[(s0 > a * step + 0.1) & (s0 < min(b, len(x) - 1) * step - 0.1)], x[min(b, len(x) - 1)]])
+            y = curves.smooth(part, straight=(True, True), step=STEP)[0]
+            y = y[(cKDTree(x[r]).query(y)[0] < v + 4) & inside(y)]
+            w = net.query(y)[0] if len(y) else np.zeros(1)
+            if w.max() <= 1.0:
+                soft.append((v, q))
+                continue
+            q, v, why = y[np.argmax(w)], float(w.max()), "junction or tight corner"
+        far.append((v, q, why))
+    by = lambda lst: sorted(lst, key=lambda f: -f[0])
+    print(f"  exact route: {_plen(line) / 1000:.1f} km on its OSM line" + (f", except {len(far)} places over 1 m from it" if far else ""))
+    for v, q, why in by(far):
+        print(f"    {v:.1f} m at UTM {utm(q)}: {why}")
+    if soft:
+        print(f"    {len(soft)} corners and long bends over 1 m from the straight lines between OSM points, smoothed like in any "
+              "road: " + ", ".join(f"{v:.1f} m at UTM {utm(q)}" for v, q in by(soft)[:3]) + (", ..." if len(soft) > 3 else ""))
 
 
 # ------------------------------------------------------------------------------ passing from a road A to another B (A→B rule)
@@ -1114,9 +1639,12 @@ def transitions(nodes, edges):
         br = _branches(P, lines, (da, db))
         if over is None and A["ref"] == B["ref"] and turn < 20:
             continue                                                # the same road continues almost straight: nothing to do
+        if EXACT and any(np.hypot(*(np.subtract(u, P) - [WIN_X0, WIN_Y0])) < JUNCTION_MERGE for u, *_, m in TRANSITION_LOG if m == "stub"):
+            continue                                                # two ends of OSM ways of the route at one junction
         if over is None and (not TRANSITION_AUTO or not br):
             continue                                                # elbow without a junction in OSM: as before
         mode = over.get("mode") if over else None
+        own_route = EXACT and A.get("route") and B.get("route")     # it keeps its OSM turn, unless a curve is asked for by hand
         best = None                                                 # branch continuing straight from A (-da) or B (-db)
         for v, q, t in br:
             for who, u in (("A", -da), ("B", -db)):
@@ -1125,6 +1653,8 @@ def transitions(nodes, edges):
                     best = (g, who, q, t)
         if mode is None:
             mode = "merge" if turn < MERGE_ANGLE or best is None else "stub"
+            if mode == "merge" and own_route:
+                continue
             if mode == "stub" and not _major(best[3]):
                 continue                    # street corner (a street without a code continues straight): left as it is
         if mode == "stub" and best is None and br:
@@ -1150,6 +1680,8 @@ def transitions(nodes, edges):
             mid = _bezier_fillet(A, sa, B, sb, P, R)
             if mid is not None:
                 nodes[n] = mid
+                if own_route:
+                    MOVED.append((P, 85.0, "curve of TRANSITIONS"))
             print(f"  transition {A['ref']} -> {B['ref']} (UTM {utm[0]:.0f} {utm[1]:.0f}): turn {turn:.0f}°, "
                   f"merged into a curve (R {R:.0f} m){'' if mid is not None else ' (already straight)'}")
             TRANSITION_LOG.append((utm, A["ref"], B["ref"], turn, "merge"))
@@ -1221,6 +1753,9 @@ def snap_ends(strokes):
             rid = RING_NODES.get(n)
             if st.get("ring") and rid is None:     # cut of a whole roundabout: no other road moves it
                 continue
+            if EXACT and st.get("route") and any(o is not st and o.get("route") and n in o["ends"] for o in strokes) \
+                    and not any(o.get("route") and n in o["via"][1:-1] for o in strokes):
+                continue                           # the route goes on in another stroke
             for o in strokes:
                 # an access of a large roundabout ends on the ring, not on another road passing next to it
                 if o is st or (rid is not None and not st.get("ring") and whole.get(rid) and o.get("rid") != rid):
@@ -1236,7 +1771,7 @@ def snap_ends(strokes):
                 along = s_o[j] + t[j] * np.linalg.norm(ab[j])
                 if d[j] > 15 or along < 15 or along > s_o[-1] - 15:      # only roads passing through the junction
                     continue
-                key = (CLASS_RANK.get(o["cls"], 0), -d[j])
+                key = (EXACT and bool(o.get("route")) and n in ROUTE_NODES, CLASS_RANK.get(o["cls"], 0), -d[j])
                 if best is None or key > best[0]:
                     best = (key, c[j], float(d[j]))
             if best is None or best[2] < 0.02:
@@ -1270,6 +1805,8 @@ def strokes_from(nodes, edges):
         return v / (np.linalg.norm(v) + 1e-9)
 
     through = {}   # (nodo, ei, side) -> (ej, side_j)
+    if EXACT:
+        through, inc = _route_through(inc, edges)
     for n, lst in inc.items():
         if len(lst) < 2:
             continue
@@ -1349,6 +1886,9 @@ def strokes_from(nodes, edges):
             parts = [(chain[:k], sides[:k], start_end, passed[k - 1]), (chain[k:], sides[k:], passed[k - 1], end_end)]
         else:
             parts = [(chain, sides, start_end, end_end)]
+        if EXACT and any(edges[c].get("route") for c in chain):
+            strokes += _route_strokes(edges, chain, sides, nodes)
+            continue
         for ch, sd, a_, b_ in parts:
             pp = None
             for c, s_ in zip(ch, sd):
@@ -1535,6 +2075,8 @@ def main():
             "the selected roads are not in osm.json, or are outside the window or were cut away "
             "(check the refs of INCLUDE, SEGMENT, CUT, X_CUT; run fetch_osm.py if osm.json is missing roads)"))
     edges = join_ramps(edges)
+    if EXACT:
+        edges = tidy_laterals(edges)
     nodes, edges = cluster_nodes(edges)
     edges = prune_stubs(edges)
     edges = transitions(nodes, edges)
@@ -1544,6 +2086,8 @@ def main():
     for st in strokes:
         st["length"] = float(np.linalg.norm(np.diff(st["pts"], axis=0), axis=1).sum())
     ring_links(strokes)
+    if EXACT:
+        route_links(strokes)
     strokes = [s for s in strokes if s["length"] > 30 or s.get("link")]
     # loose fragments entering and leaving through the edge without connecting to anything
     strokes = [s for s in strokes if not (s["ends"] == ["mapend", "mapend"] and s["length"] < 1500
@@ -1567,6 +2111,8 @@ def main():
         p_ = np.asarray(st_["pts"])
         st_["pts"] = p_[np.r_[True, np.linalg.norm(np.diff(p_, axis=0), axis=1) > 0.05]]
     ring_report(strokes)
+    if EXACT:
+        route_report(strokes)
     # classify ends: junction where the stroke goes through vs ends
     node_strokes = defaultdict(list)
     for i, st in enumerate(strokes):
@@ -1583,6 +2129,7 @@ def main():
         strokes=[dict(id=i, ref=s["ref"], cls=s["cls"] if s["cls"] in SECTIONS else "tertiary", length=round(s["length"], 1),
                       ends=[n if isinstance(n, (int, str)) and n != "?" else None for n in s["ends"]],
                       bridge_tag=s["bridge"], **({"ring": True} if s.get("ring") else {}),
+                      **({"route": True} if EXACT and s.get("route") else {}),
                       pts=np.round(s["pts"], 4).tolist()) for i, s in enumerate(strokes)],
     )
     OUT_JSON.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")

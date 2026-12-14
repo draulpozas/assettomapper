@@ -76,7 +76,7 @@ markers joined by a dashed line.
 - Drag a marker to move it. Click a marker to select it, then **Delete point** (without a selection: the last one);
   **Delete all** empties the route (`ROUTE = None`).
 - **Save route** rewrites `ROUTE = dict(points=[...])` and keeps its other keys (`prefer`, `pad_end`, `pad_start`,
-  `split_refs`). If `ROUTE` is code or has comments inside, it is read-only here, like any other option.
+  `split_refs`, `main_roads`, `exact`). If `ROUTE` is code or has comments inside, it is read-only here, like any other option.
 - A red marker is outside `WINDOW`: the road beyond it would be cut. A dashed red box on the map shows how the window
   would grow, and saving offers **Enlarge and save** (window and route in one step) or **Save without enlarging**.
   **Fit window to the route** also makes it smaller. When the window changes, the downloads of the old one do not fit (the
@@ -92,6 +92,10 @@ markers joined by a dashed line.
 **follow the main road** (`ROUTE["main_roads"]`, on in maps made with the GUI): by default a town or service street that runs
 beside the road can win over it, because streets are preferred so the route goes through towns. Tick it, **Save route** and
 run **View route** again.
+
+**keep the exact line at junctions** (`ROUTE["exact"]`): the route stays on its OpenStreetMap line where other roads join it, and they
+come to it ([what it does](config-reference.md#the-exact-line-of-a-route)). It is ticked in new corridor maps and in a route drawn in a map that had
+none. A route that is already saved keeps its value: tick the box, **Save route**, and build from **network** to change it.
 
 ## Starts (LAYOUTS)
 

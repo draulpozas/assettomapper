@@ -404,6 +404,8 @@ Differences from an area map:
 - For a long route over several roads, use `ROUTE = dict(points=[...], prefer=[refs])`. `network.py` then finds the
   path through OSM and respects one-way roads. Do not put waypoints on motorway junctions: they snap to the opposite
   carriageway. A route that comes back through one of its own points needs `pad_end=False, split_refs=True`.
+  Add `exact=True` so that the junctions do not move the route off its real line
+  ([how it works](config-reference.md#the-exact-line-of-a-route)).
 - A corridor map needs at least one layout in `LAYOUTS` (the build stops without it). For one stretch from A to B:
   `utm` = A, `road` = the name of the road, `toward` = the point the cars face, `finish` = B. See the example below.
 - With `ROUTE`, the road gets the name of its `ref` in OSM, or the `ref` in `prefer`; a stretch without a `ref` is
@@ -426,7 +428,8 @@ ROUTE = dict(points=[(1006215, 4712546),     # A
                      (1015200, 4707300),     # a point ON the road at a doubtful fork
                      (1020051, 4704628),     # a point ON the road after the fork
                      (1011551, 4696182)],    # B
-             prefer=["C-260", "GI-614"])     # the refs the road follows
+             prefer=["C-260", "GI-614"],     # the refs the road follows
+             exact=True)                     # the junctions do not move it
 LAYOUTS = {
     "a_to_b": dict(name="A to B", utm=(1006215, 4712546), road="C-260", toward=(1006300, 4712500),
                    finish=(1011551, 4696182), desc="Timed stretch from A to B."),

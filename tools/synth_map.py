@@ -16,6 +16,8 @@ With SCENE = "river" in the config (maps/testbed/river.py, 1 x 1 km window) the 
   mean heights are 6 m apart), with its centreline in two ways that meet somewhere else (y = 430);
 - R-1 crosses it on a bridge (y = 700) and R-2 on an embankment (y = 300, also in the DEM); R-3 joins both
   (network.py makes one road of the three); a lake.
+
+With SCENE = "route" (maps/testbed/route.py, 3 x 3 km window) it is the one to test ROUTE['exact']: see route_scene().
 """
 from __future__ import annotations
 
@@ -60,7 +62,7 @@ ROADS = {   # ref -> (class, name, local points)
     "T-2": ("tertiary", "Calle Mayor", np.vstack([line((300, 1000), (1000, 1000))[:-1], line((1000, 1000), (1700, 1000))])),
     "T-3": ("tertiary", "Camino de la Loma", line((1000, 1000), (1000, 1650))),
 }
-HWS = {"secondary": 3.5, "tertiary": 3.0}
+HWS = {"primary": 4.0, "secondary": 3.5, "tertiary": 3.0}
 
 # scene "river": see the docstring
 SCENE = getattr(M.C, "SCENE", "village")
@@ -74,6 +76,58 @@ if SCENE == "river":
         "R-2": ("tertiary", "Carretera del Terraplén", line((100, FILL_Y), (850, FILL_Y))),
         "R-3": ("tertiary", "Camino de la Vega", line((850, FILL_Y), (850, BRIDGE[0]))),
     }
+
+
+def route_scene():
+    """Roads of the scene "route", with few points, as in OSM: [(tags, local points)]. The route goes east along the E-1 (y =
+    600), turns 45 degrees into the E-2 and 90 degrees into the E-3 (y = 1500), goes back west and closes a loop on the E-3.
+    Its junctions: T, Y at 15 degrees, triangle, X with the two arms 10 m apart, pairs of roads on the same side 10 to 60 m
+    apart (S-<m>), a road of a higher class, a small roundabout, a large one with split accesses, and roads that join 12, 18
+    and 30 m from the route (A-12, A-18, A-30)."""
+    out = []
+
+    def road(ref, cls, *pts, **tags):
+        out.append((dict(highway=cls, name=ref, surface="asphalt", **({"ref": ref} if not ref.startswith("calle") else {}), **tags),
+                    np.array(pts, float)))
+    pairs = [(700, 10), (1000, 16), (1300, 20), (1600, 25), (1900, 30), (2240, 60)]
+    apart = [x + s * g / 2 for x, g in pairs for s in (-1, 1)]
+    meets = sorted(apart + [200, 350, 500, 440, 450, 820, 1085, 1115, 1700, 2500])
+    for a, b in ((200, 820), (820, 1700), (1700, 2500)):          # OSM splits a road in several ways
+        road("E-1", "tertiary", *[(x, 600) for x in meets if a <= x <= b])
+    road("E-1", "tertiary", (2500, 600), (2650, 590), (2900, 590))          # it goes on, out of the route
+    for x, g in pairs:
+        for s in (-1, 1):
+            road(f"S-{g}", "tertiary", (x + s * g / 2, 600), (x + s * (g / 2 + 12), 550), (x + s * (g / 2 + 55), 420), (x + s * (g / 2 + 70), 250))
+    road("T-1", "tertiary", (350, 600), (350, 700), (300, 950))
+    road("Y-1", "tertiary", (500, 600), (500 + 150 * np.cos(np.pi / 12), 600 + 150 * np.sin(np.pi / 12)), (760, 760), (770, 1000))
+    road("TR-1", "tertiary", (1100, 1000), (1100, 800), (1100, 645))
+    road("TR-1", "tertiary", (1100, 645), (1090, 622), (1085, 600))
+    road("TR-1", "tertiary", (1100, 645), (1110, 622), (1115, 600))
+    road("X-1", "tertiary", (440, 600), (440, 750), (450, 1000))
+    road("X-1", "tertiary", (450, 600), (450, 480), (450, 250))
+    road("E-2", "secondary", (2500, 600), (2600, 700), (2700, 800), (2740, 950), (2740, 1200), (2740, 1500))
+    road("E-2", "secondary", (2740, 1500), (2740, 1700), (2720, 2300))      # it goes on north; not in the map
+    # E-3 west, with a small roundabout at x = 2000 and a large one at x = 1400
+    ring = lambda cx, cy, r, n: np.column_stack([cx + r * np.cos(np.arange(n + 1) * 2 * np.pi / n), cy + r * np.sin(np.arange(n + 1) * 2 * np.pi / n)])
+    small, big = ring(2000, 1500, 12, 12), ring(1400, 1500, 25, 24)
+    big[-1], small[-1] = big[0], small[0]
+    road("E-3", "tertiary", (2740, 1500), (2500, 1500), (2400, 1500), (2250, 1505), (2100, 1500), tuple(small[0]))
+    road("E-3", "tertiary", *small, junction="roundabout")
+    road("R-1", "tertiary", tuple(small[3]), (2000, 1600), (2010, 1900))
+    road("P-1", "primary", (2400, 1500), (2400, 1650), (2420, 1900), (2420, 2400))
+    road("E-3", "tertiary", tuple(small[6]), (1900, 1500), (1700, 1495), (1500, 1500))
+    road("E-3", "tertiary", (1500, 1500), (1460, 1508), tuple(big[2]), oneway="yes")
+    road("E-3", "tertiary", tuple(big[22]), (1460, 1492), (1500, 1500), oneway="yes")
+    road("E-3", "tertiary", *big, junction="roundabout")
+    road("G-1", "tertiary", tuple(big[18]), (1400, 1400), (1390, 1200))
+    road("E-3", "tertiary", tuple(big[12]), (1300, 1500), (1180, 1500), (910, 1500), (640, 1500), (580, 1500), (450, 1500))
+    for x, d in ((1180, 30), (910, 18), (640, 12)):
+        road(f"A-{d}", "tertiary", (x, 1500), (x, 1500 - d))
+        road(f"A-{d}", "tertiary", (x, 1500 - d), (x + 50, 1500 - d - 40), (x + 70, 1250))
+        road(f"A-{d}", "tertiary", (x, 1500 - d), (x - 50, 1500 - d - 40), (x - 70, 1250))
+    road("E-3", "tertiary", (450, 1500), (350, 1520), (270, 1600), (260, 1800), (330, 1980), (500, 2050), (580, 1980), (590, 1800),
+         (580, 1500))
+    return out
 
 
 def river_x(y):
@@ -120,6 +174,11 @@ def river_dem(X, Y):
     z = np.maximum(z, np.minimum(river_z(FILL_Y) + 5.0 - np.maximum(np.abs(Y - FILL_Y) - 5.0, 0) / 1.5, plain))
     e = np.hypot((X - LAKE["at"][0]) / LAKE["r"][0], (Y - LAKE["at"][1]) / LAKE["r"][1])
     return np.where(e < 1.4, np.minimum(z, LAKE["z"] + np.maximum(e - 1, 0) * 12), z)
+
+
+ROUTE_WAYS = route_scene() if SCENE == "route" else []
+if SCENE == "route":
+    ROADS = {}
 
 
 def rect(cx, cy, w, d, ang=0.0):
@@ -233,6 +292,8 @@ def make_dem():
     hx, hy = HILL["at"]
     z = BASE_Z + HILL["h"] * np.exp(-((X - hx) ** 2 + (Y - hy) ** 2) / (2 * HILL["sigma"] ** 2))
     z += 2.0 * gaussian_filter(RNG.standard_normal(X.shape), 30)    # gentle undulation of a few m
+    if SCENE == "route":                                            # long hills: the roads cross them sideways and head-on
+        z += 5 * np.sin(X / 130) * np.cos(Y / 170)
     z += 0.015 * (X - 1000) + 0.006 * (Y - 1000)                    # very slight general slope
     if SCENE == "river":
         z = river_dem(X, Y) + 0.1 * gaussian_filter(np.random.default_rng(4).standard_normal(X.shape), 1)
@@ -250,6 +311,8 @@ def make_osm(blds, worship):
         lon, lat = T.transform(p[:, 0] + X0, p[:, 1] + Y0)
         return [{"lat": float(a), "lon": float(o)} for o, a in zip(lon, lat)]
     els, nid = [], 1
+    for tags, p in ROUTE_WAYS:
+        els.append(dict(type="way", id=nid, tags=tags, geometry=geom(p))); nid += 1
     for ref, (cls, name, p) in ROADS.items():
         if SCENE == "river" and ref == "R-1":                       # three segments: the one in the middle is the bridge
             xb = float(river_x(BRIDGE[0])); a, b = (xb - BRIDGE[1], BRIDGE[0]), (xb + BRIDGE[1], BRIDGE[0])
@@ -270,7 +333,7 @@ def make_osm(blds, worship):
     if SCENE == "river":
         for tags, q in river_ways():
             els.append(dict(type="way", id=nid, tags=tags, geometry=geom(q))); nid += 1
-    else:
+    elif SCENE == "village":
         lon, lat = T.transform(1000 + X0, 1000 + Y0)
         els.append(dict(type="node", id=nid, lat=lat, lon=lon, tags=dict(place="village", name="Villaprueba"))); nid += 1
         res_ring = np.array([(640, 940), (1370, 940), (1370, 1060), (640, 1060), (640, 940)], float)
@@ -348,7 +411,7 @@ def make_ortho(blds):
             if SCENE == "river":
                 for ring in river_rings() + [lake_ring()]:
                     dr.polygon(P(ring), fill=(58, 84, 92))
-            for cls, _, p in ROADS.values():                     # asphalt
+            for cls, _, p in list(ROADS.values()) + [(t["highway"], "", p) for t, p in ROUTE_WAYS]:          # asphalt
                 dr.line(P(p), fill=(78, 78, 76), width=max(1, int(2 * HWS[cls] * s)))
             for poly, _ in blds:                                 # plots (the photo is not seen under the houses)
                 dr.polygon(P(poly), fill=(120, 112, 96))

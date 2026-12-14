@@ -29,6 +29,7 @@ from scipy.spatial import cKDTree
 
 import mapcfg as _M
 import roundabouts
+from signs import name_along, piece, roads
 
 JOIN = 15.0          # m: ends and connections closer than this are the same node
 SAME_GAP = 20.0      # m: two arms to the same node closer than this along the way are the same road
@@ -51,6 +52,11 @@ class Graph:
                     d, j = o.tree.query(st.xy[e])
                     if d < JOIN and 8 < j < len(o.xy) - 9:
                         pts.append((*o.xy[j], k2, int(j)))
+                if hasattr(st, "i0"):                  # (the route, joined, can end on itself)
+                    far = np.abs(st.s - st.s[e]) > 4 * JOIN
+                    j = int(np.argmin(np.where(far, np.hypot(*(st.xy - st.xy[e]).T), np.inf)))
+                    if np.hypot(*(st.xy[j] - st.xy[e])) < JOIN and 8 < j < n - 9:
+                        pts.append((*st.xy[j], k, j))
         P = np.array([(p[0], p[1]) for p in pts])
         lab = -np.ones(len(pts), int)
         nv = 0
@@ -86,6 +92,12 @@ class Graph:
                     clean[-1] = (i, v)
                 else:
                     clean.append((i, v))
+            for n in range(len(clean) - 1, 0, -1):     # a loop of the route: it has two arms, that meet where it is cut
+                (ia, va), (ib, vb) = clean[n - 1], clean[n]
+                cuts = [int(i) for i in getattr(st, "i0", ()) if ia < i < ib and min(i - ia, ib - i) * 2 > 2 * JOIN]
+                if va == vb and cuts:
+                    clean.insert(n, (cuts[len(cuts) // 2], self.nv))
+                    self.pos = np.vstack([self.pos, st.xy[clean[n][0]]]); self.adj.append([]); self.nv += 1
             self.marks[k] = clean
             for (ia, va), (ib, vb) in zip(clean[:-1], clean[1:]):
                 if va == vb:
@@ -304,7 +316,7 @@ def _exit_anchors(G, wanted, anchors, log):
                 found.append((d, n))
         x, y = end + (_M.WIN["x0"], _M.WIN["y0"])
         what = ", ".join(f"{n} {d / 1000:.1f} km" for d, n in sorted(found)) or "no town off the network in the OSM data"
-        log(f"direction signs: {G.strokes[k].ref} goes on at UTM ({x:.0f}, {y:.0f}): {what}")
+        log(f"direction signs: {piece(G.strokes[k], i)[0].ref} goes on at UTM ({x:.0f}, {y:.0f}): {what}")
     return out
 
 
@@ -330,7 +342,9 @@ MAX_DESTS = 3        # destinations per branch at most: the next one and the nea
 def junctions(strokes, town_of, places, log=print, beyond=None):
     """Junctions with signs: [dict(v, pos, ring, branches=[dict(k, i, dr, ref, cls, dests=[(name, km)])], arms)]. k, i,
     dr: stroke, sample at the junction and direction in which the branch leaves it; arms: (k, i, dr, length) of every
-    distinct arm, with or without destinations. beyond (a set) receives the towns reached past an end of the network."""
+    distinct arm, with or without destinations. beyond (a set) receives the towns reached past an end of the network.
+    k is an index of signs.roads(strokes)."""
+    strokes, town_of = roads(strokes, town_of)
     G = Graph(strokes)
     anchors = {n: [(k, i, 0.0) for k, i in lst] for n, lst in _anchors(strokes, town_of, places).items()}
     important = list(getattr(_M.C, "DIRECTION_TOWNS", None) or [])
@@ -388,7 +402,8 @@ def junctions(strokes, town_of, places, log=print, beyond=None):
             dests = [first[0][::-1]]
             dests += [(n, d) for d, n in mine if n in important and n != first[0][1]][:MAX_DESTS - 1]
             st = strokes[k]
-            branches.append(dict(k=k, i=i, dr=dr, L=L, ref=st.ref, cls=st.cls,
+            ref, cls = name_along(st, i, dr, L)
+            branches.append(dict(k=k, i=i, dr=dr, L=L, ref=ref, cls=cls,
                                  dests=[(n, max(1, int(round(d / 1000.0)))) for n, d in dests]))
         if len(branches) >= 2:
             out.append(dict(v=v, pos=G.pos[v], ring=G.ring_of.get(v), branches=branches,
@@ -441,6 +456,7 @@ def place(strokes, town_of, clear=None, log=print):
     import signs as sg
     from signs import ADVANCE, style_at
     places, _ = sg.towns()
+    strokes, town_of = roads(strokes, town_of)
     js = junctions(strokes, town_of, places, log)
     pre, arrows = [], []
     for jn in js:
@@ -454,8 +470,8 @@ def place(strokes, town_of, clear=None, log=print):
             shown = list(jn["branches"])
             if len(shown) == 2:                 # draw the other arms too: with one branch it would not look like a junction
                 used = {(b["k"], b["i"], b["dr"]) for b in shown}
-                shown += [dict(k=k, i=i, dr=dr, ref=strokes[k].ref, cls=strokes[k].cls, dests=[])
-                          for k, i, dr, _ in jn["arms"] if (k, i, dr) not in used]
+                shown += [dict(k=k, i=i, dr=dr, dests=[], **dict(zip(("ref", "cls"), name_along(strokes[k], i, dr, L))))
+                          for k, i, dr, L in jn["arms"] if (k, i, dr) not in used]
             others = []
             for b in shown:
                 if b is a:
@@ -468,12 +484,13 @@ def place(strokes, town_of, clear=None, log=print):
             key = f"pre:{sty}:{jn['v']}:{ai}"
             art.SPECS[key] = ("pre", dict(style=sty, ring=bool(ring), branches=[
                 dict(th=th, ref=b["ref"], cls=b["cls"], names=[n for n, _ in b["dests"]]) for th, b in others]))
-            D = PRE_TOWN if town_of[id(sa)][a["i"]] else PRE_FACTOR * ADVANCE.get(sa.cls, 100.0)
+            D = PRE_TOWN if town_of[id(sa)][a["i"]] else PRE_FACTOR * ADVANCE.get(a["cls"], 100.0)
             D = min(D, 0.5 * a["L"])
             if D >= 40:
                 ip = int(np.clip(a["i"] + a["dr"] * int(D / 2), 0, len(sa.xy) - 1))
                 if sa.keep[ip]:
-                    pre.append(dict(kind="pre", key=key, st=sa, i=ip, dir=-a["dr"]))
+                    st, ip = piece(sa, ip)
+                    pre.append(dict(kind="pre", key=key, st=st, i=ip, dir=-a["dr"]))
         if not ring:                                                # roundabouts: advance sign only
             arrows += _arrow_layout(jn, strokes, sty, clear)
     nc = len({(id(a_["jn"]), a_["corner"]) for a_ in arrows})
@@ -659,6 +676,7 @@ def _strokes_of_network():
         s = np.arange(0, s0[-1], 2.0)
         xy = np.column_stack([np.interp(s, s0, p[:, 0]), np.interp(s, s0, p[:, 1])])
         sts.append(SimpleNamespace(xy=xy, s=s, ref=d["ref"], cls=d["cls"], ends=d["ends"], tree=cKDTree(xy),
+                                   route=d.get("route", False),
                                    keep=np.ones(len(s), bool)))
     town_of = sg._town_rows(sts)
     places, _ = sg.towns()
@@ -729,6 +747,7 @@ def main(argv):
         return
     notes = []
     js = junctions(sts, town_of, places, log=notes.append if as_json else print)
+    sts = roads(sts)
     if as_json:
         out = []
         for j in js:

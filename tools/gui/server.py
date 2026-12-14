@@ -242,7 +242,8 @@ def route_info(ns: dict, stmts: dict) -> dict:
         editable, why = False, "ROUTE is not dict(points=[(x, y), …]): edit it in config.py"
     pts = [list(p) for p in (r or {}).get("points", [])] if editable else []
     out = dict(editable=editable, reason=why, points=[], inside=[], keys=sorted(k for k in (r or {}) if k != "points"),
-               main_roads=editable and bool((r or {}).get("main_roads")))
+               main_roads=editable and bool((r or {}).get("main_roads")),
+               exact=editable and bool(r.get("exact") if r and r.get("points") else True))        # on in a new route
     try:
         tr = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
         w = ns["WINDOW"]
@@ -256,11 +257,12 @@ def route_info(ns: dict, stmts: dict) -> dict:
 
 
 def _route_value(ns: dict, pts: list, body: dict):
-    """ROUTE with the new points (and main_roads, if it comes), keeping its other keys. None = nothing left to say."""
+    """ROUTE with the new points (and main_roads and exact, if they come), keeping its other keys. None = nothing left to say."""
     new = dict(ns.get("ROUTE") or {}, points=pts)
-    if "main_roads" in body and (body["main_roads"] or "main_roads" in new):
-        new["main_roads"] = bool(body["main_roads"])
-    return None if not pts and set(new) <= {"points", "main_roads"} else new
+    for k in ("main_roads", "exact"):
+        if k in body and (body[k] or k in new):
+            new[k] = bool(body[k])
+    return None if not pts and set(new) <= {"points", "main_roads", "exact"} else new
 
 
 def save_route(mid: str, body: dict) -> dict:
@@ -1173,7 +1175,7 @@ def new_map(body: dict) -> dict:
         from pyproj import Transformer
         tr = Transformer.from_crs("EPSG:4326", win["crs"], always_xy=True)
         xy = [tr.transform(lon, lat) for lat, lon in body["points"]]
-        save_cfg(need_map(mid) / "config.py", {"ROUTE": dict(points=[(round(x), round(y)) for x, y in xy], main_roads=True)})
+        save_cfg(need_map(mid) / "config.py", {"ROUTE": dict(points=[(round(x), round(y)) for x, y in xy], main_roads=True, exact=True)})
     return dict(id=mid, log=r.stdout.strip())
 
 

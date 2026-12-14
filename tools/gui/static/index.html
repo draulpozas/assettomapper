@@ -88,7 +88,8 @@
           <button id="rtDel">Delete point</button>
           <button id="rtClear">Delete all</button>
         </div>
-        <label class="row" title="Off: a parallel street can win over the main road (the route goes through towns)"><input type="checkbox" id="rtMain"> follow the main road</label>
+        <label class="row" title="Off: a parallel street can win over the main road (the route goes through towns)"><input type="checkbox" id="rtMain"> follow the main road</label><br>
+        <label class="row" title="On: the route stays on its OpenStreetMap line at the junctions, and the other roads come to it. Off: each junction goes to the middle of the roads that meet there, and can move the route tens of metres"><input type="checkbox" id="rtExact"> keep the exact line at junctions</label>
         <div class="row">
           <button id="rtSave" disabled>Save route</button>
           <button id="rtView">View route (network.py)</button>
