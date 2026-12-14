@@ -20,6 +20,7 @@ from matplotlib.path import Path as MPath
 from scipy.spatial import ConvexHull, cKDTree
 
 import mapcfg as M
+import ramps
 
 _V = getattr(M.C, "VIEWPOINTS", {})
 ON = _V is not None
@@ -119,7 +120,7 @@ class Pads:
                 continue
             best = None
             for st in strokes:
-                ok = st.keep & (st.free == 0) & ~st.no_verge
+                ok = st.keep & (st.free == 0) & ~st.no_verge & ~ramps.rows(st)
                 if not ok.any():
                     continue
                 d, i = st.tree.query(c)

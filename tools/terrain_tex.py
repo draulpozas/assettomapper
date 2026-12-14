@@ -23,6 +23,7 @@ from scipy.spatial import cKDTree
 
 import corridor
 import dds
+import ramps
 import widthmap
 
 import mapcfg as _M
@@ -69,6 +70,8 @@ def road_tree(sample=None):
         if surf is not None:
             p, r = p[surf[k]], r[surf[k]]
         pts.append(p); rad.append(r)
+    for p, h in ramps.extra_asphalt():                # entry and exit ramps of the split accesses
+        pts.append(p); rad.append(h + 6.0)
     return cKDTree(np.vstack(pts)), np.concatenate(rad)
 
 

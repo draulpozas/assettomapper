@@ -21,6 +21,7 @@ from scipy.spatial import cKDTree
 import curves
 import mapcfg as M
 import netinputs
+import ramps
 
 OSM = M.OSM
 OUT_JSON = M.NETWORK
@@ -68,6 +69,8 @@ RAMP_MAX = 200.0           # m: longest entry or exit ramp (tip of the splitter 
 RING_OF = {}               # OSM way id -> id of the large roundabout it is part of
 RING_XY = {}               # id -> closed centreline in OSM (local), or None if its ways do not close
 RING_NODES = {}            # junction (node id) on a large roundabout -> id of the roundabout
+SPLIT_ON = ramps.ON
+SPLITS = []                # ROUNDABOUT_ISLANDS: the two ramps of each access made by _join_pair (tools/ramps.py)
 
 
 def find_rings(d, T):
@@ -852,6 +855,12 @@ def join_ramps(edges):
                     break
             if not done:
                 break
+        for r in ramps if SPLIT_ON else ():
+            # the road uses one of its two one-way ramps and goes on in both directions: the other one is not in the network
+            e = [edges[i].get("oneway", 0) for i in r["es"]]
+            if e[0] and 0 in e and sum(_plen(edges[i]["pts"]) for i in r["es"][:e.index(0)]) < RAMP_MAX:
+                print(f"  roundabout: {edges[r['es'][0]]['ref']} keeps a single access at UTM {r['pts'][0][0] + WIN_X0:.0f} "
+                      f"{r['pts'][0][1] + WIN_Y0:.0f}: only one of its two ramps is in the network")
     return edges
 
 
@@ -908,6 +917,11 @@ def _join_pair(edges, inc, rid, a, b):
         edges.append(dict(e, pts=q, ends=["?", "?"], route=route, oneway=0, way=None))
     if EXACT and route:
         MOVED.append((m, max(a["L"], b["L"]) + 10.0, "single access of a large roundabout"))
+    if ramps.ON:
+        # without one-way tags, the traffic goes round anticlockwise: the entry is the ramp to the right of the new access
+        way = a["way"] or -b["way"] or (1 if np.linalg.det([m - q[0], a["pts"][0] - q[0]]) > 0 else -1)
+        en, ex = (a, b) if way < 0 else (b, a)
+        SPLITS.append(dict(rid=rid, ref=edges[a["es"][0]]["ref"], m=m.copy(), entry=en["pts"][::-1].copy(), exit=ex["pts"][::-1].copy()))
     edges[:] = [e for i, e in enumerate(edges) if i not in used]
     for k in {a["v"], b["v"]}:
         _dissolve(edges, k)
@@ -2113,6 +2127,7 @@ def main():
     ring_report(strokes)
     if EXACT:
         route_report(strokes)
+    accesses = ramps.attach(SPLITS, strokes, RING_NODES, nodes, (WIN_X0, WIN_Y0)) if ramps.ON else None
     # classify ends: junction where the stroke goes through vs ends
     node_strokes = defaultdict(list)
     for i, st in enumerate(strokes):
@@ -2131,6 +2146,7 @@ def main():
                       bridge_tag=s["bridge"], **({"ring": True} if s.get("ring") else {}),
                       **({"route": True} if EXACT and s.get("route") else {}),
                       pts=np.round(s["pts"], 4).tolist()) for i, s in enumerate(strokes)],
+        **({"accesses": accesses} if accesses is not None else {}),
     )
     OUT_JSON.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 

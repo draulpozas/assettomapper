@@ -16,6 +16,7 @@ STEP = 4.0                 # m between points of the AI line: AC hangs (AISpline
 MAX_AI_POINTS = 30000
 LANE = 0.5                 # the car runs hw * LANE to the right of the centreline (centre of the right lane)
 import mapcfg as _M
+import ramps
 _WIN = _M.WIN
 
 
@@ -98,17 +99,29 @@ def loop_path(strokes, nodes):
     At each junction the change from one road to another is a Bézier curve through the inside of the junction (not a
     chord leaving the asphalt) and the height of each point is that of the real surface of the carriageway it is on."""
     segs = []
-    for ref, p_in, p_out in LOOP:
-        st = loop_road(strokes, ref, p_in, p_out)
+    road = [loop_road(strokes, *lp) for lp in LOOP]
+    for li, (ref, p_in, p_out) in enumerate(LOOP):
+        st = road[li]
         a = int(st.tree.query(_loc(p_in))[1]); b = int(st.tree.query(_loc(p_out))[1])
         idx = np.arange(a, b + 1) if b >= a else np.arange(a, b - 1, -1)
         trim = 6                                            # 12 m: the join is a curve through the junction
-        idx = idx[trim:len(idx) - trim]
         d = 1 if b >= a else -1
+        # an access with its entry and exit apart (ramps.py) joins the ring away from the junction
+        ta, tb = ramps.ring_trim(st, idx, road[li - 1], d, trim, 0), ramps.ring_trim(st, idx, road[(li + 1) % len(road)], d, trim, 1)
+        if (ta, tb) != (trim, trim) and ta + tb >= len(idx):           # short arc: at least one point of it
+            ta = min(ta, len(idx) - 1); tb = len(idx) - 1 - ta
+        (first, last), stay = ramps.loop_part(st, idx, d)
+        cut = slice(0 if first is not None else ta, len(idx) - (0 if last is not None else tb))
+        idx = idx[cut][stay[cut]]
         t = st.t[idx] * d
         right = np.column_stack([t[:, 1], -t[:, 0]])
         xy = st.xy[idx] + right * (st.hwv[idx] * LANE)[:, None]
-        segs.append(dict(xy=xy, t=t, hw=st.hwv[idx], cls=[st.cls] * len(idx), st=st, b=b))
+        hw_ = st.hwv[idx]
+        for part, at in ((first, 0), (last, 1)):
+            if part is not None:
+                part = (part[0], part[1], 2 * part[2])               # the lane alone: like the right half of a road
+                xy, t, hw_ = (np.concatenate([p_, v] if at == 0 else [v, p_]) for p_, v in zip(part, (xy, t, hw_)))
+        segs.append(dict(xy=xy, t=t, hw=hw_, cls=[st.cls] * len(xy), st=st, b=b))
     # joins: quadratic Bézier between the end of one stretch and the start of the next
     parts = []
     for i, sg in enumerate(segs):
@@ -148,6 +161,11 @@ def loop_path(strokes, nodes):
             if score < best[k_]:
                 best[k_] = score
                 Z[k_] = _surface_z(st, int(jj[k_]), float(lat[k_]))
+    for ln in ramps.all_lanes({id(st): st for st in loop_st}.values()):       # on the ramps of the split accesses
+        dd, jj = ln.tree.query(P)
+        on = np.isnan(Z) & (dd < ln.hwv[jj] + 0.3)
+        if on.any():
+            Z[on] = ln.zfun(P[on])
     miss = np.isnan(Z)
     if miss.any():
         good = np.flatnonzero(~miss)
@@ -203,8 +221,10 @@ def road_triangles(nodes, near, radius=25.0):
 class RoadCover:
     """Query of the physical carriageway in plan: height of the 1ROAD mesh under a point (nan if there is none)."""
 
-    def __init__(self, tri):
+    def __init__(self, tri, blocked=None):
+        """blocked: function (points (n, 2)) -> which of them are not road whatever is under them (ramps.on_island)."""
         from scipy.spatial import cKDTree
+        self.blocked = blocked
         self.tri = tri
         self.c = tri[:, :, :2].mean(1)
         self.kd = cKDTree(self.c)
@@ -212,7 +232,7 @@ class RoadCover:
 
     def height(self, p, zref):
         idx = self.kd.query_ball_point(p, self.r)
-        if not idx:
+        if not idx or (self.blocked is not None and self.blocked(p)[0]):
             return np.nan
         T = self.tri[idx]
         a, b, c = T[:, 0], T[:, 1], T[:, 2]
@@ -232,7 +252,7 @@ class RoadCover:
         """Centroid of the nearest carriageway triangle (with a height similar to zref)."""
         d, idx = self.kd.query(p, k=32)
         for j in idx:
-            if abs(self.tri[j, :, 2].mean() - zref) < 2.0:
+            if abs(self.tri[j, :, 2].mean() - zref) < 2.0 and not (self.blocked is not None and self.blocked(self.c[j])[0]):
                 return self.c[j].copy()
         return self.c[idx[0]].copy()
 
@@ -421,7 +441,7 @@ def streetlights(strokes, residential, every=32.0):
     for poly in residential:
         path = MPath(poly)
         for st in strokes:
-            inside = path.contains_points(st.xy) & st.keep
+            inside = path.contains_points(st.xy) & st.keep & ~ramps.rows(st)
             if inside.sum() < 10:
                 continue
             side = 1
@@ -536,9 +556,14 @@ def traffic_json(strokes, nodes, L):
             t = st.t[ii] * d
             right = np.column_stack([t[:, 1], -t[:, 0]])
             pts = st.xy[ii] + right * (st.hwv[ii] * LANE)[:, None]
+            zs = st.z[ii].copy()
+            for j, i in enumerate(ii):
+                b = ramps.beside(st, i, d)
+                if b:                                                # on its own ramp, around the island
+                    pts[j], zs[j] = b["xy"], b["z"]
             lid += 1
             lanes.append({"name": f"{st.ref} {name}", "id": lid, "loop": False, "role": ROLE[st.cls],
-                          "priorityOffset": 0, "points": [p3(p, z) for p, z in zip(pts, st.z[ii])],
+                          "priorityOffset": 0, "points": [p3(p, z) for p, z in zip(pts, zs)],
                           "params": {"allowUTurns": True, "allowLaneChanges": False}})
     # intersections: nodes that are the end of some stroke, and map ends
     centres = []
@@ -555,7 +580,7 @@ def traffic_json(strokes, nodes, L):
             centres.append((key, c, float(st.z[end_i]), float(st.hwv[end_i])))
     iid = 0
     for key, c, z, hw in centres:
-        R = 16.0 if key[0] == "n" else max(10.0, hw + TURN_PAD)
+        R = max(16.0, ramps.reach(strokes, key[1])) if key[0] == "n" else max(10.0, hw + TURN_PAD)
         ang = np.linspace(0, 2 * np.pi, 13)[:-1]
         ring = c + R * np.column_stack([np.cos(ang), np.sin(ang)])
         iid += 1
@@ -587,6 +612,10 @@ def spawn_on_road(strokes, layout, L, kn5, n_cars=12, gap=13.0):
 
     def pose(i, lift=0.3):
         i = int(np.clip(i, 0, n - 1))
+        b = ramps.beside(st, i, dr)
+        if b:                                               # on the ramp of its direction, not on the island
+            X, Z = L(*b["xy"])
+            return np.array([X, b["z"] + lift, Z]), np.array([b["t"][0], 0.0, -b["t"][1]])
         o = -dr * st.hwv[i] * LANE                          # right lane of the direction of travel
         q = st.xy[i] + o * st.left[i]
         X, Z = L(*q)
@@ -601,9 +630,9 @@ def spawn_on_road(strokes, layout, L, kn5, n_cars=12, gap=13.0):
     def gate(name, g, i, dr_):
         i = int(np.clip(i, 0, len(g.xy) - 1))
         for side, nm in ((1, "L"), (-1, "R")):
-            q = g.xy[i] + side * (g.hwv[i] + 0.5) * g.left[i]
+            q, zq = ramps.outer_edge(g, i, side, 0.5) or (g.xy[i] + side * (g.hwv[i] + 0.5) * g.left[i], float(g.z[i]))
             X, Z = L(*q)
-            out.append(kn5.dummy(f"{name}_{nm}", np.array([X, float(g.z[i]) + 1.0, Z]),
+            out.append(kn5.dummy(f"{name}_{nm}", np.array([X, zq + 1.0, Z]),
                                  np.array([g.t[i, 0] * dr_, 0, -g.t[i, 1] * dr_])))
     if d.get("finish") is None:
         gate("AC_TIME_0", st, i0 + dr * 4, dr)

@@ -25,6 +25,7 @@ from scipy.spatial import cKDTree
 import biomes
 import crops
 import dds
+import ramps
 import widthmap
 
 import mapcfg as _M
@@ -379,6 +380,8 @@ def place(sample, m=500):
     surf = structures.surface_mask(sample)
     pts = np.vstack([np.array(s["pts"])[m] for s, m in zip(NET["strokes"], surf)])
     hw = np.concatenate([widthmap.halfwidths(s["ref"], s["pts"], HW[s["cls"]])[m] for s, m in zip(NET["strokes"], surf)])
+    for p_, h_ in ramps.extra_asphalt():               # entry and exit ramps of the split accesses
+        pts, hw = np.vstack([pts, p_]), np.r_[hw, h_]
     tree = cKDTree(pts)
     rng = np.random.default_rng(11)
     out = []

@@ -91,6 +91,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `curves.py` or `network.smooth_strokes`, run `tools\selftest_curves.py` (invented roads, no map).
 - For changes to the junctions of the route (`ROUTE["exact"]` in `network.py`) or to `signs.roads`, run `tools\selftest_route.py`
   (an invented map, no build, about 1.5 minutes).
+- For changes to `ramps.py` or to the accesses of the large roundabouts, run `tools\selftest_islands.py` (an invented map, no build, about
+  1 minute).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
@@ -149,6 +151,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `gradeline.py` | The bounded least squares of each grade line (`build_track.design_profile`), with banded solves. |
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
+| `ramps.py` | Large roundabouts with the entry and the exit of each access apart and an island between them (`ROUNDABOUT_ISLANDS`): ramps, fills, kerb, paint, signs and the way of the AI and the traffic. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |

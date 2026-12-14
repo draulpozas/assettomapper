@@ -50,7 +50,7 @@ whole map. When no boundary of a known country is found, the build log says
   `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.
 - **Roundabouts** (radius ≥ `ROUNDABOUT_MIN_R`): a roundabout warning, give-way and roundabout signs, and a painted
-  give-way line.
+  give-way line. With `ROUNDABOUT_ISLANDS` the give-way and roundabout signs stand on the right of each entry.
 - **Region signs** at border crossings (below).
 
 Signs never stand on asphalt. A sign that would is moved up to 20 m along the road, made smaller, or dropped. In

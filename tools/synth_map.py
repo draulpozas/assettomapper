@@ -18,6 +18,8 @@ With SCENE = "river" in the config (maps/testbed/river.py, 1 x 1 km window) the 
   (network.py makes one road of the three); a lake.
 
 With SCENE = "route" (maps/testbed/route.py, 3 x 3 km window) it is the one to test ROUTE['exact']: see route_scene().
+
+With SCENE = "islands" (maps/testbed/islands.py, 1 x 1 km window), the one to test ROUNDABOUT_ISLANDS: see islands_scene().
 """
 from __future__ import annotations
 
@@ -130,6 +132,50 @@ def route_scene():
     return out
 
 
+HILLSIDE = (0.02, 0.09)                                         # slope to the east and to the north of the scene "islands"
+
+
+def islands_scene():
+    """Roads of the scene "islands": [(tags, local points)]. Two large roundabouts on a hillside. RA (radius 26 m): an access
+    with a wide island (W-1), one so narrow that its island is only painted (N-1), one without ramps (S-1) and a normal one
+    (M-1), which goes to RB (radius 20 m), where C-1 and C-2 arrive 26 m apart."""
+    out = []
+
+    def road(ref, cls, pts, **tags):
+        out.append((dict(highway=cls, ref=ref, name=ref, surface="asphalt", **tags), np.array(pts, float)))
+
+    def roundabout(ref, c, r, arms):
+        """arms: (road, class, angle of the access, m between the ends of its ramps or 0, m from the ring to the tip, rest)."""
+        on = lambda a, d=0.0: (c[0] + (r + d) * np.cos(a), c[1] + (r + d) * np.sin(a))
+        cuts = []
+        for name, cls, deg, gap, length, rest in arms:
+            a, h = np.radians(deg), gap / 2 / r
+            if not gap:
+                cuts.append(a)
+                road(name, cls, [on(a), *rest])
+                continue
+            cuts += [a - h, a + h]
+            tip = on(a, length)
+            # the traffic goes round anticlockwise: the exit comes before the entry
+            road(name, cls, [tip, on(a + 0.45 * h, 0.45 * length), on(a + h)], oneway="yes")
+            road(name, cls, [on(a - h), on(a - 0.45 * h, 0.45 * length), tip], oneway="yes")
+            if rest:
+                road(name, cls, [tip, *rest])
+        a = np.unique(np.round(np.r_[np.array(cuts) % (2 * np.pi), np.arange(24) * 2 * np.pi / 24], 6))
+        a = a[np.r_[True, np.diff(a) > 0.04] | np.isin(a, np.round(np.array(cuts) % (2 * np.pi), 6))]
+        ring = [on(v) for v in a]
+        road(ref, "secondary", ring + ring[:1], junction="roundabout")
+
+    roundabout("RA", (370, 500), 26, [("W-1", "secondary", 180, 28, 55, [(230, 502), (150, 520), (90, 525)]),
+                                      ("N-1", "tertiary", 90, 7, 24, [(372, 620), (420, 720), (520, 800), (640, 860)]),
+                                      ("S-1", "tertiary", 270, 0, 0, [(370, 420), (330, 320), (240, 230), (130, 190)]),
+                                      ("M-1", "secondary", 0, 20, 34, [(500, 497), (600, 497), (666, 500)])])
+    roundabout("RB", (720, 500), 20, [("M-1", "secondary", 180, 18, 34, []),
+                                      ("C-1", "tertiary", 40, 12, 28, [(830, 590), (900, 640), (930, 760)]),
+                                      ("C-2", "tertiary", -36, 12, 28, [(830, 420), (900, 360), (930, 240)])])
+    return out
+
+
 def river_x(y):
     """x of the centreline of the river."""
     return 500.0 + 15.0 * np.sin((np.asarray(y, float) - 500.0) / 130.0)
@@ -176,8 +222,8 @@ def river_dem(X, Y):
     return np.where(e < 1.4, np.minimum(z, LAKE["z"] + np.maximum(e - 1, 0) * 12), z)
 
 
-ROUTE_WAYS = route_scene() if SCENE == "route" else []
-if SCENE == "route":
+ROUTE_WAYS = route_scene() if SCENE == "route" else islands_scene() if SCENE == "islands" else []
+if ROUTE_WAYS:
     ROADS = {}
 
 
@@ -295,6 +341,8 @@ def make_dem():
     if SCENE == "route":                                            # long hills: the roads cross them sideways and head-on
         z += 5 * np.sin(X / 130) * np.cos(Y / 170)
     z += 0.015 * (X - 1000) + 0.006 * (Y - 1000)                    # very slight general slope
+    if SCENE == "islands":
+        z = BASE_Z + HILLSIDE[0] * (X - 500) + HILLSIDE[1] * (Y - 500) + 2.0 * np.sin(X / 60) * np.cos(Y / 45)
     if SCENE == "river":
         z = river_dem(X, Y) + 0.1 * gaussian_filter(np.random.default_rng(4).standard_normal(X.shape), 1)
     M.DEM.mkdir(parents=True, exist_ok=True)

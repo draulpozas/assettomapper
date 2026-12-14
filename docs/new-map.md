@@ -140,6 +140,7 @@ these for your region and write it in the config. Each option is described in
 | Corridor background | `CORRIDOR["mid"]` | corridor maps: a large value keeps the whole window at medium quality | small |
 | Relief shadows | `DESHADOW` | removes shading baked into the orthophoto (dark north slopes) | off |
 | Roundabouts | `ROUNDABOUT_MIN_R` | island with a mountable kerb, shrubs and signs on OSM roundabouts of at least this radius (m) | 18 |
+| Roundabout islands | `ROUNDABOUT_ISLANDS` | entry and exit apart, with an island between them, at the large roundabouts (needs `KEEP_ROUNDABOUTS`) | on |
 | Fences and estates | `FENCES`, `GATES`, `TREE_ROWS` | fences, estate gates, rows of trees | off |
 | Own region panels | `REGION_PANELS`, `REGION_SIGNS` | entry signs of country, region and province are automatic; set these only for panels of your own | automatic |
 | Sign style | `SIGN_STYLE`, `SIGN_STYLE_DEFAULT` | `"auto"` takes it from the boundaries | auto |

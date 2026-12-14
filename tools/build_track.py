@@ -38,6 +38,7 @@ import mapcfg as M
 import netinputs
 import relayout
 import providers
+import ramps
 
 ROOT = M.ROOT
 TRACK_ID = M.C.TRACK_ID
@@ -212,6 +213,7 @@ class Stroke:
         self.zover = None                                  # heights forced by the main carriageway
         self.e = np.zeros(len(self.xy))                    # superelevation (surface.superelevation)
         self.structs = []                                  # bridges and tunnels (structures.py)
+        self.splits = {}                                   # end -> entry and exit apart at a large roundabout (ramps.py)
         SX._init_flags(self)
 
     def edge_xy(self, side, extra=None):
@@ -641,7 +643,7 @@ def _on_asphalt(q, strokes, fillets, pad, own=None):
     for f in fillets:
         if f is own:
             continue
-        m = np.linalg.norm(q - f["center"], axis=1) < 60
+        m = np.linalg.norm(q - f["center"], axis=1) < max(60, f.get("reach", 0) + 5)
         if m.any():
             hm = np.zeros(len(q), bool)
             hm[m] = MPath(f["poly"]).contains_points(q[m])
@@ -763,7 +765,7 @@ def apron_edges(strokes, fillets):
                     z_, _ = _surface_z(st, G[m])
                     zA[m] = np.maximum(zA[m], z_)
         for f in fillets + out:
-            if np.linalg.norm(f["center"] - c) > R + 40:
+            if np.linalg.norm(f["center"] - c) > R + max(40, f.get("reach", 0)):
                 continue
             if "mesh" in f:
                 m = MPath(f["poly"]).contains_points(G)
@@ -865,8 +867,10 @@ def resolve_junctions(strokes):
     - the secondary takes the height of the extended plane of the main carriageway (camber and grade included);
     - whatever lies wholly inside the main road is removed;
     - smooth transition of BLEND m to its own grade line after leaving the main road;
-    - corner fills from the point where each edge of the secondary crosses the edge of the main road."""
+    - corner fills from the point where each edge of the secondary crosses the edge of the main road; at an access with
+      its entry and exit apart (ROUNDABOUT_ISLANDS), the fills up to its ramps instead (ramps.py)."""
     fillets = []
+    split = ramps.accesses(); corners = {}                # access -> its normal corner fills, if it cannot be split
     for st in strokes:
         if st.zover is None:
             st.zover = np.full((len(st.xy), 5), np.nan)
@@ -1007,9 +1011,46 @@ def resolve_junctions(strokes):
                         poly = np.vstack([poly, Ej])
                 f_ = _fill(poly, lambda X, a_=main, b_=st: _blend_z(a_, b_, X), Cm)
                 if f_ is not None:
-                    fillets.append(f_)
+                    (corners.setdefault((st.id, k), []) if (st.id, k) in split else fillets).append(f_)
+    if split:
+        fillets += split_accesses(strokes, split, corners)
     fillets += elbow_fills(strokes)
     return fillets
+
+
+def split_accesses(strokes, split, corners):
+    """Accesses of the large roundabouts with the entry and the exit apart (ramps.py): returns their fills, and leaves
+    in st.splits what the terrain, the island, the marks and the AI need. Between the tip and the ring the road has no
+    irregularities, guardrail nor wall, like at any join."""
+    out, done = [], 0
+    for st in strokes:
+        for k, n in enumerate(st.ends):
+            if (st.id, k) not in split:
+                continue
+            main = find_main(st, strokes, st.xy[0 if k == 0 else -1])
+            halves = [o for o in strokes if main is not None and main.ring and o.ring and set(o.ends) == set(main.ends)]
+            acc = split[st.id, k]
+            d = np.abs(st.s - st.s[0 if k == 0 else -1])
+            rows = d <= d[st.tree.query(acc["tip"])[1]] + 1e-6
+            part = np.isnan(st.zover).any(1) & rows                # a ramp longer than the join
+            st.zover[part] = (st.z[:, None] - CROWN * np.abs(np.array([-1, -0.5, 0, 0.5, 1])[None, :] * st.hwv[:, None]))[part]
+            f = ramps.split(st, k, halves, acc, _fill, CROWN) if len(halves) == 2 else None
+            why = "no room for its ramps"
+            if f is not None:
+                # where the road bends sharply at the tip, the ramps would have a step that stops the build
+                step = max(float(np.abs(np.diff(ln.zover[ln.ride], 2, axis=0)).max(initial=0)) for ln in st.splits[k]["lanes"].values())
+                if step > KINK_MAX:
+                    del st.splits[k]
+                    f, why = None, f"its ramps would have a step of {step:.2f} m"
+            if f is None:
+                log(f"  roundabout: {st.ref} keeps a single access at UTM {st.xy[0 if k == 0 else -1][0] + WIN['x0']:.0f} "
+                    f"{st.xy[0 if k == 0 else -1][1] + WIN['y0']:.0f}: {why}")
+                out += corners.get((st.id, k), [])
+                continue
+            st.no_rail |= rows; st.splits[k]["rows"] = rows
+            out += f; done += 1
+    log(f"roundabout accesses with the entry and the exit apart: {done}")
+    return out
 
 
 def elbow_fills(strokes):
@@ -1074,7 +1115,7 @@ def verge_conflicts(strokes, fillets):
                     hit_any |= hit
                     far |= hit & (np.abs(o.z[j] - st.z) > 0.5)
                 for pth, f in zip(paths, fillets):
-                    m = np.linalg.norm(pts - f["center"], axis=1) < 40
+                    m = np.linalg.norm(pts - f["center"], axis=1) < max(40, f.get("reach", 0) + 5)
                     if m.any():
                         hm = np.zeros(len(pts), bool)
                         hm[m] = pth.contains_points(pts[m], radius=0.5)
@@ -1392,6 +1433,7 @@ def terrain_sampler(tiles, holes=None):
 
 def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=()):
     """250 m tiles with resolution by distance to the roads, adapted to the grade lines."""
+    strokes = [*strokes, *ramps.all_lanes(strokes)]          # the ramps of the split accesses count as roads
     def eff_z(st):
         # centreline height equivalent to the real surface: at joins, the main road's plane (zover) by
         # columns; outside them, the own grade line
@@ -1590,7 +1632,7 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=()):
                     cm = ok & (rel_s < np.minimum(res * 1.42 + 0.5, sw_s))
                     cands.append((cm, rel_s, z_s)); minrel = np.where(ok, np.minimum(minrel, np.maximum(rel_s, 0)), minrel)
                 near_f = [(f, _MP(f["poly"])) for f in fillets
-                          if abs(f["center"][0] - (tx + 125)) < 160 and abs(f["center"][1] - (ty + 125)) < 160]
+                          if max(abs(f["center"][0] - (tx + 125)), abs(f["center"][1] - (ty + 125))) < 160 + f.get("reach", 0)]
                 near_a = [a_ for a_ in aprons
                           if abs(a_["center"][0] - (tx + 125)) < 170 and abs(a_["center"][1] - (ty + 125)) < 170]
                 if (near_f or near_a) and fe_tree is not None:
@@ -2110,14 +2152,14 @@ def write_layouts(strokes, terrain_mats, world=(f"{TRACK_ID}.kn5",), road_nodes=
     if lp is None:
         log("no AI line (AI_LINE = False in the config)")
     else:
-        _fit_ai(lp, road_nodes, world)
+        _fit_ai(lp, road_nodes, world, ramps.on_island(strokes))
     _write_layouts(strokes, terrain_mats, world, lp, nodes)
 
 
-def _fit_ai(lp, road_nodes, world):
+def _fit_ai(lp, road_nodes, world, off_limits=None):
     import layouts as lay
     log(f"AI line: {len(lp['xy'])} points; looking for the carriageway under the loop")
-    cover = lay.RoadCover(lay.road_triangles(road_nodes if road_nodes is not None else _road_nodes_from(world), lp["xy"]))
+    cover = lay.RoadCover(lay.road_triangles(road_nodes if road_nodes is not None else _road_nodes_from(world), lp["xy"]), off_limits)
     log(f"AI line: {len(cover.tri)} carriageway triangles; fitting")
     moved, trimmed, bad = lay.fit_to_road(lp, cover)
     log(f"AI line on the physical carriageway: {moved} points moved onto the asphalt, {trimmed} edges trimmed, {bad} without asphalt")
@@ -2301,8 +2343,8 @@ def surface_kinks(strokes):
     (fixing only the worst one of each road would show the next one in the following build), then the worst warnings."""
     offs_rel = np.array([-1, -0.5, 0, 0.5, 1])
     bad = []
-    for st in strokes:
-        rows = np.flatnonzero(st.keep)
+    for st in [*strokes, *ramps.all_lanes(strokes)]:        # and along both ramps of the split accesses
+        rows = np.flatnonzero(st.ride if isinstance(st, ramps.Lane) else st.keep)
         if len(rows) < 5:
             continue
         offs = offs_rel[None, :] * st.hwv[rows][:, None]
@@ -2315,7 +2357,7 @@ def surface_kinks(strokes):
         for k in np.flatnonzero(d2 > KINK_WARN):
             i = int(rows[k + 1])
             join = getattr(st, "joins", {}).get(i, (0, ""))[1]
-            bad.append((float(d2[k]), st.ref, float(st.s[i]), st.xy[i] + [WIN["x0"], WIN["y0"]], join))
+            bad.append((float(d2[k]), st.ref, float(getattr(st, "road_s", st.s)[i]), st.xy[i] + [WIN["x0"], WIN["y0"]], join))
     if not bad:
         log(f"carriageway kinks: none > {KINK_WARN:.2f} m (2nd diff. every 2 m)")
         return
@@ -2476,12 +2518,14 @@ def main():
     for st in strokes:
         tun = st.free == 2
         tun_x = tun | np.r_[tun[1:], False] | np.r_[False, tun[:-1]]      # one row of overlap with the outside carriageway
-        for rows, tag, suf in ((~tun, "", ""), (tun_x, "TUN_", "_t")):
+        spl = ramps.rows(st) & ~tun                        # beside the ramps of a split access: no edge lines
+        spl_x = spl | ((np.r_[spl[1:], False] | np.r_[False, spl[:-1]]) & ~tun)
+        for rows, tag, suf in ((~tun & ~spl, "", ""), (spl_x, "SPLIT_", ""), (tun_x, "TUN_", "_t")):
             if not (rows & st.keep).any():
                 continue
             for pi, (p, u, t) in enumerate(road_mesh(st, rows)):
                 s_mid = float(np.mean(u[:, 1])) * DASH          # v = s / DASH: the edge lines may go by stretches
-                ek = "e" if bool(mk.edges_at(st, s_mid)) else "n"
+                ek = "e" if bool(mk.edges_at(st, s_mid)) and tag != "SPLIT_" else "n"
                 roads.children.append(kn5.make_mesh(f"1ROAD_{tag}{st.ref}_{st.id}_{pi}", p, u, t, mid[f"{st.cls}_{ek}{suf}"]))
         for side in (1, -1):
             for pi, (p, u, t) in enumerate(verge_mesh(st, side)):
@@ -2659,7 +2703,7 @@ def main():
                 q = st.xy[rows] + (side * (st.hwv[rows] + 0.3))[:, None] * st.left[rows]
                 on_other = np.zeros(len(q), bool)          # points on asphalt (another road or fill): do not count
                 for f in fillets:
-                    if np.min(np.linalg.norm(q - f["center"], axis=1)) < 40:
+                    if np.min(np.linalg.norm(q - f["center"], axis=1)) < max(40, f.get("reach", 0)):
                         from matplotlib.path import Path as _MP
                         on_other |= _MP(f["poly"]).contains_points(q, radius=0.3) | _MP(f["poly"]).contains_points(q, radius=-0.3)
                 for o in strokes:
@@ -2707,6 +2751,9 @@ def main():
         for Q, UV in roundabouts.marks(st, grids, mcells, mk.rect_world):
             marks_p.append(mk.grid_mesh(Q, UV))
         stud_p += mk.studs(st, grids, L, SECTIONS[st.cls]["edge_line"])
+        if st.splits:
+            strips += [mk.grid_mesh(Q, UV) for Q, UV in ramps.paint(st, SECTIONS[st.cls]["edge_line"] if mk.edges(st) else None, L)]
+            marks_p += [mk.grid_mesh(Q, UV) for Q, UV in ramps.give_way(st, mk.rect_world, mcells["yield"], L)]
     mnode = kn5.Node("ROAD_MARKINGS"); root.children.append(mnode)
     for nm_, parts_, mat_, lod_ in (("MARK_CENTER", strips, "svz_center", 450.0), ("MARK_SYMBOLS", marks_p, "svz_marks", 200.0),
                                     ("MARK_STUDS", stud_p, "svz_studs", 350.0)):
@@ -2739,7 +2786,8 @@ def main():
 
     # roundabouts: red and white kerb of the central island (roundabouts.py), with collision and mountable
     kbs = roundabouts.kerb_mesh(strokes, terrain_sampler(tiles), L)
-    if kbs:
+    isl = ramps.island_meshes(strokes, _fill, L)
+    if kbs or isl:
         add_tex("svz_kerb.dds", dds.encode_bc(roundabouts.kerb_texture(), "DXT1"))
         k.materials.append(material("svz_kerb", "svz_kerb.dds", amb=0.3, dif=0.3, spec=0.05, exp=10))
         for i, kb in enumerate(kbs):
@@ -2747,6 +2795,33 @@ def main():
             kn.lod_out = 800.0
             misc.children.append(kn)
         log(f"roundabouts: {len(roundabouts.rings())} in OSM with radius >= {roundabouts.MIN_R:.0f} m; kerb on the ones passed through")
+    if isl:
+        for i, (kb, _) in enumerate(isl):
+            kn = kn5.make_mesh(f"1KERB_island_{i}", *kb, len(k.materials) - 1)
+            kn.lod_out = 800.0
+            misc.children.append(kn)
+        add_tex("svz_paving.dds", dds.encode_bc(ramps.paving_texture(np.random.default_rng(37)), "DXT1"))
+        k.materials.append(material("svz_paving", "svz_paving.dds", amb=0.3, dif=0.3, spec=0.05, exp=10))
+        for i, (_, pv) in enumerate(isl):
+            if pv is not None:
+                kn = kn5.make_mesh(f"1KERB_island_top_{i}", *pv, len(k.materials) - 1)
+                kn.lod_out = 800.0
+                misc.children.append(kn)
+    hat = ramps.hatch(strokes, _fill, L)
+    if hat:
+        add_tex("svz_hatch.dds", dds.encode_bc(ramps.hatch_texture(), "DXT5"))
+        m_ = kn5.Material("svz_hatch", alpha_tested=True)
+        for pn, val in (("ksAmbient", 0.27), ("ksDiffuse", 0.27), ("ksSpecular", 0.1), ("ksSpecularEXP", 30.0),
+                        ("ksEmissive", 0.0), ("ksAlphaRef", 0.5)):
+            m_.prop(pn, val)
+        m_.textures = [("txDiffuse", 0, "svz_hatch.dds")]
+        k.materials.append(m_)
+        for i, h_ in enumerate(hat):
+            nd = kn5.make_mesh(f"MARK_HATCH_{i}", *h_, len(k.materials) - 1)
+            nd.lod_out = 450.0; nd.cast_shadows = False
+            mnode.children.append(nd)
+    if isl or hat:
+        log(f"roundabout islands: {len(isl)} with a kerb, {len(hat)} painted areas")
 
     # bridges and tunnels (structures.py): decks, parapets, abutments, piers, culverts, tubes, portals and luminaires
     import road_props as rp
@@ -2876,6 +2951,8 @@ def main():
             drops.append(villages.footprint_mask())
         if vp.pads:                                    # nor inside the viewpoints
             drops.append(vp.drop)
+        if any(st.splits for st in strokes):           # nor on the ramps of the split accesses
+            drops.append(ramps.drop(0.5))
         if wat.lakes or wat.flows:                     # nor in the lakes and wide rivers
             drops.append(wat.drop)
         drops = [d_ for d_ in drops if d_ is not None]

@@ -23,6 +23,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   `rebuild.ps1` has a new step, `profiles` (after `widths`), that stops the chain there instead of at the end
   (`build_track.py --profiles`). The report of `kink` lines lists every place over the limit, not one per road, and says which
   road each one joins.
+- `ROUNDABOUT_ISLANDS`: at the large roundabouts (`KEEP_ROUNDABOUTS`), the entry and the exit of each road go apart along their
+  OpenStreetMap ramps, with an island between them: a kerb that a car can climb and paving, or paint where it is narrow. The signs, the
+  give way, the AI line, the traffic and the starts use the ramp of their direction. `ROUNDABOUT_LANE` is the width of the ramps (4.5 m).
+  It is on in new maps and off in the maps that are already made: they do not change unless you turn it on and build from **network**.
+  `tools\selftest_islands.py` checks it on an invented map (`maps/testbed/islands.py`).
 
 ## [0.2.1] - 2026-12-14
 

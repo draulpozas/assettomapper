@@ -14,6 +14,7 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.spatial import cKDTree
 
 import mapcfg as _M
+import ramps
 import roundabouts
 import sign_art as art
 
@@ -465,6 +466,9 @@ def place(strokes, find_main, tz=None):
             if mm is None:
                 continue
             main = mm[0] if isinstance(mm, tuple) else mm
+            if kk in getattr(st, "splits", {}):                # roundabout with its entry apart (ROUNDABOUT_ISLANDS)
+                out += ramps.signs(st, kk, ADVANCE[st.cls])
+                continue
             # on the secondary road, on arriving at the junction (direction towards the end)
             dr = 1 if kk == 1 else -1
             keep_idx = np.flatnonzero(st.keep)
@@ -536,7 +540,7 @@ class Clearance:
         self.hw = np.concatenate([st.hwv[st.keep] for st in strokes])
         self.kd = cKDTree(self.p)
         self.rmax = float(self.hw.max()) + SIGN_CLEAR
-        self.fil = [(MPath(f["poly"]), np.asarray(f["poly"]).mean(0)) for f in fillets]
+        self.fil = [(MPath(f["poly"]), np.asarray(f["poly"]).mean(0), max(60, 2 * f.get("reach", 0))) for f in fillets]
         self.taken = []                                   # (point, radius) of plates already placed
 
     def take(self, p, r):
@@ -555,8 +559,8 @@ class Clearance:
             if nb:
                 nb = np.array(nb)
                 ok[k] &= not (np.linalg.norm(self.p[nb] - q[k], axis=1) < self.hw[nb] + margin).any()
-        for pth, c in self.fil:
-            m = ok & (np.linalg.norm(q - c, axis=1) < 60)
+        for pth, c, reach in self.fil:
+            m = ok & (np.linalg.norm(q - c, axis=1) < reach)
             if m.any():
                 ok[m] &= ~pth.contains_points(q[m], radius=2 * margin) & ~pth.contains_points(q[m], radius=-2 * margin)
         return ok

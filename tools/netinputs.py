@@ -16,7 +16,7 @@ from pathlib import Path
 from types import CodeType, ModuleType
 
 OPTIONS = ("WINDOW", "CRS", "INCLUDE", "WAY_INCLUDE", "WAY_EXCLUDE", "X_CUT", "CUT", "SEGMENT", "ROUTE", "LINKS",
-           "KEEP_ROUNDABOUTS", "ROUNDABOUT_MIN_R", "TRIANGLE_MAX", "PRUNE_WAY_SPURS", "PRUNE_CUT_STUBS", "TRANSITION_AUTO",
+           "KEEP_ROUNDABOUTS", "ROUNDABOUT_MIN_R", "ROUNDABOUT_ISLANDS", "TRIANGLE_MAX", "PRUNE_WAY_SPURS", "PRUNE_CUT_STUBS", "TRANSITION_AUTO",
            "TRANSITIONS", "TRANSITION_STUB", "MIN_RADIUS", "SYNTH_ROADS", "SYNTH_TERRAIN")
 # options read only by build_track.write_layouts (and the reference map): none of them changes the world KN5. TURN_PAD is
 # not one of them (it changes meshes)

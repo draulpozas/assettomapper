@@ -224,6 +224,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `curves.py` or `network.smooth_strokes`, run `tools\selftest_curves.py` (invented roads, no map).
 - For changes to the junctions of the route (`ROUTE["exact"]` in `network.py`) or to `signs.roads`, run `tools\selftest_route.py`
   (an invented map, no build, about 1.5 minutes).
+- For changes to `ramps.py` or to the accesses of the large roundabouts, run `tools\selftest_islands.py` (an invented map, no build, about
+  1 minute).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
@@ -282,6 +284,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `gradeline.py` | The bounded least squares of each grade line (`build_track.design_profile`), with banded solves. |
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
+| `ramps.py` | Large roundabouts with the entry and the exit of each access apart and an island between them (`ROUNDABOUT_ISLANDS`): ramps, fills, kerb, paint, signs and the way of the AI and the traffic. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
@@ -677,6 +680,7 @@ these for your region and write it in the config. Each option is described in
 | Corridor background | `CORRIDOR["mid"]` | corridor maps: a large value keeps the whole window at medium quality | small |
 | Relief shadows | `DESHADOW` | removes shading baked into the orthophoto (dark north slopes) | off |
 | Roundabouts | `ROUNDABOUT_MIN_R` | island with a mountable kerb, shrubs and signs on OSM roundabouts of at least this radius (m) | 18 |
+| Roundabout islands | `ROUNDABOUT_ISLANDS` | entry and exit apart, with an island between them, at the large roundabouts (needs `KEEP_ROUNDABOUTS`) | on |
 | Fences and estates | `FENCES`, `GATES`, `TREE_ROWS` | fences, estate gates, rows of trees | off |
 | Own region panels | `REGION_PANELS`, `REGION_SIGNS` | entry signs of country, region and province are automatic; set these only for panels of your own | automatic |
 | Sign style | `SIGN_STYLE`, `SIGN_STYLE_DEFAULT` | `"auto"` takes it from the boundaries | auto |
@@ -1436,6 +1440,8 @@ These have no default. The template sets all of them.
 | `TRANSITION_STUB` | `40.0` | m of the stub |
 | `KEEP_ROUNDABOUTS` | `False` (template: `True`) | keep large OSM roundabouts (`ROUNDABOUT_MIN_R` or more) as whole rings on their OSM line, with one access per road: the entry and the exit that OSM draws around a splitter island become a single road. `network.py` lists them with their radius and accesses |
 | `ROUNDABOUT_MIN_R` | `18.0` | m: rings at least this big get an island with a mountable kerb with collision, shrubs, signs and give-way markings (`roundabouts.py`); smaller ones become a plain junction |
+| `ROUNDABOUT_ISLANDS` | `False` (template: `True`) | with `KEEP_ROUNDABOUTS`, the entry and the exit of each access go apart, along the two ramps that OSM draws, with an island between them: a kerb that a car can climb and reddish paving, or only paint where it would be under 1.5 m wide. An access without its two ramps in the network stays as a single road. It changes `network.json`: build from `network` ([how it is built](ac-csp-notes.md#junction-surfaces)) |
+| `ROUNDABOUT_LANE` | `4.5` | m: width of those entries and exits. Where they leave the road each one is half of it, and the width changes little by little |
 | `ROUNDABOUT_MARKS` | `True` | the island, signs and markings of the big roundabouts |
 | `TRIANGLE_MAX` | `0.0` (template: `100.0`) | m: OSM triangle junctions up to this size become one node |
 | `PRUNE_WAY_SPURS` | `False` (template: `True`) | drop dead-end branches of the `WAY_INCLUDE` roads |
@@ -1460,7 +1466,7 @@ it. It is off by default, so a map that is already made does not change. Corrido
   the route is taken to it: the two junctions would not fit. A junction whose roads already touch the route does not move.
 - **Heights**: the grade line of the route is solved first and the other roads adapt to it, whatever their class.
 - **Where the route still moves**, always with a line in the log (`exact route: … except N places over 1 m from it`): a small
-  roundabout is crossed through its centre; the entry and the exit of a large one (`KEEP_ROUNDABOUTS`) become a single access; a corner
+  roundabout is crossed through its centre; the entry and the exit of a large one (`KEEP_ROUNDABOUTS`) become a single access (with `ROUNDABOUT_ISLANDS` the asphalt does follow both); a corner
   tighter than `MIN_RADIUS` opens; and `TRANSITIONS` with `mode="merge"` draws the curve that you ask for. `TRANSITION_AUTO`
   does not merge two roads of the route.
 - **`split_refs`**: if the name changes at a junction or a turn, the cut goes to the next straight, about 50 m after it. The signs treat both
@@ -1890,6 +1896,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | The road is tens of metres away from the real one, or junctions are missing, in a map made before 0.2.1 | the same road came from `ROUTE` and from `INCLUDE`, `WAY_INCLUDE` or `LINKS`, and was loaded twice | run `network.py` again: the log says `route: N segments already in INCLUDE, counted once`. Then check the starts and whatever you placed by coordinates |
 | The route bends or shifts by metres at junctions and is not where the real road is | each junction goes to the middle of the roads that meet there | `ROUTE = dict(…, exact=True)`, or **keep the exact line at junctions** in the Route tab. Then build from `network` and check the starts |
 | `exact route: … except N places over 1 m from it` | small roundabouts, accesses of large ones, corners tighter than `MIN_RADIUS` and curves of `TRANSITIONS` still move the route | nothing, if the reason in the list is one of these ([details](config-reference.md#the-exact-line-of-a-route)). For a large roundabout crossed through its centre, `KEEP_ROUNDABOUTS = True` |
+| `roundabout: X keeps a single access …: only one of its two ramps is in the network` | with `ROUNDABOUT_ISLANDS`, the road or the route uses one of the two one-way ramps of OSM and the other one is not in the network | nothing: that access is like without `ROUNDABOUT_ISLANDS`. The other ramp may be left out by `WAY_EXCLUDE` or `SEGMENT`, or the route may go only one way |
+| `roundabout: no island at the access of X …`, `… keeps a single access …: no room for its ramps`, `…: its ramps would have a step of N m` | the road does not end at the ring there, its ramps do not reach it one on each side, or the road bends too sharply where they start | nothing: that access is like without `ROUNDABOUT_ISLANDS` |
 | `route: detour of N m left out` | with `exact`, a waypoint beside the route made it go and come back | nothing, or put the waypoint on the road |
 | `transition A -> B (UTM …): …stub…` where a stub is not wanted (or the opposite) | the automatic A→B rule chose a stub or a merge | `TRANSITIONS = [dict(at=(x, y), mode="merge"\|"stub"\|"none")]` |
 | A road changes name after merging two refs, and its markings or AI loop break | a merged stroke takes the name of its longest ref | use the new name in `MARKINGS`, `LOOP`, `LAYOUTS`; use `CENTER_RANGES`/`EDGE_RANGES` for the old part's lines |
@@ -2190,7 +2198,7 @@ whole map. When no boundary of a known country is found, the build log says
   `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.
 - **Roundabouts** (radius ≥ `ROUNDABOUT_MIN_R`): a roundabout warning, give-way and roundabout signs, and a painted
-  give-way line.
+  give-way line. With `ROUNDABOUT_ISLANDS` the give-way and roundabout signs stand on the right of each entry.
 - **Region signs** at border crossings (below).
 
 Signs never stand on asphalt. A sign that would is moved up to 20 m along the road, made smaller, or dropped. In
@@ -2379,6 +2387,13 @@ map and need no config:
   a road into one access before that, recognising them by their shape (same tip, same ring), not by distance.
   In the build, an access always joins the nearest half of the ring, and where the two halves meet there is no junction
   (`find_main`): otherwise an access close to that cut left a step across the ring.
+- With `ROUNDABOUT_ISLANDS` (`ramps.py`), that single road stays, down to the ring, and two fills widen it up to the ramps of OSM
+  (`accesses` in `network.json`). The road keeps its grade line, its name and its place in `LOOP` and the starts. Each ramp is a
+  `Lane`, which counts as a road for the terrain, the trees, the signs and the `kink` check, but has no mesh of its own.
+  The height of the fills is interpolated between the rows of the road (`ramps._height`). With that of the nearest row, like in the
+  corner fillets, a 60 m fill on a 5 % slope was a staircase that buried the lines.
+- The islands stand on asphalt, so the AI line must be told to avoid them (`RoadCover(blocked=…)`): a ray of AC that finds the
+  island instead of `1ROAD` crashes the game.
 - The minor road's mesh goes `JUNCTION_OVERLAP` m under the main road, so no strip is left without asphalt.
 - Corner fillets are a triangulation of their outline. The height of each vertex is mixed from both road surfaces
   (`_blend_z`), 1.2 cm under them. A fan with interpolated heights overlapped itself and sat up to 40 cm under the

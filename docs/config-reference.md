@@ -56,6 +56,8 @@ These have no default. The template sets all of them.
 | `TRANSITION_STUB` | `40.0` | m of the stub |
 | `KEEP_ROUNDABOUTS` | `False` (template: `True`) | keep large OSM roundabouts (`ROUNDABOUT_MIN_R` or more) as whole rings on their OSM line, with one access per road: the entry and the exit that OSM draws around a splitter island become a single road. `network.py` lists them with their radius and accesses |
 | `ROUNDABOUT_MIN_R` | `18.0` | m: rings at least this big get an island with a mountable kerb with collision, shrubs, signs and give-way markings (`roundabouts.py`); smaller ones become a plain junction |
+| `ROUNDABOUT_ISLANDS` | `False` (template: `True`) | with `KEEP_ROUNDABOUTS`, the entry and the exit of each access go apart, along the two ramps that OSM draws, with an island between them: a kerb that a car can climb and reddish paving, or only paint where it would be under 1.5 m wide. An access without its two ramps in the network stays as a single road. It changes `network.json`: build from `network` ([how it is built](ac-csp-notes.md#junction-surfaces)) |
+| `ROUNDABOUT_LANE` | `4.5` | m: width of those entries and exits. Where they leave the road each one is half of it, and the width changes little by little |
 | `ROUNDABOUT_MARKS` | `True` | the island, signs and markings of the big roundabouts |
 | `TRIANGLE_MAX` | `0.0` (template: `100.0`) | m: OSM triangle junctions up to this size become one node |
 | `PRUNE_WAY_SPURS` | `False` (template: `True`) | drop dead-end branches of the `WAY_INCLUDE` roads |
@@ -80,7 +82,7 @@ it. It is off by default, so a map that is already made does not change. Corrido
   the route is taken to it: the two junctions would not fit. A junction whose roads already touch the route does not move.
 - **Heights**: the grade line of the route is solved first and the other roads adapt to it, whatever their class.
 - **Where the route still moves**, always with a line in the log (`exact route: … except N places over 1 m from it`): a small
-  roundabout is crossed through its centre; the entry and the exit of a large one (`KEEP_ROUNDABOUTS`) become a single access; a corner
+  roundabout is crossed through its centre; the entry and the exit of a large one (`KEEP_ROUNDABOUTS`) become a single access (with `ROUNDABOUT_ISLANDS` the asphalt does follow both); a corner
   tighter than `MIN_RADIUS` opens; and `TRANSITIONS` with `mode="merge"` draws the curve that you ask for. `TRANSITION_AUTO`
   does not merge two roads of the route.
 - **`split_refs`**: if the name changes at a junction or a turn, the cut goes to the next straight, about 50 m after it. The signs treat both

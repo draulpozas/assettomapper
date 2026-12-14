@@ -49,6 +49,8 @@ TURN_PAD = 6.0         # m the turning pad at the ends sticks out of the carriag
 TRANSITION_AUTO = True
 # whole large roundabouts (radius >= ROUNDABOUT_MIN_R) in the network: not merged with nearby junctions
 KEEP_ROUNDABOUTS = True
+# their entries and exits apart, as in OSM, with an island between them
+ROUNDABOUT_ISLANDS = True
 INCLUDE = {}
 # roads without a code by OSM id (name -> way ids) and town streets linking a road with the main one
 WAY_INCLUDE = {}

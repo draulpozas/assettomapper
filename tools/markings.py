@@ -275,7 +275,7 @@ def junction_marks(st, grids, strokes, find_main, cells):
     if not len(kidx) or getattr(st, "ring", False):     # roundabout arc: it has priority, no give way
         return out
     for kk, nd in enumerate(st.ends):
-        if not isinstance(nd, int):
+        if not isinstance(nd, int) or kk in getattr(st, "splits", {}):        # split access: ramps.give_way
             continue
         end_i = 0 if kk == 0 else len(st.xy) - 1
         main = find_main(st, strokes, st.xy[end_i])

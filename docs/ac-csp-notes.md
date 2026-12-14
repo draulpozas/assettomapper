@@ -126,6 +126,13 @@ map and need no config:
   a road into one access before that, recognising them by their shape (same tip, same ring), not by distance.
   In the build, an access always joins the nearest half of the ring, and where the two halves meet there is no junction
   (`find_main`): otherwise an access close to that cut left a step across the ring.
+- With `ROUNDABOUT_ISLANDS` (`ramps.py`), that single road stays, down to the ring, and two fills widen it up to the ramps of OSM
+  (`accesses` in `network.json`). The road keeps its grade line, its name and its place in `LOOP` and the starts. Each ramp is a
+  `Lane`, which counts as a road for the terrain, the trees, the signs and the `kink` check, but has no mesh of its own.
+  The height of the fills is interpolated between the rows of the road (`ramps._height`). With that of the nearest row, like in the
+  corner fillets, a 60 m fill on a 5 % slope was a staircase that buried the lines.
+- The islands stand on asphalt, so the AI line must be told to avoid them (`RoadCover(blocked=…)`): a ray of AC that finds the
+  island instead of `1ROAD` crashes the game.
 - The minor road's mesh goes `JUNCTION_OVERLAP` m under the main road, so no strip is left without asphalt.
 - Corner fillets are a triangulation of their outline. The height of each vertex is mixed from both road surfaces
   (`_blend_z`), 1.2 cm under them. A fan with interpolated heights overlapped itself and sat up to 40 cm under the
