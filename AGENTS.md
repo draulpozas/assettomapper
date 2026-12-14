@@ -89,6 +89,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   in `tools/gui/schema.py`.
 - For changes to `gradeline.py` or `design_profile`, run `tools\selftest_profiles.py` (invented roads, no map).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
+- For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
+  no build).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
 - **Check without a build whenever possible:**

@@ -543,37 +543,250 @@ def draw_arrow(A, key, sp):
     A.add(key, _done(im), (W, H), f"arrow_{sp['side']}")
 
 
+PRE_STRETCH = (1.0, 1.35, 1.7, 2.1, 2.6, 3.2, 4.0)   # times PRE_LB: an arm grows to take its label past another one
+PRE_SPREAD = (0.0, 20.0, 35.0)   # degrees between arms as drawn, tried in turn if the labels do not fit at the real angles
+PRE_CLEAR = 0.3                  # x PRE_CAP: space left around a label that had to be moved
+
+
+def _pre_bbox(e, th_, tw, place):
+    """Box (x0, y0, x1, y1) of a label of size tw x th_ next to the arm end e: beside it (l / r; centred on the end,
+    or standing on it "^" or hanging from it "v"), or centred above (a) or below (b) it."""
+    gap = 0.6 * PRE_CAP
+    if place in ("a", "b"):
+        y = e[1] + 1.3 * gap if place == "a" else e[1] - 1.3 * gap - th_
+        return (e[0] - tw / 2, y, e[0] + tw / 2, y + th_)
+    y = e[1] - th_ / 2 if len(place) == 1 else e[1] - PRE_CAP / 2 - (th_ - PRE_CAP if place[1] == "v" else 0.0)
+    x = e[0] + gap if place[0] == "r" else e[0] - gap - tw
+    return (x, y, x + tw, y + th_)
+
+
+def _pre_text(bx, place, rows, code, f):
+    """What is written in a label: [(row, x, yc, anchor, is the road code box)]; x of the box: its left edge (m)."""
+    anchor = {"r": "lm", "l": "rm"}.get(place[0], "mm")
+    out = []
+    for j, r in enumerate(rows):
+        yc = bx[3] - PRE_CAP / 2 - j * PRE_CAP * 1.75
+        if j == 0 and code:
+            w = probe_len(r, f) / (PPM_DIR * SS) + 0.6 * PRE_CAP * 0.9
+            x = bx[0] if anchor == "lm" else bx[2] - w if anchor == "rm" else (bx[0] + bx[2]) / 2 - w / 2
+            out.append((r, x, yc, anchor, True))
+        else:
+            x = bx[0] if anchor == "lm" else bx[2] if anchor == "rm" else (bx[0] + bx[2]) / 2
+            out.append((r, x, yc, anchor, False))
+    return out
+
+
+def _pre_ink(text, f):
+    """Rectangles (m) that a label really covers, one per row."""
+    k = PPM_DIR * SS
+    out = []
+    for r, x, yc, anchor, box in text:
+        if box:
+            cap = PRE_CAP * 0.9
+            w = probe_len(r, _font(cap * k / 0.716)) / k + 0.6 * cap
+            out.append((x, yc - 0.85 * cap, x + w, yc + 0.85 * cap))
+        else:
+            x0, y0, x1, y1 = f.getbbox(r, anchor=anchor)
+            out.append((x + x0 / k, yc - y1 / k, x + x1 / k, yc - y0 / k))
+    return np.array(out, float).reshape(-1, 4)
+
+
+def _pre_arrow(u, r0, e):
+    """Convex polygons of the arrow of an arm (as _band and _head draw it)."""
+    w = PRE_LW
+    n = np.array([u[1], -u[0]])
+    a, tip = u * r0, e - u * w * 1.2
+    return [np.array([a + n * w / 2, tip + n * w / 2, tip - n * w / 2, a - n * w / 2]),
+            np.array([tip + u * w * 1.3, tip + n * w * 1.2, tip - n * w * 1.2])]
+
+
+def _pre_hits(rects, arrows, pad=0.0):
+    """bool (A, B): does a rectangle of rects[a] (A, n, 4), grown by pad, overlap a polygon of arrows[b]? arrows:
+    [(B, vertices, 2)] convex polygons."""
+    r = rects + np.array([-pad, -pad, pad, pad])
+    box = r[..., [0, 1, 2, 1, 2, 3, 0, 3]].reshape(*r.shape[:2], 4, 2)
+    out = np.zeros((len(rects), len(arrows[0])), bool)
+    for q in arrows:                                     # separating axes: x, y and the normals of the polygon
+        e = np.roll(q, -1, 1) - q
+        nr = np.stack([-e[..., 1], e[..., 0]], -1)
+        pq = np.einsum("bvi,bei->bve", q, nr)
+        pr = np.einsum("anci,bei->anbec", box, nr)
+        apart = ((pr.max(-1) <= pq.min(1)) | (pq.max(1) <= pr.min(-1))).any(-1)
+        lo, hi = q.min(1), q.max(1)
+        x = r[:, :, None]
+        apart |= (x[..., 2] <= lo[:, 0]) | (hi[:, 0] <= x[..., 0]) | (x[..., 3] <= lo[:, 1]) | (hi[:, 1] <= x[..., 1])
+        out |= (~apart).any(1)
+    return out
+
+
+def _pre_overlap(a, b, pad=0.0):
+    """bool (A, B): does a rectangle of a[i] (A, n, 4) overlap one of b[j] (B, m, 4)?"""
+    a, b = a[:, :, None, None], b[None, None]
+    return ((a[..., 0] < b[..., 2] + pad) & (b[..., 0] < a[..., 2] + pad)
+            & (a[..., 1] < b[..., 3] + pad) & (b[..., 1] < a[..., 3] + pad)).any((1, 3))
+
+
+def _pre_stack(cs):
+    """(label rectangles (N, n, 4), arrow polygons [(N, vertices, 2)]) of candidates of one arm."""
+    return np.array([c["ink"] for c in cs]), [np.array([c["arrow"][i] for c in cs]) for i in range(2)]
+
+
+def _pre_clash(a, b, pad=0.0):
+    """bool (A, B): do the candidates of two arms (_pre_stack) get in each other's way?"""
+    (ia, qa), (ib, qb) = a, b
+    return _pre_overlap(ia, ib, pad) | _pre_hits(ia, qb, pad / 2) | _pre_hits(ib, qa, pad / 2).T
+
+
+def _pre_on_fixed(c, r0, pad=0.0):
+    """Is the label of a candidate on its own arrow, on the stem or on the ring of radius r0?"""
+    ink = c["ink"] + np.array([-pad, -pad, pad, pad])
+    if r0 and (np.hypot(np.clip(0.0, ink[:, 0], ink[:, 2]), np.clip(0.0, ink[:, 1], ink[:, 3])) < r0 + PRE_LW / 2).any():
+        return True
+    w = PRE_LW / 2
+    stem = np.array([[(-w, -PRE_STEM - r0), (w, -PRE_STEM - r0), (w, -r0), (-w, -r0)]])
+    return bool(_pre_hits(c["ink"][None], [stem], pad).any()
+                or _pre_hits(c["ink"][None], [q[None] for q in c["arrow"]], pad).any())
+
+
+def _pre_fit(cands):
+    """The cheapest candidate of each arm with none in the way of another, or None. cands: per arm, a list of dicts
+    (cost, ink, arrow) sorted by cost, each one already clear of its own arrow, the stem and the ring."""
+    pad = PRE_CLEAR * PRE_CAP
+    if not all(cands):
+        return None
+    st = [_pre_stack(cs) for cs in cands]
+    ok = {}
+    for i in range(len(cands)):
+        for j in range(i + 1, len(cands)):
+            m = ~_pre_clash(st[i], st[j], pad)
+            ok[i, j], ok[j, i] = m, m.T
+    cost = [np.array([c["cost"] for c in cs]) for cs in cands]
+    best = [np.inf, None]
+    left = [20000]                                      # nodes of the search: enough for any real junction
+
+    def search(chosen, alive, total):
+        left[0] -= 1
+        if len(chosen) == len(cands):
+            if total < best[0]:
+                best[:] = [total, dict(chosen)]
+            return
+        todo = [i for i in range(len(cands)) if i not in chosen]
+        low = sum(cost[i][alive[i]].min() for i in todo)
+        if total + low >= best[0] or left[0] < 0:
+            return
+        i = min(todo, key=lambda t: alive[t].sum())     # the most constrained arm first
+        for a in np.flatnonzero(alive[i]):
+            nxt = {j: alive[j] & ok[i, j][a] for j in todo if j != i}
+            if all(v.any() for v in nxt.values()):
+                chosen[i] = a
+                search(chosen, {**alive, **nxt}, total + cost[i][a])
+                del chosen[i]
+
+    search({}, {i: np.ones(len(cs), bool) for i, cs in enumerate(cands)}, 0.0)
+    return None if best[1] is None else [cands[i][best[1][i]] for i in range(len(cands))]
+
+
+def _pre_spread(th, sep):
+    """The angles th (degrees) moved as little as needed to be at least sep apart from each other and from the stem."""
+    if not sep:
+        return list(th)
+    order = np.argsort(th)
+    x = np.array(th, float)[order]
+    lo, hi = -180.0 + sep, 180.0 - sep
+    x = np.clip(x, lo, hi)
+    for i in range(1, len(x)):
+        x[i] = max(x[i], x[i - 1] + sep)
+    x[-1] = min(x[-1], hi)
+    for i in range(len(x) - 2, -1, -1):
+        x[i] = min(x[i], x[i + 1] - sep)
+    out = np.empty(len(x))
+    out[order] = x
+    return list(out)
+
+
+def preavis_layout(sp, f):
+    """Arms of an advance sign: [dict(u=direction, e=end, bx=label box, place, rows, b=branch)]. Each label goes next to
+    the end of its arm, to the side the arm points to. Where that makes labels overlap each other, an arrow, the stem
+    or the ring, they move to another side of their arm's end, the arm growing if needed."""
+    r0 = PRE_RR if sp.get("ring") else 0.0
+    arms = []
+    for b in sp["branches"]:
+        rows = ([b["ref"]] if is_code(b.get("ref")) else []) + list(b["names"])
+        tw = max((probe_len(r, f) for r in rows), default=0) / (PPM_DIR * SS) + (
+            0.6 * PRE_CAP if is_code(b.get("ref")) else 0)
+        th_ = PRE_CAP + (len(rows) - 1) * PRE_CAP * 1.75 if rows else 0.0   # no rows: no destinations nor code
+        arms.append(dict(b=b, rows=rows, tw=tw, th_=th_, code=is_code(b.get("ref"))))
+
+    def candidate(a, th, stretch, place, cost):
+        u = np.array([np.sin(np.radians(th)), np.cos(np.radians(th))])
+        e = u * (r0 + PRE_LB * stretch)
+        bx = _pre_bbox(e, a["th_"], a["tw"], place)
+        return dict(a, u=u, e=e, bx=bx, place=place, cost=cost, arrow=_pre_arrow(u, r0, e),
+                    ink=_pre_ink(_pre_text(bx, place, a["rows"], a["code"], f), f))
+
+    def natural(a):
+        x = np.sin(np.radians(a["b"]["th"]))
+        return "r" if x > 0.35 else "l" if x < -0.35 else "a"
+
+    plain = [candidate(a, a["b"]["th"], 1.0, natural(a), 0.0) for a in arms]
+    st = [_pre_stack([p]) for p in plain]
+    if not any(_pre_on_fixed(p, r0) for p in plain) and not any(
+            _pre_clash(st[i], st[j]).any() for i in range(len(st)) for j in range(i)):
+        return plain
+
+    for sep in PRE_SPREAD:
+        angles = _pre_spread([a["b"]["th"] for a in arms], sep)
+        drawn = [_pre_arrow(np.array([np.sin(np.radians(t)), np.cos(np.radians(t))]), r0,
+                            (r0 + PRE_LB) * np.array([np.sin(np.radians(t)), np.cos(np.radians(t))])) for t in angles]
+        cands = []
+        for a, th in zip(arms, angles):
+            u = np.array([np.sin(np.radians(th)), np.cos(np.radians(th))])
+            side = "r" if u[0] >= 0 else "l"
+            other = "l" if side == "r" else "r"
+            vert = "a" if u[1] >= 0 else "b"
+            nat = "r" if u[0] > 0.35 else "l" if u[0] < -0.35 else vert
+            places = {nat: 0.0}
+            for pl, c in ((vert, 1.0), (side, 1.0), (side + "^", 1.3), (side + "v", 1.3), (other, 2.5),
+                          (other + "^", 2.8), (other + "v", 2.8)):
+                places.setdefault(pl, c)
+            cs = []
+            for stretch in (PRE_STRETCH if a["rows"] else (1.0,)):
+                for pl, c in (places.items() if a["rows"] else [(nat, 0.0)]):
+                    q = candidate(a, th, stretch, pl, c + 3.0 * (stretch - 1.0))
+                    if not _pre_on_fixed(q, r0, PRE_CLEAR * PRE_CAP / 2):
+                        cs.append(q)
+            cands.append(sorted(cs, key=lambda q: q["cost"]))
+        best = _pre_fit(cands)
+        if best:
+            return best
+    print("WARNING direction signs: labels overlap on the advance sign to "
+          + ", ".join(n for a in arms for n in a["b"]["names"]))
+    return plain
+
+
 def draw_preavis(A, key, sp):
     """Junction advance sign: diagram of the junction (or roundabout) seen from the road one arrives by, with arrows
     to each branch at its real angle and, next to each one, its code and its destinations."""
     ds = DIR_STYLE[sp["style"]]
-    cap, pitch, lw = PRE_CAP, PRE_CAP * 1.75, PRE_LW
-    Lb, stem, Rr = PRE_LB, PRE_STEM, PRE_RR
-    gap = 0.6 * cap                               # arrow - label
+    cap, lw = PRE_CAP, PRE_LW
+    stem, Rr = PRE_STEM, PRE_RR
     k = PPM_DIR * SS
     f = _font(cap * k / 0.716)
     r0 = Rr if sp.get("ring") else 0.0
-    items = []                                    # (end, label box x0, y0, x1, y1, branch)
+    items = preavis_layout(sp, f)
     boxes = [(-lw, -stem - r0, lw, 0.0)]
-    for b in sp["branches"]:
-        th = np.radians(b["th"])
-        u = np.array([np.sin(th), np.cos(th)])
-        e = u * (r0 + Lb)
-        rows = ([b["ref"]] if is_code(b.get("ref")) else []) + list(b["names"])
-        tw = max((probe_len(r, f) for r in rows), default=0) / k + (0.6 * cap if is_code(b.get("ref")) else 0)
-        th_ = cap + (len(rows) - 1) * pitch if rows else 0.0       # no rows: an arm without destinations or code
-        if u[0] > 0.35:
-            bx = (e[0] + gap, e[1] - th_ / 2, e[0] + gap + tw, e[1] + th_ / 2)
-        elif u[0] < -0.35:
-            bx = (e[0] - gap - tw, e[1] - th_ / 2, e[0] - gap, e[1] + th_ / 2)
-        else:
-            bx = (e[0] - tw / 2, e[1] + 1.3 * gap, e[0] + tw / 2, e[1] + 1.3 * gap + th_)
-        items.append((e, u, bx, rows, b))
-        boxes += [bx, (e[0] - lw, e[1] - lw, e[0] + lw, e[1] + lw)]
+    for a in items:
+        e = a["e"]
+        boxes += [a["bx"], (e[0] - lw, e[1] - lw, e[0] + lw, e[1] + lw)]
     B = np.array(boxes)
     pad = 1.4 * cap
     x0, y0 = B[:, 0].min() - pad, B[:, 1].min() - pad
     x1, y1 = B[:, 2].max() + pad, B[:, 3].max() + pad
+    if r0:                                       # every arm to one side or back: the ring would reach over the border
+        R = r0 + lw / 2
+        x0 = -R - pad if x0 > -R - 0.3 * cap else x0
+        x1 = R + pad if x1 < R + 0.3 * cap else x1
+        y1 = R + pad if y1 < R + 0.3 * cap else y1
     W, H = x1 - x0, y1 - y0
     im, d = _canvas(W * PPM_DIR, H * PPM_DIR)
     P = lambda q: ((q[0] - x0) * k, (y1 - q[1]) * k)            # m (y up) -> px
@@ -590,23 +803,17 @@ def draw_preavis(A, key, sp):
         R_ = r0 * k; c = P((0, 0))
         d.ellipse([c[0] - R_ - lw * k / 2, c[1] - R_ - lw * k / 2, c[0] + R_ + lw * k / 2, c[1] + R_ + lw * k / 2], fill=ds["fg"])
         d.ellipse([c[0] - R_ + lw * k / 2, c[1] - R_ + lw * k / 2, c[0] + R_ - lw * k / 2, c[1] + R_ - lw * k / 2], fill=ds["bg"])
-    for e, u, bx, rows, b in items:
-        a = u * r0
+    for a in items:
+        u, e, b = a["u"], a["e"], a["b"]
         tip = e - u * lw * 1.2
-        end, tg = _band(d, [P(a), P(tip)], lw * k, ds["fg"])
+        end, tg = _band(d, [P(u * r0), P(tip)], lw * k, ds["fg"])
         _head(d, np.asarray(end), np.asarray(tg), lw * k, ds["fg"], head=2.4, length=1.3)
-        for j, r in enumerate(rows):
-            yc = bx[3] - cap / 2 - j * pitch
-            if j == 0 and is_code(b.get("ref")):
-                xb = bx[0] if u[0] > -0.35 else bx[2] - (probe_len(r, f) / k + 0.6 * cap * 0.9)
-                if -0.35 <= u[0] <= 0.35:
-                    xb = (bx[0] + bx[2]) / 2 - (probe_len(r, f) / k + 0.6 * cap * 0.9) / 2
-                _ref_box(d, P((xb, 0))[0], P((0, yc))[1], r, _ref_colors(sp["style"], r, b.get("cls")), cap * 0.9, k,
+        for r, x, yc, anchor, box in _pre_text(a["bx"], a["place"], a["rows"], a["code"], f):
+            if box:
+                _ref_box(d, P((x, 0))[0], P((0, yc))[1], r, _ref_colors(sp["style"], r, b.get("cls")), cap * 0.9, k,
                          sp["style"])
-                continue
-            anchor = "lm" if u[0] > 0.35 else "rm" if u[0] < -0.35 else "mm"
-            xa = bx[0] if anchor == "lm" else bx[2] if anchor == "rm" else (bx[0] + bx[2]) / 2
-            d.text(P((xa, yc)), r, font=f, fill=ds["fg"], anchor=anchor)
+            else:
+                d.text(P((x, yc)), r, font=f, fill=ds["fg"], anchor=anchor)
     A.add(key, _done(im), (W, H), f"pre_{key}")
 
 

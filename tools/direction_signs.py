@@ -54,12 +54,12 @@ class Graph:
         P = np.array([(p[0], p[1]) for p in pts])
         lab = -np.ones(len(pts), int)
         nv = 0
-        rings = roundabouts.rings()
-        for rb in rings:                           # a whole roundabout is one node
+        self.ring_of = {}                          # node -> roundabout (only the nodes that are one)
+        for rb in roundabouts.rings():             # a whole roundabout is one node
             m = np.hypot(*(P - rb["c"]).T) < rb["r"] + JOIN
             if m.any():
+                self.ring_of[nv] = rb
                 lab[m] = nv; nv += 1
-        self.ring_of = {v: rings[v] for v in range(nv)}
         for a in range(len(pts)):
             if lab[a] >= 0:
                 continue
@@ -329,8 +329,8 @@ MAX_DESTS = 3        # destinations per branch at most: the next one and the nea
 
 def junctions(strokes, town_of, places, log=print, beyond=None):
     """Junctions with signs: [dict(v, pos, ring, branches=[dict(k, i, dr, ref, cls, dests=[(name, km)])], arms)]. k, i,
-    dr: stroke, sample at the junction and direction in which the branch leaves it; arms: (k, i, dr) of every distinct
-    arm, with or without destinations. beyond (a set) receives the towns reached past an end of the network."""
+    dr: stroke, sample at the junction and direction in which the branch leaves it; arms: (k, i, dr, length) of every
+    distinct arm, with or without destinations. beyond (a set) receives the towns reached past an end of the network."""
     G = Graph(strokes)
     anchors = {n: [(k, i, 0.0) for k, i in lst] for n, lst in _anchors(strokes, town_of, places).items()}
     important = list(getattr(_M.C, "DIRECTION_TOWNS", None) or [])
@@ -392,7 +392,7 @@ def junctions(strokes, town_of, places, log=print, beyond=None):
                                  dests=[(n, max(1, int(round(d / 1000.0)))) for n, d in dests]))
         if len(branches) >= 2:
             out.append(dict(v=v, pos=G.pos[v], ring=G.ring_of.get(v), branches=branches,
-                            arms=[(k, i, dr) for e, (w, L, k, i, dr) in enumerate(G.adj[v]) if rep[e] == e]))
+                            arms=[(k, i, dr, L) for e, (w, L, k, i, dr) in enumerate(G.adj[v]) if rep[e] == e]))
     return out
 
 
@@ -412,6 +412,28 @@ def _out_dir(st, i, dr, d=20.0):
     return v / (np.linalg.norm(v) + 1e-9)
 
 
+SAME_START = 5.0     # m: arms of a roundabout that start closer than this do not tell its sides apart
+
+
+def _ring_dirs(ring, strokes, arms):
+    """{(k, i, dr): direction} in which each arm (k, i, dr, length) leaves a roundabout, for the diagram of its advance
+    sign. With the arms starting around the ring, where each one starts, seen from the centre. Where the network goes
+    through the roundabout as a plain junction, they all start at the same point of one side of the ring, which says
+    nothing: then, the way out of each arm, measured beyond the ring."""
+    P = np.array([strokes[k].xy[i] for k, i, _, _ in arms])
+    apart = np.hypot(*np.moveaxis(P[:, None] - P[None], 2, 0))[np.triu_indices(len(P), 1)]
+    out = {}
+    for (k, i, dr, L), p in zip(arms, P):
+        st = strokes[k]
+        if apart.min() >= SAME_START:
+            v = p - ring["c"]
+        else:
+            s = st.s[i] + dr * min(2.0 * ring["r"] + 10.0, L)
+            v = np.array([np.interp(s, st.s, st.xy[:, 0]), np.interp(s, st.s, st.xy[:, 1])]) - p
+        out[k, i, dr] = v / (np.linalg.norm(v) + 1e-9)
+    return out
+
+
 def place(strokes, town_of, clear=None, log=print):
     """(advance signs, arrows). Advance signs: signs like those of signs.place (kind "pre", st, i, dir), placed and
     meshed by signs.meshes. Arrows: dict(p, face, z, keys) already placed (with clear, not on asphalt or another sign)."""
@@ -424,23 +446,23 @@ def place(strokes, town_of, clear=None, log=print):
     for jn in js:
         sty = style_at(jn["pos"])[0]
         J, ring = jn["pos"], jn["ring"]
+        around = _ring_dirs(ring, strokes, jn["arms"]) if ring else {}
         for ai, a in enumerate(jn["branches"]):
             sa = strokes[a["k"]]
             h_in = -_out_dir(sa, a["i"], a["dr"])                    # direction of arrival at the junction
-            u = (ring["c"] - sa.xy[a["i"]]) if ring else h_in
-            u = u / (np.linalg.norm(u) + 1e-9)
+            u = -around[a["k"], a["i"], a["dr"]] if ring else h_in
             shown = list(jn["branches"])
             if len(shown) == 2:                 # draw the other arms too: with one branch it would not look like a junction
                 used = {(b["k"], b["i"], b["dr"]) for b in shown}
                 shown += [dict(k=k, i=i, dr=dr, ref=strokes[k].ref, cls=strokes[k].cls, dests=[])
-                          for k, i, dr in jn["arms"] if (k, i, dr) not in used]
+                          for k, i, dr, _ in jn["arms"] if (k, i, dr) not in used]
             others = []
             for b in shown:
                 if b is a:
                     continue
                 sb = strokes[b["k"]]
-                w = (sb.xy[b["i"]] - ring["c"]) if ring else _out_dir(sb, b["i"], b["dr"])
-                others.append((_ang(u, w / (np.linalg.norm(w) + 1e-9)), b))
+                w = around[b["k"], b["i"], b["dr"]] if ring else _out_dir(sb, b["i"], b["dr"])
+                others.append((_ang(u, w), b))
             others.sort(key=lambda t: t[0])
             # advance sign on the road one arrives by
             key = f"pre:{sty}:{jn['v']}:{ai}"
@@ -493,7 +515,7 @@ def _arrow_layout(jn, strokes, sty, clear):
     import sign_art as art
     J = jn["pos"]
     arms = []
-    for (k, i, dr) in jn["arms"]:
+    for (k, i, dr, _) in jn["arms"]:
         st = strokes[k]
         u = _out_dir(st, i, dr, 30.0)
         hw = float(st.hwv[i]) if hasattr(st, "hwv") else float(getattr(st, "hw", 3.0))

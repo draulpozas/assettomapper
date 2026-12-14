@@ -36,6 +36,9 @@ whole map. When no boundary of a known country is found, the build log says
   towns of `DIRECTION_TOWNS` for which it is the shortest way. Choose them with
   `python tools/direction_signs.py --candidates`. A branch without a destination gets no arrow and no advance sign;
   where only two branches have one, the advance signs also draw the other roads, without names.
+  On a roundabout's advance sign, each arm is drawn where it leaves the ring; where the roads go through the ring as a plain
+  junction, in the direction its road leaves. Names that would cover each other, an arrow, the ring or the stem move to
+  another side of their arrow, which grows if needed.
   Where a road of the network ends but the real road goes on (the edge of the map, or a road you left out), it is
   followed through the OSM data (the window + 3 km), so towns outside the network are destinations too. A town that
   is farther than that is not found. A town with a much shorter way to the network by some side road is not shown

@@ -79,6 +79,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   inside houses: the mask of the houses now grows with what is built, not with the window. The result is the same.
 - Excluding a segment from the app when `WAY_EXCLUDE` is an empty `set()` keeps it a set.
 - Large roundabouts with many accesses no longer get a step (up to 18 cm in a test) where the two halves of the ring meet.
+- The advance signs of roundabouts no longer draw their arrows and names on top of each other. A roundabout could take the
+  place of another one kilometres away, and where the roads go through it as a plain junction all its arms pointed the same
+  way.
+- On every advance sign, names that would cover each other, an arrow, the ring or the stem move to another side of their
+  arrow, which grows if needed. Signs with nothing overlapping do not change. **Maps with direction signs change when they
+  are built again.** `tools\selftest_signs.py` checks it on invented roads.
 
 ## [0.2.0] - 2026-12-12
 
