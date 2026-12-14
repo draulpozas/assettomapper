@@ -3,6 +3,7 @@
     python tools/fetch_assets.py                      textures + required packs (what a build needs)
     python tools/fetch_assets.py --pack sprites=F     install a pack from a local zip (or URL) instead of its release url
     python tools/fetch_assets.py --procedural         also the procedural tree models (only to re-render their sprites)
+    python tools/fetch_assets.py --foliage            also the leaf and bark images (only to make procedural trees again)
     python tools/fetch_assets.py --models             also the Poly Haven models (only to re-render their sprites)
     python tools/fetch_assets.py --check              only verify what is already in assets/
     python tools/fetch_assets.py --make-packs DIR     (maintainers) zip assets/sprites and assets/procedural into DIR
@@ -13,6 +14,7 @@ What goes where (all CC0 1.0):
     assets/sprites/                            tree sprites (pack made by this project from the models below)
     assets/procedural/                         procedural trees of tools/proc_trees.py (optional pack)
     assets/polyhaven/<id>/                     Poly Haven tree models, glTF 1k (optional)
+    assets/foliage/<id>/                       leaves (ambientCG) and barks (ambientCG, Poly Haven) (optional)
 --dest DIR uses another assets folder. Interrupted downloads resume from the .part file.
 """
 from __future__ import annotations
@@ -88,6 +90,31 @@ def textures(man: dict, assets: Path, check: bool) -> list[str]:
         if sha256(out) != t["sha256"]:
             errs.append(f"cc0/{t['id']}/{t['file']}: downloaded, but its hash is not the one in assets.json "
                         f"(ambientCG changed the file?)")
+    return errs
+
+
+# ------------------------------------------------------------------------------------------------- foliage
+def foliage(man: dict, assets: Path, check: bool) -> list[str]:
+    """Leaf and bark images of tools/proc_trees.py: some files of an ambientCG zip, or one Poly Haven texture."""
+    errs = []
+    for t in man["foliage"]:
+        d = assets / "foliage" / t["id"]
+        bad = [n for n, h in t["files"].items() if not (d / n).exists() or sha256(d / n) != h]
+        if not bad:
+            print(f"ok      foliage/{t['id']}")
+            continue
+        if check:
+            errs.append(f"foliage/{t['id']}: {', '.join(bad)} missing or changed")
+            continue
+        print(f"get     {t['url']}")
+        f = download(t["url"], d / t["url"].split("=")[-1].split("/")[-1])
+        if f.suffix == ".zip":
+            with zipfile.ZipFile(f) as zf:
+                for n in t["files"]:
+                    (d / n).write_bytes(zf.read(n))
+            f.unlink()
+        errs += [f"foliage/{t['id']}/{n}: downloaded, but its hash is not the one in assets.json"
+                 for n, h in t["files"].items() if sha256(d / n) != h]
     return errs
 
 
@@ -189,6 +216,7 @@ def main():
     ap.add_argument("--dest", type=Path, default=ROOT / "assets", help="assets folder (default: assets/ of the repo)")
     ap.add_argument("--pack", action="append", default=[], metavar="NAME=ZIP_OR_URL")
     ap.add_argument("--procedural", action="store_true", help="also the procedural tree models pack")
+    ap.add_argument("--foliage", action="store_true", help="also the leaf and bark images of the procedural trees")
     ap.add_argument("--models", action="store_true", help="also the Poly Haven models (to re-render sprites)")
     ap.add_argument("--check", action="store_true", help="only verify, download nothing")
     ap.add_argument("--make-packs", type=Path, metavar="DIR", help="build the pack zips from assets/ into DIR")
@@ -203,6 +231,8 @@ def main():
     for p in man["packs"]:
         if p["required"] or a.procedural or p["name"] in srcs:
             errs += install_pack(p, srcs.get(p["name"], p["url"]), assets, a.check)
+    if a.foliage:
+        errs += foliage(man, assets, a.check)
     if a.models:
         errs += models(man, assets, a.check)
     if errs:

@@ -17,7 +17,8 @@
 | Textures in `assets/cc0/` | [ambientCG](https://ambientcg.com) | CC0 1.0 |
 | Tree models in `assets/polyhaven/` (optional) | [Poly Haven](https://polyhaven.com) | CC0 1.0 |
 | Tree sprites in `assets/sprites/` | rendered by this project from the Poly Haven models and the procedural trees | CC0 1.0 |
-| Procedural trees in `assets/procedural/` (optional) | made by `tools/proc_trees.py` | CC0 1.0 |
+| Leaves and barks in `assets/foliage/` (optional, for the procedural trees) | [ambientCG](https://ambientcg.com) (LeafSet001, Bark001) and [Poly Haven](https://polyhaven.com) (pine_bark, japanese_zelkova_bark) | CC0 1.0 |
+| Procedural trees in `assets/procedural/` (optional) | made by `tools/proc_trees.py`, with the images of `assets/foliage/` | CC0 1.0 |
 
 CC0 needs no attribution. The built tracks contain these textures, so sharing a track is allowed.
 

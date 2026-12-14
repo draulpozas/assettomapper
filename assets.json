@@ -1,5 +1,5 @@
 {
-  "_doc": "Shared assets downloaded by tools/fetch_assets.py into assets/. 'textures': the CC0 texture images the build reads (only the *_Color.jpg of each ambientCG material). 'packs': zip files made by this project (tree sprites rendered in Blender, procedural tree models); they are attached to the GitHub release named in their url; --pack name=file.zip installs one from a local zip instead. 'models': Poly Haven tree models, only needed to re-render the sprites (tools/render_sprites.ps1), downloaded with --models.",
+  "_doc": "Shared assets downloaded by tools/fetch_assets.py into assets/. 'textures': the CC0 texture images the build reads (only the *_Color.jpg of each ambientCG material). 'packs': zip files made by this project (tree sprites rendered in Blender, procedural tree models); they are attached to the GitHub release named in their url; --pack name=file.zip installs one from a local zip instead. 'models': Poly Haven tree models, only needed to re-render the sprites (tools/render_sprites.ps1), downloaded with --models. 'foliage': leaf and bark images, only needed to make the procedural trees again (tools/proc_trees.py), downloaded with --foliage.",
   "textures": [
     {
       "id": "Asphalt033",
@@ -103,5 +103,40 @@
     "api": "https://api.polyhaven.com/files/{id}",
     "res": "1k",
     "page": "https://polyhaven.com/a/{id}"
-  }
+  },
+  "foliage": [
+    {
+      "id": "LeafSet001",
+      "license": "CC0 1.0",
+      "url": "https://ambientcg.com/get?file=LeafSet001_2K-JPG.zip",
+      "files": {
+        "LeafSet001_2K-JPG_Color.jpg": "4b3a05cc9c2de7c8b67086f588b64a9fe907bc37018628f7c3662f7a96eb1132",
+        "LeafSet001_2K-JPG_Opacity.jpg": "dbc7b7a57bf4a2a1f07291371f0fcf8d09ed4d4feb82c574c017eb3e037d5988"
+      }
+    },
+    {
+      "id": "Bark001",
+      "license": "CC0 1.0",
+      "url": "https://ambientcg.com/get?file=Bark001_1K-JPG.zip",
+      "files": {
+        "Bark001_1K-JPG_Color.jpg": "2a7e8c742aa0110057d7a3ff0e8ec193c26ef23b77bc778fb9258c0e41b29474"
+      }
+    },
+    {
+      "id": "pine_bark",
+      "license": "CC0 1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/pine_bark/pine_bark_diff_1k.jpg",
+      "files": {
+        "pine_bark_diff_1k.jpg": "89ddfbff0388d30caff902ba600cdf75eb1e651ca71ece6594b5a9b27abb47ab"
+      }
+    },
+    {
+      "id": "japanese_zelkova_bark",
+      "license": "CC0 1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/japanese_zelkova_bark/japanese_zelkova_bark_diff_1k.jpg",
+      "files": {
+        "japanese_zelkova_bark_diff_1k.jpg": "ffa12bbfffb23c64ac4cc2c1fce00de729116cbfeea154ae35b134f928e74bce"
+      }
+    }
+  ]
 }
