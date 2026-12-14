@@ -50,6 +50,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   OSM way ids.
 
 ### Fixed
+- The **terrain** step no longer runs out of memory on huge maps (`Unable to allocate … MiB` in `terrain_tex.py`). Its 10
+  processes share one copy of the elevation instead of loading one each, and reserve less memory. The textures do not change.
 - A map with the AI line on and no AI loop is stopped at the start, with what to do: before, it was built whole and failed
   at the end with a Python error. `rebuild.ps1` says `Cannot build: …` before any download, **Generate…** in the app shows
   it, and `build_track.py` checks it too (not with `--check`). A chain with no start in `LAYOUTS` stops there as well,

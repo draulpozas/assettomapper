@@ -12,6 +12,7 @@ Output: maps/<id>/build/tex/blk_<bx>_<by>_{d,m}.dds, detail_*.dds, maps/<id>/out
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -41,9 +42,15 @@ GRAIN_MEAN = 0.82
 SEASON = getattr(_M.C, "SEASON", "autumn")
 
 
-def load_dem():
+SMOOTH = OUT / "dem_smooth.npy"     # smoothed DEM that the worker processes share, only while they run
+
+
+def smooth_dem():
+    return gaussian_filter(np.load(_M.DEM_NPY), 1.2)
+
+
+def dem_sampler(h):
     meta = json.loads(_M.DEM_META.read_text(encoding="utf-8"))
-    h = gaussian_filter(np.load(_M.DEM_NPY), 1.2)
     def sample(lx, ly):
         x = np.asarray(lx) + WIN["x0"]; y = np.asarray(ly) + WIN["y0"]
         return map_coordinates(h, [(y - meta["y0"]) / meta["res"], (x - meta["x0"]) / meta["res"]], order=1, mode="nearest")
@@ -237,21 +244,17 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
     return (col * 255).astype(np.uint8), (Wt * 255).astype(np.uint8)
 
 
-def _init_work(tree, rad):
+def _init_work(tree, rad, dem):
     """Worker process: the roads to erase are computed once by main(), with the DEM (without the tunnels with
     mountain above them); before, each process redid them without it and erased the centreline of the tunnels
-    (blurry strip on the hillside)."""
-    global _T, _R
-    _T, _R = tree, rad
+    (blurry strip on the hillside). dem: file of the smoothed DEM, mapped and not read, so that all the processes share
+    one copy: each one with its own (590 MB in a 54 x 67 km window, and twice that while smoothing) ran out of memory."""
+    global _S, _T, _R
+    _S, _T, _R = dem_sampler(np.load(dem, mmap_mode="r")), tree, rad
 
 
 def _work(args):
     bx, by = args
-    global _S, _T, _R
-    if "_S" not in globals():
-        _S = load_dem()
-    if "_T" not in globals():
-        _T, _R = road_tree(_S)
     col, mask = process_block(bx, by, _S, _T, _R)
     inside = 0 <= bx < -(-WIN["w"] // 1000) and 0 <= by < -(-WIN["h"] // 1000)
     size = corridor.block_px(bx, by, inside)          # 2048 next to the roads, 1024 inside, 512 outside (or corridor)
@@ -293,22 +296,29 @@ def grain(a, chroma):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    sample = load_dem()
-    tree, rad = road_tree(sample)
+    h = smooth_dem()
+    tree, rad = road_tree(dem_sampler(h))
+    np.save(SMOOTH, h)
+    del h
     for key, (folder, tile_m, chroma) in DETAILS.items():
         (OUT / f"detail_{key}.dds").write_bytes(dds.encode_bc(grain(detail_texture(folder), chroma), "DXT1"))
     flat = np.zeros((16, 16, 3), np.uint8); flat[...] = (128, 128, 255)
     (OUT / "flat_nm.dds").write_bytes(dds.encode_bc(flat, "DXT1"))
 
     from concurrent.futures import ProcessPoolExecutor
+    # the worker processes do no linear algebra, and OpenBLAS reserves about 60 MB in each one for every core of the PC
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
     blocks = sorted(PNOA.glob("blk_*.jpg"))
     todo = [tuple(map(int, f.stem.split("_")[1:])) for f in blocks]
     sizes = {}
-    with ProcessPoolExecutor(max_workers=10, initializer=_init_work, initargs=(tree, rad)) as ex:
-        for k, (bx, by, size) in enumerate(ex.map(_work, todo)):
-            sizes[size] = sizes.get(size, 0) + 1
-            if k % 12 == 0:
-                print(f"{k + 1}/{len(todo)} blocks", flush=True)
+    try:
+        with ProcessPoolExecutor(max_workers=10, initializer=_init_work, initargs=(tree, rad, SMOOTH)) as ex:
+            for k, (bx, by, size) in enumerate(ex.map(_work, todo)):
+                sizes[size] = sizes.get(size, 0) + 1
+                if k % 12 == 0:
+                    print(f"{k + 1}/{len(todo)} blocks", flush=True)
+    finally:
+        SMOOTH.unlink(missing_ok=True)
     import horizon
     if horizon.ON:                                    # horizon ring: one texture per 4 km piece
         hz = [tuple(map(int, f.stem.split("_")[1:])) for f in sorted(horizon.PNOA.glob("hz_*.jpg"))]
