@@ -33,6 +33,7 @@
     <div id="mapkey">
       <label title="shaded relief of the downloaded DEM"><input type="checkbox" id="reliefOn"> relief <span id="reliefInfo" class="dim"></span></label>
       <label id="shapeLabel"><input type="checkbox" id="shapeOn" checked> real shape</label>
+      <label id="isRow" hidden title="warnings of the last build, Network or check: most are not a problem"><input type="checkbox" id="isWarns"> warnings (<span id="isCount"></span>)</label>
       <div id="shapeInfo" class="warn"></div>
       <div id="legend" hidden></div>
     </div>
@@ -56,6 +57,7 @@
       <div id="pgText"></div>
       <div id="pgSteps"></div>
       <button id="pgResume" class="danger" hidden></button>
+      <div id="pgIssues"></div>
       <div id="pgLast" class="dim"></div>
       <div><canvas id="pgCanvas" title="mouse wheel: zoom · drag: move · double click: the whole map"></canvas></div>
     </div>
@@ -249,5 +251,6 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/fine.js"></script>
+<script src="/static/issues.js"></script>
 </body>
 </html>

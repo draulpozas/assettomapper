@@ -480,7 +480,7 @@ function closeMap() {              // back to «new map»: nothing of a map left
   znEdit = null; znPts = []; lkPts = []; lyPick = { start: null, finish: null };
   loopPts = []; loopNew = null;
   [rtLayer, netLayer, lyLayer, lkLayer, shapeLayer, znLayer, loopLayer].forEach((a) => a.splice(0).forEach((l) => map.removeLayer(l)));
-  clearTimeout(shapeTimer); shapeSeq++; clearCandidates(); clearProposal(); growPreview(); wwReset(); sgReset(); reliefClear(); pgReset();
+  clearTimeout(shapeTimer); shapeSeq++; clearCandidates(); clearProposal(); growPreview(); wwReset(); sgReset(); reliefClear(); pgReset(); issuesReset();
   if (curPoly) map.removeLayer(curPoly);
   curPoly = null;
   if (!jobRunning) $("log").textContent = "";
@@ -639,6 +639,7 @@ function renderWarns() {
   const add = (...kids) => box.append(el("div", {}, ...kids));
   if (tool) add(`Tool active on the map: ${TOOL_NAMES[tool] || tool}`, el("button", { textContent: "Stop tool", onclick: () => setTool(null) }));
   if (!cur) return;
+  if (typeof issueWarns === "function") issueWarns(add);
   if (building()) add(BUILDING_NOTE + ".");
   else if (outdated().length && !cur.stale) add(outdatedNote());
   if (cur.loop.problem) add(`The AI loop does not fit the network: ${cur.loop.problem}. Mark it again in General.`);
@@ -664,12 +665,24 @@ async function runAction(act, opts = buildOpts()) {
 document.querySelectorAll("#runbar [data-act]").forEach((b) => (b.onclick = () => guard(() => runAction(b.dataset.act))));
 $("btnStop").onclick = () => job && api(`/api/job/${job}/stop`, {});
 
+// output of a command; pos: [[index of the line, lat, lon]] of the lines that name a point, which can be clicked
+function logAppend(log, lines, pos) {
+  const at = new Map((pos || []).map(([i, lat, lon]) => [i, [lat, lon]]));
+  let text = "";
+  lines.forEach((line, i) => {
+    if (!at.has(i)) { text += line + "\n"; return; }
+    log.append(text, el("span", { className: "loc", textContent: line, title: "show on the map", onclick: () => issueGo(at.get(i), line.trim()) }));
+    text = "\n";
+  });
+  log.append(text);
+}
+
 async function poll(since) {
   let r;
   try { r = await api(`/api/job/${job}?since=${since}`); } catch (e) { status(e.message, "err"); jobRunning = false; renderSteps(); return; }
   const log = $("log");
   const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
-  if (r.lines.length) log.append(r.lines.join("\n") + "\n");
+  if (r.lines.length) logAppend(log, r.lines, r.pos);
   if (stick) log.scrollTop = log.scrollHeight;
   jobRunning = r.running; $("logTitle").textContent = "Output — " + r.title; renderSteps(); markJob(r.title, r.running, r.code); renderWarns();
   status(r.running ? `running: ${r.title}` : `finished: ${r.title} (exit ${r.code})`, r.running ? "" : r.code ? "err" : "ok");

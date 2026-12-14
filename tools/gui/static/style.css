@@ -58,6 +58,22 @@ summary { cursor: pointer; padding: 4px 8px; font-weight: 600; background: #e8ed
 .chip { display: inline-block; background: #eef; border-radius: 3px; padding: 0 5px; margin-right: 4px; }
 .chip a { color: #c00; text-decoration: none; font-weight: bold; }
 .lg { display: inline-block; border-bottom: 3px solid; margin-right: 8px; }
+/* errors (red diamond) and warnings (amber triangle) of the last run */
+.is-mark { display: flex; align-items: center; justify-content: center; }
+.is-mark i { position: absolute; }
+.is-mark span { position: relative; font: bold 12px sans-serif; }
+.is-error i { inset: 3px; background: #c81e1e; border: 2px solid #fff; transform: rotate(45deg); box-shadow: 0 0 4px #000; }
+.is-error span { color: #fff; }
+.is-warning i { inset: 2px; background: #f2a81d; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.is-warning span { color: #222; top: 3px; font-size: 10px; }
+.is-mark.old { opacity: .5; }
+.is-pop p { margin: 6px 0 2px; }
+pre.is-pop, .is-pop pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px Consolas, monospace; margin: 2px 0; }
+.is-pop { max-height: 40vh; overflow: auto; }
+#log .loc { cursor: pointer; text-decoration: underline dotted; }
+#log .loc:hover { color: #fff; }
+#pgIssues div { color: #ffd479; margin: 3px 0; }
+#pgIssues button { margin-left: 6px; font: inherit; }
 .pop button { display: block; margin: 3px 0; font: inherit; }
 .pop input { width: 9em; font: inherit; }
 .panel input, .panel select, .panel button { font: inherit; }

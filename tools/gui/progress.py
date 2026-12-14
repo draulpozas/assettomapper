@@ -114,6 +114,142 @@ def state(d: Path, since: float | None = None, starting: bool = False) -> dict:
                             minutes=p["steps"].get(s, {}).get("minutes")) for s in plan])
 
 
+# ------------------------------------------------------------------------- errors and warnings, for the map
+STAMP = re.compile(r"^\[\d\d:\d\d:\d\d\] ")
+EXIT = re.compile(r"^\[exit code (-?\d+)\]$")
+NUM = r"(-?\d+(?:\.\d+)?)"
+UTM = re.compile(r"UTM\s*\(?\s*" + NUM + r"\s*,?\s+" + NUM)         # (UTM x y), (UTM x, y, …), UTM (x, y), UTM x y
+PAIR = re.compile(r"\(\s*" + NUM + r"\s*,\s*" + NUM + r"\s*\)")          # the fatal messages of network.py have no «UTM»
+NEAR = 150.0        # m: a warning this close to an error, naming the same road, is shown with it
+SAME = 20.0         # m: errors (or warnings) closer than this share one marker
+# (level, message, explanation); the first match wins. Groups a and b are road names. A line with a position and no
+# rule here is information: it is not drawn. tools/gui/selftest.py fails if a script stops printing one of these.
+RULES = [(level, re.compile(rx), why) for level, rx, why in (
+    ("error", r"kink (?P<v>[\d.]+) m on (?P<a>.+?) at [\d.]+ m .*<-- ERROR",
+     "A step or bump of {v} m in the road: the build stops above 0.25 m."),
+    ("error", r"AI point \d+ without asphalt",
+     "The AI line has no asphalt under it here: Assetto Corsa would close on loading the track."),
+    ("error", r"no path between \(", "The OpenStreetMap roads do not connect these two points."),
+    ("error", r"SEGMENT: (?P<a>.+?) does not pass near \(", "This point of SEGMENT is not on its road."),
+    ("error", r"<-- ERROR", "The build stops at this point."),
+    ("warning", r"kink [\d.]+ m on (?P<a>.+?) at [\d.]+ m", "A small bump, below the limit that stops the build."),
+    ("warning", r"overlap at grade without a structure in OSM: (?P<a>.+?) / (?P<b>.+?) \(UTM",
+     "Two roads overlap here, with no junction or bridge in OpenStreetMap."),
+    ("warning", r"long join: (?P<a>.+?) into (?P<b>.+?), height difference",
+     "A join with a height difference, spread over a longer stretch."),
+    ("warning", r"ROAD_(?P<a>.+?)_\d+_\d+: min clearance .*, [1-9]\d* points", "The terrain reaches the road here."),
+    ("warning", r"route: (?P<a>.+?) and (?P<b>.+?) stay one road", "No room to part these two roads of the route."),
+    ("warning", r"route: detour of", "A detour of the route was left out here."),
+    ("warning", r"^\s+(?P<v>[\d.]+) m at UTM", "The route runs {v} m away from its OpenStreetMap line here."),
+)]
+
+
+def position(line: str) -> tuple[float, float] | None:
+    """The first UTM point a line names."""
+    m = UTM.search(line) or (PAIR.search(line) if ("no path between (" in line or "does not pass near (" in line) else None)
+    return (float(m[1]), float(m[2])) if m else None
+
+
+def _road(name: str | None, roads) -> str | None:
+    """A name of the log as a road of network.json. Mesh names carry a tag before the road."""
+    if not name or not roads:
+        return name
+    return name if name in roads else max((r for r in roads if r and name.endswith(r)), key=len, default=None)
+
+
+def issues(lines: list[str], roads=(), step: str = "") -> list[dict]:
+    """Errors, warnings and information of the output of a rebuild (its log), of network.py or of build_track.py, as
+    dict(level, step, text, why, x, y, roads); x and y are UTM, or None. It only reads the text of the lines, so any
+    step that prints the same messages is covered. A failed run with no error that has a position adds its last
+    message as an error without one."""
+    out, seen, last, failed = [], set(), "", None
+
+    def add(level, text, why, at, names=()):
+        key = (text, at)
+        if key not in seen:
+            seen.add(key)
+            out.append(dict(level=level, step=step, text=text, why=why, x=at[0] if at else None,
+                            y=at[1] if at else None, roads=[r for r in names if r]))
+
+    for raw in lines:
+        ln = STAMP.sub("", raw.rstrip())
+        if m := START.match(ln):
+            step = m[1]
+            continue
+        if ln.startswith("FAILED in "):
+            failed = ln.split()[2]
+            continue
+        if m := EXIT.match(ln):
+            failed = failed or (step if m[1] != "0" else None)
+            continue
+        if not ln.strip() or ln.startswith("Log: "):
+            continue
+        last = ln.strip()
+        hit = next(((lv, m, why) for lv, rx, why in RULES if (m := rx.search(ln))), None)
+        at = position(ln)
+        if hit is None:
+            if at:
+                add("info", ln.strip(), "", at)
+            continue
+        level, m, why = hit
+        g = m.groupdict()
+        names = [_road(g.get("a"), roads), _road(g.get("b"), roads)]
+        why = why.format(v=g.get("v"))
+        if "no path between (" in ln:                                # both of its ends
+            for x, y in PAIR.findall(ln) or [(None, None)]:
+                add(level, ln.strip(), why, (float(x), float(y)) if x else None, names)
+        else:
+            add(level, ln.strip(), why, at, names)
+    if failed is not None and last and not any(i["level"] == "error" and i["x"] is not None for i in out):
+        step = failed
+        add("error", last, "The step stopped with this message.", None)
+    return out
+
+
+def _dist(a: dict, b: dict) -> float:
+    return ((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** 0.5
+
+
+def marks(items: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(markers, errors without a position) of the items of issues(). Errors closer than SAME share a marker, and so do
+    warnings. An error marker carries the warnings within NEAR that name one of its roads (all of them, if its lines name
+    none) and the roads they name besides: a hint of what meets there, not the cause. «long join» has no position: it is
+    related when it names a road of the error and a road already named by a warning next to it."""
+    warnings = [i for i in items if i["level"] == "warning" and i["x"] is not None]
+    out = []
+    for level in ("error", "warning"):
+        groups: list[list[dict]] = []
+        for i in items:
+            if i["level"] != level or i["x"] is None:
+                continue
+            g = next((g for g in groups if _dist(g[0], i) < SAME), None)
+            if g is None:
+                groups.append([i])
+            else:
+                g.append(i)
+        for g in groups:
+            m = dict(level=level, x=g[0]["x"], y=g[0]["y"], lines=g, related=[], near=[])
+            if level == "error":
+                own = {r for i in g for r in i["roads"]}
+                rel = [w for w in warnings if (not own or own & set(w["roads"])) and any(_dist(w, i) <= NEAR for i in g)]
+                near = {r for w in rel for r in w["roads"]} - own
+                rel += [w for w in items if w["level"] == "warning" and w["x"] is None
+                        and own & set(w["roads"]) and near & set(w["roads"])]
+                m.update(related=rel, near=sorted(near) if own else [])
+            out.append(m)
+    return out, [i for i in items if i["level"] == "error" and i["x"] is None]
+
+
+def verdict_log(d: Path) -> Path | None:
+    """The log whose errors stand: the newest rebuild that failed or that got through the step build. A chain that does
+    not reach build (-From layouts), a stopped one and one still running say nothing new about the errors of the build."""
+    for f in sorted(d.glob("rebuild_*.log"), key=lambda f: f.stat().st_mtime, reverse=True):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        if "\nFAILED in " in text or "\n--- build OK" in text:
+            return f
+    return None
+
+
 # ------------------------------------------------------------------------------------------ the picture
 def _since(st: dict, step: str, parsed_steps: dict) -> str:
     """'new' = done in this run, 'kept' = left by an earlier one (the run does not redo it), 'wait' = not yet."""

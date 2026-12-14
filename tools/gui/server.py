@@ -705,6 +705,8 @@ def delete_map(mid: str, body: dict) -> dict:
     if any(j["map"] == mid for j in jobs_running()["jobs"]):
         raise ConfigError("a command of this map is running: stop it or wait before deleting the map")
     _recycle(d)
+    for jid in [k for k, j in JOBS.items() if j.title.split(" ")[-1] == mid]:     # a new map may take the same id
+        del JOBS[jid]
     return dict(deleted=mid)
 
 
@@ -1184,6 +1186,7 @@ class Job:
     def __init__(self, jid, title, cmd, cwd):
         self.id, self.title, self.lines, self.code = jid, title, [], None
         self.started = time.time()
+        self.ended, self.stopped = None, False
         self.lock = threading.Lock()
         self.proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      env=dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1"),
@@ -1194,9 +1197,10 @@ class Job:
         for raw in iter(self.proc.stdout.readline, b""):
             with self.lock:
                 self.lines.append(raw.decode("utf-8", "replace").rstrip("\r\n"))
-        self.code = self.proc.wait()
+        code = self.proc.wait()
         with self.lock:
-            self.lines.append(f"[exit code {self.code}]")
+            self.lines.append(f"[exit code {code}]")
+            self.ended, self.code = time.time(), code
 
 
 JOBS: dict[str, Job] = {}
@@ -1325,12 +1329,70 @@ def job_state(jid: str, since: int) -> dict:
     if not j:
         raise ConfigError("no such job")
     with j.lock:
-        return dict(lines=j.lines[since:], next=len(j.lines), running=j.code is None, code=j.code, title=j.title)
+        out = dict(lines=j.lines[since:], next=len(j.lines), running=j.code is None, code=j.code, title=j.title)
+    at = [(i, p) for i, ln in enumerate(out["lines"]) if (p := progress.position(ln))]
+    out["pos"] = []
+    try:                                     # the lines that name a point can be clicked
+        if at:
+            ll = to_latlon(configio.load(need_map(j.title.split(" ")[-1]) / "config.py")[1], [p for _, p in at])
+            out["pos"] = [[i, *q] for (i, _), q in zip(at, ll)]
+    except Exception:           # noqa: BLE001
+        pass
+    return out
+
+
+def to_latlon(ns: dict, pts: list) -> list[list[float]]:
+    from pyproj import Transformer
+    if not pts:
+        return []
+    inv = Transformer.from_crs(ns["CRS"], "EPSG:4326", always_xy=True)
+    lon, lat = inv.transform([p[0] for p in pts], [p[1] for p in pts])
+    return [[round(a, 6), round(b, 6)] for a, b in zip(lat, lon)]
+
+
+def map_issues(mid: str) -> dict:
+    """What went wrong, placed on the map. Two sources, each replaced only by its own next result: the last build (its
+    log, so it also follows a build from a terminal and survives a restart of this server) and the last Network and
+    Check started here (kept in memory)."""
+    d = need_map(mid)
+    ns = configio.load(d / "config.py")[1]
+    net = d / "network.json"
+    roads = {s["ref"] for s in json.loads(net.read_text(encoding="utf-8"))["strokes"] if s["ref"]} if net.exists() else set()
+    sources = []
+    if f := progress.verdict_log(d):
+        sources.append(("build", f.read_text(encoding="utf-8", errors="replace").splitlines(), f.stat().st_mtime))
+    for act in ("network", "check"):
+        done = [j for j in list(JOBS.values()) if j.title == f"{act} {mid}" and j.code is not None and not j.stopped]
+        if done:
+            sources.append((act, list(done[-1].lines), done[-1].ended))
+    stale = network_stale(d, ns)
+    marks, failed, seen = [], [], set()
+    for source, lines, when in sorted(sources, key=lambda s: -s[2]):
+        # the network made again, or its road options changed, after that run (not before: a failed Network leaves it stale)
+        old = (net.exists() and net.stat().st_mtime > when + 1) or (stale and (d / "config.py").stat().st_mtime > when + 1)
+        found, nopos = progress.marks(progress.issues(lines, roads, "" if source == "build" else source))
+        errors = 0
+        for m in found:
+            key = (m["level"], m["x"], m["y"], tuple(i["text"] for i in m["lines"]))
+            if key in seen:                  # the same line from a newer run
+                continue
+            seen.add(key)
+            errors += m["level"] == "error"
+            slim = lambda items: [dict(text=i["text"], why=i["why"], step=i["step"]) for i in items]      # noqa: E731
+            marks.append(dict(level=m["level"], x=m["x"], y=m["y"], lines=slim(m["lines"]), related=slim(m["related"]),
+                              near=m["near"], source=source, old=old))
+        if errors or nopos:
+            failed.append(dict(source=source, old=old, errors=errors,
+                               nopos=[dict(text=i["text"], step=i["step"]) for i in nopos]))
+    for m, ll in zip(marks, to_latlon(ns, [(m.pop("x"), m.pop("y")) for m in marks])):
+        m["ll"] = ll
+    return dict(marks=marks, failed=failed)
 
 
 def stop_job(jid: str) -> dict:
     j = JOBS.get(jid)
     if j and j.code is None:
+        j.stopped = True                     # its output says nothing about the map
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(j.proc.pid), "/T", "/F"], capture_output=True)
         else:
@@ -1435,6 +1497,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(flip_layout(parts[1], body["id"]))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "shape":
                 return self._json(map_shape(parts[1], body))
+            if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "issues":
+                return self._json(map_issues(parts[1]))
             if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "network":
                 return self._json(network_lines(parts[1]))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "route":

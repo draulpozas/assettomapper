@@ -7,9 +7,11 @@ Without arguments it uses the maps of the workspace. For each config.py it check
   3. rewriting every editable option with its own value (all in one save) changes nothing that is read back;
   4. one real change per option kind: only that value differs afterwards, comments and code are intact.
 And once, on a made-up config: changing one entry of a dict or list rewrites that entry's lines only.
+And once, on a saved log: the errors and warnings the app places on the map (progress.issues).
 """
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 from collections import Counter
@@ -18,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import configio  # noqa: E402
+import progress  # noqa: E402
 import schema  # noqa: E402
 
 
@@ -113,11 +116,91 @@ def check_entries() -> list[str]:
     return msgs
 
 
+# lines of real logs (a failed build, a tunnel), plus an AI line without asphalt and a failed Network
+LOG = """=== madrid_ciudad from osm, 2026-12-13 12:01
+=== build  12:39:41
+[12:39:48]   overlap at grade without a structure in OSM: ruta / main_link (UTM 441230 4473596): no overpass
+[12:39:48]   overlap at grade without a structure in OSM: ruta / main_link (UTM 441577 4479550): no overpass
+[12:39:48]   long join: ruta into main_link, height difference 0.73 m -> 27 m
+[12:39:48]   long join: ruta into ramp, height difference 0.60 m -> 20 m
+  tunnel   M-30                                 612 m  clearance  5.0 m  concrete  UTM 441580 4479545
+[12:40:49]    ruta    junction 105: +0.004 m | -0.051 m | 0.010 m  <-- check
+[12:40:49]    1ROAD_ruta_1_2: min clearance 0.04 m, 0 points (UTM 441570 4479540)
+[12:40:49]    1ROAD_ruta_1_3: min clearance -0.10 m, 3 points (UTM 441800 4479900)
+[12:40:49]    kink 0.72 m on ruta at 3353 m (UTM 441577 4479542)  <-- ERROR
+[12:40:49]    kink 0.11 m on ruta at 120 m (UTM 441216 4473446)
+[12:41:00]    AI point 812 without asphalt: local (100, 200), UTM (438100, 4468200)
+[12:41:00]    AI point 813 without asphalt: local (104, 200), UTM (438104, 4468200)
+[12:41:00]    AI point 814 without asphalt: local (108, 200), UTM (438108, 4468200)
+kink of 0.72 m in the carriageway (> 0.25 m): step or bump
+FAILED in build (exit code 1, 1.1 min). To go on from here: -From build"""
+
+NETWORK_LOG = """ROUTE: no path between (441000, 4470000) and (441900, 4471000)
+[exit code 1]"""
+
+NO_POSITION = """=== build  12:39:41
+invalid vertices: the KN5 is not written
+FAILED in build (exit code 1, 0.4 min). To go on from here: -From build
+Log: x"""
+
+# messages the rules of progress.py read -> the script that prints them
+PRINTED = {"<-- ERROR": "build_track.py", "without asphalt: local": "build_track.py", "kink {v:.2f} m on {ref} at": "build_track.py",
+           "overlap at grade without a structure in OSM: {a.ref} / {b.ref} (UTM": "build_track.py",
+           "long join: {st.ref} into {main.ref}, height difference": "build_track.py", ": min clearance {g:.2f} m, {b} points (UTM": "build_track.py",
+           "no path between (": "network.py", "does not pass near (": "network.py", "stay one road at UTM": "network.py",
+           "route: detour of": "network.py", " m at UTM {utm(q)}: {why}": "network.py"}
+
+
+def check_issues() -> list[str]:
+    msgs = []
+
+    def want(ok, what):
+        if not ok:
+            msgs.append("issues: " + what)
+
+    items = progress.issues(LOG.splitlines(), {"ruta", "main_link", "ramp"})
+    marks, nopos = progress.marks(items)
+    errors = sorted((m for m in marks if m["level"] == "error"), key=lambda m: m["y"])
+    want(len(errors) == 2 and not nopos, f"{len(errors)} error markers and {len(nopos)} errors without position, expected 2 and 0")
+    if len(errors) == 2:
+        ai, kink = errors
+        want(len(ai["lines"]) == 3 and (ai["x"], ai["y"]) == (438100, 4468200), "the three AI points are not one marker")
+        want((kink["x"], kink["y"]) == (441577, 4479542) and kink["lines"][0]["step"] == "build", "the kink is misplaced")
+        rel = [w["text"] for w in kink["related"]]
+        want(len(rel) == 2 and "4479550" in rel[0] and rel[1].startswith("long join: ruta into main_link"),
+             f"related lines of the kink: {rel}")
+        want(kink["near"] == ["main_link"], f"near the kink: {kink['near']}")
+    want(any(i["level"] == "info" and "tunnel" in i["text"] for i in items), "the tunnel is not information")
+    want(sum(m["level"] == "warning" for m in marks) == 4, "expected 4 warning markers (2 overlaps, 1 clearance, 1 small kink)")
+
+    marks, nopos = progress.marks(progress.issues(NETWORK_LOG.splitlines(), step="network"))
+    want([(m["level"], m["x"]) for m in marks] == [("error", 441000), ("error", 441900)] and not nopos,
+         "«no path between» does not mark both ends")
+    marks, nopos = progress.marks(progress.issues(NO_POSITION.splitlines()))
+    want(not marks and [(i["text"], i["step"]) for i in nopos] == [("invalid vertices: the KN5 is not written", "build")],
+         "a failed step without a position is not reported")
+    want(not progress.issues(["=== build  12:00:00", "[12:00:01] roads ready", "--- build OK (2.0 min)"]), "a good build has issues")
+    for text, script in PRINTED.items():
+        want(text in (HERE.parent / script).read_text(encoding="utf-8"),
+             f"{script} no longer prints «{text}»: update RULES in gui/progress.py")
+
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        for i, (name, body) in enumerate((("1", LOG), ("2", "=== x\n--- layouts OK (1.0 min)"), ("3", "=== x\n=== build  10:00:00"))):
+            f = d / f"rebuild_{name}.log"
+            f.write_text(body, encoding="utf-8")
+            os.utime(f, (1000 + i, 1000 + i))
+        want(progress.verdict_log(d) == d / "rebuild_1.log", "a run without the step build replaces the errors of the build")
+        (d / "rebuild_4.log").write_text("=== x\n--- build OK (9.0 min)", encoding="utf-8")
+        want(progress.verdict_log(d) == d / "rebuild_4.log", "a good build does not replace the errors")
+    return msgs
+
+
 def main():
     from workspace import MAPS
     bases = [Path(a) for a in sys.argv[1:]] or [MAPS]
     bad = 0
-    for m in check_entries():
+    for m in check_entries() + check_issues():
         print("   FAIL", m)
         bad += 1
     for base in bases:

@@ -1263,6 +1263,23 @@ ticked too: without it the build keeps the terrain and widths of the old roads.
 The picture follows any command while it is open. The mouse wheel zooms it, dragging moves it and a double click shows
 the whole map again.
 
+## Errors on the map
+
+When a build, **Network** or `build_track.py --check` fails, the map shows a red diamond on each error whose line names a point,
+and a notice under the map and in the **Build** tab with **Show on map**. Click a marker to read the line, what it means and the
+warnings of the same road within 150 m. **Near here** names another road of those warnings: a hint of where to look, not the
+cause. Errors closer than 20 m share a marker with their number. An error without a point is only in the notice («no position in
+the log»).
+
+- **warnings (N)**, on the map, shows in amber the other things worth a look (overlaps without a bridge, small bumps, places where
+  the route leaves its OpenStreetMap line…). Most are not a problem.
+- In the output, the underlined lines name a point: click one to go there.
+- The errors of the build are read from the last `rebuild_*.log` that failed or got through the step **build**, so they are also
+  there after a build from a terminal, a reload or a restart. A good build removes them. A chain without that step (**from
+  layouts**) keeps them.
+- Those of **Network** and of the check are kept until the app is closed, or until the same command ends well.
+- A marker is faint («from the last build») when the network was made again or the road options changed after that run.
+
 ## Open, edit, save
 
 At the top of **Advanced config**, **Open folder** shows the map's folder in the file explorer and **Delete map…** sends
@@ -1861,7 +1878,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 
 | Message / symptom | Cause | What to do |
 |---|---|---|
-| `kink of X m in the carriageway (> 0.25 m): step or bump`, with the list `kink X m on REF at S m (UTM …)  <-- ERROR` | a step or bump in the final road surface, usually at a junction or a structure | look at that UTM point. Usual fixes: a wrong grade separation (`GRADE_SEP_REMOVE`), a road width that is too large at a junction (`WIDTH_OVERRIDES`), or a false structure (`STRUCTURES` with `kind="none"`) |
+| `kink of X m in the carriageway (> 0.25 m): step or bump`, with the list `kink X m on REF at S m (UTM …)  <-- ERROR` | a step or bump in the final road surface, usually at a junction or a structure | in the app, press **Show on map** in the notice of the failed build and click the red marker: it shows the warnings around it and names the other road there, if any (not necessarily the cause). Usual fixes: a wrong grade separation (`GRADE_SEP_REMOVE`), a road width that is too large at a junction (`WIDTH_OVERRIDES`), or a false structure (`STRUCTURES` with `kind="none"`) |
 | `grade separation: A over B (…)` where the roads really meet at the same level | two roads overlap in plan away from their junction (wide roads, a Y fork) | `GRADE_SEP_REMOVE = [(x, y)]` |
 | `overlap at grade without a structure in OSM: A / B (UTM …)` | two roads overlap without a junction and without a bridge in OSM | usually harmless; if a road should pass over, add the bridge with `STRUCTURES` |
 | `grade line X: does not reach both of its ends …`, `long join: X into Y …` | the road is too steep between two fixed points, so the profile was relaxed | check that place in the game; usually acceptable |

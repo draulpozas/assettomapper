@@ -81,7 +81,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 
 | Message / symptom | Cause | What to do |
 |---|---|---|
-| `kink of X m in the carriageway (> 0.25 m): step or bump`, with the list `kink X m on REF at S m (UTM …)  <-- ERROR` | a step or bump in the final road surface, usually at a junction or a structure | look at that UTM point. Usual fixes: a wrong grade separation (`GRADE_SEP_REMOVE`), a road width that is too large at a junction (`WIDTH_OVERRIDES`), or a false structure (`STRUCTURES` with `kind="none"`) |
+| `kink of X m in the carriageway (> 0.25 m): step or bump`, with the list `kink X m on REF at S m (UTM …)  <-- ERROR` | a step or bump in the final road surface, usually at a junction or a structure | in the app, press **Show on map** in the notice of the failed build and click the red marker: it shows the warnings around it and names the other road there, if any (not necessarily the cause). Usual fixes: a wrong grade separation (`GRADE_SEP_REMOVE`), a road width that is too large at a junction (`WIDTH_OVERRIDES`), or a false structure (`STRUCTURES` with `kind="none"`) |
 | `grade separation: A over B (…)` where the roads really meet at the same level | two roads overlap in plan away from their junction (wide roads, a Y fork) | `GRADE_SEP_REMOVE = [(x, y)]` |
 | `overlap at grade without a structure in OSM: A / B (UTM …)` | two roads overlap without a junction and without a bridge in OSM | usually harmless; if a road should pass over, add the bridge with `STRUCTURES` |
 | `grade line X: does not reach both of its ends …`, `long join: X into Y …` | the road is too steep between two fixed points, so the profile was relaxed | check that place in the game; usually acceptable |

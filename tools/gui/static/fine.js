@@ -301,7 +301,11 @@ async function pgPoll() {
         Object.assign(pgScene, { blocks: s.blocks, w: s.w, h: s.h });
         Object.entries(s.layers).forEach(([k, v]) => { pgScene.layers[k] = v; pgScene.stamps[k] = r.layers[k]; });
       }
-      if (mapAlive(id)) { pg = r; pgRender(); }
+      if (mapAlive(id)) {
+        const ended = pg && pg.run !== r.run && r.run !== "running" && r.run !== "starting";      // also a build from a terminal
+        pg = r; pgRender();
+        if (ended) guard(issuesLoad);
+      }
     }
   } catch (e) { $("pgText").textContent = e.message; } finally { pgBusy = false; }
   // follow a command of this page, or a running build (also one started from a terminal), while the tab is open
@@ -387,6 +391,8 @@ function loadFine() {
   ["widthbar", "signbar", "pvbar", "buildbar"].forEach((i) => ($(i).hidden = false));
   const same = pgScene.id === cur.id;
   wwReset(); sgReset(); reliefClear(); if (!same) pgReset();
+  if (isMap !== cur.id) issuesReset();
+  guard(issuesLoad);
   guard(reliefShow);
   if (side === "previews") guard(pvLoad);
   if (side === "rebuild") guard(planLoad);
@@ -397,6 +403,7 @@ async function fineAfterJob(r) {
   if (r.title.startsWith("widths ") && r.code === 0) { $("wwOn").checked = true; await wwLoad(); }
   if (r.title.startsWith("fetch_dem ")) await reliefShow();
   if (side === "previews") await pvLoad();
+  await issuesLoad();
   pgPoll();
 }
 // after a reload of the page: go back to the map of the command that is still running and follow it

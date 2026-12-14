@@ -270,6 +270,23 @@ ticked too: without it the build keeps the terrain and widths of the old roads.
 The picture follows any command while it is open. The mouse wheel zooms it, dragging moves it and a double click shows
 the whole map again.
 
+## Errors on the map
+
+When a build, **Network** or `build_track.py --check` fails, the map shows a red diamond on each error whose line names a point,
+and a notice under the map and in the **Build** tab with **Show on map**. Click a marker to read the line, what it means and the
+warnings of the same road within 150 m. **Near here** names another road of those warnings: a hint of where to look, not the
+cause. Errors closer than 20 m share a marker with their number. An error without a point is only in the notice («no position in
+the log»).
+
+- **warnings (N)**, on the map, shows in amber the other things worth a look (overlaps without a bridge, small bumps, places where
+  the route leaves its OpenStreetMap line…). Most are not a problem.
+- In the output, the underlined lines name a point: click one to go there.
+- The errors of the build are read from the last `rebuild_*.log` that failed or got through the step **build**, so they are also
+  there after a build from a terminal, a reload or a restart. A good build removes them. A chain without that step (**from
+  layouts**) keeps them.
+- Those of **Network** and of the check are kept until the app is closed, or until the same command ends well.
+- A marker is faint («from the last build») when the network was made again or the road options changed after that run.
+
 ## Open, edit, save
 
 At the top of **Advanced config**, **Open folder** shows the map's folder in the file explorer and **Delete map…** sends

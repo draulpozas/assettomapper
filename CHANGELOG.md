@@ -13,6 +13,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   app (**keep the exact line at junctions** in the Route tab), and off in the maps that are already made: they do not change unless you
   turn it on and build from **network**. The log lists the places that are still more than 1 m away, and why
   ([details](docs/config-reference.md#the-exact-line-of-a-route)).
+- The app marks on the map where a build went wrong: a red marker on each error of the log that names a point (a step in the
+  carriageway, AI line points without asphalt, a route that cannot be joined), with the line, what it means, the warnings of the
+  same road around it and **Show on map**. Network and `build_track.py --check` are marked too, and the other warnings can be shown
+  with a box. Lines of the output that name a point can be clicked.
 - `tools\selftest_route.py` checks it on an invented map (`maps/testbed/route.py`) without building it.
 
 ## [0.2.1] - 2026-12-14
