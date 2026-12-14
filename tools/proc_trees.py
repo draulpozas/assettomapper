@@ -63,7 +63,7 @@ _TAMARISK = dict(needles=0.032, rgb=(0.46, 0.515, 0.37), var=0.15, shoots=14, n=
 SPECIES = {
     # ---------------------------------------------------------------- pines
     "proc_pino_silvestre": dict(  # Pinus sylvestris (Scots pine): straight, bare, orange in the upper half, small crown
-        leaf=dict(needles=0.15, rgb=(0.43, 0.49, 0.29), var=0.18, shoots=7, n=330),
+        leaf=dict(needles=0.13, rgb=(0.45, 0.515, 0.305), var=0.18, tufts=14, n=75),
         bark=dict(photo=_PINE_BARK, rgb=(0.34, 0.27, 0.22)),
         bark_top=dict(photo="japanese_zelkova_bark/japanese_zelkova_bark_diff_1k.jpg", rgb=(0.66, 0.37, 0.18), z=(0.30, 0.50)),
         common=dict(env="oval", gnarl=0.20, lean=0.012, size=0.38, flat=0.36, s=0.32, up=0.10, sprig=True, leafy=2, lead=0.96,
@@ -77,7 +77,7 @@ SPECIES = {
             old=dict(H=30, dh=2, hb=0.54, R=0.225, masses=20, mass_r=0.34, env="flat", r0=0.37, angle=16, gnarl=0.45,
                      lead=0.86, lean=0.03, cards=20000, stubs=14, flat=0.32))),
     "proc_pino_pinonero": dict(   # Pinus pinea (stone pine): a wide dome on a short thick trunk that opens into big limbs, hollow underneath
-        leaf=dict(needles=0.19, rgb=(0.43, 0.52, 0.25), var=0.17, shoots=8, n=330),
+        leaf=dict(needles=0.15, rgb=(0.45, 0.545, 0.26), var=0.17, tufts=13, n=75),
         bark=dict(photo=_PINE_BARK, rgb=(0.46, 0.34, 0.26)),
         common=dict(_PINE, lead=0.5, flat=0.62, up=0.2, angle=42, gnarl=0.25, lean=0.04, clumps=9, clump_r=0.40),
         forms=dict(
@@ -89,7 +89,7 @@ SPECIES = {
             old=dict(H=17, dh=1, hb=0.36, R=0.64, env="umbrella", masses=46, mass_r=0.26, flat=0.78, shell=0.88, r0=0.58, lead=0.36, angle=34,
                      gnarl=0.45, clumps=8, clump_r=0.46, cards=42000, n=2))),
     "proc_pino_resinero": dict(   # Pinus pinaster (maritime pine): dark cracked trunk, clean to the middle, open crown
-        leaf=dict(needles=0.23, rgb=(0.36, 0.43, 0.22), var=0.17, shoots=6, n=300),
+        leaf=dict(needles=0.18, rgb=(0.38, 0.45, 0.23), var=0.17, tufts=11, n=80),
         bark=dict(photo=_PINE_BARK, rgb=(0.24, 0.185, 0.155)),
         common=dict(_PINE, gnarl=0.35, lean=0.035, flat=0.50, size=0.44, clump_r=0.36, clumps=8),
         forms=dict(
@@ -102,7 +102,7 @@ SPECIES = {
             old=dict(H=23, dh=1.5, hb=0.55, R=0.26, masses=16, mass_r=0.32, env="flat", r0=0.36, angle=26, gnarl=0.6, lead=0.8,
                      lean=0.05, cards=15000, stubs=12))),
     "proc_pino_negro": dict(      # Pinus uncinata (mountain pine): narrow and dense, dark green
-        leaf=dict(needles=0.11, rgb=(0.29, 0.375, 0.215), var=0.17, shoots=9, n=480),
+        leaf=dict(needles=0.11, rgb=(0.32, 0.41, 0.235), var=0.17, tufts=18, n=70),
         bark=dict(photo=_PINE_BARK, rgb=(0.31, 0.275, 0.25)),
         common=dict(_PINE, env="cone", flat=0.40, angle=12, clumps=6, clump_r=0.40, size=0.36),
         forms=dict(
@@ -365,7 +365,7 @@ SPECIES = {
                  evergreen=True)]),
         forms=dict(open=dict(n=3))),
     "proc_borde_pinar": dict(     # young pines, heath, bramble and dry grass
-        leaf=[dict(needles=0.17, rgb=(0.43, 0.50, 0.27), var=0.17, shoots=7, n=330), _HEATH, _BRAMBLE,
+        leaf=[dict(needles=0.14, rgb=(0.45, 0.52, 0.28), var=0.17, tufts=13, n=75), _HEATH, _BRAMBLE,
               dict(needles=0.15, rgb=(0.60, 0.52, 0.32), var=0.14, shoots=9, n=170, upright=True)],
         shrub=True, bark=dict(photo=_PINE_BARK, rgb=(0.36, 0.28, 0.22)),
         common=dict(_SHRUB, kind="clump", H=3, dh=0.4, W=6.4, D=2.6, n_plants=16, s=0.16, size=0.30, plants=[
@@ -471,7 +471,8 @@ def frond_texture(lf, rng, cell=1024):
 
 def sprig_texture(lf, rng, cell=1024, bare=False):
     """2 x 2 different twigs, from the bottom of each cell up: leaves of a photo along a branched twig, or shoots of
-    needles (lf["needles"]: their length, as a fraction of the card; upright: close to the twig; thick: times wider). lf can
+    needles (lf["needles"]: their length, as a fraction of the card; upright: close to the twig; thick: times wider; tufts:
+    that many round tufts of needles at the ends of bare shoots, as in pines; a full shoot looks like a leaf from afar). lf can
     be a list of four, one for each twig. bare: the same twigs without leaves, thicker (a thin twig is lost in a sprite)."""
     img = Image.new("RGBA", (2 * cell, 2 * cell), (0, 0, 0, 0))
     wood = (84, 70, 54, 255) if not bare else (104, 92, 78, 255)
@@ -488,6 +489,11 @@ def sprig_texture(lf, rng, cell=1024, bare=False):
             y = 0.06 + 0.56 * j / ns
             sd = 1 if j % 2 else -1
             twigs.append(((0, y), np.pi / 2 - sd * rng.uniform(0.6, 1.15), rng.uniform(0.28, 0.46) * (1.1 - 0.4 * y)))
+        if lf.get("tufts") and not bare:
+            twigs = [((0, 0.02), np.pi / 2, 0.70)]
+            for j in range(lf["tufts"] - 1):
+                y = 0.10 + 0.60 * j / (lf["tufts"] - 1)
+                twigs.append(((0, y), np.pi / 2 - (1 if j % 2 else -1) * rng.uniform(0.35, 1.35), rng.uniform(0.12, 0.42) * (1.1 - 0.4 * y)))
         marks = []
         for (x, y), a, L in twigs:
             b = rng.normal(0, 0.35)
@@ -524,6 +530,20 @@ def sprig_texture(lf, rng, cell=1024, bare=False):
                 pad = pad.rotate(np.degrees(a) - 90, Image.BICUBIC)
                 cx, cy = at(x, y)
                 _stamp(layer, pad, cx - h, cy - h)
+        elif lf.get("tufts"):
+            for k2 in rng.permutation(len(marks)):
+                px, py, th, L = marks[k2]
+                light = rng.uniform(1 - lf["var"], 1 + lf["var"])
+                todo = rng.uniform(0, 1, lf["n"])
+                for q in np.sort(todo):                            # the inner ones first: dark heart, light ends
+                    back = rng.uniform(0, 0.07)
+                    x, y = px[-1] - back * np.cos(th[-1]), py[-1] - back * np.sin(th[-1])
+                    a = th[-1] + rng.uniform(-1, 1) * 2.1
+                    ln = lf["needles"] * rng.uniform(0.75, 1.1) * (1 - 0.25 * abs(a - th[-1]) / 2.1)
+                    col = base * light * (0.55 + 0.75 * q) * [1 + rng.normal(0, 0.08), 1, 1 + rng.normal(0, 0.08)]
+                    for u0, u1, m in ((0, 0.5, 0.75), (0.5, 1, 1.1)):
+                        dr.line([at(x + u * ln * np.cos(a), y + u * ln * np.sin(a)) for u in (u0, u1)],
+                                fill=tuple(int(255 * v) for v in np.clip(col * m, 0, 1)) + (255,), width=max(2, cell // 300))
         else:
             for px, py, th, L in marks:
                 for _ in range(int(lf["n"] * L)):
