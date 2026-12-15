@@ -580,7 +580,7 @@ def plan(sample):
     if opt is None:
         return None
     if not M.OSM_POWER.exists():
-        print("WARNING: no power lines: no data/osm/power.json (python tools/fetch_osm.py --power)")
+        print("WARNING: no power lines: no data/osm/power.json (python tools/fetch_osm.py --extras)")
         return None
     try:
         data = json.loads(M.OSM_POWER.read_text(encoding="utf-8"))

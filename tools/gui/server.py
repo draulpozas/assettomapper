@@ -47,7 +47,7 @@ TOKEN = secrets.token_urlsafe(16)
 ID_RE = re.compile(r"[a-z0-9_]+$")
 IMAGES = ["network.png", "structures.png", "junctions.png", "vines_map.png", "trees_preview.png", "trees_map.png",
           "widths.png", "reference_map.png"]
-FROM_STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "power", "trees", "vines", "build", "layouts", "refmap"]
+FROM_STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "extras", "trees", "vines", "build", "layouts", "refmap"]
 PY_ACTIONS = {                  # action -> script and fixed arguments
     "fetch_osm": ["tools/fetch_osm.py"],
     "fetch_dem": ["tools/fetch_dem.py"],
@@ -69,7 +69,7 @@ STEP_HELP = dict(
     widths="measure the road widths again: widths.json is rewritten (WIDTH_OVERRIDES stay)",
     profiles="check that the road has no steps (the build would stop on them, later)",
     terrain="terrain textures from the orthophoto",
-    power="download the power lines, if they are missing (only with POWER_LINES)", trees="place the trees", vines="detect the vine rows (only with VINEYARDS)",
+    extras="download the power lines and the walls and fences, if they are missing (POWER_LINES, BARRIERS)", trees="place the trees", vines="detect the vine rows (only with VINEYARDS)",
     build="the track itself: meshes, signs, starts, AI line",
     layouts="only the starts, the AI line and the traffic of the built track (only when the chain starts here: build does it too)",
     refmap="reference map of the built track")

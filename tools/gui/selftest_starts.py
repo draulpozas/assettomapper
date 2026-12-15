@@ -192,7 +192,7 @@ def chains(ws: Path, src: str) -> None:
         return " ".join(r["steps"]), [m["step"] for m in r["missing"]]
 
     real = "IGN MDT05"
-    rest = "widths profiles terrain power trees build refmap"  # vines left out: only if testbed uses them
+    rest = "widths profiles terrain extras trees build refmap"  # vines left out: only if testbed uses them
     same("full", case("full", src, real, full=True)[0].replace(" vines", ""),
          f"osm network ortho {rest}")
     steps = case("nodem", src, real, files=(), full=True)[0]
@@ -204,29 +204,44 @@ def chains(ws: Path, src: str) -> None:
     same("missing data", miss, ["horizon", "buildings"])
     have = ("data/dem/mdt05.npy", "data/dem/horizon.npy", "data/catastro/buildings.json")
     same("nothing missing", case("have", src + extras, real, files=have)[1], [])
-    same("full from trees", case("fromtrees", src, real, full=True, **{"from": "trees"})[0].split()[:2], ["power", "trees"])
+    same("full from trees", case("fromtrees", src, real, full=True, **{"from": "trees"})[0].split()[:2], ["extras", "trees"])
     same("full from osm downloads the DEM", case("fromosm", src, real, full=True, **{"from": "osm"})[0].split()[:2], ["osm", "dem"])
     for mid, source in (("english", "invented (synth_map.py)"), ("spanish", "inventado (synth_map.py)")):
         steps, miss = case(mid, src + extras, source, full=True)
-        same(f"invented data ({mid}): full", (steps.split()[0], sorted({"osm", "dem", "horizon", "ortho", "buildings", "power"} & set(steps.split())), miss),
+        same(f"invented data ({mid}): full", (steps.split()[0], sorted({"osm", "dem", "horizon", "ortho", "buildings", "extras"} & set(steps.split())), miss),
              ("network", [], []))
-    # the power step is only there to download what is missing, and a chain that started after trees places them again
-    lines = have[:1] + ("data/osm/power.json",)
-    off, vines = src + "\nPOWER_LINES = None\n", src + '\nVINEYARDS = "auto"\n'
+    # the extras step is only there to download what is missing; only missing power lines place the trees again
+    power, fences = "data/osm/power.json", "data/osm/barriers.json"
+    lines, walls, both = have[:1] + (power,), have[:1] + (fences,), have[:1] + (power, fences)
+    off, nof = src + "\nPOWER_LINES = None\n", src + "\nBARRIERS = None\n"
+    neither, filled = off + "\nBARRIERS = None\n", src + "\nBARRIERS = dict(osm=False)\n"
+    vines = src + '\nVINEYARDS = "auto"\n'
 
     def chain(mid, config, files=have[:1], **body):
         return case(mid, config, real, files=files, **body)[0]
 
-    same("lines on disk: full", "power" in chain("lines_full", src, lines, full=True).split(), False)
-    same("lines on disk: from trees", chain("lines_trees", src, lines, **{"from": "trees"}).split()[0], "trees")
-    same("POWER_LINES = None: full", "power" in chain("off_full", off, full=True).split(), False)
-    same("POWER_LINES = None: from build", chain("off_build", off, **{"from": "build"}), "build refmap")
-    same("from build, no lines", chain("nolines_build", src, **{"from": "build"}), "power trees build refmap")
-    same("from build, lines on disk", chain("lines_build", src, lines, **{"from": "build"}), "build refmap")
-    same("vines: full, no lines", "terrain power trees vines build" in chain("vines_full", vines, full=True), True)
-    same("vines: from build, no lines", chain("vines_build", vines, **{"from": "build"}), "power trees build refmap")
-    same("vines: from vines, no lines", chain("vines_vines", vines, **{"from": "vines"}), "power trees vines build refmap")
-    same("vines: from vines, lines on disk", chain("vines_lines", vines, lines, **{"from": "vines"}), "vines build refmap")
+    for name, config, files, want in (
+            ("both missing", src, have[:1], "extras trees build refmap"),
+            ("only power missing", src, walls, "extras trees build refmap"),
+            ("only barriers missing", src, lines, "extras build refmap"),
+            ("none missing", src, both, "build refmap"),
+            ("POWER_LINES = None, no barriers", off, have[:1], "extras build refmap"),
+            ("POWER_LINES = None, barriers", off, walls, "build refmap"),
+            ("BARRIERS = None, no power", nof, have[:1], "extras trees build refmap"),
+            ("BARRIERS = None, power", nof, lines, "build refmap"),
+            ("BARRIERS without OSM, power", filled, lines, "build refmap"),
+            ("both None", neither, have[:1], "build refmap")):
+        same(f"from build, {name}", chain(f"x{len(name)}{abs(hash(name)) % 10000}", config, files, **{"from": "build"}), want)
+    same("files on disk: full", "extras" in chain("lines_full", src, both, full=True).split(), False)
+    same("files on disk: from trees", chain("lines_trees", src, both, **{"from": "trees"}).split()[0], "trees")
+    same("only barriers missing: from trees", chain("walls_trees", src, lines, **{"from": "trees"}).split()[:2], ["extras", "trees"])
+    same("both None: full", "extras" in chain("off_full", neither, full=True).split(), False)
+    same("from extras", chain("from_extras", src, both, **{"from": "extras"}).split()[:2], ["extras", "trees"])
+    same("vines: full, nothing", "terrain extras trees vines build" in chain("vines_full", vines, full=True), True)
+    same("vines: from build, nothing", chain("vines_build", vines, **{"from": "build"}), "extras trees build refmap")
+    same("vines: from vines, nothing", chain("vines_vines", vines, **{"from": "vines"}), "extras trees vines build refmap")
+    same("vines: from vines, files on disk", chain("vines_lines", vines, both, **{"from": "vines"}), "vines build refmap")
+    same("vines: from vines, only barriers missing", chain("vines_walls", vines, lines, **{"from": "vines"}), "extras vines build refmap")
 
 
 def stopping(ws: Path, src: str) -> None:

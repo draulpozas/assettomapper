@@ -114,3 +114,16 @@ def power(tries=4):                         # optional data: give up sooner
     if "error" in str(d.get("remark", "")) and not d["elements"]:
         M.OSM_POWER.unlink()
         raise SystemExit(f"{M.OSM_POWER.name}: {d['remark']}")
+
+
+def barriers(tries=4):                      # optional data: give up sooner
+    """Walls, fences and hedges around the window, the gates on them and the footways (osm.json has no footways, and a
+    barrier is open where one crosses it), in a file of their own. Raises SystemExit if they cannot be downloaded."""
+    fetch(('[out:json][timeout:180];way["barrier"~"^(wall|fence|hedge|retaining_wall)$"]({b})->.w;.w out tags geom;'
+           'node(w.w)["barrier"="gate"];out;'
+           'way["highway"~"^(footway|path|cycleway|steps|pedestrian|bridleway)$"]({b});out tags geom;').format(b=bbox(200)),
+          M.OSM_BARRIERS, tries)
+    d = json.loads(M.OSM_BARRIERS.read_text(encoding="utf-8"))
+    if "error" in str(d.get("remark", "")) and not d["elements"]:
+        M.OSM_BARRIERS.unlink()
+        raise SystemExit(f"{M.OSM_BARRIERS.name}: {d['remark']}")
