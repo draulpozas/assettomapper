@@ -10,7 +10,11 @@ The scene (local coordinates, m from the SW corner; 2 x 2 km window):
 - village «Villaprueba» along the T-2 with buildings of every type villages.py reads (houses, flats, terraced
   houses, detached houses, garages, church, industrial buildings, shops, sheds);
 - stands of each species of TREE_SPECIES at the points of STANDS in the config (dark crown patches in the photo);
-- lone crowns in the rectangles of DEHESA in the config, [(x0, y0, x1, y1) UTM, spacing m], like a wooded pasture.
+- lone crowns in the rectangles of DEHESA in the config, [(x0, y0, x1, y1) UTM, spacing m], like a wooded pasture;
+- with CHM_SYNTH = dict(shift=(dx, dy), tunnels=[(x0, y0, x1, y1) UTM], clearings=[...]) in the config, invented
+  measured heights in data/canopy (tools/canopy.py): the crowns of the photo 12-20 m tall, a gap over the roads, and
+  in the tunnels crowns over the road both in the photo and in the data (16 m); in the clearings crowns over the road
+  in the photo only (the data sees the road clear); all of it moved (dx, dy) m from the photo.
 
 With SCENE = "river" in the config (maps/testbed/river.py, 1 x 1 km window) the scene is another one, to test water.py:
 - a river 40 m wide that flows south and goes down 1.5 % in a valley 6 m deep, as two polygons that touch at y = 500 (their
@@ -543,7 +547,52 @@ def make_ortho(blds):
                 dr.line(P(p), fill=(78, 78, 76), width=max(1, int(2 * HWS[cls] * s)))
             for poly, _ in blds:                                 # plots (the photo is not seen under the houses)
                 dr.polygon(P(poly), fill=(120, 112, 96))
+            rc = np.random.default_rng(17)
+            for x0, y0, x1, y1 in CHM.get("tunnels", []) + CHM.get("clearings", []):   # crowns over the asphalt
+                gx_, gy_ = np.meshgrid(np.arange(x0, x1, 2.5), np.arange(y0, y1, 2.5))
+                for qx, qy, r in zip(gx_.ravel() - X0, gy_.ravel() - Y0, rc.uniform(1.6, 2.6, gx_.size)):
+                    c_ = rc.uniform(36, 52)
+                    dr.ellipse(P([(qx - r, qy + r), (qx + r, qy - r)]), fill=(int(c_), int(c_ * 1.3), int(c_ * 0.7)))
             im.save(M.PNOA / f"blk_{bx}_{by}.jpg", quality=90)
+
+
+CHM = getattr(M.C, "CHM_SYNTH", None) or {}
+
+
+def make_chm():
+    """Invented measured heights (CHM_SYNTH): data/canopy/chm.npy and chm.json as tools/canopy.py writes them."""
+    if not CHM:
+        return
+    from scipy.spatial import cKDTree
+    import canopy as cnp
+    res = cnp.RES
+    x0, y1 = X0 - 200.0, Y0 + WIN["h"] + 200.0
+    nx, ny = int((WIN["w"] + 400) / res), int((WIN["h"] + 400) / res)
+    dx, dy = CHM.get("shift", (0.0, 0.0))
+    # the truth at the cell centres, moved: data(x) = truth(x - shift)
+    X, Y = np.meshgrid(x0 + (np.arange(nx) + 0.5) * res - dx - X0, y1 - (np.arange(ny) + 0.5) * res - dy - Y0)
+    cov = np.zeros(X.shape)
+    for _, (ux, uy), r in getattr(M.C, "STANDS", []):
+        if r > 50:
+            cov = np.maximum(cov, np.clip(1.25 - np.hypot(X - (ux - X0), Y - (uy - Y0)) / r, 0, 1))
+    grain = gaussian_filter(np.random.default_rng(19).random(X.shape), 1.2)
+    grain = (grain - grain.min()) / (grain.max() - grain.min())
+    h = np.where(cov * 1.2 - 0.25 + 0.5 * (grain - 0.5) > 0.35, 12.0 + 8.0 * grain, 0.0)
+    road = np.vstack([np.vstack([line(a, b, 2.0) for a, b in zip(p[:-1], p[1:])]) for _, _, p in ROADS.values()])
+    hw = np.concatenate([np.full(sum(len(line(a, b, 2.0)) for a, b in zip(p[:-1], p[1:])), HWS[c])
+                         for c, _, p in ROADS.values()])
+    d, i = cKDTree(road).query(np.column_stack([X.ravel(), Y.ravel()]))
+    gap = (d - hw[i] < 1.5).reshape(X.shape)
+    h[gap] = 0.0
+    for a0, b0, a1, b1 in CHM.get("tunnels", []):
+        h[(X >= a0 - X0) & (X <= a1 - X0) & (Y >= b0 - Y0) & (Y <= b1 - Y0)] = 16.0
+    out = np.round(h).astype(np.int16)
+    f = M.DATA / "canopy"
+    f.mkdir(parents=True, exist_ok=True)
+    (f / "chm.json").write_text(json.dumps(dict(crs=cnp.NATIVE, x0=float(x0), y1=float(y1), res=res,
+                                                source="invented (synth_map.py)")), encoding="utf-8")
+    np.save(f / "chm.npy", out)
+    print(f"invented measured heights: {nx} x {ny} cells, moved {dx:+.1f} {dy:+.1f} m from the photo")
 
 
 def main():
@@ -553,6 +602,7 @@ def main():
     make_power()
     make_barriers()
     make_ortho(blds)
+    make_chm()
     print(f"invented map {M.MAP_ID}: {len(blds)} buildings, {len(getattr(M.C, 'STANDS', []))} stands -> {M.DATA}")
 
 

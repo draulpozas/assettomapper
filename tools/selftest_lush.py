@@ -90,6 +90,71 @@ check(L.edge_kind("pino") == "pinar" and L.edge_kind("encina") == "mediterraneo"
       "edge kinds")
 
 
+# branch tunnel: wood on both sides for x 100-400; the data closes over the road (16 m) for x 250-350 and has a gap
+# over it elsewhere; the photo sees crowns over the asphalt for x 230-400 (x 350-400: a clearing the data sees clear);
+# the data is 4 m north of the photo
+def truth(x, y):
+    wood = (x > 100) & (x < 400) & (np.abs(y) < 40)
+    gap = (np.abs(y) < 3.5) & ~((x > 250) & (x < 350))
+    return np.where(wood & ~gap, 16.0, 0.0)
+
+
+def height(x, y):
+    return truth(np.asarray(x, float), np.asarray(y, float) - 4.0)
+
+
+def photo(x, y):
+    on = np.abs(y) < 3.0
+    return np.where(on, ((x > 230) & (x < 400)) * 0.8, ((x > 100) & (x < 400)) * 0.9)
+
+
+def wood_cover(x, y):
+    return ((np.abs(y) > 3) & (x > 100) & (x < 400)).astype(float) * 0.9
+
+
+roads = [(pts, hw, np.ones(61, bool))]
+lines = [(lambda r: (r[0], r[3], r[2]))(L.resample(pts, hw))]
+steps = np.arange(-7.5, 7.6, 2.5)
+sh, nst, moved, ds = L.align(lines, height, lambda x, y: np.zeros((len(x), 2)), steps)
+check(moved >= 1 and np.all(np.abs(ds[:, 0]) < 1e-9) and np.all(np.abs(ds[:, 1] - 4.0) <= 1.5),
+      f"data moved onto the road in {moved} of {nst} stretches ({ds.tolist()})")
+R, data_m = L.roof_sides(roads, wood_cover, photo, 5.0, height, sh)
+xs = R["x"][R["src"] == 1]
+check(len(xs) > 0 and xs.min() > 240 and xs.max() < 360 and len(set(np.sign(R["ny"]).tolist())) == 2,
+      f"covered from the data where it closes, both sides ({xs.min() if len(xs) else 0:.0f}-{xs.max() if len(xs) else 0:.0f} m)")
+check(not np.any((R["x"] > 360) & (R["x"] < 400)), "clearing: photo and data disagree -> open")
+check(np.all(R["both"]), "both halves covered")
+R0, _ = L.roof_sides(roads, wood_cover, photo, 5.0, height, None)
+check(np.any((R0["x"] > 360) & (R0["x"] < 400)), "(without moving the data, the clearing would be covered)")
+Rp, _ = L.roof_sides(roads, wood_cover, photo, 5.0)
+check(len(Rp["x"]) > 0 and np.all(Rp["src"] == 2) and Rp["x"].min() > 225 and Rp["x"].max() < 405,
+      f"without data: from the photo where it sees crowns over the asphalt ({Rp['x'].min():.0f}-{Rp['x'].max():.0f} m)")
+short = lambda x, y: np.where(np.abs(y) < 3.0, ((x > 230) & (x < 260)) * 0.8, wood_cover(x, y))   # noqa: E731
+check(len(L.roof_sides(roads, wood_cover, short, 5.0)[0]["x"]) == 0, "without data: 30 m is too short")
+check(len(L.roof_sides([(pts, hw, np.zeros(61, bool))], wood_cover, photo, 5.0, height, sh)[0]["x"]) == 0,
+      "no roof on bridges or in tunnels")
+Rf, _ = L.roof_sides(roads, wood_cover, photo, 5.0, height, sh, free=lambda x, y: np.abs(x - 300) < 30)
+check(not np.any(np.abs(Rf["x"] - 300) < 26), "nothing in the free places (junctions, signs, FREE_HOOKS)")
+C = L.roof_cards(R, np.random.default_rng(1), 5.0)
+q = C["quad"]
+u, v = np.meshgrid(np.linspace(0, 1, 11), np.linspace(0, 1, 11))
+u, v = u.ravel()[None, :, None], v.ravel()[None, :, None]
+pt = (1 - u) * (1 - v) * q[:, None, 0] + u * (1 - v) * q[:, None, 1] + u * v * q[:, None, 2] + (1 - u) * v * q[:, None, 3]
+over_road = np.abs(pt[..., 1]) < 3.0 + L.CLEAR
+low = pt[..., 2][over_road].min() if over_road.any() else 99
+check(len(q) > 0 and low >= 5.0 + L.ROOF_MARGIN - 1e-6, f"roof: {len(q)} cards, lowest leaf over the asphalt {low:.2f} m")
+vert = q[C["kind"] == 0]
+inner = vert[:, 1, 1] * -np.sign(vert[:, 0, 1])               # how far past the centreline each card reaches
+check(np.all(inner > -1.5) and np.median(inner) > 0.3, f"cards reach the middle when both halves are covered "
+      f"(median {np.median(inner):.2f} m past it)")
+fx = np.sort(C["foot"][C["foot"][:, 1] > 0, 0])
+gaps = np.diff(fx)
+check(len(gaps) > 5 and gaps.std() > 1.0 and abs(gaps.mean() - L.ROOF_STEP) < 2.5,
+      f"branches at irregular spacing (mean {gaps.mean():.1f} m, sd {gaps.std():.1f} m)")
+check(len(L.roof_cards(R, np.random.default_rng(1), 5.0, density=0.0)["quad"]) == 0, "roof = 0: no cards")
+check(L.settings({})["roof"] == 1.0 and L.settings(dict(roof=0))["roof"] == 0.0, "settings: roof")
+
+
 def check_map(mid):
     """The trees of a built map: lush 2 (edge trees) >= 2.5 m; no leaf below `over` within CLEAR of the asphalt."""
     sys.argv += ["--map", mid] if "--map" not in sys.argv else []

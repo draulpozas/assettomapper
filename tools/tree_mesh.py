@@ -203,6 +203,50 @@ def _build(idx, P, L, is_near):
     return name, pos, uv, tris, nrm, is_near, n
 
 
+# ------------------------------------------------------------------------------ branch tunnel
+def roof_groups(L, zfun, drop=None):
+    """Yields (name, pos, uv, tris, normals, cards) per 500 m tile: the cards of crown over the road that trees.roof()
+    wrote in build/trees/roof.npz (their height is over the asphalt: the highest of the terrain mesh at the probe
+    points under each card, which is the road there). drop(x, y) -> bool at the foot of each branch: left out."""
+    f = TREES / "roof.npz"
+    if not f.exists():
+        return
+    R = np.load(f)
+    quad, uv, br, probe, foot = R["quad"], R["uv"], R["branch"], R["probe"], R["foot"]
+    keep = np.ones(len(quad), bool)
+    if drop is not None and len(foot):
+        keep = ~np.asarray(drop(foot[:, 0], foot[:, 1]), bool)[br]
+    quad, uv, br, probe = quad[keep], uv[keep], br[keep], probe[keep]
+    if not len(quad):
+        return
+    zr = zfun(probe[..., 0].ravel(), probe[..., 1].ravel()).reshape(-1, probe.shape[1])
+    zr = np.nanmax(np.where(np.isfinite(zr), zr, -1e9), 1)
+    k = len(quad)
+    X, Z = L(quad[..., 0].ravel(), quad[..., 1].ravel())
+    pos = np.stack([np.asarray(X).reshape(k, 4), zr[:, None] + quad[..., 2], np.asarray(Z).reshape(k, 4)], -1)
+    # normals: up, leaning a little outwards from the road (lit like the top of a crown)
+    out = pos[:, 0] - pos[:, 1]
+    out[:, 1] = 0.0
+    out /= np.linalg.norm(out, axis=1, keepdims=True) + 1e-9
+    nn = 0.35 * out + np.array([0.0, 0.9, 0.0])
+    nn /= np.linalg.norm(nn, axis=1, keepdims=True)
+    key = np.floor(foot[br, 0] / TILE).astype(int) * 1000 + np.floor(foot[br, 1] / TILE).astype(int)
+    order = np.argsort(key, kind="stable")
+    bounds = np.flatnonzero(np.diff(key[order])) + 1
+    per = VERTS_MAX // 8
+    for grp in np.split(order, bounds):
+        for c0 in range(0, len(grp), per):
+            idx = grp[c0:c0 + per]
+            m = len(idx)
+            P_ = np.concatenate([pos[idx], pos[idx]], 1).reshape(-1, 3)          # double-sided: own vertices
+            U_ = np.concatenate([uv[idx], uv[idx]], 1).reshape(-1, 2)
+            N_ = np.repeat(nn[idx], 8, axis=0)
+            t1 = np.array([[0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6]])
+            tris = (t1[None] + (np.arange(m) * 8)[:, None, None]).reshape(-1, 3)
+            cx, cy = np.floor(foot[br[idx[0]]] / TILE).astype(int)
+            yield f"ROOF_{cx}_{cy}_{idx[0]}", P_, U_, tris, N_, m
+
+
 # ------------------------------------------------------------------------------ solid trunks
 def plan_distance(points, tris, limit):
     """Distance in plan from each point (n, 2) to the nearest triangle (m, 3, 2); inf beyond `limit`."""
