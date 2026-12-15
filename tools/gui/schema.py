@@ -134,6 +134,10 @@ SCHEMA = [
       "crown radius of a taller tree. Off = the old random heights", nullable=True,
       fields=[F("young", "num", 0.25), F("adult", "num", 0.45), F("large", "num", 0.23), F("huge", "num", 0.07),
               F("spacing", "num", 0.6)]),
+    O("TREE_LUSH", _G[8], "dict", dict(edge=1.0, over=5.0, density=1.0),
+      "Leafy road edges where the photo shows wood: 'edge' = amount of clumps and edge trees (0 = none), 'over' = height "
+      "(m) above which crowns may cover the road, 'density' = trees in general. Off = the edges as before",
+      nullable=True, fields=[F("edge", "num", 1.0), F("over", "num", 5.0), F("density", "num", 1.0)]),
     O("TREE_SHADOW", _G[8], "dict", None, "Tree shadows baked into the terrain texture. Off = none", nullable=True,
       fields=[F("strength", "num", 0.35), F("size", "num", 0.8)]),
     O("TREE_COLLISION", _G[8], "num", 10.0, "m from the edge of the asphalt: trees of 4 m or more this close have a solid "

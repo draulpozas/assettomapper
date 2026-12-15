@@ -102,6 +102,9 @@ TREE_VARIATION = dict()
 # tree sizes (trees.py): young, adult, large and huge trees in these shares, by stands, up to the species' maximum height;
 # one tree per lone canopy patch of the photo, and no trunk under the crown of a taller one. None = the old heights
 TREE_SIZES = dict()
+# leafy road edges (trees.py): where the photo shows wood beside the road, a low curtain of clumps, trees from 2.5 m of
+# the asphalt and some understorey; no leaf within 0.5 m of the asphalt below `over` m. None = the edges as before
+TREE_LUSH = dict(edge=1.0, over=5.0, density=1.0)
 # tree shadows baked into the terrain texture (trees.py, after terrain_tex.py); None = no shadow
 TREE_SHADOW = dict(strength=0.35, size=0.8)
 # solid trunks: trees of 4 m or more within this distance (m) of the edge of the asphalt; bushes never; None = no

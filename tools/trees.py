@@ -25,6 +25,7 @@ from scipy.spatial import cKDTree
 import biomes
 import crops
 import dds
+import lush
 import tree_sizes
 import trunks
 import widthmap
@@ -134,6 +135,11 @@ FORMS = ("open", "forest", "young", "old")
 # size classes, spacing by crown and lone trees (tools/tree_sizes.py); None = the old random heights
 SIZES = tree_sizes.settings(getattr(_M.C, "TREE_SIZES", {}))
 LONE = []                       # (x, y, crown diameter m) of the lone canopy patches of the photo (filled by place())
+# leafy road edges and the clearance of the crowns over the road (tools/lush.py); None = the edges as before
+LUSH = lush.settings(getattr(_M.C, "TREE_LUSH", {}))
+# more places where nothing of the leafy edges goes: functions (x, y) local -> bool. The power lines (improvement 7),
+# the sidewalks (8) and the fences and walls (9) add theirs here when their branches are merged
+FREE_HOOKS = []
 
 
 def pick_variants(info, limit):
@@ -524,6 +530,9 @@ def place(sample, m=500):
             p = cov * dens * px * px
             p = np.where(clear < 4.0, 0.0, p)                     # nothing in the ditch / carriageway
             p = np.where(clear < 9.0, p * 0.4, p)                 # few right next to the verge
+            if LUSH is not None:                      # general density; half inside the wood far from the road
+                p = p * LUSH["density"]
+                p = np.where((clear > 60.0) & (_COVER[bx, by] > 0.6), p * 0.5, p)
             if SIZES is not None:                     # a lone patch of canopy in the photo is one tree, in its centre
                 ok = np.isfinite(d) & (clear >= 4.0) & (clear < FAR + 140)
                 lab, cen, dia = tree_sizes.lone_patches(cov, px, ok)
@@ -886,6 +895,118 @@ def bake_shadows(x, y, r):
     print(f"shadow at the base: {tot} trees in {len(blocks)} texture blocks")
 
 
+def lush_roads():
+    """The roads for tools/lush.py: [(points, half widths, usable)] per stroke (usable: not on a bridge nor in a tunnel,
+    nor 2 points around them), a lush.Road of all the asphalt, and free(x, y): where nothing of the leafy edges goes
+    (junction corners, tunnel mouths, FREE_HOOKS)."""
+    import structures
+    sts = [structures._Light(d) for d in NET["strokes"]]
+    structures.detect(sts)
+    roads, mouths = [], []
+    for s_, st in zip(NET["strokes"], sts):
+        hw = widthmap.halfwidths(s_["ref"], s_["pts"], HW[s_["cls"]])
+        ok = np.ones(len(st.xy), bool)
+        for k in st.structs:
+            ok[max(0, k.i0 - 2):k.i1 + 3] = False
+            if k.osm_kind == "tunnel":
+                mouths += [st.xy[k.i0], st.xy[k.i1]]
+        roads.append((st.xy, hw, ok))
+    road = lush.Road(np.vstack([r[0] for r in roads]), np.concatenate([r[1] for r in roads]))
+    nodes = {n_["id"]: (n_["x"], n_["y"]) for n_ in NET["nodes"]}
+    jn = np.array([nodes[e] for s_ in NET["strokes"] for e in s_["ends"] if not isinstance(e, str) and e in nodes]
+                  ).reshape(-1, 2)
+    mouths = np.array(mouths).reshape(-1, 2)
+    hw_max = max(float(r[1].max()) for r in roads)
+
+    def free(x, y):
+        q = np.column_stack([x, y])
+        out = np.zeros(len(q), bool)
+        if len(jn):
+            out |= cKDTree(jn).query(q)[0] < lush.JUNCTION + hw_max
+        if len(mouths):
+            out |= cKDTree(mouths).query(q)[0] < lush.PORTAL
+        for f in FREE_HOOKS:
+            out |= np.asarray(f(x, y), bool)
+        return out
+    return roads, road, free
+
+
+def lush_points(sample):
+    """Leafy sides of the roads and what goes on them: (edge trees xy, dict of the curtain and understorey: xy, z, h,
+    yaw, species), the lush.Road and the number of leafy metres per side."""
+    roads, road, free = lush_roads()
+    S = lush.stretches(roads, canopy_cover)
+    rng = np.random.default_rng(31)
+    sea = json.loads(_M.DEM_META.read_text(encoding="utf-8")).get("sea")
+
+    def ok(xy):
+        m = ~free(xy[:, 0], xy[:, 1]) & on_terrain(xy[:, 0], xy[:, 1])
+        if sea and m.any():
+            m[m] = sample(xy[m, 0], xy[m, 1]) > 1.0
+        return m
+    et = lush.edge_trees(S, rng, LUSH["edge"])
+    et = et[ok(et)] if len(et) else et
+    cxy, ch, cyaw, crow = lush.curtain(S, rng, LUSH["edge"])
+    uxy, uh = lush.understorey(S, rng, LUSH["edge"])
+    xy = np.vstack([cxy, uxy]); h = np.concatenate([ch, uh])
+    yaw = np.concatenate([cyaw, rng.uniform(0, np.pi, len(uxy))])
+    k = ok(xy) if len(xy) else np.zeros(0, bool)
+    xy, h, yaw = xy[k], h[k], yaw[k]
+    z = sample(xy[:, 0], xy[:, 1]) if len(xy) else np.zeros(0)
+    wood = species_for(xy[:, 0], xy[:, 1], z, np.random.default_rng(37), sample) if len(xy) else np.zeros(0, object)
+    spc = np.array(["borde_" + lush.edge_kind(w) for w in wood], object)
+    for s_ in sorted(set(spc.tolist())):              # the clumps used, into the atlas
+        if s_ not in SPECIES:
+            SPECIES[s_] = biomes.species_entry(s_, getattr(_M.C, "SEASON", "autumn"))
+    side_m = len(S["x"]) * S["step"]
+    print(f"leafy road sides: {side_m / 1000:.2f} km; {len(et)} edge trees, {int(k[:len(cxy)].sum())} curtain clumps, "
+          f"{int(k[len(cxy):].sum())} understorey clumps")
+    return et, dict(xy=xy, z=z, h=h, yaw=yaw, sp=spc), road
+
+
+def _profiles(cells, order, sp_id, form, var):
+    """Per tree: (zA, wA, zB, wB) of the atlas entry tree_mesh will draw, the model height, and the width scale."""
+    js = {}
+    pool = [[[e for e in cells[s_] if len(e) > 8 and e[8] == f_] or cells[s_] for f_ in FORMS] for s_ in order]
+    prof, mh, ws = [], np.zeros(len(sp_id)), np.ones(len(sp_id))
+    for t in range(len(sp_id)):
+        p_ = pool[sp_id[t]][form[t]]
+        e = p_[var[t] % len(p_)]
+        model, vi, fa = e[7][0], int(e[7][1]), e[7][2]
+        if model not in js:
+            js[model] = json.loads((SPR / f"{model}.json").read_text(encoding="utf-8"))
+        v = js[model][vi]
+        pr = v.get("profile")
+        if pr is None:                                 # no profile (Poly Haven sprites): a box of the sprite's width
+            w = v["width"] / 2
+            pr = dict(z=[0.0, v["height"]], x=[w, w], y=[w, w])
+        a90 = str(fa).endswith("_90.png")
+        prof.append((pr["z"], pr["y"] if a90 else pr["x"], pr["z"], pr["x"] if a90 else pr["y"]))
+        mh[t] = v["height"]
+        wh = cells["_vary"].get(order[sp_id[t]], {}).get("wh", 0.0)
+        ws[t] = 1 + wh * (2 * (((int(var[t]) >> 8) & 1023) / 1023.0) - 1)
+    return prof, mh, ws
+
+
+def fit_crowns(P, sp_id, form, var, h, yaw, cells, road, cand, turn):
+    """lush.fit_clearance for the candidate trees within 40 m of the asphalt: (h, yaw, keep)."""
+    order = list(SPECIES)
+    clear, n = road.near(P[:, 0], P[:, 1])
+    idx = np.flatnonzero(cand & (clear < 40.0))
+    keep = np.ones(len(P), bool)
+    if not len(idx):
+        return h, yaw, keep
+    prof, mh, ws = _profiles(cells, order, sp_id[idx], form[idx], var[idx])
+    h2, y2, ok = h.copy(), yaw.copy(), keep.copy()
+    hh, yy, kk = lush.fit_clearance(clear[idx], n[idx], h[idx], yaw[idx], prof, mh, ws, LUSH["over"],
+                                    turn=turn[idx])
+    h2[idx], y2[idx], ok[idx] = hh, yy, kk
+    print(f"clearance ({lush.CLEAR} m below {LUSH['over']} m): {len(idx)} crowns near the road, "
+          f"{int((hh < h[idx] - 1e-9).sum())} lowered, {int((np.abs(yy - yaw[idx]) > 1e-9).sum())} turned, "
+          f"{int((~kk).sum())} removed")
+    return h2, y2, ok
+
+
 def aspect_table(cells, order):
     """[species, form] -> mean width / height of the atlas entries of that form (all the species' entries if none)."""
     return np.array([[np.mean([c[2] for c in cells[s_] if c[8] == f_] or [c[2] for c in cells[s_]])
@@ -948,6 +1069,14 @@ def main():
     add_row_species()
     sample = load_dem()
     P, z = place(sample)
+    L_et, L_cl, L_road = (None, None, None)
+    if LUSH is not None and LUSH["edge"] > 0:         # leafy road sides: trees from 2.5 m of the asphalt, and clumps
+        L_et, L_cl, L_road = lush_points(sample)
+        if len(L_et):
+            P = np.vstack([P, np.column_stack([L_et, np.ones(len(L_et))])])
+            z = np.concatenate([z, sample(L_et[:, 0], L_et[:, 1])])
+    elif LUSH is not None:
+        L_road = lush_roads()[1]
     rng = np.random.default_rng(5)
     sp = species_for(P[:, 0], P[:, 1], z, rng, sample)
     n_crop = 0
@@ -988,7 +1117,6 @@ def main():
         height[-len(Hp):] = base_h[-len(Hp):] * Hh * rng.uniform(0.85, 1.15, len(Hp))
         # the scrub has leaves down to the ground and its sprite is very wide (~2.6 x height): half the width must not
         # reach the asphalt (0.4 m margin); closer to the carriageway, lower bushes, and out the ones that do not fit
-        from scipy.spatial import cKDTree
         allp = np.vstack([np.array(s["pts"]) for s in NET["strokes"]])
         allhw = np.concatenate([widthmap.halfwidths(s["ref"], s["pts"], HW[s["cls"]]) for s in NET["strokes"]])
         d, i = cKDTree(allp).query(P[-len(Hp):, :2])
@@ -1027,6 +1155,18 @@ def main():
         k_ = np.concatenate([keep_s, np.ones(len(P) - n_scatter, bool)])
         P, z, sp, sp_id, height, form = P[k_], z[k_], sp[k_], sp_id[k_], height[k_], form[k_]
         n_scatter = int(keep_s.sum())
+    # leafy edges: the clumps at the end, with their own yaw (along the road); lush 1 = clump, 2 = edge tree
+    ex = dict(fyaw=np.full(len(P), np.nan), lush=np.zeros(len(P), np.int8), cand=np.zeros(len(P), bool))
+    ex["cand"][:n_scatter] = True                    # scattered trees: their crowns keep clear of the road
+    if L_et is not None and len(L_et) and n_scatter:
+        ex["lush"][:n_scatter][cKDTree(L_et).query(P[:n_scatter, :2])[0] < 1e-6] = 2
+    if L_cl is not None and len(L_cl["xy"]):
+        k_ = len(L_cl["xy"])
+        P = np.vstack([P, np.column_stack([L_cl["xy"], np.ones(k_)])]); z = np.concatenate([z, L_cl["z"]])
+        sp = np.concatenate([sp, L_cl["sp"]]); sp_id = np.concatenate([sp_id, [order.index(s_) for s_ in L_cl["sp"]]])
+        height = np.concatenate([height, L_cl["h"]]); form = np.concatenate([form, np.full(k_, FORMS.index("open"))])
+        ex = dict(fyaw=np.concatenate([ex["fyaw"], L_cl["yaw"]]), lush=np.concatenate([ex["lush"], np.ones(k_, np.int8)]),
+                  cand=np.concatenate([ex["cand"], np.ones(k_, bool)]))
     used = {FORMS[i]: int((form == i).sum()) for i in range(len(FORMS))}
     print("forms:", ", ".join(f"{k} {v}" for k, v in used.items() if v))
     import water
@@ -1034,10 +1174,21 @@ def main():
     if mid.any():
         print(f"rivers: {int(mid.sum())} trees farther than {water.TREE_MARGIN:.0f} m from a bank removed")
         P, z, sp, sp_id, height, form = P[~mid], z[~mid], sp[~mid], sp_id[~mid], height[~mid], form[~mid]
+        ex = {k_: v_[~mid] for k_, v_ in ex.items()}
     yaw = rng.uniform(0, np.pi, len(P))
     var = rng.integers(0, 1 << 30, len(P))
+    extra = {}
+    if LUSH is not None:                             # no leaf within the clearance of the road below LUSH["over"]
+        yaw = np.where(np.isfinite(ex["fyaw"]), ex["fyaw"], yaw)
+        height, yaw, k_ = fit_crowns(P, sp_id, form, var, height, yaw, cells, L_road, ex["cand"], ex["lush"] != 1)
+        P, z, sp, sp_id, height, form, yaw, var = (a_[k_] for a_ in (P, z, sp, sp_id, height, form, yaw, var))
+        ex = {k2: v_[k_] for k2, v_ in ex.items()}
+        extra = dict(lush=ex["lush"])
+        top = np.array([any(c[5] is not None for c in cells[s_]) for s_ in order])[sp_id] if len(P) else np.zeros(0)
+        print(f"vegetation: {len(P)} sprites, ~{int(16 * len(P) + 4 * top.sum())} vertices "
+              f"({int((ex['lush'] == 1).sum())} edge clumps, {int((ex['lush'] == 2).sum())} edge trees)")
     np.savez_compressed(OUT / "instances.npz", x=P[:, 0], y=P[:, 1], z=z, h=height, yaw=yaw, sp=sp_id, var=var,
-                        near=P[:, 2].astype(bool), species=np.array(order), form=form)
+                        near=P[:, 2].astype(bool), species=np.array(order), form=form, **extra)
     if TREE_SHADOW:
         asp = np.array([[np.mean([c[2] for c in cells[s_] if c[8] == f_] or [c[2] for c in cells[s_]])
                          for f_ in FORMS] for s_ in order])[sp_id, form]

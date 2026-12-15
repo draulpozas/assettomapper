@@ -49,7 +49,7 @@ def draw_classes(rng, n, shares, stand, cover=None, planted=None):
     s = np.clip(np.asarray(stand, float), 0, 1)
     k = 2 * s - 1                                   # -1 young stand .. +1 mature stand
     w = np.tile(shares, (n, 1))
-    w[:, 0] *= np.exp(-1.2 * k)
+    w[:, 0] *= np.exp(-0.9 * k)
     w[:, 2] *= np.exp(0.9 * k)
     w[:, 3] *= np.exp(1.4 * k)
     if cover is not None:                           # lone trees: few young, more large ones

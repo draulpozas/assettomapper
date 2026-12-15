@@ -81,6 +81,11 @@ SPECIES = {
     "mata_seca":     _sp("proc_mata_seca", 0.9, "#c0a060"),
     "taray":         _sp("proc_taray", 4.0, "#b0a0a0"),
     "palmito":       _sp("proc_palmito", 1.1, "#80a060"),
+    # clumps of the edge of a wood (TREE_LUSH, tools/lush.py): placed along the leafy road sides, never by the biomes
+    "borde_atlantico": _sp("proc_borde_atlantico", 3.5, "#5a8a30", (1.20, 1.04, 0.72), _GREEN),
+    "borde_mediterraneo": _sp("proc_borde_mediterraneo", 3.5, "#5a6a30"),
+    "borde_ribera":  _sp("proc_borde_ribera", 3.5, "#80a050", (1.25, 1.10, 0.68), _GREEN),
+    "borde_pinar":   _sp("proc_borde_pinar", 3.5, "#4a6a38"),
 }
 # tallest tree of a species, m (tools/tree_sizes.py, TREE_SIZES); the others reach 2.1 times their mean height, the
 # shrubs (trees.py) 1.4 times
@@ -95,7 +100,8 @@ FALLBACK = {"proc_pino_pinonero": "pine_tree_01", "proc_pino_resinero": "pine_tr
             "proc_avellano": "proc_fresno", "proc_aliso": "proc_fresno", "proc_sauce": "proc_fresno",
             "proc_brezo": "proc_mata", "proc_mata_seca": "proc_mata", "proc_taray": "proc_mata",
             "proc_palmito": "proc_mata", "proc_chopo": "proc_chopo_lombardo", "proc_palmera": "pine_tree_01",
-            "proc_palmera_canaria": "pine_tree_01"}
+            "proc_palmera_canaria": "pine_tree_01", "proc_borde_atlantico": "proc_mata",
+            "proc_borde_mediterraneo": "proc_mata", "proc_borde_ribera": "proc_mata", "proc_borde_pinar": "proc_mata"}
 # palms among the trees that stand near houses and near the sea, per biome (trees.py); "inland": also away from the
 # sea, near houses and below INLAND_Z
 PALMS = {"spain_southeast": dict(coast=0.35, inland=0.12), "spain_mediterranean": dict(coast=0.20),
