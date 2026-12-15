@@ -34,7 +34,7 @@ COLL_MAX = 5000           # prisms per mesh (12 vertices each, 16-bit indices)
 FORMS = ("open", "forest", "young", "old")          # trees.FORMS (trees.py needs an active map to be imported)
 
 
-def prepare(zfun=None, drop=None):
+def prepare(zfun=None, drop=None, drop_lush=None):
     """One array per tree (position, height, atlas entry…): what the visible meshes and the collision prisms are made
     from. zfun: height of the real terrain mesh (that of the DEM differs from the 10-40 m mesh and from the cut slopes
     next to the road)."""
@@ -46,8 +46,17 @@ def prepare(zfun=None, drop=None):
     species = list(inst["species"])
     x, y, z, h, yaw, sp, var, near = (inst[k] for k in ("x", "y", "z", "h", "yaw", "sp", "var", "near"))
     form = inst["form"] if "form" in inst.files else np.zeros(len(x), int)
+    keep = np.ones(len(x), bool)
     if drop is not None:                       # e.g. inside the vineyard: the orthophoto mistakes vines for crowns
         keep = ~drop(x, y)
+    if drop_lush is not None and "lush" in inst.files and inst["lush"].any():    # leafy edges: e.g. not before a sign
+        lu = inst["lush"] > 0
+        lu[lu] = drop_lush(x[lu], y[lu])
+        n_l = int((keep & lu).sum())
+        keep &= ~lu
+        if n_l:
+            print(f"leafy edges: {n_l} clumps and trees in the view of a sign removed")
+    if drop is not None or not keep.all():
         x, y, z, h, yaw, sp, var, near, form = (a[keep] for a in (x, y, z, h, yaw, sp, var, near, form))
     # atlas entry of each tree and its variation (width, mirror) from the bits of var
     n = len(x)

@@ -2820,6 +2820,22 @@ def main():
                 propn.children.append(nd)
         log(f"fences and gates: {len(rs_parts)} pieces")
 
+    # vertical signage (placed before the trees, which keep the view of the signs free; drawn further down)
+    import signs as sg_
+    sgl = sg_.place(strokes, find_main, tz)
+    cst = sg_.place.stats
+    log(f"curves: {cst['curve']} curve signs ({cst['advise']} with advisory speed, {cst['hidden']} for a hidden "
+        f"curve), {cst['series']} for a series of curves")
+    import region_signs as rs_                             # before the pass signs, which move away from them
+    rsl = rs_.place(strokes, log)
+    import pass_signs as ps_                               # mountain passes: at the summit, one per direction
+    sgl += ps_.place(strokes, log, avoid=rsl)
+    clear = sg_.Clearance(strokes, fillets)                 # no post on the asphalt (tight curves, junctions)
+    chev = sg_.chevron_panels(strokes, clear)
+    import direction_signs as ds_                          # advance signs (with the signs) and arrows at junctions
+    dpre, darr = ds_.place(strokes, sg_.place.town_of, clear, log)
+    sgl += dpre
+
     # trees: crossed planes with the atlas rendered in Blender
     atlas = M.BUILD / "trees" / "atlas.dds"
     if atlas.exists() and (M.BUILD / "trees" / "instances.npz").exists():
@@ -2852,7 +2868,12 @@ def main():
         def drop_fn(x, y):
             return np.logical_or.reduce([d_(x, y) for d_ in drops])
         nvt = 0
-        trees_ = tree_mesh.prepare(terrain_sampler(tiles), drop=drop_fn if drops else None)
+        import lush                                    # leafy road edges (TREE_LUSH): not in front of the signs
+        sv = [(x["p"], x["face"]) for x in list(sgl) + list(chev) + list(rsl) if "p" in x and "face" in x]
+        sv = (np.array([np.asarray(p_, float)[:2] for p_, _ in sv]).reshape(-1, 2),
+              np.array([np.asarray(f_, float)[:2] for _, f_ in sv]).reshape(-1, 2))
+        trees_ = tree_mesh.prepare(terrain_sampler(tiles), drop=drop_fn if drops else None,
+                                   drop_lush=lambda x_, y_: lush.sign_free(sv, x_, y_))
         reach = getattr(M.C, "TREE_COLLISION", 10.0)
         if reach:                                      # solid trunks near the asphalt; before the meshes, which they shift
             t0 = time.time()
@@ -2879,6 +2900,9 @@ def main():
             node = kn5.make_mesh(name, p, u, t, mid["scrub" if name.startswith("SCRUB") else "trees"], normals=nr)
             node.lod_out = 900.0 if is_near else 2500.0
             node.cast_shadows = is_near
+            if name.startswith("SCRUB_N") and getattr(M.C, "TREE_LUSH", {}) is not None:
+                node.lod_out = 300.0                   # bushes near the road: seen close only, no shadow
+                node.cast_shadows = False
             vegn.children.append(node)
             ntrees += nt; nvt += len(p)
         log(f"trees: {ntrees} in {len(vegn.children)} meshes, {nvt / 1e6:.2f} M vertices")
@@ -2942,21 +2966,6 @@ def main():
         log(f"villages: {nb} buildings ({dropped} discarded for standing on the carriageway), {len(bn.children)} meshes, "
             f"{len(vm)} materials")
 
-    # vertical signage
-    import signs as sg_
-    sgl = sg_.place(strokes, find_main, tz)
-    cst = sg_.place.stats
-    log(f"curves: {cst['curve']} curve signs ({cst['advise']} with advisory speed, {cst['hidden']} for a hidden "
-        f"curve), {cst['series']} for a series of curves")
-    import region_signs as rs_                             # before the pass signs, which move away from them
-    rsl = rs_.place(strokes, log)
-    import pass_signs as ps_                               # mountain passes: at the summit, one per direction
-    sgl += ps_.place(strokes, log, avoid=rsl)
-    clear = sg_.Clearance(strokes, fillets)                 # no post on the asphalt (tight curves, junctions)
-    chev = sg_.chevron_panels(strokes, clear)
-    import direction_signs as ds_                          # advance signs (with the signs) and arrows at junctions
-    dpre, darr = ds_.place(strokes, sg_.place.town_of, clear, log)
-    sgl += dpre
     A = sg_.draw_atlas([k_ for x in sgl for k_ in [x["key"]] + x.get("sub", [])] + [x["key"] for x in chev]
                        + [k_ for x in darr for k_ in x["keys"]])
     add_tex("svz_signs.dds", dds.encode_bc(np.asarray(A.img), "DXT5"))
