@@ -1,7 +1,7 @@
 """OpenStreetMap through the Overpass API.
 
 The list of servers can be set per map with OVERPASS_URLS = [url, ...] in config.py (default: the public ones below);
-each retry uses the next server in the list.
+a server that fails passes straight to the next one; there is a wait only after every server has failed.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import urllib.request
 
 import mapcfg as M
 
-# Overpass servers: the next one is tried on each retry (the main one often gives 502 / 504)
+# Overpass servers: a failed one passes straight to the next (the main one often gives 502 / 504)
 CREDIT = "Roads, land use and buildings © OpenStreetMap contributors (ODbL)"      # required by the ODbL
 DEFAULT_URLS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
                 "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
@@ -42,47 +42,59 @@ def _snippet(raw):
     return t[:150] + ("…" if len(t) > 150 else "")
 
 
-def fetch(query, out, tries=8):
+def _get(url, data, banned):
+    """One request. Returns (parsed, raw), or raises with a short reason; adds the server to `banned` when it refuses us."""
+    try:
+        req = urllib.request.Request(url, data=data, headers={"User-Agent": "AssettoMapper-osm-tool/0.1"})
+        raw = urllib.request.urlopen(req, timeout=300).read()
+    except urllib.error.HTTPError as e:
+        why = f"HTTP {e.code}" + (f" {e.reason}" if e.reason else "")
+        body = _snippet(e.read() or b"")
+        if body:
+            why += f" ({body})"
+        if e.code == 403 or re.search(r"banned|blocked", body, re.I):
+            banned.add(url)
+        raise RuntimeError(why) from None
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"cannot connect: {e.reason}") from None
+    try:
+        return json.loads(raw), raw
+    except ValueError:
+        if re.search(rb"banned|blocked|forbidden", raw[:2000], re.I):
+            banned.add(url)
+        raise RuntimeError("empty answer" if not raw.strip() else f"not JSON: {_snippet(raw)}") from None
+
+
+def fetch(query, out, tries=4):
+    """Download `query` into `out`. `tries` = rounds through the server list (OVERPASS_URLS): a server that fails
+    passes straight to the next one, and only when every server of a round has failed is there a wait, 30, 60, 90 s...,
+    before the next round starts again with the first one."""
     if out.exists():
         print(f"{out.name}: already there ({out.stat().st_size / 1e6:.1f} MB)")
         return
     out.parent.mkdir(parents=True, exist_ok=True)
     out.with_suffix(".overpassql").write_text(query, encoding="utf-8")
     data = urllib.parse.urlencode({"data": query}).encode()
-    d, banned = None, set()                         # servers that answered "banned" / 403 are not used again
-    for attempt in range(tries):
+    d, raw, banned = None, None, set()              # servers that answered "banned" / 403 are not used again
+    for rnd in range(tries):
         live = [u for u in URLS if u not in banned]
         if not live:
             break
-        url = live[attempt % len(live)]
-        wait = 30 * (attempt + 1)
-        try:
-            req = urllib.request.Request(url, data=data, headers={"User-Agent": "AssettoMapper-osm-tool/0.1"})
-            raw = urllib.request.urlopen(req, timeout=300).read()
+        if rnd:
+            wait = 30 * rnd
+            print(f"  every server failed (round {rnd}/{tries}); waiting {wait} s before trying them again", flush=True)
+            time.sleep(wait)
+        for url in live:
             try:
-                d = json.loads(raw)
-            except ValueError:
-                what = "empty answer" if not raw.strip() else f"not JSON: {_snippet(raw)}"
-                if re.search(rb"banned|blocked|forbidden", raw[:2000], re.I):
-                    banned.add(url)
-                raise RuntimeError(what) from None
+                d, raw = _get(url, data, banned)
+                break
+            except Exception as e:                   # Overpass limits the load: the next server
+                print(f"  round {rnd + 1}/{tries}, {_host(url)}: {e}"
+                      + ("; this server will not be used again" if url in banned else ""), flush=True)
+        if d is not None:
             break
-        except Exception as e:                       # Overpass limits the load: wait and retry
-            why = f"HTTP {e.code}" + (f" {e.reason}" if e.reason else "") if isinstance(e, urllib.error.HTTPError) else str(e)
-            if isinstance(e, urllib.error.HTTPError):
-                body = _snippet(e.read() or b"")
-                if body:
-                    why += f" ({body})"
-                if e.code == 403 or re.search(r"banned|blocked", body, re.I):
-                    banned.add(url)
-            elif isinstance(e, urllib.error.URLError):
-                why = f"cannot connect: {e.reason}"
-            print(f"  retry {attempt + 1}/{tries} on {_host(url)}: {why}; waiting {wait} s"
-                  + (" (this server will not be used again)" if url in banned else ""), flush=True)
-            if attempt < tries - 1:
-                time.sleep(wait)
     if d is None:
-        raise SystemExit(f"could not download {out.name} from Overpass after {tries} tries"
+        raise SystemExit(f"could not download {out.name} from Overpass after {tries} rounds through the servers"
                          + (f" (refused: {', '.join(_host(u) for u in sorted(banned))})" if banned else "")
                          + ". Nothing is lost: the files already downloaded are kept; run fetch_osm.py again later"
                          " (the public servers are often overloaded), or set other servers in OVERPASS_URLS")
@@ -93,7 +105,7 @@ def fetch(query, out, tries=8):
 WATER_AREAS = M.DATA / "osm" / "water_areas.json"
 
 
-def water_areas(tries=8):
+def water_areas(tries=4):
     """Lakes, reservoirs and wide rivers that OSM stores as a relation, with their members: the big ones and those with
     islands. In a file of their own, so that a map already made gets them without downloading osm.json again (its way ids
     may change). Raises SystemExit if they cannot be downloaded."""
@@ -105,7 +117,7 @@ def water_areas(tries=8):
         raise SystemExit(f"{WATER_AREAS.name}: {d['remark']}")
 
 
-def power(tries=4):                         # optional data: give up sooner
+def power(tries=2):                         # optional data: give up sooner
     """Overhead power lines around the window and the towers and poles on them, in a file of their own, so that a map
     already made gets them without downloading osm.json again. Raises SystemExit if they cannot be downloaded."""
     fetch(('[out:json][timeout:180];way["power"~"^(line|minor_line)$"]({b})->.w;.w out tags geom;'
@@ -116,7 +128,7 @@ def power(tries=4):                         # optional data: give up sooner
         raise SystemExit(f"{M.OSM_POWER.name}: {d['remark']}")
 
 
-def barriers(tries=4):                      # optional data: give up sooner
+def barriers(tries=2):                      # optional data: give up sooner
     """Walls, fences and hedges around the window, the gates on them and the footways (osm.json has no footways, and a
     barrier is open where one crosses it), in a file of their own. Raises SystemExit if they cannot be downloaded."""
     fetch(('[out:json][timeout:180];way["barrier"~"^(wall|fence|hedge|retaining_wall)$"]({b})->.w;.w out tags geom;'

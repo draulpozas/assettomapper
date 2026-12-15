@@ -44,6 +44,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   `tools\selftest_islands.py` checks it on an invented map (`maps/testbed/islands.py`).
 
 ### Changed
+- Overpass downloads: a server that fails passes straight to the next one in `OVERPASS_URLS`. The wait (30, 60, 90 s) comes
+  only when every server has failed, before starting again with the first one.
 - The posts of `block_mesh` fences (`FENCES`) stop at the top of the mesh instead of 3 m above the ground.
 - The building styles that belong to one country have it in their name: `castilian` is `spain_castile`, `rioja` is `spain_rioja`,
   `sierra` is `spain_mountains_central`, `whitewashed` is `spain_mediterranean` and `tuscan` is `italy_tuscan`. The old names work
