@@ -25,6 +25,7 @@ from scipy.spatial import cKDTree
 import biomes
 import crops
 import dds
+import tree_sizes
 import trunks
 import widthmap
 
@@ -130,6 +131,9 @@ def species_vary(sp):
 # forms of the sprites that say theirs (tools/proc_trees.py) used in the atlas, in the order the variants are taken;
 # "edge" (leaves to the ground) waits for the forest edges, which are placed on their own
 FORMS = ("open", "forest", "young", "old")
+# size classes, spacing by crown and lone trees (tools/tree_sizes.py); None = the old random heights
+SIZES = tree_sizes.settings(getattr(_M.C, "TREE_SIZES", {}))
+LONE = []                       # (x, y, crown diameter m) of the lone canopy patches of the photo (filled by place())
 
 
 def pick_variants(info, limit):
@@ -520,6 +524,15 @@ def place(sample, m=500):
             p = cov * dens * px * px
             p = np.where(clear < 4.0, 0.0, p)                     # nothing in the ditch / carriageway
             p = np.where(clear < 9.0, p * 0.4, p)                 # few right next to the verge
+            if SIZES is not None:                     # a lone patch of canopy in the photo is one tree, in its centre
+                ok = np.isfinite(d) & (clear >= 4.0) & (clear < FAR + 140)
+                lab, cen, dia = tree_sizes.lone_patches(cov, px, ok)
+                p = np.where(lab > 0, 0.0, p)
+                if len(cen):
+                    lx = bx * 1000 + (cen[:, 1] + 0.5) * px; ly = by * 1000 + 1000 - (cen[:, 0] + 0.5) * px
+                    r_, c_ = np.clip(np.round(cen).astype(int), 0, n - 1).T
+                    out.append(np.column_stack([lx, ly, band_near[r_, c_].astype(float)]))
+                    LONE.append(np.column_stack([lx, ly, dia]))
             sel = rng.random(p.shape) < p
             if not sel.any():
                 continue
@@ -873,6 +886,62 @@ def bake_shadows(x, y, r):
     print(f"shadow at the base: {tot} trees in {len(blocks)} texture blocks")
 
 
+def aspect_table(cells, order):
+    """[species, form] -> mean width / height of the atlas entries of that form (all the species' entries if none)."""
+    return np.array([[np.mean([c[2] for c in cells[s_] if c[8] == f_] or [c[2] for c in cells[s_]])
+                      for f_ in FORMS] for s_ in order])
+
+
+def sized_trees(P, sp, h_mean, far, cells):
+    """TREE_SIZES for the scattered trees: (height, form, keep). The class (tree_sizes.CLASSES) is drawn from the
+    shares shifted by the stand and the cover around; a lone canopy patch of the photo gets the height that gives its
+    width; the class decides the form; then no trunk within SPACING x the crown radius of a taller tree."""
+    n = len(P)
+    order = list(SPECIES)
+    x, y = P[:, 0], P[:, 1]
+    rng = np.random.default_rng(23)
+    cover = canopy_cover(x, y)
+    stand = stand_noise("_age", x, y, scale=220.0)
+    cls = tree_sizes.draw_classes(rng, n, SIZES["shares"], stand, cover, np.isin(sp, tree_sizes.PLANTED))
+    scrub = set(cells.get("_scrub", []))
+    cap_of = {s_: (1.4 * SPECIES[s_][3] if s_ in scrub else tree_sizes.hmax_of(s_, SPECIES[s_][3], biomes.HMAX))
+              for s_ in set(sp.tolist())}
+    hmax = np.array([cap_of[s_] for s_ in sp]) if n else np.zeros(0)
+    h = tree_sizes.heights(rng, cls, h_mean, hmax)
+    h = np.minimum(h * np.where(far, 1.15, 1.0), hmax)       # far trees a little taller, as before
+    sid = np.array([order.index(s_) for s_ in sp], int)
+    asp = aspect_table(cells, order)
+    # lone patches of the photo: one tree as wide as the patch (the class follows from the height)
+    lone = np.zeros(n, bool)
+    if LONE and n:
+        L = np.vstack(LONE)
+        d, i = cKDTree(L[:, :2]).query(P[:, :2])
+        lone = d < 1e-6
+        if lone.any():
+            wide = asp[sid[lone], FORMS.index("open")]
+            hl = L[i[lone], 2] / np.maximum(wide, 0.3) * rng.uniform(0.9, 1.1, int(lone.sum()))
+            hl = np.clip(hl, 0.5 * h_mean[lone], hmax[lone])
+            h[lone] = hl
+            cls[lone] = tree_sizes.class_of_height(hl, h_mean[lone])
+    forest = rng.random(n) < smoothstep((cover - 0.25) / 0.35)
+    form = tree_sizes.forms(cls, forest & ~lone, FORMS)
+    for s_ in set(sp.tolist()):                      # forms the species does not have in the atlas: open
+        missing = [i for i, name in enumerate(FORMS) if name not in cells["_forms"].get(s_, {})]
+        form[(sp == s_) & np.isin(form, missing)] = FORMS.index("open")
+    radius = 0.5 * h * asp[sid, form] if n else np.zeros(0)
+    keep = tree_sizes.spacing(x, y, h, radius, cls == 0, SIZES["spacing"])
+    # log: classes per species, tallest, lone trees, what the spacing removed
+    names = tree_sizes.NAMES
+    print(f"sizes: {n} scattered trees, {int(lone.sum())} lone ones from the photo, "
+          f"{int((~keep).sum())} removed by the spacing by crown ({SIZES['spacing']:.2f} x radius)")
+    for s_ in sorted(set(sp[keep].tolist()), key=lambda s_: -int((sp[keep] == s_).sum())):
+        m_ = keep & (sp == s_)
+        cnt = ", ".join(f"{names[k]} {int((cls[m_] == k).sum())}" for k in range(len(names)))
+        print(f"  {s_}: {int(m_.sum())} ({cnt}); tallest {h[m_].max():.1f} m (mean {SPECIES[s_][3]:.1f}, "
+              f"cap {cap_of[s_]:.1f})")
+    return h, form, keep
+
+
 def main():
     print(vegetation_source())
     found = use_crops()                              # before the atlas: it adds the species of the crops
@@ -937,12 +1006,6 @@ def main():
     # forms: the scattered trees by the canopy around them (and lower or taller with the form), the small trees of the
     # fence scrub young, the rest (orchards, tree lines) open
     form = np.full(len(P), FORMS.index("open"))
-    form[:n_scatter] = assign_tree_forms(P[:n_scatter, 0], P[:n_scatter, 1], sp[:n_scatter], cells["_forms"])
-    for s_ in order:
-        for i, f_ in enumerate(FORMS):
-            m_ = (sp[:n_scatter] == s_) & (form[:n_scatter] == i)
-            if m_.any():
-                height[:n_scatter][m_] *= cells["_forms"][s_].get(f_, 1.0)
     if n_hedge:
         small = np.zeros(len(P), bool)
         small[n_scatter + n_crop:n_scatter + n_crop + n_hedge] = True
@@ -951,6 +1014,19 @@ def main():
         for s_ in order:
             if "young" in cells["_forms"][s_]:
                 form[small & (sp == s_)] = FORMS.index("young")
+    if SIZES is None:
+        form[:n_scatter] = assign_tree_forms(P[:n_scatter, 0], P[:n_scatter, 1], sp[:n_scatter], cells["_forms"])
+        for s_ in order:
+            for i, f_ in enumerate(FORMS):
+                m_ = (sp[:n_scatter] == s_) & (form[:n_scatter] == i)
+                if m_.any():
+                    height[:n_scatter][m_] *= cells["_forms"][s_].get(f_, 1.0)
+    else:                                         # size classes, their forms, and the spacing by crown
+        h_s, f_s, keep_s = sized_trees(P[:n_scatter], sp[:n_scatter], base_h[:n_scatter], far[:n_scatter], cells)
+        height[:n_scatter], form[:n_scatter] = h_s, f_s
+        k_ = np.concatenate([keep_s, np.ones(len(P) - n_scatter, bool)])
+        P, z, sp, sp_id, height, form = P[k_], z[k_], sp[k_], sp_id[k_], height[k_], form[k_]
+        n_scatter = int(keep_s.sum())
     used = {FORMS[i]: int((form == i).sum()) for i in range(len(FORMS))}
     print("forms:", ", ".join(f"{k} {v}" for k, v in used.items() if v))
     import water

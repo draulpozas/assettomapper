@@ -99,6 +99,9 @@ TREE_ZONES = []
 # per-tree variation (trees.py): tones, the model's two views, canopy seen from above, width and mirroring.
 # None = a single tone per sprite (the look of the first maps).
 TREE_VARIATION = dict()
+# tree sizes (trees.py): young, adult, large and huge trees in these shares, by stands, up to the species' maximum height;
+# one tree per lone canopy patch of the photo, and no trunk under the crown of a taller one. None = the old heights
+TREE_SIZES = dict()
 # tree shadows baked into the terrain texture (trees.py, after terrain_tex.py); None = no shadow
 TREE_SHADOW = dict(strength=0.35, size=0.8)
 # solid trunks: trees of 4 m or more within this distance (m) of the edge of the asphalt; bushes never; None = no

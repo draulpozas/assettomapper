@@ -82,6 +82,12 @@ SPECIES = {
     "taray":         _sp("proc_taray", 4.0, "#b0a0a0"),
     "palmito":       _sp("proc_palmito", 1.1, "#80a060"),
 }
+# tallest tree of a species, m (tools/tree_sizes.py, TREE_SIZES); the others reach 2.1 times their mean height, the
+# shrubs (trees.py) 1.4 times
+HMAX = {"pino": 30.0, "silvestre": 35.0, "resinero": 25.0, "pinonero": 16.0, "pino_negro": 22.0, "carrasco": 20.0,
+        "cipres": 25.0, "encina": 14.0, "leccio": 16.0, "alcornoque": 15.0, "olivo": 8.0, "eucalipto": 45.0,
+        "roble": 22.0, "quejigo": 18.0, "melojo": 20.0, "castano": 25.0, "haya": 32.0, "frondosa": 22.0,
+        "chopo": 32.0, "chopo_lombardo": 32.0, "fresno": 22.0, "palmera": 20.0, "palmera_canaria": 18.0}
 # a sprite of the list that is not installed (an older sprite pack) falls back to the model used before it
 FALLBACK = {"proc_pino_pinonero": "pine_tree_01", "proc_pino_resinero": "pine_tree_01",
             "proc_pino_silvestre": "pine_tree_01", "proc_pino_negro": "pine_tree_01", "proc_cipres": "proc_chopo_lombardo",

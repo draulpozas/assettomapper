@@ -21,6 +21,9 @@ redone change.
 - The sprite pack is smaller for what it holds (PNGs recompressed, nothing visible lost).
 
 ### Added
+- **Tree sizes** (`TREE_SIZES`, on by default): young, adult, large and huge trees by stands, up to a maximum height per
+  species, one tree per lone canopy patch of the photo, and no trunk under the crown of a taller tree. `None` gives the
+  old heights.
 - Biomes `pyrenees`, `spain_atlantic`, `spain_iberico`, `spain_dehesa`, `spain_southeast` and `sardinia_corsica`.
 - Palms near houses and the coast in the southern biomes; `palmera` also works in `TREE_ZONES` and `TREE_ROWS`.
 - Tree trunks are solid near the road (`TREE_COLLISION`, 10 m from the asphalt by default): the car hits trees of 4 m or

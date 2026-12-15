@@ -129,6 +129,11 @@ SCHEMA = [
     O("TREE_VARIATION", _G[8], "dict", None, "Per-tree variation. Off = one tone per sprite", nullable=True,
       fields=[F("tints", "int", 3), F("bright", "num", 0.12), F("hue", "num", 0.05), F("wh", "num", 0.15),
               F("mirror", "bool", True), F("top", "bool", True), F("paired", "bool", True), F("max_variants", "int", 4)]),
+    O("TREE_SIZES", _G[8], "dict", dict(young=0.25, adult=0.45, large=0.23, huge=0.07, spacing=0.6),
+      "Tree sizes: shares of young, adult, large and huge trees (varying by stands), and no trunk within 'spacing' x the "
+      "crown radius of a taller tree. Off = the old random heights", nullable=True,
+      fields=[F("young", "num", 0.25), F("adult", "num", 0.45), F("large", "num", 0.23), F("huge", "num", 0.07),
+              F("spacing", "num", 0.6)]),
     O("TREE_SHADOW", _G[8], "dict", None, "Tree shadows baked into the terrain texture. Off = none", nullable=True,
       fields=[F("strength", "num", 0.35), F("size", "num", 0.8)]),
     O("TREE_COLLISION", _G[8], "num", 10.0, "m from the edge of the asphalt: trees of 4 m or more this close have a solid "
