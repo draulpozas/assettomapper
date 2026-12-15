@@ -147,7 +147,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `mapcfg.py` | Active map, paths, `C` = the map's config, transformers to the map's CRS, renamed options. |
 | `new_map.py`, `migrate_config.py` | Create a map (area: `--center`/`--size`; corridor: `--route`). Rewrite old option names in a config. |
 | `fetch_osm.py`, `fetch_dem.py`, `fetch_ortho.py`, `fetch_buildings.py` | Download the data of the window through `providers/` (osm, dem, ortho, buildings). The old names `fetch_mdt05.py`, `fetch_pnoa.py` and `fetch_catastro.py` are thin wrappers kept for one version. |
-| `fetch_assets.py` | Shared assets from `assets.json` (CC0 textures, sprite pack, optional models), checked by SHA-256 and resumable. |
+| `fetch_assets.py` | Shared assets from `assets.json` (CC0 textures, sprite pack, optional models), checked by SHA-256 and resumable. `--quick` only says what a build needs and is missing; `rebuild.ps1` runs it first. |
+| `netsetup.py` | Adds the roots of `certifi` to Windows' for every `urllib` download (imported by `mapcfg`, `fetch_assets`, `canopy`); verification stays on. |
 | `horizon.py`, `corridor.py` | Horizon ring (`HORIZON`). Corridor mode (`CORRIDOR`): resolution by distance to the roads, corridor wall. |
 | `network.py` | OSM → strokes and junctions (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `ROUTE`, `LINKS`, cuts, clean-ups). Also the A→B transitions (stub or merged curve), the roundabout rings and the route that junctions do not move (`ROUTE["exact"]`). |
 | `curves.py` | Centreline of each road from its OSM points: the curve with the least change of curvature within a tolerance of them (`network.smooth_strokes`). |

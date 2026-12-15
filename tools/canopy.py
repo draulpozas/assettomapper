@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+import netsetup  # noqa: F401  (HTTPS roots of certifi; see netsetup.py)
+
 URL = ("https://wcs-mds.idee.es/mds?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=mdsn_v025"
        "&SUBSET=y({y0},{y1})&SUBSET=x({x0},{x1})&FORMAT=image/tiff")
 NATIVE = "EPSG:25830"          # the coverage is in EPSG:3042: the same numbers as 25830, axes in the other order

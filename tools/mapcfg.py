@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import netinputs
+import netsetup  # noqa: F401  (HTTPS roots of certifi for every download; see netsetup.py)
 from workspace import ROOT, WORKSPACE, MAPS, map_dir, settings as _read_settings
 ASSETS = ROOT / "assets"
 CC0 = ASSETS / "cc0"                 # ambientCG textures

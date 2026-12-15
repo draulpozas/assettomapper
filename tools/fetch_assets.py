@@ -6,6 +6,7 @@
     python tools/fetch_assets.py --foliage            also the leaf and bark images (only to make procedural trees again)
     python tools/fetch_assets.py --models             also the Poly Haven models (only to re-render their sprites)
     python tools/fetch_assets.py --check              only verify what is already in assets/
+    python tools/fetch_assets.py --quick              only say if something a build needs is missing (no hashing; fast)
     python tools/fetch_assets.py --make-packs DIR     (maintainers) zip assets/sprites and assets/procedural into DIR
                                                       and write their sha256 into assets.json
 
@@ -23,9 +24,12 @@ import argparse
 import hashlib
 import json
 import sys
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+
+import netsetup  # noqa: F401  (HTTPS roots of certifi; see netsetup.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "assets.json"
@@ -48,19 +52,26 @@ def download(url: str, dest: Path, md5: str | None = None) -> Path:
     part = dest.with_name(dest.name + ".part")
     have = part.stat().st_size if part.exists() else 0
     req = urllib.request.Request(url, headers=dict(UA, **({"Range": f"bytes={have}-"} if have else {})))
-    with urllib.request.urlopen(req, timeout=120) as r:
-        if have and r.status != 206:           # the server ignored the range: start again
-            have = 0
-        total = have + int(r.headers.get("Content-Length") or 0)
-        with open(part, "ab" if have else "wb") as f:
-            done = have
-            while True:
-                b = r.read(1 << 20)
-                if not b:
-                    break
-                f.write(b); done += len(b)
-                if total:
-                    print(f"\r  {dest.name}: {done / 1e6:.1f} / {total / 1e6:.1f} MB", end="", flush=True)
+    try:
+        r = urllib.request.urlopen(req, timeout=120)
+    except urllib.error.HTTPError as e:
+        if e.code != 416 or not have:
+            raise
+        r = None                                   # the .part is already the whole file: the last run stopped before renaming it
+    if r is not None:
+        with r:
+            if have and r.status != 206:           # the server ignored the range: start again
+                have = 0
+            total = have + int(r.headers.get("Content-Length") or 0)
+            with open(part, "ab" if have else "wb") as f:
+                done = have
+                while True:
+                    b = r.read(1 << 20)
+                    if not b:
+                        break
+                    f.write(b); done += len(b)
+                    if total:
+                        print(f"\r  {dest.name}: {done / 1e6:.1f} / {total / 1e6:.1f} MB", end="", flush=True)
     print()
     if md5 and hashlib.md5(part.read_bytes()).hexdigest() != md5:
         part.unlink()
@@ -122,8 +133,16 @@ def foliage(man: dict, assets: Path, check: bool) -> list[str]:
 def install_pack(p: dict, src: str, assets: Path, check: bool) -> list[str]:
     dest = assets / p["dest"]
     mark = dest / PACK_MARK
+    info = None
     if mark.exists():
-        info = json.loads(mark.read_text(encoding="utf-8"))
+        # A .pack.json that is not ours (e.g. the zip's own list, left by unzipping it by hand) counts as "not installed".
+        try:
+            info = json.loads(mark.read_text(encoding="utf-8"))
+        except ValueError:
+            info = None
+        if not (isinstance(info, dict) and isinstance(info.get("files"), dict) and "sha256" in info):
+            info = None
+    if info:
         bad = [n for n, h in info["files"].items() if not (dest / n).exists() or sha256(dest / n) != h]
         if not bad and (not p["sha256"] or info["sha256"] == p["sha256"]):
             print(f"ok      {p['dest']}/ (pack {p['name']}, {len(info['files'])} files)")
@@ -236,6 +255,27 @@ def models(man: dict, assets: Path, check: bool) -> list[str]:
     return errs
 
 
+def quick(man: dict, assets: Path) -> list[str]:
+    """What a build needs and is not there: the textures and the required packs. No hashes, so it takes no time."""
+    errs = [f"cc0/{t['id']}/{t['file']}: missing" for t in man["textures"]
+            if not (assets / "cc0" / t["id"] / t["file"]).exists()]
+    for p in man["packs"]:
+        d = assets / p["dest"]
+        if p["required"] and not (d.exists() and any(f.is_file() and f.name != PACK_MARK for f in d.rglob("*"))):
+            errs.append(f"{p['dest']}/: no pack installed")
+    return errs
+
+
+def explain(e: Exception) -> str:
+    """One line for a failed download, with the usual cause of a certificate error."""
+    msg = f"{type(e).__name__}: {e}"
+    if "CERTIFICATE_VERIFY_FAILED" in msg:
+        msg += ("\n  Python does not trust the certificate of that site. Usually an antivirus or proxy that scans HTTPS, or "
+                "a Windows without its root certificates: open the site in Edge/Chrome once, or run Windows Update, "
+                "and try again (docs/troubleshooting.md).")
+    return msg
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dest", type=Path, default=ROOT / "assets", help="assets folder (default: assets/ of the repo)")
@@ -244,6 +284,7 @@ def main():
     ap.add_argument("--foliage", action="store_true", help="also the leaf and bark images of the procedural trees")
     ap.add_argument("--models", action="store_true", help="also the Poly Haven models (to re-render sprites)")
     ap.add_argument("--check", action="store_true", help="only verify, download nothing")
+    ap.add_argument("--quick", action="store_true", help="only list what a build needs and is missing (no hashing)")
     ap.add_argument("--make-packs", type=Path, metavar="DIR", help="build the pack zips from assets/ into DIR")
     a = ap.parse_args()
     man = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -251,15 +292,27 @@ def main():
     if a.make_packs:
         make_packs(man, assets, a.make_packs)
         return
+    if a.quick:
+        errs = quick(man, assets)
+        if errs:
+            print("\n".join(errs))
+            sys.exit(1)
+        print("assets present")
+        return
     srcs = dict(s.split("=", 1) for s in a.pack)
-    errs = textures(man, assets, a.check)
-    for p in man["packs"]:
-        if p["required"] or a.procedural or p["name"] in srcs:
-            errs += install_pack(p, srcs.get(p["name"], p["url"]), assets, a.check)
+    errs = []
+    steps = [lambda: textures(man, assets, a.check)]
+    steps += [lambda p=p: install_pack(p, srcs.get(p["name"], p["url"]), assets, a.check)
+              for p in man["packs"] if p["required"] or a.procedural or p["name"] in srcs]
     if a.foliage:
-        errs += foliage(man, assets, a.check)
+        steps.append(lambda: foliage(man, assets, a.check))
     if a.models:
-        errs += models(man, assets, a.check)
+        steps.append(lambda: models(man, assets, a.check))
+    for step in steps:                      # a failed download is reported, and the next group still runs
+        try:
+            errs += step()
+        except (OSError, zipfile.BadZipFile, RuntimeError) as e:      # URLError and HTTPError are OSError
+            errs.append(explain(e))
     if errs:
         print("\nproblems:\n  " + "\n  ".join(errs))
         sys.exit(1)
