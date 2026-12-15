@@ -60,4 +60,13 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
     check(cnp.available("EPSG:25830") and not cnp.available("EPSG:32632"), "Spain only")
     del g                                                  # release the memory map before the folder goes
 
+# a download that fails (bad address: no network, server error, time-out) does not stop the build nor leave a chm.npy
+cnp.URL = "http://invalid.invalid/wcs?{x0}{x1}{y0}{y1}"; cnp.WAIT = 0.0; cnp.TRIES = 2
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+    ok, why = cnp.try_fetch((1000, 1000, 3000, 2900), td)
+    check(not ok and "SystemExit" in why, f"failed download reported ({why[:60]})")
+    check(not (Path(td) / "chm.npy").exists(), "no chm.npy after a failed download")
+    ok, _ = cnp.try_fetch((1000, 1000, 3000, 2900), td, lambda u: (_ for _ in ()).throw(TimeoutError("time-out")))
+    check(not ok and not (Path(td) / "chm.npy").exists(), "time-out: no chm.npy")
+
 print("ALL OK" if not fails else f"{len(fails)} FAILED")

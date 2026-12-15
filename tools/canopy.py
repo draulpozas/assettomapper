@@ -31,14 +31,17 @@ def available(crs):
     return crs in SPAIN
 
 
+TRIES, WAIT = 5, 5.0           # downloads: attempts, seconds of wait (times the attempt)
+
+
 def _get(url):
     import tifffile
-    for attempt in range(5):
+    for attempt in range(TRIES):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "AssettoMapper-terrain-tool/0.1"})
             return tifffile.imread(io.BytesIO(urllib.request.urlopen(req, timeout=180).read()))
         except Exception as e:
-            print(f"  retry: {e}", flush=True); time.sleep(5 * (attempt + 1))
+            print(f"  retry: {e}", flush=True); time.sleep(WAIT * (attempt + 1))
     raise SystemExit("could not download the vegetation heights")
 
 
@@ -62,11 +65,13 @@ def fetch(box, folder, get=_get):
             r = (ny - 1 - j) * k
             out[r:r + a.shape[0], i * k:i * k + a.shape[1]] = a
         print(f"  vegetation heights: row {j + 1}/{ny}", flush=True)
-    np.save(folder / "chm.npy", out)
-    for f in (folder / "tiles").glob("t_*.npy"):
-        f.unlink()
+    # chm.json first, chm.npy last and whole (renamed into place): a cut download leaves no chm.npy to be taken as good
     (folder / "chm.json").write_text(json.dumps(dict(crs=NATIVE, x0=float(x0), y1=float(y1), res=RES,
                                                      source="IGN mdsn_v025 (wcs-mds.idee.es)")), encoding="utf-8")
+    np.save(folder / "chm_part.npy", out)
+    (folder / "chm_part.npy").replace(folder / "chm.npy")
+    for f in (folder / "tiles").glob("t_*.npy"):
+        f.unlink()
     return out
 
 
@@ -135,7 +140,20 @@ def measure(grid, x, y, r, dxy=None):
     return best
 
 
-def fetch_map(M):
+def try_fetch(box, folder, get=_get):
+    """fetch() that never stops the build: (True, "") or (False, why); on failure no chm.npy is left."""
+    try:
+        fetch(box, folder, get)
+        return True, ""
+    except BaseException as e:                         # SystemExit after the retries, network, server, disk
+        if isinstance(e, KeyboardInterrupt):
+            raise
+        for f in ("chm_part.npy", "chm.npy"):
+            (Path(folder) / f).unlink(missing_ok=True)
+        return False, f"{type(e).__name__}: {e}"
+
+
+def fetch_map(M, safe=False):
     """Download the data of the window of a map (mapcfg module M) into its data/canopy."""
     W = M.C.WINDOW
     xs = np.array([W["x0"], W["x0"] + W["w"]]); ys = np.array([W["y0"], W["y0"] + W["h"]])
@@ -144,6 +162,8 @@ def fetch_map(M):
         t = Transformer.from_crs(M.CRS, NATIVE, always_xy=True)
         X, Y = np.meshgrid(xs, ys); xs, ys = t.transform(X.ravel(), Y.ravel())
     box = (min(xs) - 50, min(ys) - 50, max(xs) + 50, max(ys) + 50)
+    if safe:
+        return try_fetch(box, M.DATA / "canopy")
     a = fetch(box, M.DATA / "canopy")
     print(f"vegetation heights: {a.shape[1]} x {a.shape[0]} cells of {RES} m, "
           f"{(a > NODATA_I).mean() * 100:.0f} % with data -> {M.DATA / 'canopy'}")

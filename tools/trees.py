@@ -1025,10 +1025,10 @@ def canopy_grid():
     folder = _M.DATA / "canopy"
     if not (folder / "chm.npy").exists():
         print("measured heights: downloading the IGN vegetation heights of the window (tools/canopy.py)", flush=True)
-        try:
-            chm_.fetch_map(_M)
-        except (SystemExit, OSError) as e:
-            print(f"measured heights: no data ({e}): heights of TREE_SIZES")
+        ok, why = chm_.fetch_map(_M, safe=True)
+        if not ok:
+            print(f"measured heights: the download failed ({why}); the heights of TREE_SIZES, and it is tried "
+                  "again at the next build")
             return None
     to = None
     if _M.CRS != chm_.NATIVE:
