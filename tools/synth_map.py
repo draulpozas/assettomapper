@@ -308,7 +308,13 @@ def buildings():
     for (cx, cy), (w, d), tg in [((800, 335), (14, 10), {"building": "farm"}), ((825, 340), (20, 9), {"building": "barn"}),
                                  ((790, 352), (8, 5), {"building": "shed"})]:
         out.append((rect(cx, cy + 20, w, d), tg))
+    # set back from the T-1 (y = 300, half-width 3 m), to test barriers.py: facades at (x, m from the edge of the asphalt)
+    for x, dist in BARRIER_HOUSES:
+        out.append((rect(x, 300 - 3 - dist - 4, 11, 8), {"building": "house", "building:levels": "2"}))
     return out, worship
+
+
+BARRIER_HOUSES = [(600, 8), (720, 15), (850, 35), (990, 45), (1100, 18), (1135, 16), (1180, 20)]
 
 
 def fields():
@@ -434,6 +440,39 @@ def make_power():
     M.OSM_POWER.write_text(json.dumps({"elements": els}), encoding="utf-8")
 
 
+# ------------------------------------------------------------------------------ walls and fences
+# (tags, points) in local coordinates, to test barriers.py
+BARRIERS = [
+    (dict(barrier="wall"), [(1712, 1300), (1712, 1500)]),                                     # untyped, in the country
+    (dict(barrier="wall"), [(1320, 312), (1420, 312)]),                                       # untyped, beside houses
+    (dict(barrier="wall", height="2.5", wall="concrete"), [(1425, 312), (1475, 312)]),
+    (dict(barrier="fence"), [(1250, 260), (1250, 345)]),                                      # crosses the T-1
+    (dict(barrier="fence", fence_type="chain_link"), [(1340, 301.5), (1470, 301.5)]),         # on the asphalt
+    (dict(barrier="retaining_wall"), [(291, 1100), (291, 1300)]),
+    (dict(barrier="hedge"), [(312, 1350), (312, 1450)]),
+    (dict(barrier="fence", fence_type="railing"), [(1520, 312), (1620, 312)]),                # a footway and a gate
+    (dict(barrier="fence", fence_type="wire"), [(1712, 1520), (1712, 1680)]),                 # a track crosses it
+]
+BARRIER_GATE = (1545, 312)
+FOOTWAY = [(1580, 303), (1580, 330)]
+
+
+def make_barriers():
+    T = M.to_lonlat()
+    def geom(p):
+        p = np.asarray(p, float)
+        lon, lat = T.transform(p[:, 0] + X0, p[:, 1] + Y0)
+        return [{"lat": round(float(a), 7), "lon": round(float(o), 7)} for o, a in zip(lon, lat)]
+    els = []
+    if SCENE == "village":
+        for i, (tags, p) in enumerate(BARRIERS):
+            els.append(dict(type="way", id=i + 1, tags=tags, geometry=geom(p)))
+        els.append(dict(type="node", id=100, tags=dict(barrier="gate"), **geom([BARRIER_GATE])[0]))
+        els.append(dict(type="way", id=101, tags=dict(highway="footway"), geometry=geom(FOOTWAY)))
+        els.append(dict(type="way", id=102, tags=dict(highway="path"), geometry=geom([(1690, 1600), (1735, 1600)])))
+    M.OSM_BARRIERS.write_text(json.dumps({"elements": els}), encoding="utf-8")
+
+
 # ------------------------------------------------------------------------------ orthophoto
 def make_ortho(blds):
     M.PNOA.mkdir(parents=True, exist_ok=True)
@@ -505,6 +544,7 @@ def main():
     make_dem()
     make_osm(blds, worship)
     make_power()
+    make_barriers()
     make_ortho(blds)
     print(f"invented map {M.MAP_ID}: {len(blds)} buildings, {len(getattr(M.C, 'STANDS', []))} stands -> {M.DATA}")
 

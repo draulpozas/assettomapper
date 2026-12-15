@@ -76,6 +76,7 @@ OSM_REAL = DATA / "osm" / "osm.json"             # roads, land use, villages, pe
 OSM = DATA / "osm" / ("osm_synth.json" if getattr(C, "SYNTH_ROADS", None) else "osm.json")
 OSM_BUILDINGS = DATA / "osm" / "buildings.json"  # buildings and residential areas (fetch_osm.py)
 OSM_POWER = DATA / "osm" / "power.json"         # overhead power lines and their supports (fetch_osm.py)
+OSM_BARRIERS = DATA / "osm" / "barriers.json"   # walls, fences and hedges (fetch_osm.py)
 PNOA = DATA / "pnoa"                             # orthophoto in 1 km blocks (fetch_ortho.py)
 DEM = DATA / "dem"                               # DEM of the window + 1 km (fetch_dem.py)
 DEM_NPY = DEM / "mdt05.npy"                      # row 0 = south

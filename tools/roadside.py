@@ -1,7 +1,9 @@
 """Singular elements by the road, described in the map's config:
 
 - FENCES: fences along a stretch of road. Styles "wood_wire" (crooked wooden posts with 4 strands of
-  wire, the one of the estates of the Sierra Oeste) and "block_mesh" (low block wall with chain-link mesh).
+  wire, the one of the estates of the Sierra Oeste), "block_mesh" (low block wall with chain-link mesh) and
+  those of barriers.STYLES. The meshes of every style, for these and for the barriers placed automatically
+  (barriers.py), are made by style_meshes().
   dict(road, frm=UTM, to=UTM, style, sides=(1, -1) | side_point=UTM, offset=(min, max) m from the edge,
        gaps=True (entrances to estates), brush=True (scrub along it, placed by trees.py))
 - GATES: housing estate gates. dict(road, at=UTM, toward=UTM (inwards), name, items=[...]) with pieces
@@ -17,6 +19,7 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import barriers
 import mapcfg as M
 
 FONT = M.FONT
@@ -137,7 +140,7 @@ def ribbon(q, zb, z0, z1, uvm, double=True):
     s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))])
     lo = np.column_stack([q, zb + z0]); hi = np.column_stack([q, zb + z1])
     P = np.vstack([lo, hi])
-    U = np.vstack([np.column_stack([s / uvm[0], np.full(n, (z1 - z0) / uvm[1])]), np.column_stack([s / uvm[0], np.zeros(n)])])
+    U = np.vstack([np.column_stack([s / uvm[0], np.broadcast_to((z1 - z0) / uvm[1], n)]), np.column_stack([s / uvm[0], np.zeros(n)])])
     a = np.arange(n - 1)
     T = np.vstack([np.column_stack([a, a + 1, n + a + 1]), np.column_stack([a, n + a + 1, n + a])])
     if double:
@@ -163,7 +166,8 @@ def wall_strip(q, zb, thick, h, uvm):
     Ut = np.vstack([np.column_stack([np.arange(n) * 0.5, np.zeros(n)]), np.column_stack([np.arange(n) * 0.5, np.full(n, 0.3)])])
     parts.append((top, Ut, _orient(top, Tt, np.array([0, 0, 1.0]))))
     for j, sg in ((0, -1), (n - 1, 1)):
-        P = np.array([[*a[j], zb[j] - 0.3], [*b[j], zb[j] - 0.3], [*b[j], zb[j] + h], [*a[j], zb[j] + h]])
+        hj = np.broadcast_to(h, n)[j]
+        P = np.array([[*a[j], zb[j] - 0.3], [*b[j], zb[j] - 0.3], [*b[j], zb[j] + hj], [*a[j], zb[j] + hj]])
         T = np.array([[0, 1, 2], [0, 2, 3]])
         parts.append((P, np.array([[0, 1], [0.3, 1], [0.3, 0], [0, 0]], float),
                       _orient(P, T, np.array([*(d[j] * sg), 0.0]))))
@@ -365,7 +369,7 @@ def fence_meshes(strokes, ground, space=None):
     rng = np.random.default_rng(21)
     parts = []
     block_cover = {}                       # (ref, side) -> indices with a low wall: the wooden one does not overlap
-    order = sorted(FENCES, key=lambda f: f.get("style") != "block_mesh")
+    order = sorted((f for f in FENCES if not barriers.is_new(f)), key=lambda f: f.get("style") != "block_mesh")
     for f in order:
         st = _stroke(strokes, f["road"])
         if st is None:
@@ -385,12 +389,7 @@ def fence_meshes(strokes, ground, space=None):
                 if not np.isfinite(zb).all():
                     zb = np.where(np.isfinite(zb), zb, np.nanmedian(zb))
                 if f.get("style") == "block_mesh":
-                    parts.append(("block", *wall_strip(q, zb, 0.2, 0.9, (1.0, 1.0)), True))
-                    parts.append(("mesh", *ribbon(q, zb, 0.9, 2.1, (1.0, 1.0)), False))
-                    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))])
-                    for p in np.arange(0, s[-1], 3.0):
-                        j = int(np.argmin(np.abs(s - p))); d = q[min(j + 1, len(q) - 1)] - q[max(j - 1, 0)]
-                        parts.append(("paint", *box(q[j], d, (0.05, 0.05, 2.2), zb[j] + 0.8, region=R["metal"]), False))
+                    parts += block_mesh(q, zb, 2.1)
                     continue
                 # wood and wire: posts every ~3 m, crooked; 4 strands between posts
                 s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))])
@@ -413,6 +412,194 @@ def fence_meshes(strokes, ground, space=None):
                             continue
                         parts.append(("paint", *quad2(a, b, hw_ - 0.006, hw_ + 0.006, R["wire"], za=(za, zb2)), False))
     return parts
+
+
+# ------------------------------------------------------------------------------ the styles of barriers.py
+def _arc(q):
+    return np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))])
+
+
+def _posts(q, zb, every, size, top, mat="paint", region="metal", base=-0.2):
+    """Posts every `every` m along q, from zb + base to zb + top, and one at the far end."""
+    s = _arc(q)
+    out = []
+    at = np.arange(0, s[-1], every)
+    if s[-1] - at[-1] > 0.5:
+        at = np.r_[at, s[-1]]
+    for p in at:
+        x, y = np.interp(p, s, q[:, 0]), np.interp(p, s, q[:, 1])
+        j = min(int(np.searchsorted(s, p, "right")) - 1, len(q) - 2)
+        z = float(np.interp(p, s, zb))
+        out.append((mat, *box((x, y), q[j + 1] - q[j], (size, size, top - base), z + base, region=R[region]), False))
+    return out
+
+
+def block_mesh(q, zb, h):
+    """Block wall of 0.9 m with chain-link mesh up to h."""
+    parts = [("block", *wall_strip(q, zb, 0.2, 0.9, (1.0, 1.0)), True),
+             ("mesh", *ribbon(q, zb, 0.9, h, (1.0, 1.0)), False)]
+    s = _arc(q)
+    for p in np.arange(0, s[-1], 3.0):
+        j = int(np.argmin(np.abs(s - p))); d = q[min(j + 1, len(q) - 1)] - q[max(j - 1, 0)]
+        parts.append(("paint", *box(q[j], d, (0.05, 0.05, h - 0.8), zb[j] + 0.8, region=R["metal"]), False))
+    return parts
+
+
+def _dense(q, zb, step=2.0):
+    s = _arc(q)
+    u = np.unique(np.r_[np.linspace(0, s[-1], max(2, int(np.ceil(s[-1] / step)) + 1)), s])
+    u = u[np.r_[True, np.diff(u) > 0.05]]
+    return np.column_stack([np.interp(u, s, q[:, 0]), np.interp(u, s, q[:, 1])]), np.interp(u, s, zb)
+
+
+def style_meshes(style, q, zb, h, rng, look=None):
+    """Pieces (material, P, uv, tris, collision) of one stretch q (n, 2) of a barrier with its ground zb (n), h m high.
+    look: which textures the houses beside it have (houses.py)."""
+    q, zb = np.asarray(q, float), np.asarray(zb, float)
+    if style == "block_mesh":
+        return block_mesh(q, zb, h)
+    q, zb = _dense(q, zb, 0.8 if style in ("stone_low", "hedge") else 2.0)
+    n = len(q)
+    if style == "wood_wire":
+        parts = []
+        s = _arc(q)
+        ps = [0.0]
+        while ps[-1] + 3.4 < s[-1]:
+            ps.append(ps[-1] + rng.uniform(2.5, 3.5))
+        ps.append(s[-1])
+        for p in ps:
+            j = int(np.argmin(np.abs(s - p)))
+            d = q[min(j + 1, n - 1)] - q[max(j - 1, 0)]
+            parts.append(("wood", *box(q[j], d, (0.10, 0.10, h * rng.uniform(0.9, 1.1) + 0.3), zb[j] - 0.3, uvm=0.5,
+                                       lean=tuple(rng.normal(0, 0.05, 2)), yaw=rng.uniform(-0.3, 0.3)), False))
+        parts.append(("wire", *ribbon(q, zb, 0.0, h, (2.0, h)), False))
+        return parts
+    if style == "stone_low":
+        crown = h + np.convolve(np.pad(rng.uniform(-0.12, 0.12, n), 1, "edge"), [0.25, 0.5, 0.25], "valid")
+        mat = f"stone:{look}"
+        return [(mat, *wall_strip(q, zb, 0.45, crown, (6.0, 6.0)), True)]
+    if style == "plaster_wall":
+        parts = [(f"plaster:{look}", *wall_strip(q, zb, 0.22, h - 0.08, (6.0, 6.0)), True)]
+        parts.append(("cap", *wall_strip(q, zb + h - 0.08 + 0.3, 0.34, -0.22, (1.0, 1.0)), False))
+        return parts
+    if style == "concrete_wall":
+        return [("concrete_w", *wall_strip(q, zb, 0.25, h, (4.0, 2.0)), True)]
+    if style == "chain_link":
+        parts = [("mesh", *ribbon(q, zb, 0.05, h, (1.0, 1.0)), False)]
+        parts.append(("paint", *ribbon(q, zb, h - 0.04, h, (1.0, 1.0)), False))
+        parts[-1] = ("paint", parts[-1][1], np.tile([R["metal"][0], R["metal"][1]], (len(parts[-1][1]), 1)), parts[-1][3], False)
+        return parts + _posts(q, zb, 2.5, 0.06, h + 0.05)
+    if style == "railing":
+        parts = [(f"plaster:{look}", *wall_strip(q, zb, 0.25, 0.45, (6.0, 6.0)), True),
+                 ("cap", *wall_strip(q, zb + 0.45 + 0.3, 0.32, -0.23, (1.0, 1.0)), False),
+                 ("bars", *ribbon(q, zb, 0.5, h, (1.0, h - 0.5)), False)]
+        return parts + _posts(q, zb, 2.5, 0.07, h + 0.05, region="wire", base=0.4)
+    if style == "hedge":
+        top = h - 0.12 + np.convolve(np.pad(rng.uniform(-0.09, 0.09, n), 2, "edge"), np.ones(5) / 5, "valid")
+        parts = [("hedge", *wall_strip(q, zb, 0.6, top, (1.5, 1.5)), False)]
+        d = np.gradient(q, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True)
+        nrm = np.column_stack([-d[:, 1], d[:, 0]])
+        for off in (-0.24, 0.0, 0.24):              # ragged leaves over the clipped top
+            parts.append(("leaves", *ribbon(q + nrm * off, zb + top - 0.1, 0.0, 0.26, (1.3, 0.26)), False))
+        return parts
+    raise ValueError(f"unknown barrier style {style!r}")
+
+
+def _look_finish(S, gens, fallback):
+    """(name, finish without windows) of the walls of the houses of style S made with one of the generators `gens`."""
+    weights = {}
+    for kind in ("house", "detached"):
+        for name, w in S["kinds"][kind]["walls"].items():
+            if w > 0 and S["walls"][name].get("gen", "plaster") in gens:
+                weights[name] = weights.get(name, 0.0) + w
+    name = max(sorted(weights), key=weights.get) if weights else fallback
+    f = S["walls"][name]
+    return name, dict(gen=f.get("gen", "plaster"), colors=f["colors"])
+
+
+def look_texture(kind, look):
+    """Stone or render of the houses of that place, without windows. kind: "stone" or "plaster"."""
+    import villages as V
+    if look in (None, "None"):                          # the usual textures of villages.py
+        a = V.tex_stone(False, seed=4) if kind == "stone" else V.tex_plaster(False, seed=5)
+        return (np.clip(a, 0, 1) * 255).astype(np.uint8)
+    import building_styles as B
+    S = V.STYLE if look == "cfg" else V.AUTO.styles[look]
+    if kind == "stone":
+        name, f = _look_finish(S, ("stone", "granite", "sillar"), "stone_plain")
+    else:
+        name, f = _look_finish(S, ("plaster",), "plaster_plain")
+    return B._texture("walls", 1024, name, 0, f)
+
+
+def _noise_tex(seed, size, colour, amp, grain):
+    rng = np.random.default_rng(seed)
+    small = rng.normal(0, 1.0, (size // grain, size // grain))
+    n = np.asarray(Image.fromarray(small.astype(np.float32), "F").resize((size, size), Image.BICUBIC))
+    a = np.array(colour, float)[None, None] * (1 + amp * n[..., None])
+    return np.clip(a, 0, 255).astype(np.uint8)
+
+
+def tex_concrete():
+    """4 x 2 m of precast concrete with its joints."""
+    a = _noise_tex(11, 512, (160, 158, 152), 0.05, 4).copy()
+    a[:, :3] = a[:, 253:256] = (120, 118, 112)
+    a[:8] = (175, 173, 168)
+    return a
+
+
+def tex_hedge():
+    a = _noise_tex(12, 256, (52, 78, 36), 0.28, 3).astype(float)
+    a *= 1 + 0.18 * (_noise_tex(13, 256, (128, 128, 128), 0.3, 16)[..., :1].astype(float) / 128 - 1)
+    return np.clip(a, 0, 255).astype(np.uint8)
+
+
+def tex_leaves():
+    """Loose leaves against nothing, thicker at the bottom."""
+    rng = np.random.default_rng(14)
+    w, h = 640, 128
+    img = Image.new("RGBA", (w, h), (52, 78, 36, 0)); dr = ImageDraw.Draw(img)
+    for _ in range(1500):
+        y = h - h * rng.beta(1.0, 2.2)
+        x = rng.uniform(0, w)
+        k = rng.uniform(0.75, 1.3)
+        for dx in (-w, 0, w):
+            dr.ellipse([x + dx - 7, y - 4, x + dx + 7, y + 4], fill=(int(56 * k), int(86 * k), int(38 * k), 255))
+    return np.asarray(img.resize((512, 128), Image.LANCZOS))
+
+
+def tex_wire():
+    """Four strands over 2 m (1.0 of the height of the fence), drawn thick enough not to vanish."""
+    a = np.zeros((256, 512, 4), np.uint8); a[..., :3] = (84, 80, 74)
+    yy, xx = np.mgrid[0:256, 0:512]
+    for f in (0.22, 0.45, 0.68, 0.9):
+        y = (1 - f) * 256 + 1.5 * np.sin(xx * 2 * np.pi / 512)
+        a[np.abs(yy - y) < 1.6, 3] = 255
+        a[(np.abs(yy - y) < 4.5) & ((xx % 40) < 3), 3] = 255          # knots and barbs
+    return a
+
+
+def tex_bars():
+    """1 m of a railing: flat bars every 12.5 cm between two rails."""
+    a = np.zeros((256, 256, 4), np.uint8); a[..., :3] = (44, 46, 48)
+    yy, xx = np.mgrid[0:256, 0:256]
+    solid = ((xx % 32) < 6) | (yy < 14) | ((yy > 232) & (yy < 244))
+    a[..., 3] = np.where(solid, 255, 0)
+    return a
+
+
+def barrier_textures(used):
+    """{material: (image, alpha)} of the materials in `used` that are not among textures()."""
+    made = {"concrete_w": lambda: (tex_concrete(), False), "cap": lambda: (_noise_tex(15, 256, (176, 166, 150), 0.07, 3), False),
+            "hedge": lambda: (tex_hedge(), False), "leaves": lambda: (tex_leaves(), True),
+            "wire": lambda: (tex_wire(), True), "bars": lambda: (tex_bars(), True)}
+    out = {}
+    for m in sorted(used):
+        if m in made:
+            out[m] = made[m]()
+        elif ":" in m:
+            out[m] = (look_texture(*m.split(":", 1)), False)
+    return out
 
 
 # ------------------------------------------------------------------------------ housing estate gates
