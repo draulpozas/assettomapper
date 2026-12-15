@@ -17,6 +17,7 @@ import trunks
 ROOT = Path(__file__).resolve().parents[1]
 TREES = _M.BUILD / "trees"
 TILE = 500.0
+TOP_MIN = 3.0             # m: no top plane lower than this (bushes, edge clumps)
 VERTS_MAX = 64000         # uint16 indices: <= 65 k vertices per mesh (16 or 20 per tree)
 SINK = 0.25               # m the foot is buried on flat ground
 SINK_SLOPE = 0.35         # + fraction of the drop under half a crown on a slope (the low side of the crown does not hang)
@@ -96,6 +97,7 @@ def prepare(zfun=None, drop=None, drop_lush=None):
         hy = np.nan_to_num((zfun(x, y + E_) - zfun(x, y - E_)) / (2 * E_))
         tn = np.column_stack([-hx, np.ones(n), hy])               # local (-dz/dx, -dz/dy, 1) -> KN5 (X, Y, Z = -north)
         tn /= np.linalg.norm(tn, axis=1, keepdims=True)
+    has_top &= h * crown > TOP_MIN            # near the eye of a driver a top plane is seen edge-on: a flat smear
     P = dict(sgnB=np.where((uvA == uvB).all(1), -1.0, 1.0),x=x, y=y, z=z - sink, h=h, yaw=yaw, uvA=uvA, aspA=aspA, uvB=uvB, aspB=aspB, has_top=has_top, uvT=uvT,
              crown=crown, tsz=tsz, ws=ws, flip=flip, tn=tn)
     # sideways shift of the planes A and B (m), so that the trunk drawn on each stands on the tree's point

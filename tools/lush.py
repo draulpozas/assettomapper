@@ -18,6 +18,10 @@ ROW2 = (3.0, 6.0, 2.0, 4.0)
 EDGE_TREES = (2.5, 9.0, 8.0)    # trees at the edge: from, to (m), one per this many m of leafy side
 UNDER = (6.0, 25.0, 90.0)       # understorey: from, to (m), one clump per this many m² of leafy band
 CLEAR = 0.5                     # m: no leaves this close to the asphalt below `over`
+CURTAIN_TURN = 30.0       # degrees between a clump of the curtain and the road
+FACING, FACING_JITTER, FACING_NEAR = 45.0, 15.0, 150.0   # planes of the trees within FACING_NEAR m of a road
+EDGE_MIX = 0.3            # share of the clumps of the neighbouring kind (less uniform)
+EDGE_PARTNER = dict(atlantico="ribera", ribera="atlantico", mediterraneo="pinar", pinar="mediterraneo")
 SIGN_SIGHT = 60.0               # m before a sign kept free of the curtain
 JUNCTION = 15.0                 # m around a junction (beyond the asphalt) kept free
 PORTAL = 25.0                   # m around a tunnel mouth kept free
@@ -132,9 +136,19 @@ def curtain(S, rng, edge=1.0, clump_w=2.2):
         every = clump_w * (h0 + h1) / 2 * 0.8 / max(edge, 1e-6)
         xy, yaw, _ = _along(S, rng, every, d0, d1)
         h = h0 + (h1 - h0) * rng.random(len(xy))
-        yaw = yaw + np.radians(15) * (2 * rng.random(len(xy)) - 1)
+        # at CURTAIN_TURN to the road, to one side or the other: a plane along the road is seen edge-on from the car
+        side = np.where(rng.random(len(xy)) < 0.5, -1.0, 1.0)
+        yaw = yaw + side * np.radians(CURTAIN_TURN) + np.radians(10) * (2 * rng.random(len(xy)) - 1)
         out.append((xy, h, yaw, np.full(len(xy), r)))
     return tuple(np.concatenate([o[k] for o in out]) for k in range(4))
+
+
+def facing(n, rng):
+    """Yaw of trees near a road (n: unit direction from the road, in plan): both planes at FACING +- FACING_JITTER
+    degrees to the road, so that neither is seen edge-on (a thin vertical line) by someone driving along it."""
+    t = np.column_stack([-n[:, 1], n[:, 0]])
+    along = np.arctan2(-t[:, 1], t[:, 0])                  # yaw of a plane A along the road: (cos yaw, -sin yaw) = t
+    return along + np.radians(FACING) + np.radians(FACING_JITTER) * (2 * rng.random(len(n)) - 1)
 
 
 def edge_trees(S, rng, edge=1.0):

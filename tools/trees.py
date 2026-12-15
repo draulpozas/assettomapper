@@ -949,12 +949,14 @@ def lush_points(sample):
     cxy, ch, cyaw, crow = lush.curtain(S, rng, LUSH["edge"])
     uxy, uh = lush.understorey(S, rng, LUSH["edge"])
     xy = np.vstack([cxy, uxy]); h = np.concatenate([ch, uh])
-    yaw = np.concatenate([cyaw, rng.uniform(0, np.pi, len(uxy))])
+    yaw = np.concatenate([cyaw, np.full(len(uxy), np.nan)])   # understorey: turned to the road in main() (lush.facing)
     k = ok(xy) if len(xy) else np.zeros(0, bool)
     xy, h, yaw = xy[k], h[k], yaw[k]
     z = sample(xy[:, 0], xy[:, 1]) if len(xy) else np.zeros(0)
     wood = species_for(xy[:, 0], xy[:, 1], z, np.random.default_rng(37), sample) if len(xy) else np.zeros(0, object)
-    spc = np.array(["borde_" + lush.edge_kind(w) for w in wood], object)
+    kind = [lush.edge_kind(w) for w in wood]
+    mix = rng.random(len(kind)) < lush.EDGE_MIX         # some of the neighbouring kind: less uniform
+    spc = np.array(["borde_" + (lush.EDGE_PARTNER.get(k_, k_) if m_ else k_) for k_, m_ in zip(kind, mix)], object)
     for s_ in sorted(set(spc.tolist())):              # the clumps used, into the atlas
         if s_ not in SPECIES:
             SPECIES[s_] = biomes.species_entry(s_, getattr(_M.C, "SEASON", "autumn"))
@@ -1179,6 +1181,8 @@ def main():
     var = rng.integers(0, 1 << 30, len(P))
     extra = {}
     if LUSH is not None:                             # no leaf within the clearance of the road below LUSH["over"]
+        clear_, n_ = L_road.near(P[:, 0], P[:, 1]) if len(P) else (np.zeros(0), np.zeros((0, 2)))
+        yaw = np.where(clear_ < lush.FACING_NEAR, lush.facing(n_, rng), yaw)
         yaw = np.where(np.isfinite(ex["fyaw"]), ex["fyaw"], yaw)
         height, yaw, k_ = fit_crowns(P, sp_id, form, var, height, yaw, cells, L_road, ex["cand"], ex["lush"] != 1)
         P, z, sp, sp_id, height, form, yaw, var = (a_[k_] for a_ in (P, z, sp, sp_id, height, form, yaw, var))
