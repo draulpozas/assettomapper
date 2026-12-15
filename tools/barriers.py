@@ -30,6 +30,7 @@ FILL_SIDE = 15.0            # m of fill past the front of a house, each side
 FILL_JOIN = 20.0            # fill stretches closer than this are one
 FILL_MIN = 8.0
 DRIVE = 4.0                 # m of the entrance in front of each house
+STREET_EDGE = 1.0           # m from the asphalt: a way closer than this is the road itself, not a street beside it
 GATE = 3.5                  # m of the opening at a barrier=gate node
 MIN_PIECE = 2.0
 FILL_PIECE = 4.0            # m: shorter bits of fill between two openings are not drawn
@@ -154,7 +155,7 @@ class Around:
         self.radius = np.array([np.linalg.norm(h["poly"] - h["centre"], axis=1).max() for h in self.houses])
         self.htree = cKDTree(self.centres) if len(self.houses) else None
         self.rmax = float(self.radius.max()) if len(self.houses) else 0.0
-        self.ways, gates, self.decks = self._ways()
+        self.ways, gates, self.decks, self.streets = self._ways()
         self.gates = np.array(gates).reshape(-1, 2)
         self.wlo = np.array([p.min(0) for p, _ in self.ways]).reshape(-1, 2)
         self.whi = np.array([p.max(0) for p, _ in self.ways]).reshape(-1, 2)
@@ -168,14 +169,15 @@ class Around:
         self.supports = self._supports()
 
     def _ways(self):
-        """([(points, half-width of its opening)], gate nodes, points of roads on bridges and in tunnels)."""
+        """([(points, half-width of its opening)], gate nodes, points of roads on bridges and in tunnels, the ways for
+        vehicles cut in short lines for the rays)."""
         tr = M.to_utm()
 
         def xy(g):
             x, y = tr.transform([p["lon"] for p in g], [p["lat"] for p in g])
             return np.column_stack([np.asarray(x) - M.WIN["x0"], np.asarray(y) - M.WIN["y0"]])
 
-        ways, gates, decks = [], [], []
+        ways, gates, decks, streets = [], [], [], []
         for path in (M.OSM, M.OSM_BARRIERS):
             if not path.exists():
                 continue
@@ -199,8 +201,11 @@ class Around:
                     width = WAY_WIDTH[base]
                 # a footway opens what it is wide; vehicles need a metre more on each side
                 ways.append((p, width / 2 if base in FOOT else width / 2 + 1.0))
+                if base not in FOOT:
+                    q = _thin(p)
+                    streets += [q[i:i + 17] for i in range(0, len(q) - 1, 16)]
         decks = np.vstack(decks) if decks else np.zeros((0, 2))
-        return ways, gates, decks
+        return ways, gates, decks, streets
 
     def _supports(self):
         """[(point, radius)] of the supports of the power lines."""
@@ -481,6 +486,7 @@ def fill_lines(around, taken):
     between = H.first_hits(around.roads, [_thin(l["pts"]) for l in taken], far, closed=False)
     gates = [(_local(g["at"]), max((abs(it.get("ds", 0.0)) + it.get("length", 4.0) for it in g["items"]), default=0.0) + 8.0)
              for g in getattr(M.C, "GATES", [])]
+    across = H.first_hits(around.roads, around.streets, far, closed=False)
     out = []
     placed = defaultdict(list)                       # 3 m cells of the fill already there: no second line beside it
     for ri, r in enumerate(around.roads):
@@ -498,6 +504,9 @@ def fill_lines(around, taken):
                 continue
             block = (has & ((dist < HOUSE_MIN) | ~np.isin(kind, FILL_KINDS))) | deck
             block |= between[ri][side][0] < np.where(has, dist, far)      # already something between road and house
+            # a street in between: the house is on that street, and an entrance here would lead nowhere
+            street = across[ri][side][0]
+            block |= (street > STREET_EDGE) & (street < np.where(has, dist, far))
             cover = np.zeros(len(r.xy), bool)
             fronts = {}
             for j in np.unique(who[trigger]):
@@ -608,6 +617,188 @@ def plan() -> dict:
            "barriers by style: " + (", ".join(f"{k} {v:.2f} km" for k, v in sorted(km("style").items(), key=lambda q: -q[1])) or "none"),
            f"barriers: {stats['moved']} OSM lines moved off the asphalt, {stats['cut']} cut at a road"]
     return dict(lines=lines_, gaps=around.gaps, log=log + around.notes, around=around, km_src=km("src"), km_style=km("style"))
+
+
+# ------------------------------------------------------------------------------------------------ in the build
+CHUNK = 100.0               # m: longer stretches are split, or a mesh would be too large to be drawn
+FILL_DZ = 1.5               # m of terrain above or below the road edge at the barrier: no invented one there
+WALL_NEAR = 5.0             # m from a retaining wall of slopes.py: no second wall of OpenStreetMap
+SIGN_CLEAR = 1.2            # m from a sign post
+TREE_CLEAR = 0.7            # m: no tree closer than this to a barrier
+MESH_STEP = dict(stone_low=0.8, hedge=0.8)        # m between cross sections (the others, 2 m)
+FENCE_STYLES = ("wood_wire", "chain_link", "hedge")    # seen less far than the walls
+
+
+def _simplify(p, tol=0.06):
+    """The polyline p without the points that are less than tol off the line between those kept."""
+    keep = np.zeros(len(p), bool)
+    keep[[0, -1]] = True
+    stack = [(0, len(p) - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        d = _to_line(p[a + 1:b], p[[a, b]])[0]
+        j = int(d.argmax())
+        if d[j] > tol:
+            keep[a + 1 + j] = True
+            stack += [(a, a + 1 + j), (a + 1 + j, b)]
+    return p[keep]
+
+
+class Road3D:
+    """What the build knows of the roads and the plan does not: heights, bridges and tunnels, walls, guardrails."""
+
+    def __init__(self, strokes, space, sides):
+        P, hw, z, side_z, deck, wall, rail, left = [], [], [], [], [], [], [], []
+        for k, st in enumerate(strokes):
+            r = np.flatnonzero(st.keep)
+            if not len(r):
+                continue
+            n = len(st.xy)
+            d = np.zeros(n, bool)
+            for st_ in getattr(st, "structs", []):
+                d[max(st_.i0 - 2, 0):st_.i1 + 3] = True
+            P.append(st.xy[r]); hw.append(st.hwv[r]); left.append(st.left[r]); deck.append(d[r])
+            side_z.append(np.column_stack([st.edge_z(r, 1), st.edge_z(r, -1)]))
+            has = getattr(st, "wall", None)
+            wall.append(np.column_stack([has[side][r] if has else np.full(len(r), np.nan) for side in (1, -1)]))
+            g = sides[k]
+            rail.append(np.column_stack([g[side][r] for side in (1, -1)]))
+        self.p, self.hw, self.left = np.vstack(P), np.concatenate(hw), np.vstack(left)
+        self.edge_z, self.deck = np.vstack(side_z), np.concatenate(deck)
+        self.wall, self.rail = np.vstack(wall), np.vstack(rail)
+        self.tree = cKDTree(self.p)
+        self.space = space
+
+    def beside(self, q):
+        """For each point: (row of the nearest road, 0 left / 1 right of it, m from the edge of its asphalt)."""
+        d, i = self.tree.query(q)
+        side = np.where(((q - self.p[i]) * self.left[i]).sum(1) > 0, 0, 1)
+        return i, side, d - self.hw[i]
+
+    def on_asphalt(self, q):
+        """True on the carriageway or the junction fills, or closer than 0.8 m to them."""
+        sp = self.space
+        out = np.zeros(len(q), bool)
+        for n, nb in enumerate(sp.kd.query_ball_point(q, float(sp.hw.max()) + 0.8)):
+            if nb:
+                out[n] = bool((np.linalg.norm(sp.p[nb] - q[n], axis=1) < sp.hw[nb] + 0.8).any())
+        for pth in sp.fillets:
+            out |= pth.contains_points(q, radius=0.8) | pth.contains_points(q, radius=-0.8)
+        return out
+
+
+def trim(lines_, road, ground, drops=()):
+    """The lines cut with what only the build knows. Returns (lines with their ground "zb", {reason: m removed})."""
+    from road_props import GR_OFFSET
+    out, gone = [], Counter()
+    for l in lines_:
+        step = MESH_STEP.get(l["style"], 2.0)
+        q = _resample(l["pts"], 0.5)[0]
+        if len(q) < 2:
+            continue
+        zb = ground(q[:, 0], q[:, 1])
+        i, side, d = road.beside(q)
+        auto, fill = l["src"] != "manual", l["src"] == "fill"
+        why = [("outside the terrain", ~np.isfinite(zb)), ("asphalt or junction", road.on_asphalt(q))]
+        for name, fn in drops:
+            why.append((name, fn(q[:, 0], q[:, 1])))
+        if auto:
+            near = d < 12.0
+            why.append(("bridge or tunnel", road.deck[i] & near))
+            why.append(("behind a guardrail closer than 1 m", road.rail[i, side] & (d < GR_OFFSET + 1.0)))
+            face = road.wall[i, side]
+            why.append(("retaining wall already", np.isfinite(face) & (np.abs(d - face) < WALL_NEAR)
+                        & (fill or l["style"] in ("stone_low", "plaster_wall", "concrete_wall"))))
+        if fill:
+            why.append(("too far above or below the road", np.abs(np.nan_to_num(zb, nan=1e9) - road.edge_z[i, side]) > FILL_DZ))
+        keep = np.ones(len(q), bool)
+        for name, bad in why:
+            gone[name] += 0.5 * int((keep & bad).sum())
+            keep &= ~bad
+        for run in _runs(keep):
+            least = FILL_PIECE if fill else MIN_PIECE
+            if len(run) < 2 or _length(q[run]) < least:
+                continue
+            piece = _simplify(q[run])
+            total = _length(piece)
+            arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(piece, axis=0), axis=1))]
+            cuts = np.linspace(0, total, int(np.ceil(total / CHUNK)) + 1)
+            for a, b in zip(cuts, cuts[1:]):
+                u = np.unique(np.r_[a, arc[(arc > a) & (arc < b)], b])
+                part = np.column_stack([np.interp(u, arc, piece[:, 0]), np.interp(u, arc, piece[:, 1])])
+                part = _resample(part, step)[0]
+                out.append(dict(l, pts=part, zb=ground(part[:, 0], part[:, 1])))
+    return [l for l in out if np.isfinite(l["zb"]).all()], {k: v for k, v in gone.items() if v}
+
+
+def meshes(lines_):
+    """[(material, lod_out, P, uv, tris, collision)] of the lines of trim(). The old FENCES are not here: roadside.fence_meshes
+    draws them as it always has."""
+    import roadside
+    out = []
+    for n, l in enumerate(lines_):
+        rng = _rng("mesh", l["seed"], np.round(l["pts"][0], 1).tolist())
+        lod = 400.0 if l["style"] in FENCE_STYLES else 900.0
+        for mat, P, U, T, coll in roadside.style_meshes(l["style"], l["pts"], l["zb"], l["height"], rng, l["look"]):
+            out.append((mat, lod, P, U, T, coll))
+    return out
+
+
+def build(strokes, ground, space, sides, drops=()):
+    """For build_track.py, before the trees: (lines as built, without the old FENCES, {reason: m removed}, the plan)."""
+    if options(M.C) is None and not any(is_new(f) for f in getattr(M.C, "FENCES", [])):
+        return [], {}, None
+    got = plan()
+    lines_, gone = trim([l for l in got["lines"] if not l.get("old")], Road3D(strokes, space, sides), ground, drops)
+    return lines_, gone, got
+
+
+def clear_posts(lines_, posts, gone):
+    """After the signs, which do not move: the automatic pieces cut SIGN_CLEAR m from their posts."""
+    if not len(posts):
+        return lines_
+    tree = cKDTree(posts)
+    out = []
+    for l in lines_:
+        keep = np.ones(len(l["pts"]), bool)
+        if l["src"] != "manual":
+            keep = tree.query(l["pts"])[0] >= SIGN_CLEAR
+        if keep.all():
+            out.append(l)
+            continue
+        gone["sign"] = gone.get("sign", 0) + float(_length(l["pts"]))
+        for run in _runs(keep):
+            if len(run) > 1 and _length(l["pts"][run]) >= MIN_PIECE:
+                gone["sign"] -= float(_length(l["pts"][run]))
+                out.append(dict(l, pts=l["pts"][run], zb=l["zb"][run]))
+    return out
+
+
+def summary(lines_, gone, got):
+    """The log lines of what was built."""
+    if got is None:
+        return []
+    km = lambda key: Counter({k: sum(_length(l["pts"]) for l in lines_ if l[key] == k) / 1000 for k in {l[key] for l in lines_}})
+    names = dict(osm="OpenStreetMap", fill="fill", manual="by hand")
+    log = [x for x in got["log"] if not x.startswith(("barriers: fill", "barriers: by hand", "barriers: OpenStreetMap",
+                                                      "barriers: none", "barriers by style"))]
+    log.append("barriers: " + (", ".join(f"{names[k]} {v:.2f} km" for k, v in sorted(km("src").items())) or "none"))
+    if lines_:
+        log.append("barriers by style: " + ", ".join(f"{k} {v:.2f} km" for k, v in km("style").most_common()))
+    if gone:
+        log.append("barriers left out: " + ", ".join(f"{k} {v:.0f} m" for k, v in sorted(gone.items(), key=lambda g: -g[1])))
+    return log
+
+
+def tree_mask(lines_, x, y):
+    """True where a tree stays: not closer than TREE_CLEAR to a barrier."""
+    q = np.column_stack([np.ravel(x), np.ravel(y)])
+    if not lines_ or not len(q):
+        return np.zeros(len(q), bool).reshape(np.shape(x))
+    P = np.vstack([_resample(l["pts"], 0.4)[0] for l in lines_])
+    return (cKDTree(P).query(q, distance_upper_bound=TREE_CLEAR)[0] < TREE_CLEAR).reshape(np.shape(x))
 
 
 # ------------------------------------------------------------------------------------------------ picture

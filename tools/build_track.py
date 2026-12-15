@@ -2885,12 +2885,13 @@ def main():
     for nm, m in mats_extra.items():
         k.materials.append(m); mid[nm] = len(k.materials) - 1
     propn = kn5.Node("PROPS"); root.children.append(propn)
-    beams_all, posts_all, walls_all, delis = [], [], [], []
+    beams_all, posts_all, walls_all, delis, rail_sides = [], [], [], [], []
     gr_len = 0.0
     tz = terrain_sampler(tiles)
     space = rp.RoadSpace(strokes, fillets)
     for st in strokes:
         sides = rp.guardrail_sides(st, tz, sample, space)
+        rail_sides.append(sides)
         b_, p_, w_ = rp.guardrail_meshes(st, sides, L)
         beams_all += b_; posts_all += p_; walls_all += w_
         gr_len += sum(m.sum() for m in sides.values()) * STEP
@@ -2970,6 +2971,18 @@ def main():
             powern.children.append(wnode)
         log(text)
 
+    # fences, low walls and walls (barriers.py): OSM, the fill next to houses and the new FENCES, placed before the trees,
+    # which stay clear of them; their meshes come after the signs
+    import barriers
+    bdrops = []
+    if vp.pads:
+        bdrops.append(("viewpoint", vp.drop))
+    if wat.lakes or wat.flows:
+        bdrops.append(("water", wat.drop))
+    if any(st.splits for st in strokes):
+        bdrops.append(("ramp", ramps.drop(0.8)))
+    barrier_lines, bgone, bplan = barriers.build(strokes, tz, space, rail_sides, bdrops)
+
     # trees: crossed planes with the atlas rendered in Blender
     atlas = M.BUILD / "trees" / "atlas.dds"
     if atlas.exists() and (M.BUILD / "trees" / "instances.npz").exists():
@@ -2994,6 +3007,8 @@ def main():
             drops.append(ramps.drop(0.5))
         if wat.lakes or wat.flows:                     # nor in the lakes and wide rivers
             drops.append(wat.drop)
+        if barrier_lines:                              # nor in the fences and walls
+            drops.append(lambda x, y: barriers.tree_mask(barrier_lines, x, y))
         drops = [d_ for d_ in drops if d_ is not None]
         def drop_fn(x, y):
             return np.logical_or.reduce([d_(x, y) for d_ in drops])
@@ -3134,6 +3149,43 @@ def main():
             sn.children.append(node)
         log("region signs: " + ", ".join(f"{x['key']} ({x['road']} s={x['s']:.0f})" for x in rsl))
     sg_.dump(sgl, chev + rsl, M.OUT / "signs.json")      # to review them with tools/sign_views.py
+
+    # fences, low walls and walls: clear of the sign posts, which do not move
+    import barriers
+    posts = [p_[0][:, [0, 2]] for p_ in sposts + (rpo if rsl else [])]
+    posts = np.column_stack(W(*np.vstack(posts).T)) if posts else np.zeros((0, 2))
+    barrier_lines = barriers.clear_posts(barrier_lines, posts, bgone)
+    for text in barriers.summary(barrier_lines, bgone, bplan):
+        log(text)
+    bparts = barriers.meshes(barrier_lines)
+    if bparts:
+        import roadside
+        tex = dict(roadside.textures())
+        tex.update(roadside.barrier_textures({p_[0] for p_ in bparts}))
+        bmid = {}
+        for nm in sorted({p_[0] for p_ in bparts}):
+            img, alpha = tex[nm]
+            file_ = f"svz_bar_{nm.replace(':', '_')}"
+            add_tex(f"{file_}.dds", dds.encode_bc(img, "DXT5" if alpha else "DXT1"))
+            m = material(file_, f"{file_}.dds", amb=0.28, dif=0.3, spec=0.05, exp=12)
+            if alpha:
+                m.alpha_tested = True; m.prop("ksAlphaRef", 0.5)
+            k.materials.append(m); bmid[nm] = len(k.materials) - 1
+        groups = {}
+        for mat, lod_, P, U, T, coll in bparts:
+            X, Z = L(P[:, 0], P[:, 1])
+            groups.setdefault((mat, coll, lod_), []).append((np.column_stack([X, P[:, 2], Z]), U, T))
+        barn = kn5.Node("BARRIERS"); root.children.append(barn)
+        ntri = 0
+        for (mat, coll, lod_), lst in sorted(groups.items()):
+            for i, (p, u, t) in enumerate(rp.merge(lst, 30000)):
+                name = f"{'1WALL_bar' if coll else 'BAR'}_{mat.replace(':', '_')}_{int(lod_)}_{i}"
+                nd = kn5.make_mesh(name, p, u, t, bmid[mat])
+                nd.lod_out = lod_
+                barn.children.append(nd)
+                ntri += len(t)
+        log(f"barriers: {len(barn.children)} meshes, {ntri / 1000:.0f} k triangles")
+
 
     road_nodes = [n for n in roads.children + misc.children if n.cls == 2 and n.name.startswith("1ROAD")]
     validate(strokes, tiles, [n for n in road_nodes if not n.name.startswith("1ROAD_TUN")], fillets, holes)
