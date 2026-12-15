@@ -644,9 +644,7 @@ def building_parts_styled(poly, tg, zfun, rng, isolated, sid=None):
     def mat(fam, name, i):
         return f"{'w_' if fam == 'walls' else 'roof_'}{name}_{i}" if sid is None else AUTO.names[sid, fam, name, int(i)]
     area = area2(poly)
-    kd = building_styles.kind_of(tg, area, isolated)
-    if kd == "industrial" and tg.get("building", "yes") == "yes":
-        kd = S.get("big_yes", kd)
+    kd = styled_kind(tg, area, isolated, S)
     K = S["kinds"][kd]
     wall = building_styles.pick(rng, K["walls"])
     wmat = mat("walls", wall, rng.integers(len(S["walls"][wall]["colors"])))
@@ -957,19 +955,12 @@ def house_styles(blds):
     return building_regions.pick(lat, lon, keys)
 
 
-def village_meshes(zfun, road_xy, road_hw):
-    """List of (material, unconverted KN5 pos (x east, y north, z), uv, tris) grouped by tile."""
+def drawn_buildings(blds, worship, lighthouses, road_xy, road_hw):
+    """The footprints of load_buildings() that are built as houses: ([(index in blds, simplified ring, tags)], how many
+    are dropped for standing on the road). Also used by houses.py (what stands by each road)."""
     from scipy.spatial import cKDTree
-    blds, worship = load_buildings()
-    rng = np.random.default_rng(7)
     tree = cKDTree(road_xy)
-    parts, dropped, nb = [], 0, 0
-    lighthouses = load_lighthouses()
-    sids = house_styles(blds) if AUTO else [None] * len(blds)
-    per_style = defaultdict(int)
-    if STYLE is not None or AUTO:                      # detached houses: no other within 3 m
-        vid = np.concatenate([np.full(len(p_), i) for i, (p_, _) in enumerate(blds)]) if blds else np.zeros(0, int)
-        vtree = cKDTree(np.vstack([p_ for p_, _ in blds])) if blds else None
+    out, dropped = [], 0
     for bi, (poly, tg) in enumerate(blds):
         if poly[:, 0].max() < -50 or poly[:, 0].min() > WIN["w"] + 50 or poly[:, 1].max() < -50 or poly[:, 1].min() > WIN["h"] + 50:
             continue
@@ -986,18 +977,53 @@ def village_meshes(zfun, road_xy, road_hw):
             continue
         if lighthouses:
             tg = lighthouse_tags(p, tg, lighthouses)
-            if building_styles.is_lighthouse(tg):          # the tower is built below, in its place
+            if building_styles.is_lighthouse(tg):          # the tower is built on its own (lighthouse())
                 continue
         if len(worship) and tg.get("building") not in ("church", "chapel"):
             from matplotlib.path import Path as MPath
             if MPath(p).contains_points(worship).any() and abs(area2(p)) > 80:
                 tg = dict(tg, building="church")
+        out.append((bi, p, tg))
+    return out, dropped
+
+
+def styled_kind(tg, area, isolated, S):
+    """Building type with a style S: that of building_styles.kind_of, and a large building=yes is what S says."""
+    kd = building_styles.kind_of(tg, area, isolated)
+    if kd == "industrial" and tg.get("building", "yes") == "yes":
+        kd = S.get("big_yes", kd)
+    return kd
+
+
+def detached_test(blds):
+    """Function (index in blds) -> no other footprint within 3 m of it."""
+    from scipy.spatial import cKDTree
+    if not blds:
+        return lambda bi: True
+    vid = np.concatenate([np.full(len(p_), i) for i, (p_, _) in enumerate(blds)])
+    vtree = cKDTree(np.vstack([p_ for p_, _ in blds]))
+    return lambda bi: {int(vid[j]) for q in blds[bi][0] for j in vtree.query_ball_point(q, 3.0)} <= {bi}
+
+
+def village_meshes(zfun, road_xy, road_hw):
+    """List of (material, unconverted KN5 pos (x east, y north, z), uv, tris) grouped by tile."""
+    from scipy.spatial import cKDTree
+    blds, worship = load_buildings()
+    rng = np.random.default_rng(7)
+    tree = cKDTree(road_xy)
+    parts, nb = [], 0
+    lighthouses = load_lighthouses()
+    sids = house_styles(blds) if AUTO else [None] * len(blds)
+    per_style = defaultdict(int)
+    if STYLE is not None or AUTO:
+        detached = detached_test(blds)                 # detached houses: no other within 3 m
+    built, dropped = drawn_buildings(blds, worship, lighthouses, road_xy, road_hw)
+    for bi, p, tg in built:
         try:
             if STYLE is None and not AUTO:
                 parts += building_parts(p, tg, zfun, rng)
             else:
-                near_ids = {int(vid[j]) for q in poly for j in vtree.query_ball_point(q, 3.0)}
-                got = building_parts_styled(p, tg, zfun, rng, isolated=near_ids <= {bi}, sid=sids[bi])
+                got = building_parts_styled(p, tg, zfun, rng, isolated=detached(bi), sid=sids[bi])
                 parts += got
                 if AUTO and got:
                     per_style[sids[bi]] += 1
