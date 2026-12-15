@@ -203,7 +203,8 @@ See [regions-and-signs.md](regions-and-signs.md).
   below the road, and beside retaining walls. The build also keeps clear of bridges, tunnels, viewpoints, water, sign posts
   and guardrails closer than 1 m, and removes the trees closer than 0.7 m.
 - The stone and the render are those of the houses beside them.
-- To see them in plan without building: `.venv\Scripts\python.exe tools\barriers.py --map <id>` writes
+- To see them in plan without building: the tab **Fences and walls** of [the app](gui.md#fences-and-walls), where they
+  can also be added and removed, or `.venv\Scripts\python.exe tools\barriers.py --map <id>` writes
   `out/barriers.png` (`--crop X Y SIZE` for a window of `SIZE` m round that UTM point).
 
 ### Crops

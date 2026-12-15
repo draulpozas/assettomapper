@@ -40,7 +40,7 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
 6. **Photo**: the longest download (15–40 minutes for 10 × 10 km). It can be stopped and continued.
 7. **Start**: add at least one in the **Starts** tab, best inside a village. A → B maps get a timed one by themselves.
 8. **Options.** In **General**: the place, the season, the style of the houses, distant mountains, AI and traffic. In
-   **Vegetation**: the biome, and **Preview species**. In **Signs**, if you like, the important towns. Press **Save**.
+   **Vegetation**: the biome, and **Preview species**. In **Fences and walls**, if you like, look at them and add or remove segments. In **Signs**, if you like, the important towns. Press **Save**.
    What each option changes, and which ones depend on the region: [Adapt the template to the
    region](#adapt-the-template-to-the-region).
 9. **Build.** Press **Generate…**. Until the map is built for the first time, **full** comes ticked: the chain downloads

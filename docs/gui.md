@@ -38,7 +38,7 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
   the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,
   `trees_preview`…).
 - **On the map**: the box at the top right switches the shaded relief and the real shape, with the legend of its colours.
-- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Widths**, **Signs**,
+- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Fences and walls**, **Widths**, **Signs**,
   **Previews**, **Rebuild** and **Advanced config** (the rest of the options of `config.py` as a form; a dot on the tab =
   unsaved changes).
   Opening a tab with map tools brings the map back. A map tool that is still active is named under the map, with
@@ -209,6 +209,25 @@ The tab **Vegetation** says where the species of the trees come from ([biomes](c
   **New crop parcel** draws one by hand like a zone: corners on the map, the crop, and optionally spacing and angle (empty =
   measured in the photo). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
   species** shows the orchards tree by tree. See [crops](config-reference.md#crops).
+
+## Fences and walls
+
+Tab **Fences and walls** ([what they are](config-reference.md#fences-and-walls)). **Show the fences and walls on the
+map** places them as the build will, without building (a few seconds; up to a minute on a large map; needs
+`network.json`): red = OpenStreetMap, orange = invented next to houses, purple = added by hand. Hover over a segment to
+see its style. The build leaves out more than the plan shows: what falls on bridges, tunnels, viewpoints, water or sign
+posts, and where the ground is far above or below the road.
+
+- **Add a segment**: choose the style, **Pick start, end and side**, click the start and the end on the same road and then
+  the side, at the distance you want it (1–10 m from the asphalt), and **Add**. It writes an entry of `FENCES`, without
+  gaps.
+- **Remove**: click a red or orange segment and **Remove this segment**. It writes a point to `BARRIERS_REMOVE`; the list
+  **Removed** brings it back (↺). An entry that no longer removes anything says so.
+- **Added by hand** lists the entries of `FENCES`; × deletes one.
+
+The tab only writes `config.py`: the next build uses it. A `FENCES` or `BARRIERS_REMOVE` computed by code or with
+comments inside is drawn but read-only. `BARRIERS` (on or off, and its distances) is in **General**. On a map downloaded
+before this option, **Download OSM** gets the fences of OpenStreetMap.
 
 ## Road widths
 

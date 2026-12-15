@@ -584,7 +584,7 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
 6. **Photo**: the longest download (15–40 minutes for 10 × 10 km). It can be stopped and continued.
 7. **Start**: add at least one in the **Starts** tab, best inside a village. A → B maps get a timed one by themselves.
 8. **Options.** In **General**: the place, the season, the style of the houses, distant mountains, AI and traffic. In
-   **Vegetation**: the biome, and **Preview species**. In **Signs**, if you like, the important towns. Press **Save**.
+   **Vegetation**: the biome, and **Preview species**. In **Fences and walls**, if you like, look at them and add or remove segments. In **Signs**, if you like, the important towns. Press **Save**.
    What each option changes, and which ones depend on the region: [Adapt the template to the
    region](#adapt-the-template-to-the-region).
 9. **Build.** Press **Generate…**. Until the map is built for the first time, **full** comes ticked: the chain downloads
@@ -1048,7 +1048,7 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
   the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,
   `trees_preview`…).
 - **On the map**: the box at the top right switches the shaded relief and the real shape, with the legend of its colours.
-- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Widths**, **Signs**,
+- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Fences and walls**, **Widths**, **Signs**,
   **Previews**, **Rebuild** and **Advanced config** (the rest of the options of `config.py` as a form; a dot on the tab =
   unsaved changes).
   Opening a tab with map tools brings the map back. A map tool that is still active is named under the map, with
@@ -1219,6 +1219,25 @@ The tab **Vegetation** says where the species of the trees come from ([biomes](c
   **New crop parcel** draws one by hand like a zone: corners on the map, the crop, and optionally spacing and angle (empty =
   measured in the photo). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
   species** shows the orchards tree by tree. See [crops](config-reference.md#crops).
+
+## Fences and walls
+
+Tab **Fences and walls** ([what they are](config-reference.md#fences-and-walls)). **Show the fences and walls on the
+map** places them as the build will, without building (a few seconds; up to a minute on a large map; needs
+`network.json`): red = OpenStreetMap, orange = invented next to houses, purple = added by hand. Hover over a segment to
+see its style. The build leaves out more than the plan shows: what falls on bridges, tunnels, viewpoints, water or sign
+posts, and where the ground is far above or below the road.
+
+- **Add a segment**: choose the style, **Pick start, end and side**, click the start and the end on the same road and then
+  the side, at the distance you want it (1–10 m from the asphalt), and **Add**. It writes an entry of `FENCES`, without
+  gaps.
+- **Remove**: click a red or orange segment and **Remove this segment**. It writes a point to `BARRIERS_REMOVE`; the list
+  **Removed** brings it back (↺). An entry that no longer removes anything says so.
+- **Added by hand** lists the entries of `FENCES`; × deletes one.
+
+The tab only writes `config.py`: the next build uses it. A `FENCES` or `BARRIERS_REMOVE` computed by code or with
+comments inside is drawn but read-only. `BARRIERS` (on or off, and its distances) is in **General**. On a map downloaded
+before this option, **Download OSM** gets the fences of OpenStreetMap.
 
 ## Road widths
 
@@ -1596,7 +1615,8 @@ See [regions-and-signs.md](regions-and-signs.md).
   below the road, and beside retaining walls. The build also keeps clear of bridges, tunnels, viewpoints, water, sign posts
   and guardrails closer than 1 m, and removes the trees closer than 0.7 m.
 - The stone and the render are those of the houses beside them.
-- To see them in plan without building: `.venv\Scripts\python.exe tools\barriers.py --map <id>` writes
+- To see them in plan without building: the tab **Fences and walls** of [the app](gui.md#fences-and-walls), where they
+  can also be added and removed, or `.venv\Scripts\python.exe tools\barriers.py --map <id>` writes
   `out/barriers.png` (`--crop X Y SIZE` for a window of `SIZE` m round that UTM point).
 
 ### Crops

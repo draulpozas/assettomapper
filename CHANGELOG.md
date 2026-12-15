@@ -11,7 +11,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - Fences, low walls and walls beside the roads, in eight styles: those of OpenStreetMap, and invented ones next to the houses
   set back from the road, with a gap in front of each house. On by default (`BARRIERS`; `None` turns them off); they are
   added to the maps already made when they are built again. `BARRIERS_REMOVE` takes away what is not wanted and `FENCES`
-  takes the new styles ([details](docs/config-reference.md#fences-and-walls)).
+  takes the new styles ([details](docs/config-reference.md#fences-and-walls)). The app has a tab to see them without
+  building, add a segment and remove or restore one ([how](docs/gui.md#fences-and-walls)).
 - Overhead power lines from OpenStreetMap: lattice towers by voltage, concrete, wooden and steel poles and their cables, with
   collision at their feet. No trees at the supports, nor under the lines of 110 kV or more between towers. On by default
   (`POWER_LINES = dict(wood=0.4)`; `None` turns them off). Maps that are already made get the data with a new step, `extras`,
