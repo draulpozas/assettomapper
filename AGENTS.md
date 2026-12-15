@@ -160,6 +160,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `powerlines.py` | Overhead power lines of OSM (`POWER_LINES`): style of each support, placement, lattice towers, poles, cables, collision, and where no tree may stand. |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
 | `villages.py`, `building_styles.py`, `building_regions.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles by region; fences and estate gates; vineyards detected in the photo. |
+| `barriers.py`, `houses.py` | Fences and walls (`BARRIERS`, `FENCES`, `BARRIERS_REMOVE`): OSM lines, the fill next to houses, plan picture and what the build trims; the meshes are in `roadside.py`. Drawn houses and first facade along each road. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
 | `terrain_tex.py`, `dds.py`, `kn5.py`, `meshutil.py` | Terrain textures, DDS, KN5 reader/writer, mesh utilities. |
 | `reference_map.py`, `candidates_map.py` | Maps for the user: reference map after a build, candidate roads before choosing. |

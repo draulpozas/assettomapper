@@ -123,6 +123,13 @@ CROP_ZONES = []
 # OSM that are wooden (the rest, concrete). None = no power lines.
 POWER_LINES = dict(wood=0.4)
 
+# ------------------------------------------------------------------------------ fences and walls (barriers.py)
+# Those of OpenStreetMap (osm) and invented ones next to the houses 10 to house_dist m from the road (fill), about
+# offset m from the asphalt. reach: how far from the road an OSM line is still drawn. None = neither (FENCES still are).
+BARRIERS = dict(osm=True, fill=True, house_dist=40.0, offset=3.0, reach=50.0)
+# nothing automatic here: dict(at=(x, y)) = the piece there; dict(frm=, to=, side_point=) = that side of that stretch
+BARRIERS_REMOVE = []
+
 # ------------------------------------------------------------------------------ region signs (region_signs.py)
 # With REGION_SIGNS empty they are placed automatically at each country / community / province boundary crossing
 # (common catalogue region_signs.CATALOG; OSM boundaries in data/osm/boundaries.json). By hand: own panels (district...)

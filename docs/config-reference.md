@@ -137,6 +137,7 @@ See [data-sources.md](data-sources.md).
 | `WALLS` | `{}` (on) | retaining and supporting walls where the DEM is near-vertical by the road: `dict(auto=True, rise=3.0, min_len=20, style="stone", add=[dict(start=, end=, side="up"\|"down")], remove=[(x, y)])` or `None` |
 | `WATER` | `{}` (on) | lakes, wide rivers (drawn as an area), rivers, streams and dams from OSM: `dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500, tree_margin=4)` or `None`. `tree_margin`: trees stay in a river or stream only this close to a bank (m), so the middle of a wide river is clear (`trees.py`). `lakes` and `min_lake` (m²) also apply to wide rivers |
 | `POWER_LINES` | `dict(wood=0.4)` (on) | overhead power lines from OSM (`data/osm/power.json`): lattice towers by voltage, concrete, wood and steel poles, cables. `wood`: share (0-1) of the pole lines without `material` in OSM that are wooden; the rest are concrete (lines of 45 kV or more are always concrete). `None` = none |
+| `BARRIERS` | `dict()` (on) | fences, low walls and walls beside the roads: `dict(osm=True, fill=True, house_dist=40.0, offset=3.0, reach=50.0)`. `osm`: the `barrier` lines of OpenStreetMap (`data/osm/barriers.json`) up to `reach` m from the road. `fill`: invented ones next to the houses whose front is 10 to `house_dist` m from the road, about `offset` m (±1) from the asphalt, with a gap in front of each house. `None` = neither; `FENCES` are still drawn. See [Fences and walls](#fences-and-walls) |
 | `VIEWPOINTS` | `{}` (on) | drivable lay-bys on OSM car parks by the road: `dict(max_dist=25, min_area=30, max_area=2500, max_area_open=5000, add=[[(x, y)…]], remove=[(x, y)])` or `None`. Car parks of `min_area` to `max_area` m² everywhere; up to `max_area_open` m² outside built-up areas (not in `landuse=residential`, not near a place node, fewer than 8 buildings within 100 m) or with a `tourism=viewpoint` within 150 m |
 
 ## Signs
@@ -177,9 +178,33 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `CROPS` | `None` (template: `"auto"`) | [orchards](#crops) of OSM near the roads, tree by tree. `"auto"`: all of them; `dict(unknown="olivo")`: the same, saying what the orchards without a tree name are (a tree crop, or `"none"` = leave them alone); `None` / `False`: off |
 | `CROP_ZONES` | `[]` | parcels drawn by hand: `[dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]`. They win over OSM and count with any `CROPS`, also `None`. `crop="none"`: leave the OSM parcel there alone. `spacing` and `angle` (rows, from east towards north) are measured in the photo if left out, or typical ones if it shows nothing |
 | `BUILDING_STYLE` | `None` (template: `"auto"`) | `"auto"` (each house the style of the region where it is), the name of one of the [building styles](#building-styles), or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures. Lighthouses (OSM `man_made=lighthouse`) get an invented tower in every style: `height` tag or 15 m, white or the `lighthouse:colour` / `colour` tag (two colours = bands), and the buildings touching it have 1 storey unless tagged. Minor lights (`seamark:type=light_minor` or `lighthouse=minor` / `light_minor`) without `height` are a single 5 m body with a lantern and no keeper's house. Data downloaded before 0.1.2: delete `data/osm/buildings.json` and run `fetch_osm.py` again |
-| `FENCES` | `[]` | fences along a stretch: `dict(road, frm, to, style="wood_wire"\|"block_mesh", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)` |
+| `FENCES` | `[]` | fences and walls placed by hand along a stretch: `dict(road, frm, to, style="wood_wire", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)`. `style`: one of the [eight](#fences-and-walls); the styles other than `wood_wire` and `block_mesh` also take `height=m`. `brush` (scrub along it) is for `wood_wire` |
+| `BARRIERS_REMOVE` | `[]` | where nothing automatic is drawn: `dict(at=(x, y))` removes the whole piece that passes within 3 m of that point; `dict(frm=, to=, side_point=)` removes all on that side of that stretch of road |
 | `GATES` | `[]` | housing estate gates: `dict(road, at, toward, name, items=[…])` (see `tools/roadside.py`) |
 | `GATE_NAME`, `GATE_NOTICE` | `""`, `("", "", "")` | text of the estate sign and its notice lines |
+
+### Fences and walls
+
+| `style` | What | Height | Stops a car |
+|---|---|---|---|
+| `wood_wire` | crooked wooden posts with wire | 1.35 m | no |
+| `block_mesh` | block wall with chain-link mesh on top | 2.1 m | yes (the wall) |
+| `stone_low` | low stone wall, uneven top | 1.05 m | yes |
+| `plaster_wall` | rendered wall with a coping | 1.9 m | yes |
+| `concrete_wall` | grey concrete | 1.7 m | yes |
+| `chain_link` | chain-link mesh on steel posts | 1.8 m | no |
+| `railing` | low wall with iron bars | 1.6 m | yes (the wall) |
+| `hedge` | clipped hedge | 1.5 m | no |
+
+- What is placed by hand comes first, then OpenStreetMap, then the fill. `height` of an OSM line wins over the style's.
+- Nothing is drawn on the asphalt, inside a house, or across a way, a `barrier=gate` or a support of a power line. An OSM line
+  right beside the asphalt is moved back; one that crosses the road is cut.
+- The fill is left out where a street runs between the road and the house, where the ground is more than 1.5 m above or
+  below the road, and beside retaining walls. The build also keeps clear of bridges, tunnels, viewpoints, water, sign posts
+  and guardrails closer than 1 m, and removes the trees closer than 0.7 m.
+- The stone and the render are those of the houses beside them.
+- To see them in plan without building: `.venv\Scripts\python.exe tools\barriers.py --map <id>` writes
+  `out/barriers.png` (`--crop X Y SIZE` for a window of `SIZE` m round that UTM point).
 
 ### Crops
 

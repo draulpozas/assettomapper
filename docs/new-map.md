@@ -141,7 +141,8 @@ these for your region and write it in the config. Each option is described in
 | Relief shadows | `DESHADOW` | removes shading baked into the orthophoto (dark north slopes) | off |
 | Roundabouts | `ROUNDABOUT_MIN_R` | island with a mountable kerb, shrubs and signs on OSM roundabouts of at least this radius (m) | 18 |
 | Roundabout islands | `ROUNDABOUT_ISLANDS` | entry and exit apart, with an island between them, at the large roundabouts (needs `KEEP_ROUNDABOUTS`) | on |
-| Fences and estates | `FENCES`, `GATES`, `TREE_ROWS` | fences, estate gates, rows of trees | off |
+| Fences and walls | `BARRIERS` | fences and walls of OpenStreetMap, and invented ones next to houses set back from the road | on |
+| Fences and estates | `FENCES`, `GATES`, `TREE_ROWS` | fences placed by hand, estate gates, rows of trees | off |
 | Own region panels | `REGION_PANELS`, `REGION_SIGNS` | entry signs of country, region and province are automatic; set these only for panels of your own | automatic |
 | Sign style | `SIGN_STYLE`, `SIGN_STYLE_DEFAULT` | `"auto"` takes it from the boundaries | auto |
 | Transitions | `TRANSITION_AUTO`, `TRANSITIONS` | how the route turns from one road to another at a junction | on |
@@ -163,6 +164,7 @@ from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.
 - `fetch_osm.py` writes these files in `data/osm/`:
   - `osm.json`: roads, rivers, land use, places, peaks and passes, for the window + 3 km;
   - `power.json`: the overhead power lines and their towers and poles, for the window + 1 km (`POWER_LINES`);
+  - `barriers.json`: fences, hedges and walls, for the window + 200 m (`BARRIERS`);
   - `water_areas.json`: the lakes, reservoirs and wide rivers that OSM stores as a relation, for the window + 1 km;
   - `boundaries.json`: the administrative boundaries (regions, provinces, districts) whose border passes through
     the window, and those that contain its centre. They are used by the automatic sign style and the region signs.

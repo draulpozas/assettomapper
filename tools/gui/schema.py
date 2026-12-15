@@ -100,6 +100,10 @@ SCHEMA = [
     O("STRUCTURES", _G[6], "literal", [], "Bridges and tunnels come from OSM; entries add, remove or force one. None = no structures"),
     O("POWER_LINES", _G[6], "dict", {}, "Overhead power lines from OpenStreetMap. wood: share of the pole lines without a material that are wooden (0-1). Off = none",
       nullable=True, fields=[F("wood", "num", 0.4)]),
+    O("BARRIERS", _G[6], "dict", {}, "Fences and walls beside the roads: those of OpenStreetMap and invented ones next to houses "
+      "10 to house_dist m from the road, about offset m from the asphalt. reach: how far an OSM line is still drawn. Off = only FENCES",
+      nullable=True, fields=[F("osm", "bool", True), F("fill", "bool", True), F("house_dist", "num", 40.0), F("offset", "num", 3.0),
+                             F("reach", "num", 50.0)]),
     O("BRIDGE_STYLE", _G[6], "choice", "concrete", "Bridge style", choices=["concrete", "stone"]),
     O("SLOPES", _G[6], "dict", {}, "Cut and fill faces. Off = none", nullable=True,
       fields=[F("slope", "num", 1.1), F("rock", "num", 1.6), F("reach", "num", 40.0), F("moved", "num", 1.0),
@@ -152,7 +156,8 @@ SCHEMA = [
       "They win over OSM; crop='none' leaves a parcel alone. Drawn and edited in the Vegetation bar"),
     O("BUILDING_STYLE", _G[8], "choice", None, "House style: 'auto' = each house that of its region; empty = plain. A dict with "
       "finishes is custom: edit it in config.py", choices=[building_regions.AUTO, *building_regions.NAMES, None]),
-    O("FENCES", _G[8], "literal", [], "Fences along a stretch"),
+    O("FENCES", _G[8], "literal", [], "Fences and walls placed by hand along a stretch: [dict(road=, frm=, to=, style=, sides=, offset=)]"),
+    O("BARRIERS_REMOVE", _G[8], "literal", [], "Where no automatic fence or wall is drawn: [dict(at=(x, y)) or dict(frm=, to=, side_point=)]"),
     O("GATES", _G[8], "literal", [], "Housing estate gates"),
     O("GATE_NAME", _G[8], "str", "", "Text of the estate sign"),
     O("GATE_NOTICE", _G[8], "literal", ("", "", ""), "Notice lines of the estate sign"),
