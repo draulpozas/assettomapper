@@ -254,6 +254,11 @@ if ($run | Where-Object { $_.id -eq "build" }) {
     $stop = "$(& $py -c "import sys; sys.argv=['x']; sys.path.insert(0, 'tools'); import relayout; print(relayout.build_problem())")".Trim()
     if ($LASTEXITCODE -ne 0) { Write-Host "Could not read the config of $Map" -ForegroundColor Red; exit 1 }
 }
+# shared assets (textures, sprites) that a build reads: said now, not at the middle of the chain
+if (-not $stop) {
+    $missing = (& $py tools\fetch_assets.py --quick 2>&1 | Where-Object { $_ -match "missing|no pack" } | Select-Object -First 3) -join "; "
+    if ($missing) { $stop = "shared assets not installed ($missing): run .venv\Scripts\python.exe tools\fetch_assets.py" }
+}
 Write-Host ("Steps: " + (($run | ForEach-Object { $_.id }) -join " -> ") + $(if (-not $installs) { "" } elseif ($NoInstall) { "  (not installed)" } else { "  + install in AC" }))
 if ($stop) {
     Write-Host "Cannot build: $stop" -ForegroundColor Red       # the app reads this line of -DryRun
