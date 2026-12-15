@@ -60,6 +60,8 @@ The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05
 With `"ign"` and `"tinitaly"`, `fetch_dem.py` turns the sea into a generated floor (`SEA_DEPTH`) and writes
 `data/dem/sea.npy`; the build adds the water surface, and no trees are planted on it.
 
+**Vegetation heights** (`TREE_HEIGHTS`, Spain only): the normalised surface model of the vegetation of the IGN (`mdsn_v025` of the WCS `wcs-mds.idee.es/mds`, 2.5 m, whole metres, from the PNOA LiDAR) in tiles of 2.5 km, into `data/canopy/chm.npy` (`tools/canopy.py`). 0 is ground without vegetation; «no data» is kept apart. Its grid is EPSG:3042, the same numbers as 25830; maps in 25829 or 25831 are sampled through a transformation.
+
 IGN MDT05 has no "no data" value: it gives exactly 0.0 at sea **and** outside Spain. They are told apart by the shore:
 at a coast the land next to the 0.0 pixels is a few metres high, at a land border it is as high as the terrain. So
 the sea is the 0.0 area that has a low shore (20 m or less) and reaches the edge of the downloaded grid; a 0 m patch

@@ -7,6 +7,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+**To get the new vegetation in a map that is already made**, update the sprite pack (`tools/fetch_assets.py`) and build it
+again from **trees**. A config with its own `tree_weights()` keeps its species and tints: only the models it names that were
+redone change.
+
 ### Added
 - Fences, low walls and walls beside the roads, in eight styles: those of OpenStreetMap, and invented ones next to the houses
   set back from the road, with a gap in front of each house. On by default (`BARRIERS`; `None` turns them off); they are
@@ -42,6 +46,18 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   give way, the AI line, the traffic and the starts use the ramp of their direction. `ROUNDABOUT_LANE` is the width of the ramps (4.5 m).
   It is on in new maps and off in the maps that are already made: they do not change unless you turn it on and build from **network**.
   `tools\selftest_islands.py` checks it on an invented map (`maps/testbed/islands.py`).
+- **Measured tree heights** (`TREE_HEIGHTS`, on by default, Spain only): each tree takes the height the IGN LiDAR measured in its crown (`tools/canopy.py`, downloaded once per map); elsewhere the heights of `TREE_SIZES`.
+- **Tree sizes** (`TREE_SIZES`, on by default): young, adult, large and huge trees by stands, up to a maximum height per
+  species, one tree per lone canopy patch of the photo, and no trunk under the crown of a taller tree. `None` gives the
+  old heights.
+- **Leafy road edges** (`TREE_LUSH`, on by default): where the photo shows a wood along the road, a curtain of edge
+  clumps, edge trees and understorey clumps, with no leaf over the asphalt below 5 m and nothing at junctions, tunnel
+  mouths or in front of the signs. `None` turns it off.
+- Biomes `pyrenees`, `spain_atlantic`, `spain_iberico`, `spain_dehesa`, `spain_southeast` and `sardinia_corsica`.
+- Palms near houses and the coast in the southern biomes; `palmera` also works in `TREE_ZONES` and `TREE_ROWS`.
+- Tree trunks are solid near the road (`TREE_COLLISION`, 10 m from the asphalt by default): the car hits trees of 4 m or
+  more, and still goes through bushes. To get it in a map that is already made, build it again from **trees**.
+- A logo: in the README, in the header and the browser tab of the app, and as the icon of `AssettoMapper.exe`.
 
 ### Changed
 - Overpass downloads: a server that fails passes straight to the next one in `OVERPASS_URLS`. The wait (30, 60, 90 s) comes
@@ -50,6 +66,13 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - The building styles that belong to one country have it in their name: `castilian` is `spain_castile`, `rioja` is `spain_rioja`,
   `sierra` is `spain_mountains_central`, `whitewashed` is `spain_mediterranean` and `tuscan` is `italy_tuscan`. The old names work
   for one version, and `tools\migrate_config.py` rewrites them. They look the same, and neither way is the map out of date.
+- **Vegetation remade**: new procedural models with branches and leaf masses in several forms (open, forest, young, old) instead
+  of a ball on a stick, new pines, cork oak, willow, alder, birch, eucalyptus, cypress, hazel, palms and shrubs. The biomes use
+  the new species and near-neutral tints.
+- Biomes are proposed by areas that follow ranges and coasts, not rectangles. A map without `TREE_BIOME` and without
+  `tree_weights()` may get another biome.
+- Tree atlas: cells at the real proportion (up to 512 px wide), bushes in a second atlas.
+- The sprite pack is smaller for what it holds (PNGs recompressed, nothing visible lost).
 
 ## [0.2.1] - 2026-12-14
 

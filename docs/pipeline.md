@@ -134,9 +134,10 @@ disk.
 9. **Guardrails**: solid collision prisms.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
 11. **Power lines** (`powerlines.py`), then **trees, vineyards and villages.** The supports near a road (towers within 3 km,
-    poles within 800 m) with their cables; `trees.py` keeps clear of them.
-12. **Signs, fences and walls** (`barriers.py`), **and street lights.** The fences are placed before the trees, which are
-    removed from them, and drawn after the signs, which do not move.
+    poles within 800 m) with their cables; `trees.py` keeps clear of them. Near the road the trees get a collision prism
+    around their trunk (`TREE_COLLISION`, meshes `1WALL_trees_*`).
+12. **Signs, fences and walls** (`barriers.py`), **and street lights.** The signs and the fences are placed before the trees,
+    which keep the view of the signs free and are removed from the fences; both are drawn after the trees.
 13. **Validation.**
 14. **Output**: KN5 files per sector, then layouts. The AI line is fitted to the asphalt, followed by spawns,
     `traffic.json`, maps, ui and covers.

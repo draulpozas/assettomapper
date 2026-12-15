@@ -157,3 +157,5 @@ REGION_PANELS = {}
 REGION_SIGNS = []
 PASSES = {}
 CANDIDATES = dict(proposed={}, skip=set())
+# invented photo and trees: no measured heights (the IGN data of this place is of another landscape)
+TREE_HEIGHTS = None

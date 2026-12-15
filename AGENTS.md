@@ -96,6 +96,10 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `building_regions.py` (names and regions of the building styles), run `tools\selftest_regions.py` (no map,
   a few seconds).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
+- For changes to `trunks.py` or the collision prisms of `tree_mesh.py`, run `tools\selftest_collision.py` (invented
+  sprites and trees, no build); with `--map <id>` it checks the KN5 of a built map.
+- For changes to `tree_grow.py` or `proc_trees.py`, run `tools\selftest_trees.py` (grows every form; also checks the
+  rendered sprites if they are there). `proc_trees.py <species> --quick` draws small previews in seconds.
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
@@ -158,7 +162,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
 | `powerlines.py` | Overhead power lines of OSM (`POWER_LINES`): style of each support, placement, lattice towers, poles, cables, collision, and where no tree may stand. |
-| `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models; sprite renders in Blender. |
+| `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `tree_grow.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models (catalogue, textures and sprites; `tree_grow.py` grows the crowns by masses, in several forms, and the palms and the clumps of shrubs of the edge of a wood); sprite renders in Blender. |
+| `trunks.py` | The trunk of each tree sprite (from its JSON, or measured on the image) and the bushes without one, for the collision prisms of `tree_mesh.py`. |
 | `villages.py`, `building_styles.py`, `building_regions.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles by region; fences and estate gates; vineyards detected in the photo. |
 | `barriers.py`, `houses.py` | Fences and walls (`BARRIERS`, `FENCES`, `BARRIERS_REMOVE`): OSM lines, the fill next to houses, plan picture and what the build trims; the meshes are in `roadside.py`. Drawn houses and first facade along each road. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |

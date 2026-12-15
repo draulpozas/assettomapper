@@ -101,8 +101,19 @@ TREE_ZONES = []
 # per-tree variation (trees.py): tones, the model's two views, canopy seen from above, width and mirroring.
 # None = a single tone per sprite (the look of the first maps).
 TREE_VARIATION = dict()
+# tree sizes (trees.py): young, adult, large and huge trees in these shares, by stands, up to the species' maximum height;
+# one tree per lone canopy patch of the photo, and no trunk under the crown of a taller one. None = the old heights
+TREE_SIZES = dict()
+# leafy road edges (trees.py): where the photo shows wood beside the road, a low curtain of clumps, trees from 2.5 m of
+# the asphalt and some understorey; no leaf within 0.5 m of the asphalt below `over` m. None = the edges as before
+TREE_LUSH = dict(edge=1.0, over=5.0, density=1.0)
+# measured tree heights (IGN, Spain only; tools/canopy.py); None: the heights of TREE_SIZES
+TREE_HEIGHTS = dict()
 # tree shadows baked into the terrain texture (trees.py, after terrain_tex.py); None = no shadow
 TREE_SHADOW = dict(strength=0.35, size=0.8)
+# solid trunks: trees of 4 m or more within this distance (m) of the edge of the asphalt; bushes never; None = no
+# collision
+TREE_COLLISION = 10.0
 # house style (building_styles.py): "auto" = each house that of the region where it is, or one for the whole map:
 # spain_castile, spain_galicia, pyrenees... (docs/config-reference.md), or dict(base=..., ...) to change finishes,
 # colours or types; None = the 5 textures of the first maps

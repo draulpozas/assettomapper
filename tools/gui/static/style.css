@@ -129,6 +129,9 @@ a.plain { color: inherit; font-weight: normal; text-decoration: underline dotted
 #steps i { width: 14px; height: 2px; background: #ccd3d7; }
 #stepHint { flex: 1 1 200px; padding-left: 10px; color: #555; }
 /* header */
+#logo { flex: none; margin: -2px 0; }
+#brand span { color: #e8801a; }
+@media (max-width: 600px) { #brand { display: none; } }
 #dirty { color: #ffd479; font-weight: bold; white-space: nowrap; }
 #btnSave:not(:disabled), #lyUpdate.hot:not(:disabled) { background: #e8801a; color: #fff; border: 1px solid #a85a10; font-weight: bold; }
 /* box over the map: layers and legend */

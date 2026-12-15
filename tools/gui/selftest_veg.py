@@ -7,7 +7,8 @@ Default maps folder: the workspace's (for the biome proposals and the chestnut g
   3. biome spain_gredos + the chestnut grove as a TREE_ZONES entry = the tree_weights() of rozas_cadalso (numerically);
   4. edit_zones_cfg adds, edits and deletes a zone changing only TREE_ZONES, and refuses a TREE_ZONES with comments;
   5. the crop catalogue, the OSM tags it understands, the forms of CROPS and the GUI editor of CROP_ZONES;
-  6. new_map.py writes the proposed TREE_BIOME, and the new config gives species and weights without tree_weights().
+  6. new_map.py writes the proposed TREE_BIOME, and the new config gives species and weights without tree_weights();
+  7. the fallbacks for missing sprites and the palm rules.
 """
 from __future__ import annotations
 
@@ -26,6 +27,13 @@ import biomes  # noqa: E402
 import configio  # noqa: E402
 import crops  # noqa: E402
 
+# places of the plan of the biomes (lat, lon), checked without any map
+PLACES = [("Arriondas", 43.39, -5.19, "spain_atlantic"), ("Pontevedra", 42.43, -8.65, "spain_atlantic"),
+          ("Bielsa", 42.63, 0.22, "pyrenees"), ("Somport", 42.79, -0.53, "pyrenees"), ("Ripoll", 42.20, 2.19, "pyrenees"),
+          ("Cadaques", 42.29, 3.28, "spain_mediterranean"), ("Elba", 42.77, 10.27, "italy_tuscan"),
+          ("Cagliari", 39.22, 9.11, "sardinia_corsica"), ("Caceres", 39.47, -6.37, "spain_dehesa"),
+          ("Almeria", 36.84, -2.46, "spain_southeast"), ("Laguardia", 42.55, -2.58, "spain_rioja"),
+          ("Turin", 45.07, 7.69, "generic"), ("Gran San Bernardo", 45.87, 7.17, "generic_mountains")]
 bad = 0
 EXPECT = {"rozas_cadalso": "spain_gredos", "entrepinos_guisando": "spain_gredos", "sierra_norte": "spain_guadarrama",
           "rioja_alavesa": "spain_rioja", "cap_de_creus": "spain_mediterranean", "elba": "italy_tuscan",
@@ -89,9 +97,13 @@ def check_proposals(maps: Path):
         n += 1
         if got != want:
             fail(f"{mid}: proposed {got}, expected {want}")
+    for name, lat, lon, want in PLACES:
+        got = biomes.propose(lat, lon)[0]
+        if got != want:
+            fail(f"{name}: proposed {got}, expected {want}")
     if biomes.propose(48.85, 2.35)[0] != "generic" or biomes.propose(48.85, 2.35, 2000)[0] != "generic_mountains":
         fail("generic / high mountain rule")
-    print(f"  2. proposals checked on {n} maps")
+    print(f"  2. proposals checked on {len(PLACES)} places and {n} maps")
 
 
 def check_chestnut(maps: Path):
@@ -109,6 +121,9 @@ def check_chestnut(maps: Path):
     z = r.uniform(500, 1600, len(z))
     a = ns["tree_weights"](z, shade, smoothstep, f, xy)
     b = biomes.weight_function(cfg)(z, shade, smoothstep, forest=f, xy=xy)
+    pine = "pinonero", "resinero", "silvestre"            # the biome splits the pine by altitude
+    total = sum(b[k] for k in pine)
+    b = {("pino" if k == pine[0] else k): (total if k == pine[0] else v) for k, v in b.items() if k not in pine[1:]}
     if list(a) != list(b):
         fail(f"chestnut: species order {list(a)} != {list(b)}")
     worst = max(float(np.max(np.abs(np.asarray(a[k]) - np.asarray(b[k])))) for k in a)
@@ -228,6 +243,19 @@ def check_crops():
     print(f"  5. {len(crops.TREES)} tree crops; OSM tags, CROPS and the CROP_ZONES editor")
 
 
+def check_fallbacks():
+    models = {e["model"] for e in biomes.SPECIES.values()}
+    old = {"pine_tree_01", "proc_encina", "proc_melojo", "proc_haya", "proc_fresno", "proc_mata", "proc_chopo_lombardo"}
+    if set(biomes.FALLBACK) - models:
+        fail(f"fallbacks for models no species uses: {set(biomes.FALLBACK) - models}")
+    if set(biomes.FALLBACK.values()) - old:
+        fail(f"fallbacks to sprites the old pack may not have: {set(biomes.FALLBACK.values()) - old}")
+    for k, rule in biomes.PALMS.items():
+        if k not in biomes.BIOMES or not set(rule) <= {"coast", "inland"}:
+            fail(f"PALMS[{k!r}]")
+    print(f"  7. {len(biomes.FALLBACK)} fallbacks for missing sprites, palms in {len(biomes.PALMS)} biomes")
+
+
 def check_new_map():
     with tempfile.TemporaryDirectory() as td:
         env = dict(os.environ, ASSETTOMAPPER_WORKSPACE=td, PYTHONIOENCODING="utf-8")
@@ -264,6 +292,7 @@ def main():
     check_zone_editor()
     check_crops()
     check_new_map()
+    check_fallbacks()
     print("OK" if not bad else f"{bad} problem(s)")
     sys.exit(1 if bad else 0)
 

@@ -5,6 +5,7 @@ variant, ready for tools/blender_sprites.py.
   blender -b --factory-startup -P tools/blender_proc_trees.py -- <folder> <output.blend> <name>
 """
 import glob
+import json
 import os
 import sys
 
@@ -33,21 +34,35 @@ def mat_bark():
     m = bpy.data.materials.new("bark"); m.use_nodes = True
     nt = m.node_tree; b = nt.nodes["Principled BSDF"]
     tx = nt.nodes.new("ShaderNodeTexImage"); tx.image = bpy.data.images.load(os.path.join(folder, "bark.png"))
-    nt.links.new(tx.outputs["Color"], b.inputs["Base Color"])
+    col = tx.outputs["Color"]
+    if os.path.exists(os.path.join(folder, "bark_top.png")):          # another bark high up (attribute "top", 0..1)
+        t2 = nt.nodes.new("ShaderNodeTexImage"); t2.image = bpy.data.images.load(os.path.join(folder, "bark_top.png"))
+        at = nt.nodes.new("ShaderNodeAttribute"); at.attribute_name = "top"
+        mx = nt.nodes.new("ShaderNodeMixRGB")
+        nt.links.new(at.outputs["Fac"], mx.inputs[0])
+        nt.links.new(col, mx.inputs[1]); nt.links.new(t2.outputs["Color"], mx.inputs[2])
+        col = mx.outputs[0]
+    nt.links.new(col, b.inputs["Base Color"])
     b.inputs["Roughness"].default_value = 0.9
     return m
 
 
-def mat_leaf():
-    m = bpy.data.materials.new("leaf"); m.use_nodes = True
+def mat_leaf(file="leaf.png", nm="leaf"):
+    m = bpy.data.materials.new(nm); m.use_nodes = True
     nt = m.node_tree; b = nt.nodes["Principled BSDF"]
-    tx = nt.nodes.new("ShaderNodeTexImage"); tx.image = bpy.data.images.load(os.path.join(folder, "leaf.png"))
-    nt.links.new(tx.outputs["Color"], b.inputs["Base Color"])
+    tx = nt.nodes.new("ShaderNodeTexImage"); tx.image = bpy.data.images.load(os.path.join(folder, file))
+    col = tx.outputs["Color"]
+    if os.path.exists(os.path.join(folder, "forms.json")):            # tint of each card (attribute "shade")
+        at = nt.nodes.new("ShaderNodeAttribute"); at.attribute_name = "shade"
+        mu = nt.nodes.new("ShaderNodeVectorMath"); mu.operation = "MULTIPLY"
+        nt.links.new(col, mu.inputs[0]); nt.links.new(at.outputs["Vector"], mu.inputs[1])
+        col = mu.outputs[0]
+    nt.links.new(col, b.inputs["Base Color"])
     nt.links.new(tx.outputs["Alpha"], b.inputs["Alpha"])
     b.inputs["Roughness"].default_value = 0.7
     # some light through the leaf (backlit crowns do not come out black)
     tr = nt.nodes.new("ShaderNodeBsdfTranslucent")
-    nt.links.new(tx.outputs["Color"], tr.inputs["Color"])
+    nt.links.new(col, tr.inputs["Color"])
     mix = nt.nodes.new("ShaderNodeMixShader"); mix.inputs[0].default_value = 0.25
     outn = nt.nodes["Material Output"]
     nt.links.new(b.outputs[0], mix.inputs[1]); nt.links.new(tr.outputs[0], mix.inputs[2])
@@ -65,14 +80,43 @@ def mat_leaf():
 
 
 mb, ml = mat_bark(), mat_leaf()
+twig = mat_leaf("twig.png", "leaf_twig") if os.path.exists(os.path.join(folder, "twig.png")) else None
+
+
+def pick(V, F, UV, shade, keep):
+    """The triangles F[keep] with their own vertices."""
+    i, inv = np.unique(F[keep], return_inverse=True)
+    return V[i], inv.reshape(-1, 3).astype(np.int32), UV[i], shade[i]
+
+
+forms = os.path.join(folder, "forms.json")                            # species with forms (tree_grow.py)
+forms = json.load(open(forms)) if os.path.exists(forms) else []
 for k, f in enumerate(sorted(glob.glob(os.path.join(folder, "v*.npz")))):
     d = np.load(f)
-    root = bpy.data.objects.new(f"{name}_v{k}", None)
+    root = bpy.data.objects.new(f"{name}_v{k:02d}", None)
     scene.collection.objects.link(root)
-    for part, (V, F, UV, mt) in (("bark", (d["bv"], d["bf"], d["buv"], mb)), ("leaves", (d["lv"], d["lf"], d["luv"], ml))):
-        me = mesh(f"{name}_v{k}_{part}", V, F, UV)
+    if forms:
+        root["foot"] = True                                           # the foot of the trunk is the origin
+        root["bare"] = forms[k]["deciduous"]
+    parts = [("bark", d["bv"], d["bf"], d["buv"], None, mb)]
+    if not forms or not forms[k]["deciduous"]:
+        parts.append(("leaves", d["lv"], d["lf"], d["luv"], d["shade"] if "shade" in d else None, ml))
+    else:                                                             # what falls, what stays, and twigs (only in "bare")
+        stays = d["stays"][d["lf"][:, 0]]
+        card = np.arange(len(stays)) // 2
+        for part, keep, mt in (("leaves", ~stays, ml), ("evergreen", stays, ml), ("twigs", ~stays & (card % 3 == 0), twig)):
+            if keep.any():
+                parts.append((part, *pick(d["lv"], d["lf"], d["luv"], d["shade"], keep), mt))
+    for part, V, F, UV, shade, mt in parts:
+        me = mesh(f"{name}_v{k:02d}_{part}", V, F, UV)
         me.materials.append(mt)
-        ob = bpy.data.objects.new(f"{name}_v{k}_{part}", me)
+        if part == "bark" and "top" in d:
+            me.attributes.new("top", "FLOAT", "POINT").data.foreach_set("value", d["top"])
+            me.polygons.foreach_set("use_smooth", np.ones(len(F), bool))
+        if shade is not None:
+            me.attributes.new("shade", "FLOAT_VECTOR", "POINT").data.foreach_set(
+                "vector", (np.ones_like(shade) if part == "twigs" else shade).ravel())
+        ob = bpy.data.objects.new(f"{name}_v{k:02d}_{part}", me)
         ob.parent = root
         scene.collection.objects.link(ob)
 bpy.ops.file.pack_all()

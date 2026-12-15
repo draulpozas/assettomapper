@@ -3,6 +3,7 @@
     python tools/fetch_assets.py                      textures + required packs (what a build needs)
     python tools/fetch_assets.py --pack sprites=F     install a pack from a local zip (or URL) instead of its release url
     python tools/fetch_assets.py --procedural         also the procedural tree models (only to re-render their sprites)
+    python tools/fetch_assets.py --foliage            also the leaf and bark images (only to make procedural trees again)
     python tools/fetch_assets.py --models             also the Poly Haven models (only to re-render their sprites)
     python tools/fetch_assets.py --check              only verify what is already in assets/
     python tools/fetch_assets.py --make-packs DIR     (maintainers) zip assets/sprites and assets/procedural into DIR
@@ -13,6 +14,7 @@ What goes where (all CC0 1.0):
     assets/sprites/                            tree sprites (pack made by this project from the models below)
     assets/procedural/                         procedural trees of tools/proc_trees.py (optional pack)
     assets/polyhaven/<id>/                     Poly Haven tree models, glTF 1k (optional)
+    assets/foliage/<id>/                       leaves (ambientCG) and barks (ambientCG, Poly Haven) (optional)
 --dest DIR uses another assets folder. Interrupted downloads resume from the .part file.
 """
 from __future__ import annotations
@@ -91,6 +93,31 @@ def textures(man: dict, assets: Path, check: bool) -> list[str]:
     return errs
 
 
+# ------------------------------------------------------------------------------------------------- foliage
+def foliage(man: dict, assets: Path, check: bool) -> list[str]:
+    """Leaf and bark images of tools/proc_trees.py: some files of an ambientCG zip, or one Poly Haven texture."""
+    errs = []
+    for t in man["foliage"]:
+        d = assets / "foliage" / t["id"]
+        bad = [n for n, h in t["files"].items() if not (d / n).exists() or sha256(d / n) != h]
+        if not bad:
+            print(f"ok      foliage/{t['id']}")
+            continue
+        if check:
+            errs.append(f"foliage/{t['id']}: {', '.join(bad)} missing or changed")
+            continue
+        print(f"get     {t['url']}")
+        f = download(t["url"], d / t["url"].split("=")[-1].split("/")[-1])
+        if f.suffix == ".zip":
+            with zipfile.ZipFile(f) as zf:
+                for n in t["files"]:
+                    (d / n).write_bytes(zf.read(n))
+            f.unlink()
+        errs += [f"foliage/{t['id']}/{n}: downloaded, but its hash is not the one in assets.json"
+                 for n, h in t["files"].items() if sha256(d / n) != h]
+    return errs
+
+
 # --------------------------------------------------------------------------------------------------- packs
 def install_pack(p: dict, src: str, assets: Path, check: bool) -> list[str]:
     dest = assets / p["dest"]
@@ -137,20 +164,45 @@ def install_pack(p: dict, src: str, assets: Path, check: bool) -> list[str]:
     return []
 
 
+def packed_bytes(f: Path) -> bytes:
+    """A file as it goes into a pack. PNGs are recompressed without loss of anything that is seen: the colour of the fully
+    transparent pixels becomes black (the atlas fills it again from the visible ones) and the deflate is the strongest."""
+    data = f.read_bytes()
+    if f.suffix.lower() != ".png":
+        return data
+    import io
+
+    import numpy as np
+    from PIL import Image
+    im = Image.open(io.BytesIO(data))
+    if im.mode not in ("RGB", "RGBA", "L"):
+        return data
+    a = np.array(im)
+    if im.mode == "RGBA":
+        a[a[..., 3] == 0, :3] = 0
+    buf = io.BytesIO()
+    Image.fromarray(a, im.mode).save(buf, "PNG", optimize=True)
+    return min(data, buf.getvalue(), key=len)
+
+
 def make_packs(man: dict, assets: Path, out: Path):
-    """Deterministic zips of the pack folders (sorted names, fixed dates) and their hash in assets.json."""
+    """Deterministic zips of the pack folders (sorted names, fixed dates, PNGs recompressed) and their hash in
+    assets.json."""
+    from concurrent.futures import ThreadPoolExecutor
     out.mkdir(parents=True, exist_ok=True)
     for p in man["packs"]:
         src = assets / p["dest"]
         names = sorted(f.relative_to(src).as_posix() for f in src.rglob("*")
                        if f.is_file() and f.name != PACK_MARK and not f.name.endswith((".blend1", ".part")))
-        files = {n: sha256(src / n) for n in names}
+        with ThreadPoolExecutor() as ex:
+            data = dict(zip(names, ex.map(lambda n: packed_bytes(src / n), names)))
+        files = {n: hashlib.sha256(data[n]).hexdigest() for n in names}
         z = out / f"assettomapper-{p['name']}.zip"
         with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
             for n in names:
                 zi = zipfile.ZipInfo(n, ZIP_DATE); zi.compress_type = zipfile.ZIP_DEFLATED
                 zi.external_attr = 0o644 << 16
-                zf.writestr(zi, (src / n).read_bytes())
+                zf.writestr(zi, data[n])
             zi = zipfile.ZipInfo(PACK_MARK, ZIP_DATE); zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o644 << 16
             zf.writestr(zi, json.dumps(files, indent=1))
@@ -189,6 +241,7 @@ def main():
     ap.add_argument("--dest", type=Path, default=ROOT / "assets", help="assets folder (default: assets/ of the repo)")
     ap.add_argument("--pack", action="append", default=[], metavar="NAME=ZIP_OR_URL")
     ap.add_argument("--procedural", action="store_true", help="also the procedural tree models pack")
+    ap.add_argument("--foliage", action="store_true", help="also the leaf and bark images of the procedural trees")
     ap.add_argument("--models", action="store_true", help="also the Poly Haven models (to re-render sprites)")
     ap.add_argument("--check", action="store_true", help="only verify, download nothing")
     ap.add_argument("--make-packs", type=Path, metavar="DIR", help="build the pack zips from assets/ into DIR")
@@ -203,6 +256,8 @@ def main():
     for p in man["packs"]:
         if p["required"] or a.procedural or p["name"] in srcs:
             errs += install_pack(p, srcs.get(p["name"], p["url"]), assets, a.check)
+    if a.foliage:
+        errs += foliage(man, assets, a.check)
     if a.models:
         errs += models(man, assets, a.check)
     if errs:

@@ -9,7 +9,8 @@ The scene (local coordinates, m from the SW corner; 2 x 2 km window):
   north over a 35 m hill (view from above the trees);
 - village «Villaprueba» along the T-2 with buildings of every type villages.py reads (houses, flats, terraced
   houses, detached houses, garages, church, industrial buildings, shops, sheds);
-- stands of each species of TREE_SPECIES at the points of STANDS in the config (dark crown patches in the photo).
+- stands of each species of TREE_SPECIES at the points of STANDS in the config (dark crown patches in the photo);
+- lone crowns in the rectangles of DEHESA in the config, [(x0, y0, x1, y1) UTM, spacing m], like a wooded pasture.
 
 With SCENE = "river" in the config (maps/testbed/river.py, 1 x 1 km window) the scene is another one, to test water.py:
 - a river 40 m wide that flows south and goes down 1.5 % in a valley 6 m deep, as two polygons that touch at y = 500 (their
@@ -529,6 +530,12 @@ def make_ortho(blds):
                         dr.ellipse(P([(q[0] - r, q[1] + r), (q[0] + r, q[1] - r)]), fill=(62, 68, 44))
                     else:
                         dr.line(P([q - 0.5 * u, q + 0.5 * u]), fill=(84, 88, 60), width=max(1, int(0.3 * sp[0] * s)))
+            rd = np.random.default_rng(13)
+            for (x0, y0, x1, y1), sp_ in getattr(M.C, "DEHESA", []):   # lone crowns, 3-7 m of radius
+                gx_, gy_ = np.meshgrid(np.arange(x0, x1, sp_), np.arange(y0, y1, sp_))
+                q_ = np.column_stack([gx_.ravel(), gy_.ravel()]) - (X0, Y0) + rd.uniform(-0.4, 0.4, (gx_.size, 2)) * sp_
+                for (qx, qy), r in zip(q_, rd.uniform(3.0, 7.0, len(q_))):
+                    dr.ellipse(P([(qx - r, qy + r), (qx + r, qy - r)]), fill=(44, 56, 30))
             if SCENE == "river":
                 for ring in river_rings() + [lake_ring()]:
                     dr.polygon(P(ring), fill=(58, 84, 92))

@@ -2983,6 +2983,22 @@ def main():
         bdrops.append(("ramp", ramps.drop(0.8)))
     barrier_lines, bgone, bplan = barriers.build(strokes, tz, space, rail_sides, bdrops)
 
+    # vertical signage (placed before the trees, which keep the view of the signs free; drawn further down)
+    import signs as sg_
+    sgl = sg_.place(strokes, find_main, tz)
+    cst = sg_.place.stats
+    log(f"curves: {cst['curve']} curve signs ({cst['advise']} with advisory speed, {cst['hidden']} for a hidden "
+        f"curve), {cst['series']} for a series of curves")
+    import region_signs as rs_                             # before the pass signs, which move away from them
+    rsl = rs_.place(strokes, log)
+    import pass_signs as ps_                               # mountain passes: at the summit, one per direction
+    sgl += ps_.place(strokes, log, avoid=rsl)
+    clear = sg_.Clearance(strokes, fillets)                 # no post on the asphalt (tight curves, junctions)
+    chev = sg_.chevron_panels(strokes, clear)
+    import direction_signs as ds_                          # advance signs (with the signs) and arrows at junctions
+    dpre, darr = ds_.place(strokes, sg_.place.town_of, clear, log)
+    sgl += dpre
+
     # trees: crossed planes with the atlas rendered in Blender
     atlas = M.BUILD / "trees" / "atlas.dds"
     if atlas.exists() and (M.BUILD / "trees" / "instances.npz").exists():
@@ -2994,6 +3010,12 @@ def main():
             mt.prop(pn, val)
         mt.textures = [("txDiffuse", 0, "svz_trees.dds")]
         k.materials.append(mt); mid["trees"] = len(k.materials) - 1
+        scrub = M.BUILD / "trees" / "scrub.dds"        # the bushes have their own atlas
+        if scrub.exists():
+            add_tex("svz_scrub.dds", scrub.read_bytes())
+            ms = kn5.Material("svz_scrub", shader="ksTree", alpha_tested=True)
+            ms.props, ms.textures = dict(mt.props), [("txDiffuse", 0, "svz_scrub.dds")]
+            k.materials.append(ms); mid["scrub"] = len(k.materials) - 1
         vegn = kn5.Node("VEGETATION"); root.children.append(vegn)
         ntrees = 0
         import vineyards
@@ -3013,10 +3035,41 @@ def main():
         def drop_fn(x, y):
             return np.logical_or.reduce([d_(x, y) for d_ in drops])
         nvt = 0
-        for name, p, u, t, nr, is_near, nt in tree_mesh.tree_groups(L, terrain_sampler(tiles), drop=drop_fn if drops else None):
-            node = kn5.make_mesh(name, p, u, t, mid["trees"], normals=nr)
+        import lush                                    # leafy road edges (TREE_LUSH): not in front of the signs
+        sv = [(x["p"], x["face"]) for x in list(sgl) + list(chev) + list(rsl) if "p" in x and "face" in x]
+        sv = (np.array([np.asarray(p_, float)[:2] for p_, _ in sv]).reshape(-1, 2),
+              np.array([np.asarray(f_, float)[:2] for _, f_ in sv]).reshape(-1, 2))
+        trees_ = tree_mesh.prepare(terrain_sampler(tiles), drop=drop_fn if drops else None,
+                                   drop_lush=lambda x_, y_: lush.sign_free(sv, x_, y_))
+        reach = getattr(M.C, "TREE_COLLISION", 10.0)
+        if reach:                                      # solid trunks near the asphalt; before the meshes, which they shift
+            t0 = time.time()
+            asphalt = []
+            for nd in root.walk():
+                if nd.cls == 2 and nd.name.startswith("1ROAD") and not nd.name.startswith("1ROAD_TUN"):
+                    p_ = nd.vertices["pos"].astype(float)
+                    asphalt.append(np.column_stack([p_[:, 0] + OX, OY - p_[:, 2]])[nd.indices.reshape(-1, 3).astype(int)])
+            prisms, cs = tree_mesh.trunk_prisms(trees_, L, np.concatenate(asphalt), reach)
+            coll = kn5.Node("TREE_COLLISION"); root.children.append(coll)
+            for name, p, t in prisms:
+                node = kn5.make_mesh(name, p, np.zeros((len(p), 2)), t, mid["concrete"])
+                node.visible = True; node.renderable = False; node.cast_shadows = False      # physics only, as guardrails
+                coll.children.append(node)
+            log(f"trunks with collision: {cs['trunks']} ({cs['triangles']} triangles, {len(prisms)} meshes), "
+                f"{cs['too_close']} left out closer than {tree_mesh.COLL_GAP:.0f} m to the asphalt, "
+                f"{cs['unmeasured']} with the radius from the height (trunk not seen in the sprite); trunk drawn "
+                f"{cs['error_typical'] * 100:.0f} cm from its prism (median), up to {cs['error'] * 100:.0f} cm "
+                f"({time.time() - t0:.1f} s)")
+            if cs["no_source"]:
+                log(f"   {cs['no_source']} of them with an atlas from an older version: run trees again to stand each "
+                    "prism on the drawn trunk")
+        for name, p, u, t, nr, is_near, nt in tree_mesh.tree_groups(L, P=trees_):
+            node = kn5.make_mesh(name, p, u, t, mid["scrub" if name.startswith("SCRUB") else "trees"], normals=nr)
             node.lod_out = 900.0 if is_near else 2500.0
             node.cast_shadows = is_near
+            if name.startswith("SCRUB_N") and getattr(M.C, "TREE_LUSH", {}) is not None:
+                node.lod_out = 300.0                   # bushes near the road: seen close only, no shadow
+                node.cast_shadows = False
             vegn.children.append(node)
             ntrees += nt; nvt += len(p)
         log(f"trees: {ntrees} in {len(vegn.children)} meshes, {nvt / 1e6:.2f} M vertices")
@@ -3080,21 +3133,6 @@ def main():
         log(f"villages: {nb} buildings ({dropped} discarded for standing on the carriageway), {len(bn.children)} meshes, "
             f"{len(vm)} materials")
 
-    # vertical signage
-    import signs as sg_
-    sgl = sg_.place(strokes, find_main, tz)
-    cst = sg_.place.stats
-    log(f"curves: {cst['curve']} curve signs ({cst['advise']} with advisory speed, {cst['hidden']} for a hidden "
-        f"curve), {cst['series']} for a series of curves")
-    import region_signs as rs_                             # before the pass signs, which move away from them
-    rsl = rs_.place(strokes, log)
-    import pass_signs as ps_                               # mountain passes: at the summit, one per direction
-    sgl += ps_.place(strokes, log, avoid=rsl)
-    clear = sg_.Clearance(strokes, fillets)                 # no post on the asphalt (tight curves, junctions)
-    chev = sg_.chevron_panels(strokes, clear)
-    import direction_signs as ds_                          # advance signs (with the signs) and arrows at junctions
-    dpre, darr = ds_.place(strokes, sg_.place.town_of, clear, log)
-    sgl += dpre
     A = sg_.draw_atlas([k_ for x in sgl for k_ in [x["key"]] + x.get("sub", [])] + [x["key"] for x in chev]
                        + [k_ for x in darr for k_ in x["keys"]])
     add_tex("svz_signs.dds", dds.encode_bc(np.asarray(A.img), "DXT5"))
