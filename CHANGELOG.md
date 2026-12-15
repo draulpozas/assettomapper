@@ -7,7 +7,22 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+**To get the new vegetation in a map that is already made**, update the sprite pack (`tools/fetch_assets.py`) and build it
+again from **trees**. A config with its own `tree_weights()` keeps its species and tints: only the models it names that were
+redone change.
+
+### Changed
+- **Vegetation remade**: new procedural models with branches and leaf masses in several forms (open, forest, young, old) instead
+  of a ball on a stick, new pines, cork oak, willow, alder, birch, eucalyptus, cypress, hazel, palms and shrubs. The biomes use
+  the new species and near-neutral tints.
+- Biomes are proposed by areas that follow ranges and coasts, not rectangles. A map without `TREE_BIOME` and without
+  `tree_weights()` may get another biome.
+- Tree atlas: cells at the real proportion (up to 512 px wide), bushes in a second atlas.
+- The sprite pack is smaller for what it holds (PNGs recompressed, nothing visible lost).
+
 ### Added
+- Biomes `pyrenees`, `spain_atlantic`, `spain_iberico`, `spain_dehesa`, `spain_southeast` and `sardinia_corsica`.
+- Palms near houses and the coast in the southern biomes; `palmera` also works in `TREE_ZONES` and `TREE_ROWS`.
 - Tree trunks are solid near the road (`TREE_COLLISION`, 10 m from the asphalt by default): the car hits trees of 4 m or
   more, and still goes through bushes. To get it in a map that is already made, build it again from **trees**.
 - A logo: in the README, in the header and the browser tab of the app, and as the icon of `AssettoMapper.exe`.

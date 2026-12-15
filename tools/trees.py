@@ -304,17 +304,23 @@ def build_atlas():
     for sp, spec in SPECIES.items():
         model, mul, sat = spec[0], spec[1], spec[2]
         v = species_vary(sp)
+        if not (SPR / f"{model}.json").exists() and model in biomes.FALLBACK:
+            print(f"WARNING: no sprite {model} for {sp} (older sprite pack?): using {biomes.FALLBACK[model]}; "
+                  "update the pack with tools/fetch_assets.py")
+            model = biomes.FALLBACK[model]
+            v.pop("variants", None)
         info = json.loads((SPR / f"{model}.json").read_text())
         if isinstance(info, dict):                 # sprites with a single variant and one view (e.g. shrub_02)
             info = [info]
         limit = v["max_variants"]
         if limit == 4 and not _explicit_limit(sp) and any("form" in var for var in info):
             limit = 5                              # two open ones and one of each other form
+        usable = list(info)                        # the ones left out get height 0, so that the indices stay
         if sp in crops.TREES:                      # an orchard is of one age: only the open form
-            info_ = [var if var.get("form", "open") == "open" else dict(var, height=0) for var in info]
-        else:
-            info_ = info
-        vis = pick_variants(info_, limit)
+            usable = [var if var.get("form", "open") == "open" else dict(var, height=0) for var in usable]
+        if "variants" in v:                        # a species that is part of a model (brezo and jara)
+            usable = [var if i in v["variants"] else dict(var, height=0) for i, var in enumerate(usable)]
+        vis = pick_variants(usable, limit)
         shrub = trunks.is_shrub(model, info[0])
         if shrub:
             scrub.append(sp)
@@ -670,6 +676,75 @@ def plant_crops(found, P, z, sp, sample):
     return np.vstack([P[keep], N]), np.concatenate([z[keep], nz]), np.concatenate([sp[keep], ns]), len(new)
 
 
+# ------------------------------------------------------------------------------ palms
+PALM_HOUSE = 40.0                 # m: a palm stands this close to a building
+PALM_COAST = (2000.0, 8000.0, 200.0)   # m from the sea: full share, none; and the altitude limit
+PALM_INLAND_Z = 300.0             # m: altitude limit of the palms away from the sea (biomes.PALMS "inland")
+
+
+def sea_distance(x, y):
+    """Distance (m) from the local points to the sea of the DEM (data/dem/sea.npy); inf without one. A sea outside the
+    window of the DEM is not known and counts as inland."""
+    f = _M.DEM / "sea.npy"
+    sea = np.load(f) if f.exists() else np.zeros(0, bool)
+    if not sea.any():
+        return np.full(len(x), np.inf)
+    meta = json.loads(_M.DEM_META.read_text(encoding="utf-8"))
+    d = distance_transform_edt(~sea).astype(np.float32) * meta["res"]
+    return map_coordinates(d, [(np.asarray(y) + WIN["y0"] - meta["y0"]) / meta["res"],
+                               (np.asarray(x) + WIN["x0"] - meta["x0"]) / meta["res"]], order=1, mode="nearest")
+
+
+def near_house(x, y, reach=PALM_HOUSE):
+    """True for the local points within reach m of a building."""
+    if not _M.OSM_BUILDINGS.exists():
+        return np.zeros(len(x), bool)
+    import villages
+    walls = []
+    for poly, _ in villages.load_buildings()[0]:
+        for a, b in zip(poly, np.roll(poly, -1, axis=0)):          # points every ~8 m along the walls
+            n = max(1, int(np.linalg.norm(b - a) // 8.0))
+            walls.append(a + (b - a) * (np.arange(n) / n)[:, None])
+    if not walls:
+        return np.zeros(len(x), bool)
+    d, _ = cKDTree(np.vstack(walls)).query(np.column_stack([x, y]), distance_upper_bound=reach)
+    return np.isfinite(d)
+
+
+def plant_palms(x, y, z, sp):
+    """Some of the scattered trees near houses, and near the sea or (dry south-east) low inland, become palms: only in
+    the maps of a biome with them (biomes.PALMS). Changes sp in place and adds the palms to SPECIES."""
+    rule = None if CUSTOM else biomes.PALMS.get(BIOME)
+    if not rule or not len(x):
+        return
+    kinds = [k for k in biomes.PALM_KINDS if (SPR / f"{biomes.SPECIES[k]['model']}.json").exists()]
+    if not kinds:
+        print("WARNING: no palm sprites (older sprite pack?): no palms; update it with tools/fetch_assets.py")
+        return
+    full, none, zmax = PALM_COAST
+    share = rule.get("coast", 0.0) * np.clip((none - sea_distance(x, y)) / (none - full), 0, 1) * (z < zmax)
+    share = np.maximum(share, rule.get("inland", 0.0) * (z < PALM_INLAND_Z))
+    share = share * near_house(x, y)
+    rng = np.random.default_rng(23)
+    palm = np.flatnonzero(rng.random(len(x)) < share)
+    if not len(palm):
+        return
+    w = np.array([biomes.PALM_KINDS[k] for k in kinds])
+    pick = rng.choice(len(kinds), len(palm), p=w / w.sum())
+    for i, k in enumerate(kinds):
+        sp[palm[pick == i]] = k
+        if k not in SPECIES and (pick == i).any():
+            SPECIES[k] = biomes.species_entry(k, getattr(_M.C, "SEASON", "autumn"))
+    print(f"palms: {len(palm)} of {int((share > 0).sum())} trees near houses and the coast")
+
+
+def add_row_species():
+    """The species of TREE_ROWS that are only in the catalogue (a promenade of palms, a row of cypresses)."""
+    for r in getattr(_M.C, "TREE_ROWS", []):
+        if r["species"] not in SPECIES and r["species"] in biomes.SPECIES:
+            SPECIES[r["species"]] = biomes.species_entry(r["species"], getattr(_M.C, "SEASON", "autumn"))
+
+
 def hedge_points(rng):
     """Scrub along the wooden FENCES (brush=True): bushes and some small tree between 1 and
     5.5 m from the carriageway edge, on both sides of the wire. Returns (points (n, 3) with near=1, species)."""
@@ -801,8 +876,7 @@ def bake_shadows(x, y, r):
 def main():
     print(vegetation_source())
     found = use_crops()                              # before the atlas: it adds the species of the crops
-    cells = build_atlas()
-    print("atlas entries:", {k: len(v) for k, v in cells.items() if not k.startswith("_")})
+    add_row_species()
     sample = load_dem()
     P, z = place(sample)
     rng = np.random.default_rng(5)
@@ -811,6 +885,9 @@ def main():
     if found:
         P, z, sp, n_crop = plant_crops(found, P, z, sp, sample)
     i_crop = np.arange(len(P) - n_crop, len(P))
+    plant_palms(P[:len(P) - n_crop, 0], P[:len(P) - n_crop, 1], z[:len(P) - n_crop], sp[:len(P) - n_crop])
+    cells = build_atlas()                            # after the palms: it only has them if some were planted
+    print("atlas entries:", {k: len(v) for k, v in cells.items() if not k.startswith("_")})
     Hp, Hs = hedge_points(rng)
     Rp, Rs, Rh = row_points(rng)
     import roundabouts
@@ -902,7 +979,8 @@ def vegetation_source() -> str:
     if CUSTOM:
         return "custom vegetation: tree_weights() of config.py (TREE_BIOME and TREE_ZONES are ignored)"
     zs = biomes.zones(_M.C)
-    how = "TREE_BIOME" if getattr(_M.C, "TREE_BIOME", None) else "no TREE_BIOME: proposed for the place"
+    how = ("TREE_BIOME" if getattr(_M.C, "TREE_BIOME", None) else
+           "no TREE_BIOME: proposed for the place, and 0.3.0 has new biomes; set TREE_BIOME to keep one")
     return (f"biome {BIOME} ({how}), season {getattr(_M.C, 'SEASON', 'autumn')}"
             + (f", {len(zs)} zone(s): " + ", ".join(z_.get("name") or z_["species"] for z_ in zs) if zs else ""))
 
@@ -946,8 +1024,11 @@ def preview():
     sample = load_dem()
     P, z = place(sample, m=PREVIEW_PX)
     sp = species_for(P[:, 0], P[:, 1], z, np.random.default_rng(5), sample)
+    n_crop = 0
     if found:
-        P, z, sp, _ = plant_crops(found, P, z, sp, sample)
+        P, z, sp, n_crop = plant_crops(found, P, z, sp, sample)
+    m = len(P) - n_crop
+    plant_palms(P[:m, 0], P[:m, 1], z[:m], sp[:m])
     from collections import Counter
     n = Counter(sp.tolist())
     print(f"trees: {len(P)}", ", ".join(f"{k} {v} ({100 * v / max(len(P), 1):.0f}%)" for k, v in n.most_common()))

@@ -140,9 +140,9 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `TREE_ZONES` | `[]` | special zones on top of the biome: `[dict(name=, species=, weight=1.0, poly=[(x, y) UTM…], z=(min m, max m) or None, aspect=0, edge=150, ramp=100)]`. Inside the polygon (soft border of `edge` m) the species gets `weight` × altitude band (ramps of `ramp` m at `min` and `max`; either can be `None`) × aspect factor (`aspect` > 0: `1 + aspect·shade`, more on north-facing slopes; < 0: more on the sunny side). A species not in the biome is taken from the catalogue. Changing the biome keeps the zones. Ignored with `tree_weights()` |
 | `TREE_SPECIES` | `None` (required with `tree_weights()`) | species → `(sprite model, (r, g, b) tint, saturation, mean height m[, dict])`. Models are the folders in `assets/sprites/` (Poly Haven ones and `proc_*`). The optional dict changes `TREE_VARIATION` for that species. With a biome it replaces or adds species by name; with `tree_weights()` it is the whole table |
 | `tree_weights(z, shade, smoothstep)` | none | your own function returning species → weight at altitude `z` (m) and `shade` (0 sunny side … 1 north-facing). It can take `forest=` (OSM forest patches by leaf type) and `xy=` (UTM) keyword arguments. If it exists it rules: `TREE_BIOME` and `TREE_ZONES` are ignored (the maps made before biomes keep theirs) |
-| `TREE_VARIATION` | `None` (template: `dict()`) | per-tree variation: `dict(tints=3, bright=0.12, hue=0.05, wh=0.15, mirror=True, top=True, paired=True, max_variants=4)` |
+| `TREE_VARIATION` | `None` (template: `dict()`) | per-tree variation: `dict(tints=3, bright=0.12, hue=0.05, wh=0.15, mirror=True, top=True, paired=True, max_variants=4)`. With the default `max_variants`, the procedural trees take 5 (two open ones and one of each other form) |
 | `TREE_SHADOW` | `None` (template: `dict(strength=0.35, size=0.8)`) | tree shadows baked into the terrain texture |
-| `TREE_COLLISION` | `10.0` (m) | solid trunks: each tree of 4 m or more whose trunk is at most this far from the edge of the asphalt gets an invisible six-sided prism, 2.5 m tall, of the radius of the trunk drawn in its sprite. Bushes (`matorral`, `macchia`, `enebro`, `boj`) have none, and neither has a tree whose prism would be less than 1 m from the asphalt. The two planes of a colliding tree are moved sideways so that the drawn trunk stands on the tree's point: less than half a metre with most sprites, up to about 3 m with the two whose trunk starts far from the middle of the crown (`tree_small_02`, `island_tree_02`). `None` or `0`: no collision |
+| `TREE_COLLISION` | `10.0` (m) | solid trunks: each tree of 4 m or more whose trunk is at most this far from the edge of the asphalt gets an invisible six-sided prism, 2.5 m tall, of the radius of the trunk drawn in its sprite. Bushes (`matorral`, `macchia`, `boj`, `enebro`, `sabina`, `brezo`, `jara`, `palmito`…) have none, and neither has a tree whose prism would be less than 1 m from the asphalt. The two planes of a colliding tree are moved sideways so that the drawn trunk stands on the tree's point: less than half a metre with most sprites, up to about 3 m with the two whose trunk starts far from the middle of the crown (`tree_small_02`, `island_tree_02`). `None` or `0`: no collision |
 | `CANOPY` | `"green"` | how `trees.py` finds tree canopy in the orthophoto. `"green"`: green and dark pixels. `"dry"`: also dark blobs of any hue except blue and grey, at least ~3 m across, for summer Mediterranean photos where olives, cork oaks, pines and maquis look dark olive-brown (green < red) and `"green"` finds almost nothing. `"dry"` never finds less than `"green"`; it takes ~1 s more per photo block. Check `out/trees_map.png` after `trees.py` |
 | `TREE_ALPHA` | `"sharp"` | `"soft"` = the old averaged alpha of the tree atlas |
 | `TREE_COLORS` | `None` (with a biome: the catalogue's) | species → colour on `out/trees_map.png` |
@@ -188,20 +188,42 @@ Each species has an autumn and a summer tint (`SEASON`); evergreens keep one. Th
 
 | `TREE_BIOME` | From | Species | Proposed in |
 |---|---|---|---|
-| `spain_interior` | the old template (Albacete) | holm oak, Portuguese oak, pine; poplar below 600 m | the rest of mainland Spain |
-| `spain_gredos` | Rozas / Entrepinos (the chestnut grove is a zone) | chestnut and Pyrenean oak in OSM broadleaf patches and on north-facing slopes, pine, holm oak, juniper, ash | Gredos, Sierra Oeste, Tiétar valley |
-| `spain_guadarrama` | Sierra Norte | Pyrenean oak, Scots pine (high, OSM conifer), holm oak and juniper low, ash and poplar in the valley | Guadarrama, Sierra Norte |
-| `spain_rioja` | Rioja Alavesa | holm oak, Portuguese oak, beech (high and shady), poplar (Ebro), pine, box | Rioja, Álava, Ebro valley |
-| `spain_mediterranean` | Cap de Creus | pine, cork oak, olive (below 200 m, sunny side), scrub | Spanish Mediterranean coasts and the Balearic Islands |
-| `italy_tuscan` | Elba | maquis, holm oak, pine, chestnut (350–850 m, shady), olive on the coast | Tuscany, Elba, Lazio and Liguria coasts |
+| `spain_interior` | the old template (Albacete) | holm oak, Portuguese oak; stone, maritime and Scots pine by altitude; poplar below 600 m | the rest of mainland Spain |
+| `spain_gredos` | Rozas / Entrepinos (the chestnut grove is a zone) | chestnut and Pyrenean oak in OSM broadleaf patches and on north-facing slopes, the three pines by altitude, holm oak, juniper, ash | Gredos, Sierra Oeste, Tiétar valley |
+| `spain_guadarrama` | Sierra Norte | Pyrenean oak, pines (Scots high), holm oak and juniper low, ash and poplar in the valley | Guadarrama, Sierra Norte |
+| `spain_rioja` | Rioja Alavesa | holm oak, Portuguese oak, beech (high and shady), poplar (Ebro), Aleppo and Scots pine, box | Rioja, Álava, Ebro valley |
+| `pyrenees` | new | beech, silver fir, Scots pine, birch; Portuguese oak and box low, mountain pine above 1700 m | the Pyrenees |
+| `spain_atlantic` | new | oak, chestnut, hazel, eucalyptus and maritime pine low; beech high | Galicia, Asturias, Cantabria, the Basque coast, northern Portugal |
+| `sardinia_corsica` | new | cork oak, holm oak, maquis, stone pine on the coast, maritime pine and chestnut high, a little dwarf palm | Sardinia and Corsica |
+| `spain_southeast` | new | scattered Aleppo pine, dry scrub, dwarf palm | Murcia, Almería, southern Alicante |
+| `spain_iberico` | new | Scots and maritime pine, juniper (`sabina`), Portuguese oak | the Iberian System |
+| `spain_dehesa` | new | big scattered holm and cork oaks, rockrose | Extremadura, Sierra Morena |
+| `spain_mediterranean` | Cap de Creus | Aleppo and stone pine, cork oak, olive (below 200 m, sunny side), scrub, dwarf palm | the Mediterranean coast from Valencia to the French border, the Granada and Málaga coast, the Balearic Islands |
+| `italy_tuscan` | Elba | maquis, holm oak, pine, chestnut (350–850 m, shady), olive on the coast | Tuscany, Elba, Lazio and Liguria coasts (east of 9.75° E) |
 | `generic_mountains` | Gran San Bernardo | spruce (shady, OSM conifer), larch above 1500 m, broadleaves in the valleys | the Alps, and any map whose median altitude is above 1600 m |
-| `generic` | new | broadleaves low, pine in between, fir above 1400 m, scrub; OSM leaf type weighs a lot | anywhere else |
+| `generic` | new | broadleaves low, Scots pine in between, fir above 1400 m, scrub; OSM leaf type weighs a lot | anywhere else |
 
-The proposal takes the first biome whose area holds the centre of the window, most specific first; outside all of them it is
-`generic`. Once the DEM is downloaded, a median altitude above 1600 m turns `generic` or `spain_interior` into
-`generic_mountains`. `new_map.py` writes the proposal into the new config (`--biome <id>` chooses another); without `TREE_BIOME`,
-`trees.py` uses the proposal for the centre. The biomes only choose species: tree density still comes from the canopy seen in the
-photo. With some biomes the GUI suggests `SEASON = "summer"` and `CANOPY = "dry"`, but never changes them by itself.
+The proposal takes the first biome whose area (a polygon following ranges and coasts, roughly) holds the centre of the window,
+most specific first; outside all of them it is `generic`. Once the DEM is downloaded, a median altitude above 1600 m turns
+`generic` or `spain_interior` into `generic_mountains`. `new_map.py` writes the proposal into the new config (`--biome <id>`
+chooses another); without `TREE_BIOME`, `trees.py` uses the proposal for the centre, so a map with neither that nor
+`tree_weights()` may change with a new version. A map has one biome. The biomes only choose species: tree density still comes
+from the canopy seen in the photo. With some biomes the GUI suggests `SEASON = "summer"` and `CANOPY = "dry"`, but never changes
+them by itself.
+
+**Palms.** In the biomes with them, some of the trees that stand within 40 m of a building become date or Canary palms: near
+the sea (full share within 2 km, none from 8 km, below 200 m of altitude) 35 % in `spain_southeast`, 20 % in
+`spain_mediterranean` and 10 % in `sardinia_corsica` and `italy_tuscan`; in `spain_southeast` also 12 % inland below 300 m.
+The sea is the one of the elevation data: a coast outside the map does not count. None with `tree_weights()`. To plant them by
+hand, use `palmera` or `palmera_canaria` as the species of a `TREE_ZONES` entry (a palm grove) or of `TREE_ROWS` (a
+promenade).
+
+**Forms.** The procedural trees come in several forms: `open`, `forest` (tall clean trunk), `young` and, for some, `old`.
+`trees.py` picks one per tree from the canopy around it (forest where it is dense), with the height of that form. Species
+that are bushes are drawn from a second atlas and have no solid trunk.
+
+**Older sprite packs.** A species whose sprite is not installed uses the one used before it (with a warning): update the pack
+with `tools/fetch_assets.py`.
 
 ## Game: starts, AI, traffic
 
