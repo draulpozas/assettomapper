@@ -67,8 +67,8 @@
       "name": "sprites",
       "dest": "sprites",
       "required": true,
-      "url": "https://github.com/draulpozas/assettomapper/releases/download/v0.1.0/assettomapper-sprites.zip",
-      "sha256": "1593ac55c9df60bf0d847a2f780ee580a1f9128bdffd6e65124342a3860bd194",
+      "url": "https://github.com/draulpozas/assettomapper/releases/download/v0.3.0/assettomapper-sprites.zip",
+      "sha256": "70a2bb05a4de3edf15fa249b077cef005c4170095183946b6543110e47c6bd6a",
       "license": "CC0 1.0 (renders of the Poly Haven models and of the procedural trees)"
     },
     {
