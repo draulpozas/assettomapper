@@ -155,6 +155,26 @@ check(len(L.roof_cards(R, np.random.default_rng(1), 5.0, density=0.0)["quad"]) =
 check(L.settings({})["roof"] == 1.0 and L.settings(dict(roof=0))["roof"] == 0.0, "settings: roof")
 
 
+# anchored on trees: only where a tree holds the branch, starting at it, never above its crown
+def anchor(e, nv, t):
+    ok = e[:, 0] < 300                                         # trees only along x < 300
+    cap = np.where(e[:, 0] < 270, 11.0, 7.0)                   # 270-300: trees too low for a card of 2.5 m
+    return ok, np.full(len(e), 4.0), cap, np.arange(len(e))
+
+
+Ca = L.roof_cards(R, np.random.default_rng(1), 5.0, anchor=anchor)
+qa, fa = Ca["quad"], Ca["foot"][Ca["branch"]]
+check(len(qa) > 0 and fa[:, 0].max() < 270, f"anchored: branches only where a tree holds them "
+      f"({len(Ca['foot'])} of {len(C['foot'])}, x up to {fa[:, 0].max():.0f} m)")
+check(qa[..., 2].max() <= 11.0 + 1e-6, f"anchored: no card above the crown of its tree ({qa[..., 2].max():.2f} m)")
+va = qa[Ca["kind"] == 0]
+d_out = np.abs(va[:, 0, 1]) - 3.0
+check(np.all(np.abs(d_out - 4.0) < 2.0), "anchored: the vertical card starts at its tree")
+pa = (1 - u) * (1 - v) * qa[:, None, 0] + u * (1 - v) * qa[:, None, 1] + u * v * qa[:, None, 2] + (1 - u) * v * qa[:, None, 3]
+ora = np.abs(pa[..., 1]) < 3.0 + L.CLEAR
+check(pa[..., 2][ora].min() >= 5.0 + L.ROOF_MARGIN - 1e-6, "anchored: lowest leaf over the asphalt still over + 0.5 m")
+
+
 def check_map(mid):
     """The trees of a built map: lush 2 (edge trees) >= 2.5 m; no leaf below `over` within CLEAR of the asphalt."""
     sys.argv += ["--map", mid] if "--map" not in sys.argv else []

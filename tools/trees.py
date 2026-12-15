@@ -1020,31 +1020,72 @@ def crown_base(entry):
     return float(np.clip(z[i] / max(v["height"], 1e-6) + ROOF_SKIP, 0.1, 0.7))
 
 
-def roof(R, cells, sample):
-    """The cards of the roof (lush.roof_cards) with their texture: the crown of a tree of the wood there (no trunk)
-    on the vertical card, its top view on the flat one. -> build/trees/roof.npz (tree_mesh.roof_groups)."""
+ROOF_CONIFERS = ("pino", "pinonero", "resinero", "abeto", "alerce", "enebro", "cipres", "sabina", "pinsapo", "palmera")
+ROOF_REACH = (0.3, 7.0, 3.5)    # m: a branch hangs from a tree 0.3-7 m out from the edge, within 3.5 m along the road
+ROOF_WOOD = (12.0, 10.0, 3)     # closed wood: 3 trees of `over` m or more within 12 m out and 10 m along on that side
+
+
+def roof_anchor(T, sample, over):
+    """anchor() for lush.roof_cards from the trees planted (T: P, z, h, sp names, form): the tallest broadleaf tree
+    (not young, not a bush, not a conifer: their crowns are tiers on a bare trunk) next to each branch, on its side of
+    the road, in a closed wood there. cap = top of its crown over the asphalt at the edge, minus 0.5 m."""
+    from scipy.spatial import cKDTree
+    P, z, h, sp, form = T["P"], T["z"], T["h"], T["sp"], T["form"]
+    scrub = set(T.get("scrub", ()))
+    broad = np.array([not (s_ in scrub or s_.startswith("pino") or s_ in ROOF_CONIFERS) for s_ in sp], bool) \
+        & (form != FORMS.index("young"))
+    tall = h >= over
+    kd = cKDTree(P) if len(P) else None
+
+    def anchor(e, nv, t):
+        k = len(e)
+        ok = np.zeros(k, bool); d = np.zeros(k); cap = np.zeros(k); tree = np.full(k, -1)
+        if kd is None or not k:
+            return ok, d, cap, tree
+        ze = sample(e[:, 0], e[:, 1])
+        for j, c in enumerate(kd.query_ball_point(e, float(np.hypot(ROOF_WOOD[0], ROOF_WOOD[1])))):
+            c = np.asarray(c, int)
+            if not len(c):
+                continue
+            v = P[c] - e[j]
+            dn, da = v @ nv[j], np.abs(v @ t[j])
+            if ((dn > 0) & (dn <= ROOF_WOOD[0]) & (da <= ROOF_WOOD[1]) & tall[c]).sum() < ROOF_WOOD[2]:
+                continue
+            m = (dn >= ROOF_REACH[0]) & (dn <= ROOF_REACH[1]) & (da <= ROOF_REACH[2]) & broad[c] & tall[c]
+            if not m.any():
+                continue
+            cc = c[m]
+            top = z[cc] + h[cc] - ze[j] - 0.5
+            i = int(np.argmax(top))
+            ok[j], d[j], cap[j], tree[j] = True, (P[cc[i]] - e[j]) @ nv[j], top[i], cc[i]
+        return ok, d, cap, tree
+    return anchor
+
+
+def roof(R, cells, sample, T):
+    """The cards of the roof (lush.roof_cards), each hanging from a real broadleaf tree of the edge (roof_anchor): the
+    crown of that tree's species (no trunk) on the vertical card, its top view on the flat one. -> build/trees/roof.npz
+    (tree_mesh.roof_groups)."""
     f = OUT / "roof.npz"
     f.unlink(missing_ok=True)
     if R is None or not len(R["x"]):
         return
     rng = np.random.default_rng(41)
-    C = lush.roof_cards(R, rng, LUSH["over"], LUSH["roof"])
+    T = dict(T, scrub=cells.get("_scrub", []))
+    C = lush.roof_cards(R, rng, LUSH["over"], LUSH["roof"], anchor=roof_anchor(T, sample, LUSH["over"]))
     k = len(C["foot"])
     if not k:
+        print("roof: no broadleaf tree of the edge tall enough to hold a branch over the road")
         return
-    scrub = set(cells.get("_scrub", []))
-    trees_ = [s_ for s_ in SPECIES if s_ not in scrub and cells.get(s_)]
-    z = sample(C["foot"][:, 0], C["foot"][:, 1])
-    wood = species_for(C["foot"][:, 0], C["foot"][:, 1], z, np.random.default_rng(43), sample)
     base = {}
     uv = np.zeros((2 * k, 4, 2)); ok = np.ones(2 * k, bool)
     names = []
     for b in range(k):
-        s_ = wood[b] if wood[b] in trees_ else trees_[int(rng.integers(len(trees_)))] if trees_ else None
-        if s_ is None:
-            ok[:] = False
-            break
-        es = [e for e in cells[s_] if len(e) > 8 and e[8] in ("open", "forest", "old")] or cells[s_]
+        s_ = str(T["sp"][C["tree"][b]])
+        es = [e for e in cells.get(s_, []) if len(e) > 8 and e[8] in ("open", "forest", "old")] or cells.get(s_, [])
+        if not es:
+            ok[b] = ok[k + b] = False
+            continue
         e = es[int(rng.integers(len(es)))]
         key = (e[7][0], int(e[7][1]))
         if key not in base:
@@ -1061,13 +1102,18 @@ def roof(R, cells, sample):
         else:
             ok[k + b] = False
         names.append(s_)
-    if not ok.any():
+    # cards: k vertical ones, then the flat ones of the branches that keep one (roof_cards drops those that go low)
+    kc = np.asarray(C["kind"]); brc = np.asarray(C["branch"])
+    use = np.where(kc == 0, ok[brc], ok[k + brc])
+    uvc = np.where((kc == 0)[:, None, None], uv[brc], uv[k + brc])
+    if not use.any():
         return
-    np.savez_compressed(f, quad=C["quad"][ok], uv=uv[ok], kind=C["kind"][ok], branch=C["branch"][ok],
-                        probe=C["probe"][ok], foot=C["foot"])
+    np.savez_compressed(f, quad=C["quad"][use], uv=uvc[use], kind=kc[use], branch=brc[use],
+                        probe=C["probe"][use], foot=C["foot"])
     from collections import Counter
-    print(f"roof: {k} branches over the road ({int(ok.sum())} cards, {int(ok.sum()) * 8} vertices; "
-          f"{dict(Counter(names))}), lowest leaf {LUSH['over'] + lush.ROOF_MARGIN:.1f} m over the asphalt")
+    print(f"roof: {k} branches over the road, each from a tree of the edge ({int(use.sum())} cards, "
+          f"{int(use.sum()) * 8} vertices; {dict(Counter(names))}), lowest leaf "
+          f"{LUSH['over'] + lush.ROOF_MARGIN:.1f} m over the asphalt, none above its tree")
 
 
 def _profiles(cells, order, sp_id, form, var):
@@ -1271,7 +1317,6 @@ def main():
     plant_palms(P[:len(P) - n_crop, 0], P[:len(P) - n_crop, 1], z[:len(P) - n_crop], sp[:len(P) - n_crop])
     cells = build_atlas()                            # after the palms: it only has them if some were planted
     print("atlas entries:", {k: len(v) for k, v in cells.items() if not k.startswith("_")})
-    roof(L_roof, cells, sample)                      # branch tunnel: crowns over the road where the wood closes
     Hp, Hs = hedge_points(rng)
     Rp, Rs, Rh = row_points(rng)
     import roundabouts
@@ -1381,6 +1426,9 @@ def main():
               f"({int((ex['lush'] == 1).sum())} edge clumps, {int((ex['lush'] == 2).sum())} edge trees)")
     np.savez_compressed(OUT / "instances.npz", x=P[:, 0], y=P[:, 1], z=z, h=height, yaw=yaw, sp=sp_id, var=var,
                         near=P[:, 2].astype(bool), species=np.array(order), form=form, **extra)
+    # branch tunnel: crowns over the road where the wood closes, each from a tree planted at the edge
+    roof(L_roof, cells, sample, dict(P=P[:, :2], z=z, h=height, sp=np.array(order)[sp_id] if len(P) else
+                                     np.zeros(0, str), form=form))
     if TREE_SHADOW:
         asp = np.array([[np.mean([c[2] for c in cells[s_] if c[8] == f_] or [c[2] for c in cells[s_]])
                          for f_ in FORMS] for s_ in order])[sp_id, form]

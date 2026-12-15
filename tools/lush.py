@@ -387,18 +387,21 @@ def roof_sides(strokes, cover_fn, photo_fn, over, height=None, shifts=None, free
     return out, data_m
 
 
-def roof_cards(R, rng, over, density=1.0):
+def roof_cards(R, rng, over, density=1.0, anchor=None):
     """The branches over the road along the covered sides R (roof_sides): per branch a vertical card across the road
     and a flat one. Returns dict: quad (k, 4, 3) local x, y and height over the asphalt (corners: bottom outer, bottom
     inner, top inner, top outer for the vertical card; outer-left, inner-left, inner-right, outer-right for the flat
     one), kind (0 vertical, 1 flat), branch (index of the branch of each card), probe (k, 3, 2): points of the asphalt
-    under the card whose highest gives the height of the road there, and foot (branch, 2): the edge point."""
+    under the card whose highest gives the height of the road there, and foot (branch, 2): the edge point.
+    anchor(e, nv, t) -> (ok, out, cap, tree): per branch whether a real tree of the edge holds it, how far out from the
+    edge that tree stands, the top of its crown over the asphalt and its index. Without a tree no branch; with one, the
+    cards start at it and never rise above it."""
     n = len(R["x"])
     every = ROOF_STEP / max(density, 1e-6)
     if n == 0 or density <= 0:
         z = np.zeros(0)
         return dict(quad=np.zeros((0, 4, 3)), kind=z.astype(int), branch=z.astype(int), probe=np.zeros((0, 3, 2)),
-                    foot=np.zeros((0, 2)), height=z, span=z)
+                    foot=np.zeros((0, 2)), height=z, span=z, tree=z.astype(int))
     p = R["step"] / every
     idx = np.flatnonzero(rng.random(n) < p)
     extra = np.flatnonzero(rng.random(n) < max(0.0, p - 1.0))
@@ -414,6 +417,19 @@ def roof_cards(R, rng, over, density=1.0):
     top = R["top"][idx]
     want = np.where(np.isfinite(top), top - bottom, rng.uniform(3.0, 6.0, k))
     hgt = np.clip(want, *ROOF_HEIGHT) * rng.uniform(0.85, 1.1, k)
+    tree = np.full(k, -1)
+    if anchor is not None and k:
+        ok, d, cap, tree = (np.asarray(a_) for a_ in anchor(e, nv, t))
+        bottom = np.minimum(bottom, np.maximum(over + ROOF_MARGIN, cap - ROOF_HEIGHT[0]))
+        hgt = np.minimum(hgt, cap - bottom)
+        ok = ok & (hgt >= ROOF_HEIGHT[0] - 1e-6)
+        out_ = np.where(ok, np.maximum(d, CLEAR), out_)
+        sel = np.flatnonzero(ok)
+        idx, a, t, nv, e, hw, out_, inn, bottom, hgt, tree, cap = (v_[sel] for v_ in
+                                                               (idx, a, t, nv, e, hw, out_, inn, bottom, hgt, tree, cap))
+        k = len(idx)
+    else:
+        cap = np.full(k, np.inf)
     # vertical card: across the road from out_ m outside the edge to inn m inside it, turned a little about its middle
     o_pt = e + nv * out_[:, None]
     i_pt = e - nv * inn[:, None]
@@ -437,6 +453,8 @@ def roof_cards(R, rng, over, density=1.0):
     z_in = zo + (np.maximum(out_ - CLEAR, 0.0) / span) * (zi - zo)
     lift = np.maximum(0.0, over + ROOF_MARGIN - z_in)
     zo, zi = zo + lift, zi + lift
+    drop_ = np.maximum(0.0, np.maximum(zo, zi) - cap)          # never above the crown of its tree
+    zo, zi = zo - drop_, zi - drop_
     ta = t * half_along[:, None]
     F = np.stack([np.column_stack([o_pt - ta, zo]), np.column_stack([i_pt - ta, zi]),
                   np.column_stack([i_pt + ta, zi]), np.column_stack([o_pt + ta, zo])], 1)
@@ -445,7 +463,11 @@ def roof_cards(R, rng, over, density=1.0):
     branch = np.concatenate([np.arange(k), np.arange(k)])
     pr = np.stack([e, e - nv * np.minimum(inn, hw)[:, None] * 0.5, e - nv * np.minimum(inn, 2 * hw)[:, None]], 1)
     probe = np.concatenate([pr, pr])
-    return dict(quad=quad, kind=kind, branch=branch, probe=probe, foot=e, height=hgt, span=span)
+    if anchor is not None:                                   # the flat card would go under `over`: only the vertical
+        low = (zo + (np.maximum(out_ - CLEAR, 0.0) / span) * (zi - zo)) < over + ROOF_MARGIN - 1e-6
+        keep = np.concatenate([np.ones(k, bool), ~low])
+        quad, kind, branch, probe = quad[keep], kind[keep], branch[keep], probe[keep]
+    return dict(quad=quad, kind=kind, branch=branch, probe=probe, foot=e, height=hgt, span=span, tree=tree)
 
 
 def roof_trees(R, rng, edge=1.0):
