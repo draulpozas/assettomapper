@@ -7,6 +7,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- **Branch tunnels** (`TREE_LUSH["roof"]`, on by default): in closed woods the crowns close over the road from 5 m up, where the
+  measured heights (`TREE_HEIGHTS`) cover the asphalt, or, without them, where the photo covers both halves of the road for 40 m or
+  more. `roof=0` turns it off. To get it in a map that is already made, build it again from **trees**.
+
 ## [0.3.0] - 2026-12-15
 
 New vegetation (remade models, tree sizes, leafy road edges, measured heights in Spain, solid trunks), overhead power lines,

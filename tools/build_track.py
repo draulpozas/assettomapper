@@ -3073,6 +3073,16 @@ def main():
             vegn.children.append(node)
             ntrees += nt; nvt += len(p)
         log(f"trees: {ntrees} in {len(vegn.children)} meshes, {nvt / 1e6:.2f} M vertices")
+        nroof = vroof = 0                              # branch tunnel: crowns over the road (trees.roof)
+        for name, p, u, t, nr, nc in tree_mesh.roof_groups(L, terrain_sampler(tiles),
+                                                            drop=lambda x_, y_: lush.sign_free(sv, x_, y_)):
+            node = kn5.make_mesh(name, p, u, t, mid["trees"], normals=nr)
+            node.lod_out = 600.0
+            node.cast_shadows = True
+            vegn.children.append(node)
+            nroof += nc; vroof += len(p)
+        if nroof:
+            log(f"roof over the road: {nroof} cards, {vroof} vertices")
 
     # vineyard: rows of autumn vines over the real rows of the orthophoto
     vines = M.BUILD / "vines"

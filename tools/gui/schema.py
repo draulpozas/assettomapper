@@ -143,10 +143,12 @@ SCHEMA = [
       "crown radius of a taller tree. Off = the old random heights", nullable=True,
       fields=[F("young", "num", 0.25), F("adult", "num", 0.45), F("large", "num", 0.23), F("huge", "num", 0.07),
               F("spacing", "num", 0.6)]),
-    O("TREE_LUSH", _G[8], "dict", dict(edge=1.0, over=5.0, density=1.0),
+    O("TREE_LUSH", _G[8], "dict", dict(edge=1.0, over=5.0, density=1.0, roof=1.0),
       "Leafy road edges where the photo shows wood: 'edge' = amount of clumps and edge trees (0 = none), 'over' = height "
-      "(m) above which crowns may cover the road, 'density' = trees in general. Off = the edges as before",
-      nullable=True, fields=[F("edge", "num", 1.0), F("over", "num", 5.0), F("density", "num", 1.0)]),
+      "(m) above which crowns may cover the road, 'density' = trees in general, 'roof' = branches closing over the road above 'over' where the wood covers it "
+      "(0 = none). Off = the edges as before",
+      nullable=True, fields=[F("edge", "num", 1.0), F("over", "num", 5.0), F("density", "num", 1.0),
+                             F("roof", "num", 1.0)]),
     O("TREE_HEIGHTS", _G[8], "dict", dict(),
       "Tree heights measured by the IGN (Spain only; downloaded once into data/canopy). Elsewhere, or off, the heights "
       "of the tree sizes", nullable=True, fields=[]),

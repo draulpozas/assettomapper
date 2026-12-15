@@ -460,13 +460,15 @@ def canopy_dry(src, m=500):
 
 COVER_M = 15.0                  # m: window of the canopy cover around a tree
 _COVER = {}                     # block (bx, by) -> canopy cover 0..1 (filled by place())
+_PIX = {}                       # block (bx, by) -> canopy of the photo per pixel 0..1, not averaged (filled by place())
 
 
-def canopy_cover(x, y):
-    """Canopy cover (0..1) of the COVER_M square around each local point; 0 outside the blocks place() looked at."""
+def canopy_cover(x, y, src=None):
+    """Canopy cover (0..1) of the COVER_M square around each local point; 0 outside the blocks place() looked at.
+    src=_PIX: the canopy of the photo at the point itself."""
     out = np.zeros(len(x))
     bx, by = np.floor(x / 1000).astype(int), np.floor(y / 1000).astype(int)
-    for key, g in _COVER.items():
+    for key, g in (_COVER if src is None else src).items():
         m = (bx == key[0]) & (by == key[1])
         if m.any():
             n = g.shape[0]
@@ -517,6 +519,7 @@ def place(sample, m=500):
             cov = canopy(bx, by, m, fast=m != 500)
             n = cov.shape[0]
             _COVER[bx, by] = uniform_filter(cov, max(3, int(COVER_M / px))).astype(np.float16)
+            _PIX[bx, by] = cov.astype(np.float16)
             xs = bx * 1000 + (np.arange(n) + 0.5) * px
             ys = by * 1000 + 1000 - (np.arange(n) + 0.5) * px
             X, Y = np.meshgrid(xs, ys)
@@ -950,6 +953,9 @@ def lush_points(sample):
             m[m] = sample(xy[m, 0], xy[m, 1]) > 1.0
         return m
     et = lush.edge_trees(S, rng, LUSH["edge"])
+    R = roof_sides(roads, free) if LUSH["over"] is not None and LUSH["roof"] > 0 else None
+    if R is not None and len(R["x"]):                # under the roof, the edge trees closer together
+        et = np.vstack([et.reshape(-1, 2), lush.roof_trees(R, rng, LUSH["edge"])])
     et = et[ok(et)] if len(et) else et
     cxy, ch, cyaw, crow = lush.curtain(S, rng, LUSH["edge"])
     uxy, uh = lush.understorey(S, rng, LUSH["edge"])
@@ -968,7 +974,146 @@ def lush_points(sample):
     side_m = len(S["x"]) * S["step"]
     print(f"leafy road sides: {side_m / 1000:.2f} km; {len(et)} edge trees, {int(k[:len(cxy)].sum())} curtain clumps, "
           f"{int(k[len(cxy):].sum())} understorey clumps")
-    return et, dict(xy=xy, z=z, h=h, yaw=yaw, sp=spc), road
+    return et, dict(xy=xy, z=z, h=h, yaw=yaw, sp=spc), road, R
+
+
+def roof_sides(roads, free):
+    """lush.roof_sides for the roads of the map: with the measured heights moved onto the road (lush.align), or from
+    the photo only without them."""
+    g = heights_grid()
+    W = _M.C.WINDOW
+    height = shifts = None
+    if g is not None:
+        def height(x, y):
+            return g(np.asarray(x) + W["x0"], np.asarray(y) + W["y0"])
+        lines = [(r_[0], r_[3], r_[2]) for r_ in (lush.resample(p_, h_) for p_, h_, _ in roads)]  # as roof_sides
+        steps = np.arange(chm_.SHIFT[0], chm_.SHIFT[1] + 1e-6, chm_.RES / 2)          # across the road only: finer
+        shifts, nst, moved, ds = lush.align(lines, height, block_shift, steps)
+        mag = np.hypot(*np.vstack([d_ for d_ in shifts if len(d_)] or [np.zeros((1, 2))]).T)
+        print(f"roof: measured heights moved onto the road in {moved} of {nst} stretches of {lush.ROAD_RUN:.0f} m "
+              f"(offset mean {mag.mean():.1f} m, max {mag.max():.1f} m)")
+    R, data_m = lush.roof_sides(roads, canopy_cover, lambda x, y: canopy_cover(x, y, _PIX), LUSH["over"], height,
+                                shifts, free)
+    m_data = float((R["src"] == 1).sum() * R["step"]); m_photo = float((R["src"] == 2).sum() * R["step"])
+    both = float((R["both"]).sum() * R["step"] / 2)
+    msg = f"roof: covered road sides {m_data / 1000:.2f} km from the measured heights"
+    if g is not None:
+        msg += f" (the data has {data_m / 1000:.2f} km of centreline under {LUSH['over']:.0f} m or more)"
+    print(msg + f", {m_photo / 1000:.2f} km from the photo only; closed over the whole road {both / 1000:.2f} km")
+    return R
+
+
+ROOF_SKIP = 0.02                # fraction of the height: the crown cut out of a sprite starts this much above its base
+ROOF_CUT = 0.2                  # ... where its profile is this fraction of its widest: low, so that few leaves are cut
+
+
+def crown_base(entry):
+    """Fraction of the height (from the foot) where the crown of an atlas entry starts: the lowest point where its
+    profile is ROOF_CUT of its widest (0.35 without a profile)."""
+    model, vi = entry[7][0], int(entry[7][1])
+    v = json.loads((SPR / f"{model}.json").read_text(encoding="utf-8"))[vi]
+    pr = v.get("profile")
+    if pr is None:
+        return 0.35
+    z, w = np.asarray(pr["z"], float), np.asarray(pr["x"], float)
+    i = int(np.argmax(w >= ROOF_CUT * w.max()))
+    return float(np.clip(z[i] / max(v["height"], 1e-6) + ROOF_SKIP, 0.1, 0.7))
+
+
+ROOF_CONIFERS = ("pino", "pinonero", "resinero", "abeto", "alerce", "enebro", "cipres", "sabina", "pinsapo", "palmera")
+ROOF_REACH = (0.3, 7.0, 3.5)    # m: a branch hangs from a tree 0.3-7 m out from the edge, within 3.5 m along the road
+ROOF_WOOD = (12.0, 10.0, 3)     # closed wood: 3 trees of `over` m or more within 12 m out and 10 m along on that side
+
+
+def roof_anchor(T, sample, over):
+    """anchor() for lush.roof_cards from the trees planted (T: P, z, h, sp names, form): the tallest broadleaf tree
+    (not young, not a bush, not a conifer: their crowns are tiers on a bare trunk) next to each branch, on its side of
+    the road, in a closed wood there. cap = top of its crown over the asphalt at the edge, minus 0.5 m."""
+    from scipy.spatial import cKDTree
+    P, z, h, sp, form = T["P"], T["z"], T["h"], T["sp"], T["form"]
+    scrub = set(T.get("scrub", ()))
+    broad = np.array([not (s_ in scrub or s_.startswith("pino") or s_ in ROOF_CONIFERS) for s_ in sp], bool) \
+        & (form != FORMS.index("young"))
+    tall = h >= over
+    kd = cKDTree(P) if len(P) else None
+
+    def anchor(e, nv, t):
+        k = len(e)
+        ok = np.zeros(k, bool); d = np.zeros(k); cap = np.zeros(k); tree = np.full(k, -1)
+        if kd is None or not k:
+            return ok, d, cap, tree
+        ze = sample(e[:, 0], e[:, 1])
+        for j, c in enumerate(kd.query_ball_point(e, float(np.hypot(ROOF_WOOD[0], ROOF_WOOD[1])))):
+            c = np.asarray(c, int)
+            if not len(c):
+                continue
+            v = P[c] - e[j]
+            dn, da = v @ nv[j], np.abs(v @ t[j])
+            if ((dn > 0) & (dn <= ROOF_WOOD[0]) & (da <= ROOF_WOOD[1]) & tall[c]).sum() < ROOF_WOOD[2]:
+                continue
+            m = (dn >= ROOF_REACH[0]) & (dn <= ROOF_REACH[1]) & (da <= ROOF_REACH[2]) & broad[c] & tall[c]
+            if not m.any():
+                continue
+            cc = c[m]
+            top = z[cc] + h[cc] - ze[j] - 0.5
+            i = int(np.argmax(top))
+            ok[j], d[j], cap[j], tree[j] = True, (P[cc[i]] - e[j]) @ nv[j], top[i], cc[i]
+        return ok, d, cap, tree
+    return anchor
+
+
+def roof(R, cells, sample, T):
+    """The cards of the roof (lush.roof_cards), each hanging from a real broadleaf tree of the edge (roof_anchor): the
+    crown of that tree's species (no trunk) on the vertical card, its top view on the flat one. -> build/trees/roof.npz
+    (tree_mesh.roof_groups)."""
+    f = OUT / "roof.npz"
+    f.unlink(missing_ok=True)
+    if R is None or not len(R["x"]):
+        return
+    rng = np.random.default_rng(41)
+    T = dict(T, scrub=cells.get("_scrub", []))
+    C = lush.roof_cards(R, rng, LUSH["over"], LUSH["roof"], anchor=roof_anchor(T, sample, LUSH["over"]))
+    k = len(C["foot"])
+    if not k:
+        print("roof: no broadleaf tree of the edge tall enough to hold a branch over the road")
+        return
+    base = {}
+    uv = np.zeros((2 * k, 4, 2)); ok = np.ones(2 * k, bool)
+    names = []
+    for b in range(k):
+        s_ = str(T["sp"][C["tree"][b]])
+        es = [e for e in cells.get(s_, []) if len(e) > 8 and e[8] in ("open", "forest", "old")] or cells.get(s_, [])
+        if not es:
+            ok[b] = ok[k + b] = False
+            continue
+        e = es[int(rng.integers(len(es)))]
+        key = (e[7][0], int(e[7][1]))
+        if key not in base:
+            base[key] = crown_base(e)
+        u0, v0, u1, v1 = e[1]
+        vb = v0 + (v1 - v0) * (1.0 - base[key])         # the crown only: from the top of the sprite to the crown base
+        if rng.random() < 0.5:
+            u0, u1 = u1, u0
+        # vertical card corners: bottom outer, bottom inner, top inner, top outer
+        uv[b] = [(u0, vb), (u1, vb), (u1, v0), (u0, v0)]
+        if e[5] is not None:
+            a0, b0, a1, b1 = e[5]
+            uv[k + b] = [(a0, b0), (a1, b0), (a1, b1), (a0, b1)]
+        else:
+            ok[k + b] = False
+        names.append(s_)
+    # cards: k vertical ones, then the flat ones of the branches that keep one (roof_cards drops those that go low)
+    kc = np.asarray(C["kind"]); brc = np.asarray(C["branch"])
+    use = np.where(kc == 0, ok[brc], ok[k + brc])
+    uvc = np.where((kc == 0)[:, None, None], uv[brc], uv[k + brc])
+    if not use.any():
+        return
+    np.savez_compressed(f, quad=C["quad"][use], uv=uvc[use], kind=kc[use], branch=brc[use],
+                        probe=C["probe"][use], foot=C["foot"])
+    from collections import Counter
+    print(f"roof: {k} branches over the road, each from a tree of the edge ({int(use.sum())} cards, "
+          f"{int(use.sum()) * 8} vertices; {dict(Counter(names))}), lowest leaf "
+          f"{LUSH['over'] + lush.ROOF_MARGIN:.1f} m over the asphalt, none above its tree")
 
 
 def _profiles(cells, order, sp_id, form, var):
@@ -1040,24 +1185,48 @@ def canopy_grid():
     return chm_.Grid(folder, to)
 
 
+_GRID = []                      # the measured heights (chm_.Grid), once
+_SHIFTS = {}                    # block (bx, by) -> offset of the measured heights onto the photo
+
+
+def heights_grid():
+    """canopy_grid(), once per run (None: no data)."""
+    if HEIGHTS is None:
+        return None
+    if not _GRID:
+        _GRID.append(canopy_grid())
+    return _GRID[0]
+
+
+def block_shift(x, y):
+    """Offset (n, 2) of the measured heights onto the photo at local points: that of their 1 km block (chm_.shift
+    with the canopy of the photo); (0, 0) where place() looked at no photo."""
+    g = heights_grid()
+    W = _M.C.WINDOW
+    bx, by = np.floor(x / 1000).astype(int), np.floor(y / 1000).astype(int)
+    out = np.zeros((len(x), 2))
+    for key in set(zip(bx.tolist(), by.tolist())):
+        if key not in _COVER or g is None:
+            continue
+        if key not in _SHIFTS:
+            cov = np.asarray(_COVER[key], float)
+            k = max(1, cov.shape[0] // 250)                 # about 4 m: finer than a crown
+            _SHIFTS[key] = chm_.shift(g, cov[::k, ::k], W["x0"] + key[0] * 1000, W["y0"] + key[1] * 1000, 1000.0,
+                                      cov[::k, ::k].shape[0])[0]
+        out[(bx == key[0]) & (by == key[1])] = _SHIFTS[key]
+    return out
+
+
 def measured_heights(x, y, h, cls, h_mean, hmax, wide):
     """TREE_HEIGHTS: the height of each scattered tree from the data (the highest point within half its crown), the
     data moved onto the photo block by block; where the data sees no tree, or has none, the height stays."""
-    g = canopy_grid()
+    g = heights_grid()
     if g is None or not len(x):
         return h, cls
     W = _M.C.WINDOW
-    bx, by = np.floor(x / 1000).astype(int), np.floor(y / 1000).astype(int)
-    dxy = np.zeros((len(x), 2)); moved = blocks = 0
-    for key in set(zip(bx.tolist(), by.tolist())):
-        if key not in _COVER:
-            continue
-        cov = np.asarray(_COVER[key], float)
-        k = max(1, cov.shape[0] // 250)                 # about 4 m: finer than a crown
-        d, _ = chm_.shift(g, cov[::k, ::k], W["x0"] + key[0] * 1000, W["y0"] + key[1] * 1000, 1000.0,
-                            cov[::k, ::k].shape[0])
-        m = (bx == key[0]) & (by == key[1])
-        dxy[m] = d; blocks += 1; moved += d != (0.0, 0.0)
+    dxy = block_shift(x, y)
+    keys = {k_ for k_ in zip(np.floor(x / 1000).astype(int).tolist(), np.floor(y / 1000).astype(int).tolist())}
+    blocks = sum(k_ in _SHIFTS for k_ in keys); moved = sum(_SHIFTS.get(k_, (0.0, 0.0)) != (0.0, 0.0) for k_ in keys)
     hm = chm_.measure(g, x + W["x0"], y + W["y0"], np.maximum(0.25 * h * wide, 1.5), dxy)
     none = ~np.isfinite(hm)
     ok = ~none & (hm >= chm_.MIN_TREE)
@@ -1104,7 +1273,7 @@ def sized_trees(P, sp, h_mean, far, cells):
             hl = np.clip(hl, 0.5 * h_mean[lone], hmax[lone])
             h[lone] = hl
             cls[lone] = tree_sizes.class_of_height(hl, h_mean[lone])
-    if HEIGHTS is not None:
+    if heights_grid() is not None:
         h, cls = measured_heights(x, y, h, cls, h_mean, hmax, asp[sid, FORMS.index("open")])
     forest = rng.random(n) < smoothstep((cover - 0.25) / 0.35)
     form = tree_sizes.forms(cls, forest & ~lone, FORMS)
@@ -1131,9 +1300,9 @@ def main():
     add_row_species()
     sample = load_dem()
     P, z = place(sample)
-    L_et, L_cl, L_road = (None, None, None)
+    L_et, L_cl, L_road, L_roof = (None, None, None, None)
     if LUSH is not None and LUSH["edge"] > 0:         # leafy road sides: trees from 2.5 m of the asphalt, and clumps
-        L_et, L_cl, L_road = lush_points(sample)
+        L_et, L_cl, L_road, L_roof = lush_points(sample)
         if len(L_et):
             P = np.vstack([P, np.column_stack([L_et, np.ones(len(L_et))])])
             z = np.concatenate([z, sample(L_et[:, 0], L_et[:, 1])])
@@ -1257,6 +1426,9 @@ def main():
               f"({int((ex['lush'] == 1).sum())} edge clumps, {int((ex['lush'] == 2).sum())} edge trees)")
     np.savez_compressed(OUT / "instances.npz", x=P[:, 0], y=P[:, 1], z=z, h=height, yaw=yaw, sp=sp_id, var=var,
                         near=P[:, 2].astype(bool), species=np.array(order), form=form, **extra)
+    # branch tunnel: crowns over the road where the wood closes, each from a tree planted at the edge
+    roof(L_roof, cells, sample, dict(P=P[:, :2], z=z, h=height, sp=np.array(order)[sp_id] if len(P) else
+                                     np.zeros(0, str), form=form))
     if TREE_SHADOW:
         asp = np.array([[np.mean([c[2] for c in cells[s_] if c[8] == f_] or [c[2] for c in cells[s_]])
                          for f_ in FORMS] for s_ in order])[sp_id, form]

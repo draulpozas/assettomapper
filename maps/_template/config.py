@@ -105,8 +105,9 @@ TREE_VARIATION = dict()
 # one tree per lone canopy patch of the photo, and no trunk under the crown of a taller one. None = the old heights
 TREE_SIZES = dict()
 # leafy road edges (trees.py): where the photo shows wood beside the road, a low curtain of clumps, trees from 2.5 m of
-# the asphalt and some understorey; no leaf within 0.5 m of the asphalt below `over` m. None = the edges as before
-TREE_LUSH = dict(edge=1.0, over=5.0, density=1.0)
+# the asphalt and some understorey; no leaf within 0.5 m of the asphalt below `over` m. `roof`: branches that close over
+# the road above `over` m where the wood covers it (measured heights, or the photo alone); 0 = no roof. None = the edges as before
+TREE_LUSH = dict(edge=1.0, over=5.0, density=1.0, roof=1.0)
 # measured tree heights (IGN, Spain only; tools/canopy.py); None: the heights of TREE_SIZES
 TREE_HEIGHTS = dict()
 # tree shadows baked into the terrain texture (trees.py, after terrain_tex.py); None = no shadow
