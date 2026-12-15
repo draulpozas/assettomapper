@@ -21,6 +21,7 @@ redone change.
 - The sprite pack is smaller for what it holds (PNGs recompressed, nothing visible lost).
 
 ### Added
+- **Measured tree heights** (`TREE_HEIGHTS`, on by default, Spain only): each tree takes the height the IGN LiDAR measured in its crown (`tools/canopy.py`, downloaded once per map); elsewhere the heights of `TREE_SIZES`.
 - **Tree sizes** (`TREE_SIZES`, on by default): young, adult, large and huge trees by stands, up to a maximum height per
   species, one tree per lone canopy patch of the photo, and no trunk under the crown of a taller tree. `None` gives the
   old heights.

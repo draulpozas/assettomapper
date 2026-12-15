@@ -30,6 +30,7 @@ share a track** (a download, a mod site, a server), these are the obligations of
 | Source | Licence | What you must do |
 |---|---|---|
 | OpenStreetMap (roads, buildings, land use, names) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/) | Credit "© OpenStreetMap contributors" visibly. The track is a *produced work*: credit is enough. `network.json` (and any other file of OSM data you share as data) is a *derivative database*: it must be shared under the ODbL too |
+| IGN vegetation heights `mdsn_v025` (Spain, `TREE_HEIGHTS`; used to size the trees, not shipped) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Credit, e.g. "Tree heights from the LiDAR of the PNOA © Instituto Geográfico Nacional" |
 | IGN MDT05 / MDT25 and PNOA orthophoto (Spain) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Credit, e.g. "PNOA orthophoto courtesy of © Instituto Geográfico Nacional" |
 | TINITALY 1.1 (INGV, Italy) | CC BY 4.0 | Credit "TINITALY/01 – INGV" |
 | swisstopo swissALTI3D, SWISSIMAGE | Swiss open government data (OGD), free use with attribution | Credit "© swisstopo" |

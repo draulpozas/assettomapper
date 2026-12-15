@@ -138,6 +138,9 @@ SCHEMA = [
       "Leafy road edges where the photo shows wood: 'edge' = amount of clumps and edge trees (0 = none), 'over' = height "
       "(m) above which crowns may cover the road, 'density' = trees in general. Off = the edges as before",
       nullable=True, fields=[F("edge", "num", 1.0), F("over", "num", 5.0), F("density", "num", 1.0)]),
+    O("TREE_HEIGHTS", _G[8], "dict", dict(),
+      "Tree heights measured by the IGN (Spain only; downloaded once into data/canopy). Elsewhere, or off, the heights "
+      "of the tree sizes", nullable=True, fields=[]),
     O("TREE_SHADOW", _G[8], "dict", None, "Tree shadows baked into the terrain texture. Off = none", nullable=True,
       fields=[F("strength", "num", 0.35), F("size", "num", 0.8)]),
     O("TREE_COLLISION", _G[8], "num", 10.0, "m from the edge of the asphalt: trees of 4 m or more this close have a solid "

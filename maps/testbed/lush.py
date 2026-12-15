@@ -186,3 +186,5 @@ PREVIEW_VIEWS = {
     "pasture": dict(pos=(500650, 4400298.25), h=1.1, look=(500950, 4400298.25), lh=1.5, fov=70),
     "closed_air": dict(pos=(500360, 4401250), h=30.0, look=(500300, 4401400), lh=0.0, fov=60),
 }
+# invented photo and trees: no measured heights (the IGN data of this place is of another landscape)
+TREE_HEIGHTS = None

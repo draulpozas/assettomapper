@@ -26,6 +26,7 @@ import biomes
 import crops
 import dds
 import lush
+import canopy as chm_                     # measured heights (trees.canopy() is the cover of the photo)
 import tree_sizes
 import trunks
 import widthmap
@@ -137,6 +138,7 @@ SIZES = tree_sizes.settings(getattr(_M.C, "TREE_SIZES", {}))
 LONE = []                       # (x, y, crown diameter m) of the lone canopy patches of the photo (filled by place())
 # leafy road edges and the clearance of the crowns over the road (tools/lush.py); None = the edges as before
 LUSH = lush.settings(getattr(_M.C, "TREE_LUSH", {}))
+HEIGHTS = getattr(_M.C, "TREE_HEIGHTS", {})     # measured heights (tools/canopy.py, Spain); None: off
 # more places where nothing of the leafy edges goes: functions (x, y) local -> bool. The power lines (improvement 7),
 # the sidewalks (8) and the fences and walls (9) add theirs here when their branches are merged
 FREE_HOOKS = []
@@ -1015,6 +1017,59 @@ def aspect_table(cells, order):
                       for f_ in FORMS] for s_ in order])
 
 
+def canopy_grid():
+    """The measured heights of the window (chm_.Grid), or None with a line in the log saying why."""
+    if not chm_.available(_M.CRS):
+        print(f"measured heights: the IGN data covers Spain only ({_M.CRS}): heights of TREE_SIZES")
+        return None
+    folder = _M.DATA / "canopy"
+    if not (folder / "chm.npy").exists():
+        print("measured heights: downloading the IGN vegetation heights of the window (tools/canopy.py)", flush=True)
+        try:
+            chm_.fetch_map(_M)
+        except (SystemExit, OSError) as e:
+            print(f"measured heights: no data ({e}): heights of TREE_SIZES")
+            return None
+    to = None
+    if _M.CRS != chm_.NATIVE:
+        from pyproj import Transformer
+        to = Transformer.from_crs(_M.CRS, chm_.NATIVE, always_xy=True).transform
+    return chm_.Grid(folder, to)
+
+
+def measured_heights(x, y, h, cls, h_mean, hmax, wide):
+    """TREE_HEIGHTS: the height of each scattered tree from the data (the highest point within half its crown), the
+    data moved onto the photo block by block; where the data sees no tree, or has none, the height stays."""
+    g = canopy_grid()
+    if g is None or not len(x):
+        return h, cls
+    W = _M.C.WINDOW
+    bx, by = np.floor(x / 1000).astype(int), np.floor(y / 1000).astype(int)
+    dxy = np.zeros((len(x), 2)); moved = blocks = 0
+    for key in set(zip(bx.tolist(), by.tolist())):
+        if key not in _COVER:
+            continue
+        cov = np.asarray(_COVER[key], float)
+        k = max(1, cov.shape[0] // 250)                 # about 4 m: finer than a crown
+        d, _ = chm_.shift(g, cov[::k, ::k], W["x0"] + key[0] * 1000, W["y0"] + key[1] * 1000, 1000.0,
+                            cov[::k, ::k].shape[0])
+        m = (bx == key[0]) & (by == key[1])
+        dxy[m] = d; blocks += 1; moved += d != (0.0, 0.0)
+    hm = chm_.measure(g, x + W["x0"], y + W["y0"], np.maximum(0.25 * h * wide, 1.5), dxy)
+    none = ~np.isfinite(hm)
+    ok = ~none & (hm >= chm_.MIN_TREE)
+    h0 = h.copy()
+    h = h.copy(); cls = cls.copy()
+    h[ok] = np.clip(hm[ok], 0.3 * h_mean[ok], hmax[ok])
+    cls[ok] = tree_sizes.class_of_height(h[ok], h_mean[ok])
+    capped = ok & (hm > hmax)
+    print(f"measured heights (IGN): {int(ok.sum())} trees from the data (mean {h0[ok].mean() if ok.any() else 0:.1f} "
+          f"-> {h[ok].mean() if ok.any() else 0:.1f} m, {int(capped.sum())} at the cap of their species), "
+          f"{int((~none & ~ok).sum())} where it sees no tree and {int(none.sum())} without data (heights of TREE_SIZES); "
+          f"data moved onto the photo in {moved} of {blocks} blocks")
+    return h, cls
+
+
 def sized_trees(P, sp, h_mean, far, cells):
     """TREE_SIZES for the scattered trees: (height, form, keep). The class (tree_sizes.CLASSES) is drawn from the
     shares shifted by the stand and the cover around; a lone canopy patch of the photo gets the height that gives its
@@ -1046,6 +1101,8 @@ def sized_trees(P, sp, h_mean, far, cells):
             hl = np.clip(hl, 0.5 * h_mean[lone], hmax[lone])
             h[lone] = hl
             cls[lone] = tree_sizes.class_of_height(hl, h_mean[lone])
+    if HEIGHTS is not None:
+        h, cls = measured_heights(x, y, h, cls, h_mean, hmax, asp[sid, FORMS.index("open")])
     forest = rng.random(n) < smoothstep((cover - 0.25) / 0.35)
     form = tree_sizes.forms(cls, forest & ~lone, FORMS)
     for s_ in set(sp.tolist()):                      # forms the species does not have in the atlas: open
