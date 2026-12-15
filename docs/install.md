@@ -78,7 +78,7 @@ This downloads the CC0 textures listed in `assets.json` (ambientCG) into `assets
 pack into `assets/sprites/`. It checks every file by its SHA-256, can resume an interrupted download, and prints one
 progress line per MB. It ends with `assets complete`.
 
-- The sprite pack (`assettomapper-sprites.zip`, about 260 MB) is attached to the GitHub release of the version
+- The sprite pack (`assettomapper-sprites.zip`, about 330 MB) is attached to the GitHub release of the version
   named in `assets.json`. If you already have the zip (or the download is blocked), install it from the file:
   `tools\fetch_assets.py --pack sprites=<path to assettomapper-sprites.zip>`. The SHA-256 is checked either way.
 - `--check` only verifies what is already there.

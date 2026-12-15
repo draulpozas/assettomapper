@@ -52,7 +52,7 @@ copy settings.example.json settings.json      # then edit ac_root (your AC folde
 .venv\Scripts\python.exe tools\fetch_assets.py
 ```
 
-`fetch_assets.py` downloads the CC0 textures and the tree sprite pack (about 300 MB, from the
+`fetch_assets.py` downloads the CC0 textures and the tree sprite pack (about 330 MB, from the
 [release](https://github.com/draulpozas/assettomapper/releases)). The details are in [docs/install.md](docs/install.md).
 
 ## Start

@@ -7,9 +7,16 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
-**To get the new vegetation in a map that is already made**, update the sprite pack (`tools/fetch_assets.py`) and build it
-again from **trees**. A config with its own `tree_weights()` keeps its species and tints: only the models it names that were
-redone change.
+## [0.3.0] - 2026-12-15
+
+New vegetation (remade models, tree sizes, leafy road edges, measured heights in Spain, solid trunks), overhead power lines,
+fences and walls, building styles by region, and islands at the large roundabouts. Configs work as before; the renamed
+building styles keep working for one version.
+
+**To get the changes in a map that is already made**, update the sprite pack (`tools/fetch_assets.py`) and build it again
+from **trees**: the new vegetation, the power lines and the fences come in, and the first time it downloads what they need. A
+config with its own `tree_weights()` keeps its species and tints: only the models it names that were redone change.
+`ROUTE["exact"]` and `ROUNDABOUT_ISLANDS` are off in the maps that are already made, and need a build from **network**.
 
 ### Added
 - Fences, low walls and walls beside the roads, in eight styles: those of OpenStreetMap, and invented ones next to the houses
@@ -325,7 +332,8 @@ First public version.
 - `assettomapper-sprites.zip`: tree sprites, required (installed by `tools/fetch_assets.py`).
 - `assettomapper-procedural.zip`: procedural tree models, optional (only to re-render sprites).
 
-[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/draulpozas/assettomapper/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/draulpozas/assettomapper/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/draulpozas/assettomapper/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/draulpozas/assettomapper/compare/v0.1.1...v0.1.2
