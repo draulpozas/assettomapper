@@ -31,6 +31,7 @@ COLL_GAP = 1.0            # m: a prism closer than this to the asphalt is left o
 COLL_LEAN = 0.8           # m: most a plane's trunk is believed to move over the prism (more = a bad measure)
 COLL_TURN = 0.2           # m: a plane that its shift takes closer to the asphalt than this is mirrored
 COLL_MAX = 5000           # prisms per mesh (12 vertices each, 16-bit indices)
+FORMS = ("open", "forest", "young", "old")          # trees.FORMS (trees.py needs an active map to be imported)
 
 
 def prepare(zfun=None, drop=None):
@@ -40,15 +41,19 @@ def prepare(zfun=None, drop=None):
     inst = np.load(TREES / "instances.npz", allow_pickle=True)
     cells = json.loads((TREES / "atlas.json").read_text())
     vary = cells.pop("_vary", {})
+    cells.pop("_forms", None)
+    scrub = set(cells.pop("_scrub", []))                  # species in the second atlas (bushes)
     species = list(inst["species"])
     x, y, z, h, yaw, sp, var, near = (inst[k] for k in ("x", "y", "z", "h", "yaw", "sp", "var", "near"))
+    form = inst["form"] if "form" in inst.files else np.zeros(len(x), int)
     if drop is not None:                       # e.g. inside the vineyard: the orthophoto mistakes vines for crowns
         keep = ~drop(x, y)
-        x, y, z, h, yaw, sp, var, near = (a[keep] for a in (x, y, z, h, yaw, sp, var, near))
+        x, y, z, h, yaw, sp, var, near, form = (a[keep] for a in (x, y, z, h, yaw, sp, var, near, form))
     # atlas entry of each tree and its variation (width, mirror) from the bits of var
     n = len(x)
     ent = [cells[s_] for s_ in species]
-    E = [ent[sp[t]][var[t] % len(ent[sp[t]])] for t in range(n)]
+    pool = [[[e for e in es if len(e) > 8 and e[8] == f] or es for f in FORMS] for es in ent]
+    E = [pool[sp[t]][form[t]][var[t] % len(pool[sp[t]][form[t]])] for t in range(n)]
     uvA = np.array([e[1] for e in E], float).reshape(-1, 4); aspA = np.array([e[2] for e in E], float)
     if n and len(E[0]) > 3:
         uvB = np.array([e[3] for e in E], float).reshape(-1, 4); aspB = np.array([e[4] for e in E], float)
@@ -86,17 +91,21 @@ def prepare(zfun=None, drop=None):
              crown=crown, tsz=tsz, ws=ws, flip=flip, tn=tn)
     # sideways shift of the planes A and B (m), so that the trunk drawn on each stands on the tree's point
     P.update(sink=sink, near=near, shiftA=np.zeros(n), shiftB=np.zeros(n), flipB=np.zeros(n, bool), ent=E,
-             name=np.array(species, object)[sp] if n else np.zeros(0, object))
+             name=np.array(species, object)[sp] if n else np.zeros(0, object),
+             scrub=np.isin(sp, [k for k, s_ in enumerate(species) if s_ in scrub]))
     return P
 
 
 def tree_groups(L, zfun=None, drop=None, P=None):
-    """Yields (name, pos, uv, tris, normals, near, number of trees) per 500 m tile and band.
+    """Yields (name, pos, uv, tris, normals, near, number of trees) per 500 m tile, band and atlas (the names of the
+    meshes of the bushes, in scrub.dds, start with SCRUB_).
     L: function (east, north) -> (X, Z) of the KN5. P: the trees of prepare(zfun, drop), if they are made already."""
     if P is None:
         P = prepare(zfun, drop)
     x, y, near, has_top = P["x"], P["y"], P["near"], P["has_top"]
-    key = np.floor(x / TILE).astype(int) * 1000 + np.floor(y / TILE).astype(int) * 1 + near.astype(int) * 10_000_000
+    scrub = P.get("scrub", np.zeros(len(x), bool))
+    key = (np.floor(x / TILE).astype(int) * 1000 + np.floor(y / TILE).astype(int) * 1 + near.astype(int) * 10_000_000
+           + scrub.astype(int) * 100_000_000)
     order = np.argsort(key, kind="stable")
     bounds = np.flatnonzero(np.diff(key[order])) + 1
     for grp in np.split(order, bounds):
@@ -179,7 +188,7 @@ def _build(idx, P, L, is_near):
         pos = np.vstack([pos, tq.reshape(-1, 3)]); uv = np.vstack([uv, tuv.reshape(-1, 2)])
         nrm = np.vstack([nrm, tn.reshape(-1, 3)])
     cx, cy = np.floor(P["x"][idx[0]] / TILE), np.floor(P["y"][idx[0]] / TILE)
-    name = f"TREES_{'N' if is_near else 'F'}_{int(cx)}_{int(cy)}_{idx[0]}"
+    name = f"{'SCRUB' if 'scrub' in P and P['scrub'][idx[0]] else 'TREES'}_{'N' if is_near else 'F'}_{int(cx)}_{int(cy)}_{idx[0]}"
     return name, pos, uv, tris, nrm, is_near, n
 
 

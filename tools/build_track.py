@@ -2831,6 +2831,12 @@ def main():
             mt.prop(pn, val)
         mt.textures = [("txDiffuse", 0, "svz_trees.dds")]
         k.materials.append(mt); mid["trees"] = len(k.materials) - 1
+        scrub = M.BUILD / "trees" / "scrub.dds"        # the bushes have their own atlas
+        if scrub.exists():
+            add_tex("svz_scrub.dds", scrub.read_bytes())
+            ms = kn5.Material("svz_scrub", shader="ksTree", alpha_tested=True)
+            ms.props, ms.textures = dict(mt.props), [("txDiffuse", 0, "svz_scrub.dds")]
+            k.materials.append(ms); mid["scrub"] = len(k.materials) - 1
         vegn = kn5.Node("VEGETATION"); root.children.append(vegn)
         ntrees = 0
         import vineyards
@@ -2870,7 +2876,7 @@ def main():
                 log(f"   {cs['no_source']} of them with an atlas from an older version: run trees again to stand each "
                     "prism on the drawn trunk")
         for name, p, u, t, nr, is_near, nt in tree_mesh.tree_groups(L, P=trees_):
-            node = kn5.make_mesh(name, p, u, t, mid["trees"], normals=nr)
+            node = kn5.make_mesh(name, p, u, t, mid["scrub" if name.startswith("SCRUB") else "trees"], normals=nr)
             node.lod_out = 900.0 if is_near else 2500.0
             node.cast_shadows = is_near
             vegn.children.append(node)

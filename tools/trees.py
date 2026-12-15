@@ -19,12 +19,13 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, map_coordinates
+from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, map_coordinates, uniform_filter
 from scipy.spatial import cKDTree
 
 import biomes
 import crops
 import dds
+import trunks
 import widthmap
 
 import mapcfg as _M
@@ -37,8 +38,10 @@ NET = _M.network()
 WIN = NET["window"]
 HW = {"primary": 4.25, "secondary": 3.0, "tertiary": 2.9}
 
-CELL_W, CELL_H = 256, 512
-ATLAS_W, ATLAS_H = 4096, 2048
+# cells of the atlases: each sprite at its real proportion within CELL_W x CELL_H (bushes, CELL_W x CELL_SHRUB_H),
+# the views from above within CELL_TOP x CELL_TOP
+CELL_W, CELL_H, CELL_SHRUB_H, CELL_TOP = 512, 512, 256, 256
+ATLAS_W, ATLAS_H, SCRUB_W = 4096, 2048, 2048
 NEAR, FAR = 150.0, 500.0        # density bands (m from the road centreline)
 # optional far forest (config TREES_FAR = dict(dist=m, dens=trees per m² of canopy)): beyond FAR, up to dist m from
 # the roads, scattered trees with that density, so that the slopes seen from the passes are not left bare
@@ -111,6 +114,12 @@ if _TV is not None:
     VARY.update(_TV)
 
 
+def _explicit_limit(sp):
+    """The config says itself how many variants of this species it wants."""
+    own = SPECIES[sp][4] if len(SPECIES[sp]) > 4 and isinstance(SPECIES[sp][4], dict) else {}
+    return "max_variants" in own or "max_variants" in (_TV or {})
+
+
 def species_vary(sp):
     v = dict(VARY)
     if len(SPECIES[sp]) > 4 and isinstance(SPECIES[sp][4], dict):
@@ -118,8 +127,30 @@ def species_vary(sp):
     return v
 
 
-# forms of the sprites that say theirs (tools/proc_trees.py) used in the atlas; the others wait for sizes by form
-FORMS = ("open", "forest")
+# forms of the sprites that say theirs (tools/proc_trees.py) used in the atlas, in the order the variants are taken;
+# "edge" (leaves to the ground) waits for the forest edges, which are placed on their own
+FORMS = ("open", "forest", "young", "old")
+
+
+def pick_variants(info, limit):
+    """Indices of the variants of a sprite that go into the atlas. With forms, one of each form in turn (FORMS) until
+    limit; without them (the Poly Haven sprites) the tallest ones, the most "tree-like"."""
+    vis = [i for i, var in enumerate(info) if var["height"] >= 0.5]
+    if not any("form" in info[i] for i in vis):
+        if len(vis) > limit:
+            vis = sorted(vis, key=lambda i: -info[i]["height"])[:int(limit)]
+        return vis
+    groups = [[i for i in vis if info[i].get("form") == f] for f in FORMS]
+    turns = [g[k] for k in range(max(map(len, groups), default=0)) for g in groups if k < len(g)]
+    return turns[:int(limit)]
+
+
+def form_heights(info, chosen):
+    """form -> mean height of its variants in the atlas, relative to the open ones: a young tree is really lower."""
+    ref = np.mean([v["height"] for v in info if v.get("form", "open") == "open"] or [info[i]["height"] for i in chosen])
+    forms = {info[i].get("form", "open") for i in chosen}
+    return {f: float(np.mean([info[i]["height"] for i in chosen if info[i].get("form", "open") == f]) / ref)
+            for f in forms}
 
 
 def _load_sprite(f, crop=True, foot=False):
@@ -179,38 +210,115 @@ def _tint_set(sp, mul, sat, v):
     return out
 
 
-class _Packer:
-    """Fixed-height shelves in a fixed-width atlas (side cells of CELL_W x CELL_H and overhead ones of
-    CELL_W x CELL_W)."""
-    def __init__(self, width):
-        self.w = width; self.shelves = []          # [y, height, free x]
-        self.h = 0
+def _pack(sizes, width):
+    """Shelf packing, tallest first, with 4 px between images (cells in multiples of 4 for the DXT blocks).
+    sizes: key -> (w, h). Returns (key -> (x, y), height used)."""
+    shelves, pos, used = [], {}, 0                 # shelf = [y, height, free x]
+    for key, (w, h) in sorted(sizes.items(), key=lambda kv: (-kv[1][1], -kv[1][0])):
+        cw, ch = (w + 7) // 4 * 4, (h + 7) // 4 * 4
+        sh = next((s for s in shelves if s[1] >= ch and s[2] + cw <= width), None)
+        if sh is None:
+            sh = [used, ch, 0]; shelves.append(sh); used += ch
+        pos[key] = (sh[2] + 2, sh[0] + 2)
+        sh[2] += cw
+    return pos, used
 
-    def add(self, cw, ch):
-        for sh in self.shelves:
-            if sh[1] == ch and sh[2] + cw <= self.w:
-                x = sh[2]; sh[2] += cw
-                return x, sh[0]
-        self.shelves.append([self.h, ch, cw]); self.h += ch
-        return 0, self.h - ch
+
+def _size(im, sc, wmax):
+    """(w, h) of the image reduced by sc and, if it is still wider than wmax, to that width."""
+    h, w = im.shape[:2]
+    sc = min(sc, wmax / w)
+    return (w, h) if sc >= 1 else (max(4, int(w * sc)), max(4, int(h * sc)))
+
+
+def _resized(im, size):
+    if size == (im.shape[1], im.shape[0]):
+        return im
+    return np.asarray(Image.fromarray((np.clip(im, 0, 1) * 255).astype(np.uint8)).resize(
+        size, Image.LANCZOS)).astype(np.float32) / 255
+
+
+def _write_atlas(name, items, width, min_h, hmax):
+    """One atlas of the items (species, image A, image B, overhead or None, crown, source, form) -> <name>.dds, and
+    their entries per species. If they do not fit in width x hmax, first the wide ones are narrowed (down to the width
+    of a tall tree, which keeps its resolution) and then all of them are reduced together."""
+    images = list({id(im): im for it in items for im in it[1:4] if im is not None}.values())
+    sc, wmax = 1.0, CELL_W
+    while True:
+        sizes = {id(im): _size(im, sc, wmax) for im in images}
+        pos, used = _pack(sizes, width)
+        if used <= hmax or sc <= 0.3:
+            break
+        if wmax > CELL_W // 2:
+            wmax -= 64
+        else:
+            sc *= 0.9
+    small = {id(im): _resized(im, sizes[id(im)]) for im in images}
+    H = max(min_h, int(2 ** np.ceil(np.log2(max(used, 1)))))
+    if H > 8192:
+        print(f"WARNING: {name} atlas of {width} x {H}: too many species/variants/tones (lower tints or max_variants)")
+    atlas = np.zeros((H, width, 4), np.float32)
+    area = 0
+    for key, im in small.items():
+        x, y = pos[key]; h, w = im.shape[:2]
+        atlas[y:y + h, x:x + w] = im
+        area += w * h
+
+    def uv(im):
+        x, y = pos[id(im)]; h, w = small[id(im)].shape[:2]
+        return [x / width, y / H, (x + w) / width, (y + h) / H], w / h
+    cells = {}
+    for k, (sp, A, B, T, crown, src, form) in enumerate(items):
+        (ua, aa), (ub, ab) = uv(A), uv(B)
+        cells.setdefault(sp, []).append((k, ua, aa, ub, ab, uv(T)[0] if T is not None else None, crown, src, form))
+    # bleeding: the pixels that are not seen (alpha < 0.5) take the colour of the nearest visible one. Some almost
+    # transparent ones carry garbage colours (pure red with alpha 1/255) that the DXT compressor took as the end of
+    # the block, painting the 4 x 4 pixels red, yellow or purple; this way the mipmaps also do not darken.
+    vis = atlas[..., 3] >= 0.5
+    if vis.any():
+        _, (iy, ix) = distance_transform_edt(~vis, return_indices=True)
+        atlas[..., :3] = np.where(vis[..., None], atlas[..., :3], atlas[iy, ix, :3])
+        del iy, ix
+    # sharp alpha (default): no semi-transparent edges nor canopies that fade at a distance; "soft" = the old one
+    sharp = None if getattr(_M.C, "TREE_ALPHA", "sharp") == "soft" else 0.5
+    data = dds.encode_bc((np.clip(atlas, 0, 1) * 255).astype(np.uint8), "DXT5", sharp_alpha=sharp)
+    (OUT / f"{name}.dds").write_bytes(data)
+    Image.fromarray((np.clip(atlas, 0, 1) * 255).astype(np.uint8)).resize((1024, 1024 * H // width)).save(
+        OUT / f"{name}_preview.png")
+    print(f"{name}.dds: {width} x {H} DXT5 ({len(data) / 2 ** 20:.1f} MiB with mipmaps), {100 * area / (width * H):.0f} % "
+          f"used, {len(small)} images, {len(items)} entries"
+          + (f", to fit in {width} x {hmax}: cells at most {wmax} px wide" if wmax < CELL_W else "")
+          + (f" and at {sc * 100:.0f} %" if sc < 1 else ""))
+    return cells
 
 
 def build_atlas():
-    """Sprite atlas. atlas.json: species -> [(cell, uv view A, aspect A, uv view B, aspect B, overhead uv or
-    None, (height of the widest canopy, side of the overhead view) as fractions of the height, [model, variant, sprite of
-    view A, of view B])]; uv = (u0, v0, u1, v1); and
-    "_vary" -> species -> dict(wh, mirror). Without TREE_VARIATION, view B is the same as A and each view of the
-    model is one entry (the usual look)."""
-    items = []          # (species, image A, image B, overhead image, (canopy, overhead scale), source of A, of B)
+    """Sprite atlases: atlas.dds (trees) and scrub.dds (bushes), with their entries in atlas.json: species ->
+    [(cell, uv view A, aspect A, uv view B, aspect B, overhead uv or None, (height of the widest canopy, side of the
+    overhead view) as fractions of the height, [model, variant, sprite of view A, of view B], form)]; uv = (u0, v0, u1,
+    v1); "_vary" -> species -> dict(wh, mirror); "_forms" -> species -> form -> height relative to the open form;
+    "_scrub" -> the species that are in scrub.dds. Without TREE_VARIATION, view B is the same as A and each view of
+    the model is one entry (the usual look)."""
+    items = {False: [], True: []}             # by atlas: is it a bush?
+    forms, scrub = {}, []
     for sp, spec in SPECIES.items():
         model, mul, sat = spec[0], spec[1], spec[2]
         v = species_vary(sp)
         info = json.loads((SPR / f"{model}.json").read_text())
         if isinstance(info, dict):                 # sprites with a single variant and one view (e.g. shrub_02)
             info = [info]
-        vis = [vi for vi, var in enumerate(info) if var["height"] >= 0.5 and var.get("form", FORMS[0]) in FORMS]
-        if len(vis) > v["max_variants"]:           # the tallest ones (the most "tree-like") first, spread out
-            vis = sorted(vis, key=lambda i: -info[i]["height"])[:int(v["max_variants"])]
+        limit = v["max_variants"]
+        if limit == 4 and not _explicit_limit(sp) and any("form" in var for var in info):
+            limit = 5                              # two open ones and one of each other form
+        if sp in crops.TREES:                      # an orchard is of one age: only the open form
+            info_ = [var if var.get("form", "open") == "open" else dict(var, height=0) for var in info]
+        else:
+            info_ = info
+        vis = pick_variants(info_, limit)
+        shrub = trunks.is_shrub(model, info[0])
+        if shrub:
+            scrub.append(sp)
+        forms[sp] = form_heights(info, vis)
         for vi in vis:
             views, files = [], []
             for ang in (0, 90):
@@ -220,87 +328,36 @@ def build_atlas():
                 if f.exists():
                     im = _load_sprite(f, foot=info[vi].get("foot", False))
                     if im is not None:
-                        views.append(_fit(im, CELL_W, CELL_H))
+                        views.append(_fit(im, CELL_W, CELL_SHRUB_H if shrub else CELL_H))
                         files.append(f.name)
             if not views:
                 continue
             ft = SPR / f"{model}_{vi}_top.png"
-            top = _fit(_load_sprite(ft, crop=False), CELL_W, CELL_W) if v["top"] and ft.exists() else None
+            top = _fit(_load_sprite(ft, crop=False), CELL_TOP, CELL_TOP) if v["top"] and ft.exists() else None
             # height of the widest canopy and size of the overhead view (framing = model width x 1.02) relative to the height
             crown = (float(np.mean([_crown_height(im) for im in views])), 1.02 * info[vi]["width"] / info[vi]["height"])
+            form = info[vi].get("form", "open")
+            out = items[shrub]
             for mul_t, sat_t in _tint_set(sp, mul, sat, v):
                 tv = [bleed(tint(im, mul_t, sat_t)) for im in views]
                 tt = bleed(tint(top, mul_t, sat_t)) if top is not None else None
                 if v["paired"]:
-                    items.append((sp, tv[0], tv[-1], tt, crown, [model, vi, files[0], files[-1]]))
+                    out.append((sp, tv[0], tv[-1], tt, crown, [model, vi, files[0], files[-1]], form))
                     if len(tv) > 1:
-                        items.append((sp, tv[1], tv[0], tt, crown, [model, vi, files[1], files[0]]))
+                        out.append((sp, tv[1], tv[0], tt, crown, [model, vi, files[1], files[0]], form))
                 else:
                     for im, fn in zip(tv, files):
-                        items.append((sp, im, im, tt, crown, [model, vi, fn, fn]))
-    # pack: each distinct image once (ids by object identity). With variation, if it does not fit in
-    # atlas_h px of height, all cells are reduced (scale sc) until it fits.
-    def pack(sc):
-        pk = _Packer(ATLAS_W)
-        slots, cells, k = {}, {}, 0
-        cw_, ch_ = (int(CELL_W * sc) + 3) // 4 * 4, (int(CELL_H * sc) + 3) // 4 * 4     # >= the reduced image
-        def place(im, cw, ch):
-            if id(im) in slots:
-                return slots[id(im)]
-            im2 = im
-            if sc < 1:
-                h0, w0 = im.shape[:2]
-                im2 = np.asarray(Image.fromarray((np.clip(im, 0, 1) * 255).astype(np.uint8)).resize(
-                    (max(4, int(w0 * sc)), max(4, int(h0 * sc))), Image.LANCZOS)).astype(np.float32) / 255
-            nh, nw = im2.shape[:2]
-            if _TV is not None:                    # with variation: cells at the real width (+4 px), multiple of 4 (DXT)
-                cw = min(cw, (nw + 7) // 4 * 4)
-            x, y = pk.add(cw, ch)
-            ox = x + (cw - nw) // 2; oy = y + ch - nh if ch == ch_ else y + (ch - nh) // 2   # foot of the tree at the bottom
-            slots[id(im)] = (ox, oy, nw, nh, im2)
-            return slots[id(im)]
-        for sp, A, B, T, crown, src in items:
-            ra = place(A, cw_, ch_); rb = place(B, cw_, ch_)
-            rt = place(T, cw_, cw_) if T is not None else None
-            cells.setdefault(sp, []).append([k, ra, rb, rt, crown, src]); k += 1
-        return pk, slots, cells, k
-    sc = 1.0
-    pk, slots, cells, k = pack(sc)
-    hmax = int(VARY.get("atlas_h", 8192))
-    while _TV is not None and pk.h > hmax and sc > 0.3:
-        sc *= 0.9
-        pk, slots, cells, k = pack(sc)
-    if sc < 1:
-        print(f"atlas: cells at {sc * 100:.0f} % to fit in {ATLAS_W} x {hmax}")
-    H = max(ATLAS_H, int(2 ** np.ceil(np.log2(max(pk.h, 1)))))
-    if H > 8192:
-        print(f"WARNING: atlas of {ATLAS_W} x {H}: too many species/variants/tones (lower tints or max_variants)")
-    atlas = np.zeros((H, ATLAS_W, 4), np.float32)
-    for ox, oy, nw, nh, im2 in slots.values():
-        atlas[oy:oy + nh, ox:ox + nw] = im2
-    def uv(r):
-        ox, oy, nw, nh, _ = r
-        return [ox / ATLAS_W, oy / H, (ox + nw) / ATLAS_W, (oy + nh) / H]
-    out = {"_vary": {sp: dict(wh=species_vary(sp)["wh"], mirror=bool(species_vary(sp)["mirror"])) for sp in SPECIES}}
-    for sp, lst in cells.items():
-        out[sp] = [(c, uv(ra), ra[2] / ra[3], uv(rb), rb[2] / rb[3], uv(rt) if rt else None, crown, src)
-                   for c, ra, rb, rt, crown, src in lst]
-    # bleeding: the pixels that are not seen (alpha < 0.5) take the colour of the nearest visible one. Some almost
-    # transparent ones carry garbage colours (pure red with alpha 1/255) that the DXT compressor took as the end of
-    # the block, painting the 4 x 4 pixels red, yellow or purple; this way the mipmaps also do not darken.
-    vis = atlas[..., 3] >= 0.5
-    if vis.any():
-        _, (iy, ix) = distance_transform_edt(~vis, return_indices=True)
-        atlas[..., :3] = np.where(vis[..., None], atlas[..., :3], atlas[iy, ix, :3])
-        del iy, ix
+                        out.append((sp, im, im, tt, crown, [model, vi, fn, fn], form))
     OUT.mkdir(parents=True, exist_ok=True)
-    # sharp alpha (default): no semi-transparent edges nor canopies that fade at a distance; "soft" = the old one
-    sharp = None if getattr(_M.C, "TREE_ALPHA", "sharp") == "soft" else 0.5
-    (OUT / "atlas.dds").write_bytes(dds.encode_bc((np.clip(atlas, 0, 1) * 255).astype(np.uint8), "DXT5",
-                                                  sharp_alpha=sharp))
-    Image.fromarray((np.clip(atlas, 0, 1) * 255).astype(np.uint8)).resize((1024, 1024 * H // ATLAS_W)).save(OUT / "atlas_preview.png")
+    out = {"_vary": {sp: dict(wh=species_vary(sp)["wh"], mirror=bool(species_vary(sp)["mirror"])) for sp in SPECIES},
+           "_forms": forms, "_scrub": scrub}
+    hmax = int(VARY.get("atlas_h", 8192))
+    out.update(_write_atlas("atlas", items[False], ATLAS_W, ATLAS_H, hmax))
+    if items[True]:
+        out.update(_write_atlas("scrub", items[True], SCRUB_W, 512, hmax))
+    else:
+        (OUT / "scrub.dds").unlink(missing_ok=True)
     json.dump(out, open(OUT / "atlas.json", "w"), indent=1)
-    print(f"atlas {ATLAS_W} x {H}: {len(slots)} images, {k} entries")
     return out
 
 
@@ -382,6 +439,42 @@ def canopy_dry(src, m=500):
     return np.asarray(out, np.float32)
 
 
+COVER_M = 15.0                  # m: window of the canopy cover around a tree
+_COVER = {}                     # block (bx, by) -> canopy cover 0..1 (filled by place())
+
+
+def canopy_cover(x, y):
+    """Canopy cover (0..1) of the COVER_M square around each local point; 0 outside the blocks place() looked at."""
+    out = np.zeros(len(x))
+    bx, by = np.floor(x / 1000).astype(int), np.floor(y / 1000).astype(int)
+    for key, g in _COVER.items():
+        m = (bx == key[0]) & (by == key[1])
+        if m.any():
+            n = g.shape[0]
+            col = np.clip(((x[m] - key[0] * 1000) * n / 1000).astype(int), 0, n - 1)
+            row = np.clip(((key[1] * 1000 + 1000 - y[m]) * n / 1000).astype(int), 0, n - 1)      # row 0 = north
+            out[m] = g[row, col]
+    return out
+
+
+def assign_tree_forms(x, y, species, forms):
+    """Form (index of FORMS) of each scattered tree, from the canopy around it: forest where it is dense, open where
+    the tree stands alone, a tenth young and a few of the open ones old. Only the forms the species has in the atlas.
+    A simple, provisional rule: the forest edges with their own forms are still to come."""
+    rng = np.random.default_rng(17)
+    n = len(x)
+    forest = rng.random(n) < smoothstep((canopy_cover(x, y) - 0.25) / 0.35)
+    f = np.where(forest, FORMS.index("forest"), FORMS.index("open"))
+    young = rng.random(n) < 0.10
+    old = ~forest & (rng.random(n) < 0.05)
+    f[old] = FORMS.index("old")
+    f[young] = FORMS.index("young")
+    for sp in set(species.tolist()):
+        missing = [i for i, name in enumerate(FORMS) if name not in forms.get(sp, {})]
+        f[(species == sp) & np.isin(f, missing)] = FORMS.index("open")
+    return f
+
+
 def place(sample, m=500):
     """Tree points (x, y, near) and their altitude. m = pixels per 1 km block (500 = 2 m, the build); the preview
     uses fewer (coarser, faster, fewer trees next to the road where the density saturates)."""
@@ -402,6 +495,7 @@ def place(sample, m=500):
                 continue
             cov = canopy(bx, by, m, fast=m != 500)
             n = cov.shape[0]
+            _COVER[bx, by] = uniform_filter(cov, max(3, int(COVER_M / px))).astype(np.float16)
             xs = bx * 1000 + (np.arange(n) + 0.5) * px
             ys = by * 1000 + 1000 - (np.arange(n) + 0.5) * px
             X, Y = np.meshgrid(xs, ys)
@@ -708,7 +802,7 @@ def main():
     print(vegetation_source())
     found = use_crops()                              # before the atlas: it adds the species of the crops
     cells = build_atlas()
-    print("atlas:", {k: len(v) for k, v in cells.items()})
+    print("atlas entries:", {k: len(v) for k, v in cells.items() if not k.startswith("_")})
     sample = load_dem()
     P, z = place(sample)
     rng = np.random.default_rng(5)
@@ -730,12 +824,14 @@ def main():
         print(f"roundabout islands: {len(Ip)} bushes")
     if len(Rp):
         print(f"tree lines: {len(Rp)}")
+    n_hedge, n_scatter = len(Hp), len(P) - n_crop
     Hh = np.concatenate([np.where(Hs == "matorral", 1.0, 0.45), Rh])        # height factor of what was added
     Hp, Hs = np.vstack([Hp, Rp]), np.concatenate([Hs, Rs])
     if len(Hp):
         P = np.vstack([P, Hp]); z = np.concatenate([z, sample(Hp[:, 0], Hp[:, 1])]); sp = np.concatenate([sp, Hs])
         print(f"fence scrub and tree lines: {len(Hp)}")
     order = list(SPECIES)
+    keep = np.zeros(0, bool)
     sp_id = np.array([order.index(s) for s in sp])
     base_h = np.array([SPECIES[s][3] for s in sp])
     far = P[:, 2] < 0.5
@@ -761,17 +857,37 @@ def main():
         print(f"scrub: {int((low & (h_add < 0.5)).sum())} bushes too close to the asphalt removed, "
               f"{int((low & (cap < base_h[-len(Hp):] * 1.15)).sum())} lowered")
         P, z, sp, sp_id, height = P[keep], z[keep], sp[keep], sp_id[keep], height[keep]
+    # forms: the scattered trees by the canopy around them (and lower or taller with the form), the small trees of the
+    # fence scrub young, the rest (orchards, tree lines) open
+    form = np.full(len(P), FORMS.index("open"))
+    form[:n_scatter] = assign_tree_forms(P[:n_scatter, 0], P[:n_scatter, 1], sp[:n_scatter], cells["_forms"])
+    for s_ in order:
+        for i, f_ in enumerate(FORMS):
+            m_ = (sp[:n_scatter] == s_) & (form[:n_scatter] == i)
+            if m_.any():
+                height[:n_scatter][m_] *= cells["_forms"][s_].get(f_, 1.0)
+    if n_hedge:
+        small = np.zeros(len(P), bool)
+        small[n_scatter + n_crop:n_scatter + n_crop + n_hedge] = True
+        if len(keep):
+            small = small[keep]
+        for s_ in order:
+            if "young" in cells["_forms"][s_]:
+                form[small & (sp == s_)] = FORMS.index("young")
+    used = {FORMS[i]: int((form == i).sum()) for i in range(len(FORMS))}
+    print("forms:", ", ".join(f"{k} {v}" for k, v in used.items() if v))
     import water
     mid = water.mid_river(P[:, 0], P[:, 1])          # wide rivers: only near the banks
     if mid.any():
         print(f"rivers: {int(mid.sum())} trees farther than {water.TREE_MARGIN:.0f} m from a bank removed")
-        P, z, sp, sp_id, height = P[~mid], z[~mid], sp[~mid], sp_id[~mid], height[~mid]
+        P, z, sp, sp_id, height, form = P[~mid], z[~mid], sp[~mid], sp_id[~mid], height[~mid], form[~mid]
     yaw = rng.uniform(0, np.pi, len(P))
     var = rng.integers(0, 1 << 30, len(P))
     np.savez_compressed(OUT / "instances.npz", x=P[:, 0], y=P[:, 1], z=z, h=height, yaw=yaw, sp=sp_id, var=var,
-                        near=P[:, 2].astype(bool), species=np.array(order))
+                        near=P[:, 2].astype(bool), species=np.array(order), form=form)
     if TREE_SHADOW:
-        asp = np.array([np.mean([c[2] for c in cells[s_]]) for s_ in order])[sp_id]
+        asp = np.array([[np.mean([c[2] for c in cells[s_] if c[8] == f_] or [c[2] for c in cells[s_]])
+                         for f_ in FORMS] for s_ in order])[sp_id, form]
         bake_shadows(P[:, 0], P[:, 1], height * asp * 0.5 * float(TREE_SHADOW.get("size", 0.8)))
     else:                                          # no shadow: the terrain returns to its clean copy, if there is one
         for f0 in (_M.BUILD / "tex").glob("blk_*_d0.dds"):
