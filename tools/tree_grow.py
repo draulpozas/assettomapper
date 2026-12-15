@@ -30,6 +30,7 @@ FORM = dict(
     low=0.0,               # share of the masses that hang down to the ground (edge)
     stems=1, spread=0.1,   # stems from the foot and how far apart they go (fraction of H)
     lead=0.6,              # the trunk goes on as one axis up to this fraction of H
+    taper=0.0,             # a pointed crown narrows to its tip over this fraction of H (0: the envelope alone)
     lean=0.04, gnarl=0.1,  # lean of the trunk and how much trunk and limbs twist
     angle=40.0,            # elevation of the limbs (degrees; negative = hanging)
     r0=0.25, tip=0.006,    # radius of the trunk at 1.3 m and of the twigs (m)
@@ -150,6 +151,8 @@ def _masses(f, axis, tips, rng):
                     z = hb + size * f["flat"] * 0.6 + t * (H - hb - 1.6 * size * f["flat"])
                 z = min(max(z, hb + size * f["flat"] * 0.6), H - size * f["flat"])
             rad = R * float(envelope(f["env"], t))
+            if f["taper"] > 0:                 # and then, a straight cone up to the tip
+                rad *= min(1.0, max((1 - t) / f["taper"], 0.08))
             own = min(size, max(rad * 0.75, (0.15 if pointed else 0.35) * size))
             a = rng.uniform(0, 2 * np.pi)
             r = max(rad - own, 0) * (rng.uniform(0, 0.5) if k == nlow else np.sqrt(rng.uniform(0.03 if k < nlow else f["shell"] ** 2, 1)))
@@ -370,7 +373,8 @@ def cards(f, P, par, kind, depth, rng):
     n = len(i)
     size = f["size"] * rng.uniform(0.75, 1.2, n)
     if f["env"] in POINTED:
-        size = size * (0.5 + 0.5 * np.clip((P[i, 2].max() - P[i, 2]) / (0.25 * f["H"]), 0, 1))
+        top, low = (f["taper"], 0.25) if f["taper"] > 0 else (0.25, 0.5)
+        size = size * (low + (1 - low) * np.clip((P[i, 2].max() - P[i, 2]) / (top * f["H"]), 0, 1))
     unit = lambda v: v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-9)
     tw = unit(P[i] - P[par[i]])
     cen = np.array([np.median(P[cand, 0]), np.median(P[cand, 1]), np.percentile(P[cand, 2], 35)])

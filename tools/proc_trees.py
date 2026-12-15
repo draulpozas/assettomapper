@@ -98,7 +98,7 @@ SPECIES = {
             forest=dict(H=22, dh=1.5, hb=0.62, R=0.15, masses=13, mass_r=0.42, r0=0.20, angle=32, cards=8500, stubs=14, n=2),
             edge=dict(H=13, dh=1, hb=0.05, R=0.27, masses=36, mass_r=0.34, r0=0.17, angle=15, cards=19000, env="dome"),
             young=dict(H=6, dh=0.6, hb=0.05, R=0.27, masses=34, mass_r=0.34, env="cone", r0=0.07, angle=34, s=0.2, size=0.32,
-                       cards=8500, clumps=5, clump_r=0.42, lead=0.9),
+                       cards=8500, clumps=5, clump_r=0.42, lead=0.9, gnarl=0.1, lean=0.008, taper=0.3),
             old=dict(H=23, dh=1.5, hb=0.55, R=0.26, masses=16, mass_r=0.32, env="flat", r0=0.36, angle=26, gnarl=0.6, lead=0.8,
                      lean=0.05, cards=15000, stubs=12))),
     "proc_pino_negro": dict(      # Pinus uncinata (mountain pine): narrow and dense, dark green
@@ -126,8 +126,8 @@ SPECIES = {
     "proc_cipres": dict(          # Cupressus sempervirens (cypress): a dark green column down to the ground
         leaf=dict(needles=0.035, rgb=(0.28, 0.37, 0.22), var=0.18, shoots=14, n=1100, upright=True),
         bark=dict(photo=_FIBROUS_BARK, rgb=(0.38, 0.32, 0.27)),
-        common=dict(env="spindle", gnarl=0.08, lean=0.008, size=0.40, flat=1.5, s=0.28, up=0.7, sprig=True, rise=1.5, leafy=3,
-                    lead=0.94, angle=70, clumps=7, clump_r=0.45),
+        common=dict(env="spindle", gnarl=0.04, lean=0.006, size=0.40, flat=1.5, s=0.28, up=0.7, sprig=True, rise=1.5, leafy=3,
+                    lead=0.94, taper=0.35, angle=70, clumps=7, clump_r=0.45),
         forms=dict(
             open=dict(H=12, dh=2, hb=0.02, R=0.08, masses=90, mass_r=0.50, r0=0.15, cards=17000, n=2),
             young=dict(H=5.5, dh=0.5, hb=0.02, R=0.095, masses=55, mass_r=0.5, r0=0.06, s=0.18, size=0.28, cards=8500))),
