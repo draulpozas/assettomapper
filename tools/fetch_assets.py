@@ -164,20 +164,45 @@ def install_pack(p: dict, src: str, assets: Path, check: bool) -> list[str]:
     return []
 
 
+def packed_bytes(f: Path) -> bytes:
+    """A file as it goes into a pack. PNGs are recompressed without loss of anything that is seen: the colour of the fully
+    transparent pixels becomes black (the atlas fills it again from the visible ones) and the deflate is the strongest."""
+    data = f.read_bytes()
+    if f.suffix.lower() != ".png":
+        return data
+    import io
+
+    import numpy as np
+    from PIL import Image
+    im = Image.open(io.BytesIO(data))
+    if im.mode not in ("RGB", "RGBA", "L"):
+        return data
+    a = np.array(im)
+    if im.mode == "RGBA":
+        a[a[..., 3] == 0, :3] = 0
+    buf = io.BytesIO()
+    Image.fromarray(a, im.mode).save(buf, "PNG", optimize=True)
+    return min(data, buf.getvalue(), key=len)
+
+
 def make_packs(man: dict, assets: Path, out: Path):
-    """Deterministic zips of the pack folders (sorted names, fixed dates) and their hash in assets.json."""
+    """Deterministic zips of the pack folders (sorted names, fixed dates, PNGs recompressed) and their hash in
+    assets.json."""
+    from concurrent.futures import ThreadPoolExecutor
     out.mkdir(parents=True, exist_ok=True)
     for p in man["packs"]:
         src = assets / p["dest"]
         names = sorted(f.relative_to(src).as_posix() for f in src.rglob("*")
                        if f.is_file() and f.name != PACK_MARK and not f.name.endswith((".blend1", ".part")))
-        files = {n: sha256(src / n) for n in names}
+        with ThreadPoolExecutor() as ex:
+            data = dict(zip(names, ex.map(lambda n: packed_bytes(src / n), names)))
+        files = {n: hashlib.sha256(data[n]).hexdigest() for n in names}
         z = out / f"assettomapper-{p['name']}.zip"
         with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
             for n in names:
                 zi = zipfile.ZipInfo(n, ZIP_DATE); zi.compress_type = zipfile.ZIP_DEFLATED
                 zi.external_attr = 0o644 << 16
-                zf.writestr(zi, (src / n).read_bytes())
+                zf.writestr(zi, data[n])
             zi = zipfile.ZipInfo(PACK_MARK, ZIP_DATE); zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o644 << 16
             zf.writestr(zi, json.dumps(files, indent=1))
