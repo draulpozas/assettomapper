@@ -50,6 +50,7 @@ function setTool(t) {
   $("znAdd").style.fontWeight = tool === "znadd" && znKind === "zone" ? "bold" : "";
   $("czAdd").style.fontWeight = tool === "znadd" && znKind === "crop" ? "bold" : "";
   $("wwPick").style.fontWeight = tool === "wwadd" ? "bold" : "";
+  $("fencePick").style.fontWeight = tool === "fenceadd" ? "bold" : "";
   $("loopAdd").style.fontWeight = tool === "loopadd" ? "bold" : "";
   if (typeof drawLinks === "function" && cur) { drawLinks(); refreshLayoutUI(); }
   map.getContainer().style.cursor = tool ? "crosshair" : "";
@@ -488,7 +489,7 @@ function closeMap() {              // back to «new map»: nothing of a map left
   znEdit = null; znPts = []; lkPts = []; lyPick = { start: null, finish: null };
   loopPts = []; loopNew = null;
   [rtLayer, netLayer, lyLayer, lkLayer, shapeLayer, znLayer, loopLayer].forEach((a) => a.splice(0).forEach((l) => map.removeLayer(l)));
-  clearTimeout(shapeTimer); shapeSeq++; clearCandidates(); clearProposal(); growPreview(); wwReset(); sgReset(); reliefClear(); pgReset(); issuesReset();
+  clearTimeout(shapeTimer); shapeSeq++; clearCandidates(); clearProposal(); growPreview(); fenceReset(); wwReset(); sgReset(); reliefClear(); pgReset(); issuesReset();
   if (curPoly) map.removeLayer(curPoly);
   curPoly = null;
   if (!jobRunning) $("log").textContent = "";
@@ -529,9 +530,9 @@ function renderTabs() {
 new ResizeObserver(() => { if ($("map").clientHeight) map.invalidateSize(); }).observe($("map"));
 
 // ------------------------------------------------------------------------------------- right panel: tabs
-const SIDE = [["general", "General", null], ["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Starts", "layoutbar"], ["veg", "Vegetation", "vegbar"],
+const SIDE = [["general", "General", null], ["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Starts", "layoutbar"], ["veg", "Vegetation", "vegbar"], ["fences", "Fences and walls", "fencebar"],
   ["widths", "Widths", "widthbar"], ["signs", "Signs", "signbar"], ["previews", "Previews", "pvbar"], ["rebuild", "Rebuild", "buildbar"], ["config", "Advanced config", null]];
-const MAP_TABS = ["route", "roads", "starts", "veg", "widths", "signs"];     // their tools work on the map
+const MAP_TABS = ["route", "roads", "starts", "veg", "fences", "widths", "signs"];     // their tools work on the map
 function renderSide() {
   const has = (box) => !box || !$(box).hidden;                  // a box is hidden when the map has no use for it
   if (cur && !SIDE.some(([k, , box]) => k === side && has(box))) side = "roads";
@@ -544,6 +545,7 @@ function renderSide() {
   });
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.dataset.tab !== (cur ? side : "config")));
   drawLoop();
+  if (typeof fenceDraw === "function") fenceDraw();
   $("mapactions").hidden = !cur;
   markConfig();
 }
@@ -977,7 +979,7 @@ let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shap
 // candidates live in their own pane above the vector layers (window, network, links): otherwise one of those takes the click
 map.createPane("cand"); map.getPane("cand").style.zIndex = 450;
 const canvas = L.canvas({ padding: 0.3, pane: "cand" });
-const TOOL_NAMES = { segdel: "Delete in area", segres: "Restore in area", wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", loopadd: "AI loop points", znadd: "New zone / New crop parcel" };
+const TOOL_NAMES = { segdel: "Delete in area", segres: "Restore in area", wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", loopadd: "AI loop points", fenceadd: "Pick start, end and side (fences)", znadd: "New zone / New crop parcel" };
 
 function confirmLoss() {
   const dirty = formDirty() || rtDirty;

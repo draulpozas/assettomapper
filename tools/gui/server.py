@@ -37,6 +37,7 @@ import previews  # noqa: E402
 import progress  # noqa: E402
 import relief  # noqa: E402
 import shape  # noqa: E402
+import barriers_view  # noqa: E402
 import signs_view  # noqa: E402
 import widths_view  # noqa: E402
 import schema  # noqa: E402
@@ -1547,7 +1548,7 @@ def stop_job(jid: str) -> dict:
 
 # requests that write config.py, widths.json or data/: refused while the map is being built (rebuild.ps1 reads the
 # config again at each step, so a change in the middle would give a build that matches neither)
-WRITES = {"save", "window", "route", "layout", "layout_del", "layout_flip", "roads", "links", "zones", "crop_zones", "widths", "loop_save", "delete"}
+WRITES = {"barriers", "save", "window", "route", "layout", "layout_del", "layout_flip", "roads", "links", "zones", "crop_zones", "widths", "loop_save", "delete"}
 
 
 def refuse_while_building(mid: str) -> None:
@@ -1656,6 +1657,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(widths_view.edit(need_map(parts[1]), body, save_cfg))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "signs":
                 return self._json(signs_view.info(need_map(parts[1]), parts[1], body))
+            if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "barriers":
+                return self._json(barriers_view.info(need_map(parts[1]), parts[1]))
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "barriers":
+                return self._json(barriers_view.edit(need_map(parts[1]), body, save_cfg))
             if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "relief":
                 return self._json(map_relief(parts[1]))
             if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "previews":

@@ -3,7 +3,7 @@
 // Loaded after app.js and using its globals (map, cur, ctls, tool, api, guard, status, el, $, runAction, …).
 
 const newPane = (name, z) => { map.createPane(name); map.getPane(name).style.zIndex = z; return name; };
-newPane("relief", 250); newPane("widths", 440); newPane("signs", 460);
+newPane("relief", 250); newPane("widths", 440); newPane("fences", 445); newPane("signs", 460);
 const fileUrl = (n) => `/api/map/${cur.id}/file/${n}?tok=${encodeURIComponent(TOK)}&t=${Date.now()}`;
 const mapAlive = (id) => cur && cur.id === id;            // the answer of a map that is no longer open is dropped
 
@@ -101,6 +101,128 @@ map.on("click", (e) => {
   if (tool !== "wwadd") return;
   if (wwPts.length >= 2) wwPts = [];
   wwPts.push([e.latlng.lat, e.latlng.lng]); wwDraw();
+});
+
+// ------------------------------------------------------------------------------------------- fences and walls
+let fc = null, fcLayer = [], fcPts = [], fcCanvas = null, fcSeq = 0;
+const FC_COL = { osm: "#d71414", fill: "#f08c00", manual: "#8a2be2" };
+const FC_NAMES = { wood_wire: "wooden posts and wire", block_mesh: "block wall and mesh", stone_low: "low stone wall",
+  plaster_wall: "rendered wall", concrete_wall: "concrete wall", chain_link: "chain-link fence", railing: "wall and railing", hedge: "hedge" };
+const FC_SRC = { osm: "OpenStreetMap", fill: "invented next to houses", manual: "added by hand (FENCES)" };
+
+// the canvas is only on the map while it is used: it would take the pointer from the layers below it
+function fcClear() {
+  fcLayer.forEach((l) => map.removeLayer(l)); fcLayer = [];
+  if (fcCanvas) { map.removeLayer(fcCanvas); fcCanvas = null; }
+}
+function fenceReset() {
+  fc = null; fcPts = []; fcSeq++; fcClear(); $("fenceOn").checked = false; $("fenceTools").hidden = true; $("fenceDl").hidden = true;
+  ["fenceList", "fenceGone", "fenceInfo", "fenceNotes"].forEach((i) => ($(i).textContent = ""));
+  if (tool === "fenceadd") setTool(null);
+}
+async function fenceLoad() {
+  if (!cur) return;
+  if (!$("fenceOn").checked) { fenceReset(); return; }
+  const id = cur.id, seq = ++fcSeq;
+  $("fenceInfo").textContent = "placing the fences… (a few seconds; up to a minute on a large map)";
+  let r;
+  try { r = await api(`/api/map/${id}/barriers`); }
+  catch (e) { if (seq === fcSeq) fenceReset(); throw e; }
+  if (!mapAlive(id) || seq !== fcSeq) return;
+  fc = r;
+  const sel = $("fenceStyle"), keep = sel.value;
+  sel.textContent = ""; fc.styles.forEach((s) => sel.append(el("option", { value: s, textContent: FC_NAMES[s] || s })));
+  sel.value = keep && fc.styles.includes(keep) ? keep : "stone_low";
+  $("fenceTools").hidden = false;
+  fenceDraw();
+}
+function fcShow(pts) { map.fitBounds(L.latLngBounds(pts).pad(0.5), { maxZoom: 18 }); }
+function fenceDraw() {
+  fcClear();
+  if (!fc || side !== "fences") { if (tool === "fenceadd") setTool(null); return; }
+  fcCanvas = L.canvas({ pane: "fences", tolerance: 5 });
+  fc.lines.forEach((g) => {
+    const l = L.polyline(g.pts, { renderer: fcCanvas, color: FC_COL[g.src], weight: 3, opacity: 0.95 })
+      .bindTooltip(`${FC_NAMES[g.style] || g.style} · ${FC_SRC[g.src]} · ${g.m} m`, { sticky: true }).addTo(map);
+    l.on("mouseover", () => l.setStyle({ weight: 7 }));
+    l.on("mouseout", () => l.setStyle({ weight: 3 }));
+    l.on("click", (e) => {
+      if (tool) return;                                    // the click goes to the active tool
+      L.DomEvent.stopPropagation(e); fcPopup(g, l, e.latlng);
+    });
+    fcLayer.push(l);
+  });
+  fc.removes.forEach((r) => fcLayer.push(L.circleMarker(r.ll[0], { pane: "signs", radius: 5, color: "#555", fillColor: "#fff", fillOpacity: 1, dashArray: "2 2" })
+    .bindTooltip(r.matched ? "removed here" : "removes nothing", { sticky: true }).addTo(map)));
+  fcPts.forEach((p, i) => fcLayer.push(L.circleMarker(p, { pane: "signs", radius: 6, color: "#000", fillColor: "#fff", fillOpacity: 1 })
+    .bindTooltip(["start", "end", "side"][i], { permanent: true, direction: "top" }).addTo(map)));
+  fcPanel();
+}
+function fcPanel() {
+  const km = {};
+  fc.lines.forEach((g) => (km[g.src] = (km[g.src] || 0) + g.m / 1000));
+  $("fenceInfo").textContent = Object.keys(km).length ? Object.entries(km).map(([k, v]) => `${FC_SRC[k]}: ${v.toFixed(2)} km`).join(" · ") : "no fences or walls on this map";
+  const msgs = [];
+  if (!fc.auto) msgs.push("BARRIERS is off (General tab): only what is added by hand");
+  if (!fc.editable.fences) msgs.push("FENCES is code or has comments: edit it by hand in config.py");
+  if (!fc.editable.remove) msgs.push("BARRIERS_REMOVE is code or has comments: edit it by hand in config.py");
+  if (tool === "fenceadd" && fcPts.length < 3) msgs.push(`click the ${["START on the road", "END on the same road", "SIDE, at the distance you want it"][fcPts.length]}`);
+  $("fenceNotes").textContent = [...msgs, ...fc.notes].join(" · ");
+  $("fenceDl").hidden = !(fc.auto && !fc.has_osm_barriers);
+  const list = $("fenceList"); list.textContent = "";
+  if (!fc.fences.length) list.append(el("span", { className: "dim", textContent: "none " }));
+  fc.fences.forEach((f) => {
+    const chip = el("span", { className: "chip" });
+    chip.append(el("a", { href: "#", className: "plain", textContent: `${f.road}: ${FC_NAMES[f.style] || f.style}`, title: "show it on the map",
+      onclick: (ev) => { ev.preventDefault(); fcShow(f.ll); } }));
+    if (!f.drawn) chip.append(el("span", { className: "warn", textContent: " (not drawn)" }));
+    if (fc.editable.fences) chip.append(" ", el("a", { href: "#", textContent: "×", title: "delete", onclick: (ev) => {
+      ev.preventDefault(); if (confirm("Delete this segment of FENCES?")) guard(() => fcOp({ op: "del", i: f.i }, "segment deleted")); } }));
+    list.append(chip);
+  });
+  const gone = $("fenceGone"); gone.textContent = "";
+  if (!fc.removes.length) gone.append(el("span", { className: "dim", textContent: "none " }));
+  fc.removes.forEach((r) => {
+    const chip = el("span", { className: "chip" });
+    chip.append(el("a", { href: "#", className: "plain", textContent: r.kind === "at" ? `segment ${r.i + 1}` : `stretch of road ${r.i + 1}`,
+      title: "show it on the map", onclick: (ev) => { ev.preventDefault(); fcShow(r.ll); } }));
+    if (!r.matched) chip.append(el("span", { className: "warn", textContent: " (removes nothing)" }));
+    if (fc.editable.remove) chip.append(" ", el("a", { href: "#", textContent: "↺", title: "restore", onclick: (ev) => {
+      ev.preventDefault(); guard(() => fcOp({ op: "restore", i: r.i }, "restored")); } }));
+    gone.append(chip);
+  });
+  $("fencePick").disabled = !fc.editable.fences;
+  $("fencePick").style.fontWeight = tool === "fenceadd" ? "bold" : "";
+  $("fenceAdd").disabled = !(fc.editable.fences && fcPts.length === 3);
+}
+async function fcOp(body, msg) {
+  if (!confirmLoss()) return;
+  const r = await api(`/api/map/${cur.id}/barriers`, body);
+  map.closePopup(); fcPts = []; if (tool === "fenceadd") setTool(null);
+  await openMap(cur.id);
+  $("fenceOn").checked = true; await fenceLoad();
+  status(`${msg}${r.road ? ` on ${r.road}, ${r.offset} m from the asphalt` : ""} (config.py only; previous file: config.py.bak). The next build uses it.`, "ok");
+}
+function fcPopup(g, layer, latlng) {
+  const box = el("div", { className: "pop" });
+  box.append(el("b", { textContent: FC_NAMES[g.style] || g.style }), el("div", { className: "dim", textContent: `${FC_SRC[g.src]} · segment of ${g.m} m` }));
+  if (g.src === "manual") {
+    box.append(popBtn("Delete this entry of FENCES", () => fcOp({ op: "del", i: g.i }, "segment deleted"), !fc.editable.fences));
+  } else {
+    // the point of this very segment next to the click: BARRIERS_REMOVE takes the one that passes nearest
+    const at = map.layerPointToLatLng(layer.closestLayerPoint(map.latLngToLayerPoint(latlng)));
+    box.append(popBtn("Remove this segment", () => fcOp({ op: "remove", at: [at.lat, at.lng] }, "segment removed"), !fc.editable.remove));
+  }
+  L.popup().setLatLng(latlng).setContent(box).openOn(map);
+}
+$("fenceOn").onchange = () => guard(fenceLoad);
+$("fencePick").onclick = () => { fcPts = []; setTool("fenceadd"); fenceDraw(); };
+$("fenceAdd").onclick = () => guard(() => fcOp({ op: "add", frm: fcPts[0], to: fcPts[1], side: fcPts[2], style: $("fenceStyle").value }, "segment added"));
+$("fenceDl").onclick = () => guard(() => runAction("fetch_osm"));
+map.on("click", (e) => {
+  if (tool !== "fenceadd") return;
+  if (fcPts.length >= 3) fcPts = [];
+  fcPts.push([e.latlng.lat, e.latlng.lng]); fenceDraw();
 });
 
 // ------------------------------------------------------------------------------------------- direction signs
@@ -388,9 +510,9 @@ window.addEventListener("resize", () => tab === "progress" && pgRender());
 // ------------------------------------------------------------------------------------------------- hooks
 // called by openMap (app.js) and after a command ends
 function loadFine() {
-  ["widthbar", "signbar", "pvbar", "buildbar"].forEach((i) => ($(i).hidden = false));
+  ["fencebar", "widthbar", "signbar", "pvbar", "buildbar"].forEach((i) => ($(i).hidden = false));
   const same = pgScene.id === cur.id;
-  wwReset(); sgReset(); reliefClear(); if (!same) pgReset();
+  fenceReset(); wwReset(); sgReset(); reliefClear(); if (!same) pgReset();
   if (isMap !== cur.id) issuesReset();
   guard(issuesLoad);
   guard(reliefShow);
@@ -402,6 +524,7 @@ async function fineAfterJob(r) {
   cur.has_widths = (await api(`/api/map/${cur.id}`)).has_widths;
   if (r.title.startsWith("widths ") && r.code === 0) { $("wwOn").checked = true; await wwLoad(); }
   if (r.title.startsWith("fetch_dem ")) await reliefShow();
+  if ($("fenceOn").checked) await fenceLoad();          // new data: the plan changes
   if (side === "previews") await pvLoad();
   await issuesLoad();
   pgPoll();

@@ -192,6 +192,25 @@
         </div>
       </div>
     </div>
+    <div class="panel" data-tab="fences" hidden>
+      <div id="fencebar" hidden>
+        <div class="row"><label><input type="checkbox" id="fenceOn"> show the fences and walls on the map (no build; click a segment)</label></div>
+        <div id="fenceInfo" class="dim"></div>
+        <div id="fenceNotes" class="warn"></div>
+        <button id="fenceDl" class="run" hidden title="fetch_osm.py: downloads what is missing, also the fences of OpenStreetMap">Download OSM</button>
+        <div id="fenceTools" hidden>
+          <div class="row"><span class="lg" style="border-color:#d71414">OpenStreetMap</span><span class="lg" style="border-color:#f08c00">invented next to houses</span><span class="lg" style="border-color:#8a2be2">added by hand</span></div>
+          <div class="dim">The build also leaves out what falls on bridges, tunnels, viewpoints, water or sign posts, and where the ground is far above or below the road.</div>
+          <h4>Add a segment (<code>FENCES</code>)</h4>
+          <div class="row">style <select id="fenceStyle"></select></div>
+          <div class="row"><button id="fencePick">Pick start, end and side</button> <button id="fenceAdd" disabled>Add</button></div>
+          <h4>Added by hand</h4>
+          <div class="row"><span id="fenceList"></span></div>
+          <h4>Removed (<code>BARRIERS_REMOVE</code>)</h4>
+          <div class="row"><span id="fenceGone"></span></div>
+        </div>
+      </div>
+    </div>
     <div class="panel" data-tab="widths" hidden>
       <div id="widthbar" hidden>
         <div class="row"><label><input type="checkbox" id="wwOn"> show the widths on the map (click a stretch to correct it)</label></div>

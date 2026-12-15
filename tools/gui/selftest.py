@@ -210,11 +210,67 @@ def check_issues() -> list[str]:
     return msgs
 
 
+def check_barriers() -> list[str]:
+    """The «Fences and walls» tab: the entries it writes, on an invented map with one straight road."""
+    import json
+    import barriers_view
+    from pyproj import Transformer
+    msgs = []
+
+    def want(ok, what):
+        if not ok:
+            msgs.append("fences: " + what)
+
+    def refused(body, what):
+        try:
+            barriers_view.edit(d, body, configio.save)
+        except configio.ConfigError:
+            return
+        want(False, what)
+
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        cfg = d / "config.py"
+        cfg.write_text('CRS = "EPSG:25830"\nWINDOW = dict(x0=500000, y0=4400000, w=1000, h=1000)\n', encoding="utf-8")
+        (d / "network.json").write_text(json.dumps(dict(window=dict(x0=500000, y0=4400000, w=1000, h=1000),
+            sections=dict(secondary=dict(hw=3.5)),
+            strokes=[dict(ref="T-1", cls="secondary", pts=[[x, 500] for x in range(100, 901, 10)])])), encoding="utf-8")
+        inv = Transformer.from_crs("EPSG:25830", "EPSG:4326", always_xy=True)
+        ll = lambda x, y: list(reversed(inv.transform(500000 + x, 4400000 + y)))          # noqa: E731
+
+        add = dict(op="add", style="stone_low", frm=ll(400, 500), to=ll(200, 501), side=ll(300, 492.5))
+        r = barriers_view.edit(d, add, configio.save)
+        e = configio.load(cfg)[1]["FENCES"][0]
+        want((e["road"], e["frm"], e["to"]) == ("T-1", (500200.0, 4400500.0), (500400.0, 4400500.0)),
+             f"ends not on the road, in its direction: {e['road']} {e['frm']} {e['to']}")
+        want((e["sides"], e["offset"], r["offset"]) == ((-1,), (4.0, 4.0), 4.0), f"side and offset: {e['sides']} {e['offset']}")
+        want((e["nearest"], e["gaps"], e["brush"]) == (True, False, False), "not a clean segment of the new drawing")
+        barriers_view.edit(d, dict(add, side=ll(300, 560)), configio.save)
+        e = configio.load(cfg)[1]["FENCES"][1]
+        want((e["sides"], e["offset"]) == ((1,), (10.0, 10.0)), f"a far click on the other side: {e['sides']} {e['offset']}")
+        barriers_view.edit(d, dict(op="del", i=0), configio.save)
+        want([f["sides"] for f in configio.load(cfg)[1]["FENCES"]] == [(1,)], "delete took another entry")
+
+        refused(dict(add, to=ll(300, 900)), "accepted an end off the road")
+        refused(dict(add, to=add["frm"]), "accepted two ends in the same place")
+        refused(dict(add, style="wall"), "accepted an unknown style")
+
+        barriers_view.edit(d, dict(op="remove", at=ll(123, 456)), configio.save)
+        want(configio.load(cfg)[1]["BARRIERS_REMOVE"] == [dict(at=(500123.0, 4400456.0))], "remove did not write the point")
+        barriers_view.edit(d, dict(op="restore", i=0), configio.save)
+        want(configio.load(cfg)[1]["BARRIERS_REMOVE"] == [], "restore left the entry")
+        refused(dict(op="restore", i=0), "restored an entry that is not there")
+
+        cfg.write_text(cfg.read_text(encoding="utf-8").replace("BARRIERS_REMOVE = []", "BARRIERS_REMOVE = [e for e in []]"), encoding="utf-8")
+        refused(dict(op="remove", at=ll(1, 2)), "rewrote a BARRIERS_REMOVE computed by code")
+    return msgs
+
+
 def main():
     from workspace import MAPS
     bases = [Path(a) for a in sys.argv[1:]] or [MAPS]
     bad = 0
-    for m in check_entries() + check_issues():
+    for m in check_entries() + check_issues() + check_barriers():
         print("   FAIL", m)
         bad += 1
     for base in bases:

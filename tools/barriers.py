@@ -151,6 +151,7 @@ class Around:
         self.H = H
         self.notes = []
         self.gaps = []                                   # (point, kind) of the openings made, for the picture
+        self.unmatched = set()                           # entries of BARRIERS_REMOVE that found nothing
         self.centres = np.array([h["centre"] for h in self.houses]).reshape(-1, 2)
         self.radius = np.array([np.linalg.norm(h["poly"] - h["centre"], axis=1).max() for h in self.houses])
         self.htree = cKDTree(self.centres) if len(self.houses) else None
@@ -293,8 +294,8 @@ def manual_lines(rds):
     import roadside
     out, rng = [], np.random.default_rng(21)
     cover = {}
-    old = sorted((f for f in roadside.FENCES if not is_new(f)), key=lambda f: f.get("style") != "block_mesh")
-    for f in old:
+    old = sorted(((n, f) for n, f in enumerate(roadside.FENCES) if not is_new(f)), key=lambda q: q[1].get("style") != "block_mesh")
+    for n, f in old:
         st = roadside._stroke(rds, f["road"])
         if st is None:
             continue
@@ -307,8 +308,8 @@ def manual_lines(rds):
                     keep = np.array([i not in cover.get((id(st), side), set()) for i in idx])
                     idx, q = idx[keep], q[keep]
                 if len(idx) > 2:
-                    out.append(line(q, style, "manual", old=True))
-    for f in (f for f in roadside.FENCES if is_new(f)):
+                    out.append(line(q, style, "manual", old=True, i=n))
+    for n, f in ((n, f) for n, f in enumerate(roadside.FENCES) if is_new(f)):
         style = f.get("style", "wood_wire")
         if style not in STYLES:
             print(f"WARNING: FENCES: unknown style {style!r} (the styles: {', '.join(STYLES)})")
@@ -322,7 +323,7 @@ def manual_lines(rds):
         rng_f = _rng("fence", f["road"], np.round(f["frm"]).tolist(), np.round(f["to"]).tolist(), style)
         for side, runs in roadside._fence_lines(st, f, None, rng_f).items():
             for idx, q in runs:
-                out.append(line(q, style, "manual", height=f.get("height"), seed=rng_f.integers(2 ** 31)))
+                out.append(line(q, style, "manual", height=f.get("height"), seed=rng_f.integers(2 ** 31), i=n))
     return out
 
 
@@ -578,6 +579,7 @@ def remove(around, lines_, entries):
             d, i = min(near, default=(np.inf, -1))
             if d > 3.0:
                 around.notes.append(f"BARRIERS_REMOVE[{n}]: nothing within 3 m of UTM ({e['at'][0]:.0f}, {e['at'][1]:.0f})")
+                around.unmatched.add(n)
             else:
                 del lines_[i]
             continue
@@ -597,6 +599,7 @@ def remove(around, lines_, entries):
                 lines_[i:i + 1] = [dict(lines_[i], pts=q) for q in _pieces(p, ~gone)]
         if not hit:
             around.notes.append(f"BARRIERS_REMOVE[{n}]: nothing automatic on that stretch of road")
+            around.unmatched.add(n)
     return lines_
 
 
@@ -883,7 +886,39 @@ def draw(got, path, crop=None, labels=LABELS, size=2400):
     return path
 
 
+def as_json(got, printed=""):
+    """For the app: the segments and the entries of the config in lat/lon, and what was said while placing them."""
+    around = got["around"]
+    tr = M.to_utm()
+
+    def ll(p):
+        p = np.asarray(p, float).reshape(-1, 2)
+        lon, lat = tr.transform(p[:, 0] + M.WIN["x0"], p[:, 1] + M.WIN["y0"], direction="INVERSE")
+        return [[round(float(a), 6), round(float(b), 6)] for a, b in zip(lat, lon)]
+
+    fences = list(getattr(M.C, "FENCES", []))
+    drawn = {l["i"] for l in got["lines"] if l["src"] == "manual"}
+    removes = []
+    for n, e in enumerate(getattr(M.C, "BARRIERS_REMOVE", None) or []):
+        keys = ("at",) if "at" in e else ("frm", "to", "side_point")
+        removes.append(dict(i=n, kind="at" if "at" in e else "stretch", matched=n not in around.unmatched,
+                            ll=ll([_local(e[k]) for k in keys])))
+    return dict(lines=[dict(pts=ll(_simplify(l["pts"], 0.3) if len(l["pts"]) > 2 else l["pts"]), style=l["style"], src=l["src"],
+                            i=l.get("i"), m=round(_length(l["pts"]))) for l in got["lines"]],
+                fences=[dict(i=n, road=f.get("road", ""), style=f.get("style", "wood_wire"), drawn=n in drawn,
+                             ll=ll([_local(f["frm"]), _local(f["to"])])) for n, f in enumerate(fences)],
+                removes=removes, auto=options(M.C) is not None,
+                notes=[x for x in printed.splitlines() if x.strip()] + [x for x in around.notes])
+
+
 def main():
+    if "--json" in sys.argv:
+        import contextlib, io
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            got = plan()
+        print(json.dumps(as_json(got, said.getvalue())))
+        return
     crop = None
     name = "barriers.png"
     if "--crop" in sys.argv:
