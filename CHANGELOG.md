@@ -7,10 +7,26 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-15
+
+Roads covered by the trees in closed woods, a setup program, and fixes to the installation. Configs work as before, and the
+sprite pack is the same as in 0.3.0.
+
 ### Added
+- **`AssettoMapper-Setup.exe`**: installs Python 3.13 (from python.org, only if it is signed by the Python Software Foundation),
+  the `.venv`, `settings.json` with the Assetto Corsa folder found in Steam, and the shared assets, with a window. It can be run
+  again to repair what is missing ([how](docs/install.md#quick-way-the-setup-program)).
 - **Branch tunnels** (`TREE_LUSH["roof"]`, on by default): in closed woods the crowns close over the road from 5 m up, where the
   measured heights (`TREE_HEIGHTS`) cover the asphalt, or, without them, where the photo covers both halves of the road for 40 m or
   more. `roof=0` turns it off. To get it in a map that is already made, build it again from **trees**.
+
+### Fixed
+- Downloads also trust the root certificates of `certifi`: some servers (the IGN's, `servicios.idee.es`) failed with a certificate
+  error on Windows installations that lack their root.
+- `fetch_assets.py`: a sprite pack unzipped by hand no longer stops it with `KeyError`; a download that was already complete is
+  accepted; a failed download is one clear line and the other groups still run. `--quick` lists what a build needs and is missing.
+- `rebuild.ps1` says `Cannot build: shared assets not installed` before the chain starts (also with `-DryRun`), instead of failing
+  later in the terrain step.
 
 ## [0.3.0] - 2026-12-15
 
@@ -337,7 +353,8 @@ First public version.
 - `assettomapper-sprites.zip`: tree sprites, required (installed by `tools/fetch_assets.py`).
 - `assettomapper-procedural.zip`: procedural tree models, optional (only to re-render sprites).
 
-[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/draulpozas/assettomapper/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/draulpozas/assettomapper/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/draulpozas/assettomapper/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/draulpozas/assettomapper/compare/v0.1.2...v0.2.0
