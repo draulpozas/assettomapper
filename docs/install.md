@@ -1,5 +1,23 @@
 # Installation
 
+## Quick way: the setup program
+
+Download the repository as a zip (or clone it), unzip it, and double-click **`AssettoMapper-Setup.exe`** in its root. It
+does steps 2 to 4 below with a window and no console:
+
+1. finds Python 3.13, or downloads the official installer from python.org (for your user only, no administrator;
+   it checks that the installer is signed by the Python Software Foundation);
+2. creates `.venv` and installs `requirements.txt`;
+3. finds your Assetto Corsa folder in the Steam libraries (or you choose it with **Browse…**) and writes `settings.json`;
+4. downloads the shared assets (about 330 MB; it resumes if it is interrupted);
+5. optionally adds a shortcut on the desktop and starts the app.
+
+You still need Assetto Corsa, Content Manager and CSP (step 1). It is safe to run again: it repairs what is missing.
+Everything it does is also written in `setup.log`. The `.exe` is not signed: if Windows SmartScreen warns, choose
+**More info** → **Run anyway**. For support there is `AssettoMapper-Setup.exe --silent [--ac-root "<folder>"]
+[--skip-assets]`, with no window. If a download fails with a certificate error, see
+[troubleshooting.md](troubleshooting.md#downloads). The manual steps are below.
+
 ## 1. What you need
 
 | | Notes |

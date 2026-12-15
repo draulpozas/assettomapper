@@ -8,6 +8,9 @@ maps/*
 !maps/_template/
 !maps/testbed/
 
+# log of AssettoMapper-Setup.exe
+setup.log
+
 # settings of each PC (AC and Blender paths): copied from settings.example.json
 settings.json
 
