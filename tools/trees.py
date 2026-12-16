@@ -1366,10 +1366,9 @@ def main():
     # fence scrub young, the rest (orchards, tree lines) open
     form = np.full(len(P), FORMS.index("open"))
     if n_hedge:
-        small = np.zeros(len(P), bool)
+        small = np.zeros(len(keep), bool)            # the indices are those from before the scrub was removed
         small[n_scatter + n_crop:n_scatter + n_crop + n_hedge] = True
-        if len(keep):
-            small = small[keep]
+        small = small[keep]
         for s_ in order:
             if "young" in cells["_forms"][s_]:
                 form[small & (sp == s_)] = FORMS.index("young")
