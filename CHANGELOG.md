@@ -7,6 +7,20 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-16
+
+One file to install it: the setup program now downloads the code too. Configs and the sprite pack are the same as in 0.3.0.
+
+### Added
+- **`AssettoMapper-Setup.exe` works on its own**: download it from the release and run it. Away from the code, it downloads
+  the latest release into the folder you choose (by default `%USERPROFILE%\AssettoMapper`) and then installs the rest. A
+  folder that already has the code is used as it is, not updated. `--dir` chooses the folder with `--silent`
+  ([how](docs/install.md#quick-way-the-setup-program)).
+
+### Fixed
+- The trees step no longer stops with an `IndexError` when the scrub beside a fence is removed for being too close to the
+  asphalt.
+
 ## [0.3.1] - 2026-12-15
 
 Roads covered by the trees in closed woods, a setup program, and fixes to the installation. Configs work as before, and the
@@ -353,7 +367,8 @@ First public version.
 - `assettomapper-sprites.zip`: tree sprites, required (installed by `tools/fetch_assets.py`).
 - `assettomapper-procedural.zip`: procedural tree models, optional (only to re-render sprites).
 
-[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/draulpozas/assettomapper/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/draulpozas/assettomapper/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/draulpozas/assettomapper/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/draulpozas/assettomapper/compare/v0.2.0...v0.2.1

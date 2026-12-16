@@ -43,6 +43,14 @@ press a button. It downloads the data, builds the track and installs it into Ass
 
 ## Install
 
+Download **[AssettoMapper-Setup.exe](https://github.com/draulpozas/assettomapper/releases/latest/download/AssettoMapper-Setup.exe)**
+and run it. That one file is all you need: it downloads the code of the latest release into the folder you choose,
+installs Python 3.13 if it is missing and its libraries, finds your Assetto Corsa folder, and downloads the CC0 textures
+and tree sprites (about 330 MB). You do not need git or a console. The `.exe` is not signed: if Windows SmartScreen
+warns, choose **More info** → **Run anyway**.
+
+To install by hand (or with git):
+
 ```powershell
 git clone https://github.com/draulpozas/assettomapper.git AssettoMapper
 cd AssettoMapper
@@ -52,13 +60,13 @@ copy settings.example.json settings.json      # then edit ac_root (your AC folde
 .venv\Scripts\python.exe tools\fetch_assets.py
 ```
 
-`fetch_assets.py` downloads the CC0 textures and the tree sprite pack (about 330 MB, from the
-[release](https://github.com/draulpozas/assettomapper/releases)). The details are in [docs/install.md](docs/install.md).
+The details are in [docs/install.md](docs/install.md).
 
 ## Start
 
-Double-click **`AssettoMapper.exe`** in the root of the repository. The app opens in the browser; closing the console
-window stops it. It needs the installation above: the `.exe` is only a launcher, and has to stay in its folder.
+The setup can start the app and put a shortcut on the desktop. Later, double-click that shortcut or
+**`AssettoMapper.exe`** in the AssettoMapper folder. The app opens in the browser; closing the console window stops it.
+`AssettoMapper.exe` is only a launcher and has to stay in its folder.
 
 ## Check it with the test map
 

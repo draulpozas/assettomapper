@@ -2,21 +2,26 @@
 
 ## Quick way: the setup program
 
-Download the repository as a zip (or clone it), unzip it, and double-click **`AssettoMapper-Setup.exe`** in its root. It
-does steps 2 to 4 below with a window and no console:
+Download
+[AssettoMapper-Setup.exe](https://github.com/draulpozas/assettomapper/releases/latest/download/AssettoMapper-Setup.exe)
+and run it. It does the rest of this page with a window and no console:
 
-1. finds Python 3.13, or downloads the official installer from python.org (for your user only, no administrator;
+1. downloads the code of the latest release from GitHub into the folder you choose (by default
+   `%USERPROFILE%\AssettoMapper`; a folder with other files in it gets an `AssettoMapper` subfolder);
+2. finds Python 3.13, or downloads the official installer from python.org (for your user only, no administrator;
    it checks that the installer is signed by the Python Software Foundation);
-2. creates `.venv` and installs `requirements.txt`;
-3. finds your Assetto Corsa folder in the Steam libraries (or you choose it with **Browse…**) and writes `settings.json`;
-4. downloads the shared assets (about 330 MB; it resumes if it is interrupted);
-5. optionally adds a shortcut on the desktop and starts the app.
+3. creates `.venv` and installs `requirements.txt`;
+4. finds your Assetto Corsa folder in the Steam libraries (or you choose it with **Browse…**) and writes `settings.json`;
+5. downloads the shared assets (about 330 MB; it resumes if it is interrupted);
+6. optionally adds a shortcut on the desktop and starts the app.
 
 You still need Assetto Corsa, Content Manager and CSP (step 1). It is safe to run again: it repairs what is missing.
-Everything it does is also written in `setup.log`. The `.exe` is not signed: if Windows SmartScreen warns, choose
-**More info** → **Run anyway**. For support there is `AssettoMapper-Setup.exe --silent [--ac-root "<folder>"]
-[--skip-assets]`, with no window. If a download fails with a certificate error, see
-[troubleshooting.md](troubleshooting.md#downloads). The manual steps are below.
+Run from a folder that already has the code (the one of a zip or a clone, or a previous installation), it uses that
+code and does not download or update it. Everything it does is also written in `setup.log`. The `.exe` is not signed:
+if Windows SmartScreen warns, choose **More info** → **Run anyway**. For support there is
+`AssettoMapper-Setup.exe --silent [--dir "<folder>"] [--ac-root "<folder>"] [--skip-assets]`, with no window. If a
+download fails with a certificate error, see [troubleshooting.md](troubleshooting.md#downloads). The manual steps are
+below.
 
 ## 1. What you need
 

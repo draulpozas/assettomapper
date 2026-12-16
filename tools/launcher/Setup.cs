@@ -1,5 +1,8 @@
-// AssettoMapper-Setup.exe, in the root of the repository: does what docs/install.md steps 2-4 do by hand, with a window
-// instead of a console. It is safe to run again (it repairs what is missing and skips what is done):
+// AssettoMapper-Setup.exe does what docs/install.md steps 2-4 do by hand, with a window instead of a console. It runs
+// from the root of the repository, or alone (e.g. from Downloads): then it first downloads the code of the latest
+// release from GitHub into the folder chosen. It is safe to run again (it repairs what is missing, skips what is done,
+// and never overwrites a copy of the code that is already there):
+//   0. downloads and unzips the code, if the setup is not next to it;
 //   1. finds Python 3.13, or downloads the official installer (per user, no admin) and checks that it is signed by the
 //      Python Software Foundation;
 //   2. creates .venv and installs requirements.txt;
@@ -7,13 +10,14 @@
 //   4. runs tools\fetch_assets.py (CC0 textures and the tree sprite pack; resumable);
 //   5. optionally puts a shortcut on the desktop and starts the app.
 // Everything is also written to setup.log. Command line (no window, for support):
-//   AssettoMapper-Setup.exe --silent [--ac-root "<folder>"] [--skip-assets]
+//   AssettoMapper-Setup.exe --silent [--dir "<install folder>"] [--ac-root "<folder>"] [--skip-assets]
 // Build: tools\launcher\build.ps1 (C# 5: the compiler that comes with Windows).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
@@ -26,23 +30,30 @@ using Microsoft.Win32;
 class Installer
 {
     public const string PythonVersion = "3.13.0";
+    public const string Repo = "draulpozas/assettomapper";
+    const string PartialMark = ".setup-partial";       // present while the code is being unzipped
     public string Root;
     public string AcRoot = "";
     public bool SkipAssets;
     public Action<string> Sink;             // one line of the log (a line that starts with '\r' replaces the last one)
     public Action<int, string> Step;        // 1..5 and its title
-    string logFile;
 
     public Installer(string root, Action<string> sink, Action<int, string> step)
     {
         Root = root; Sink = sink; Step = step;
-        logFile = Path.Combine(root, "setup.log");
-        try { File.AppendAllText(logFile, "\r\n=== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + "\r\n"); } catch { }
+        WriteLog("\r\n=== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+    }
+
+    // setup.log in the install folder; in the temporary folder while that does not exist yet.
+    void WriteLog(string s)
+    {
+        string file = Directory.Exists(Root) ? Path.Combine(Root, "setup.log") : Path.Combine(Path.GetTempPath(), "AssettoMapper-setup.log");
+        try { File.AppendAllText(file, s + "\r\n"); } catch { }
     }
 
     public void Log(string s)
     {
-        if (!s.StartsWith("\r")) try { File.AppendAllText(logFile, s + "\r\n"); } catch { }
+        if (!s.StartsWith("\r")) WriteLog(s);
         if (Sink != null) Sink(s);
     }
 
@@ -97,7 +108,92 @@ class Installer
         catch { return null; }
     }
 
-    // ------------------------------------------------------------------------------------------------ 1. python
+    // ------------------------------------------------------------------------------------------------ 1. code
+    public static bool HasCode(string dir)
+    {
+        return File.Exists(Path.Combine(dir, "requirements.txt")) && File.Exists(Path.Combine(dir, "tools", "gui.ps1"))
+            && !File.Exists(Path.Combine(dir, PartialMark));
+    }
+
+    // Empty, not there, or left half done by this setup: the code can be unzipped into it.
+    static bool IsFree(string dir)
+    {
+        if (!Directory.Exists(dir) || File.Exists(Path.Combine(dir, PartialMark))) return true;
+        foreach (string f in Directory.GetFileSystemEntries(dir))
+        {
+            string n = Path.GetFileName(f);
+            if (n != "setup.log" && !n.StartsWith("AssettoMapper-Setup", StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        return true;
+    }
+
+    // The folder to install in, from the one chosen: a folder with other things in it gets an AssettoMapper subfolder.
+    public static string ResolveTarget(string chosen)
+    {
+        string dir = Path.GetFullPath(chosen);
+        return HasCode(dir) || IsFree(dir) ? dir : Path.Combine(dir, "AssettoMapper");
+    }
+
+    static void Tls12()
+    {
+        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;     // TLS 1.2 (not the default of .NET 4.0/4.5)
+    }
+
+    public bool EnsureCode()
+    {
+        Step(1, "AssettoMapper code");
+        if (HasCode(Root)) { Log("The code is there: " + Root); return true; }
+        if (!IsFree(Root)) { Log("The folder has other files in it: choose an empty one. " + Root); return false; }
+        string tag;
+        try
+        {
+            Tls12();
+            using (var wc = new WebClient())
+            {
+                wc.Headers["User-Agent"] = "AssettoMapper-Setup";
+                string json = wc.DownloadString("https://api.github.com/repos/" + Repo + "/releases/latest");
+                var m = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([\\w.\\-]+)\"");
+                if (!m.Success) { Log("GitHub did not say which is the latest release."); return false; }
+                tag = m.Groups[1].Value;
+            }
+        }
+        catch (Exception e) { Log("Could not ask GitHub for the latest release: " + e.Message); return false; }
+        Log("Downloading the code of " + tag + " from github.com/" + Repo + " ...");
+        string zip = Path.Combine(Path.GetTempPath(), "assettomapper-" + tag + ".zip");
+        if (!Download("https://github.com/" + Repo + "/archive/refs/tags/" + tag + ".zip", zip)) return false;
+        try
+        {
+            Directory.CreateDirectory(Root);
+            string mark = Path.Combine(Root, PartialMark);
+            File.WriteAllText(mark, tag);
+            Unzip(zip, Root);
+            File.Delete(mark);
+            File.Delete(zip);
+        }
+        catch (Exception e) { Log("Could not unzip the code into " + Root + ": " + e.Message); return false; }
+        if (!HasCode(Root)) { Log("The downloaded code is not complete."); return false; }
+        Log("Code unzipped in " + Root);
+        return true;
+    }
+
+    // The zip of GitHub has everything under one folder (assettomapper-<version>/), which is left out.
+    static void Unzip(string zip, string dir)
+    {
+        string top = Path.GetFullPath(dir).TrimEnd('\\') + "\\";
+        using (ZipArchive z = ZipFile.OpenRead(zip))
+            foreach (ZipArchiveEntry e in z.Entries)
+            {
+                int slash = e.FullName.IndexOf('/');
+                if (slash < 0 || slash == e.FullName.Length - 1) continue;
+                string dest = Path.GetFullPath(Path.Combine(dir, e.FullName.Substring(slash + 1)));
+                if (!dest.StartsWith(top, StringComparison.OrdinalIgnoreCase)) throw new IOException("unsafe path in the zip: " + e.FullName);
+                if (e.FullName.EndsWith("/")) { Directory.CreateDirectory(dest); continue; }
+                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                e.ExtractToFile(dest, true);
+            }
+    }
+
+    // ------------------------------------------------------------------------------------------------ 2. python
     static bool IsPython313(string exe)
     {
         if (exe == null || !File.Exists(exe)) return false;
@@ -120,9 +216,10 @@ class Installer
     {
         try
         {
-            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;     // TLS 1.2 (not the default of .NET 4.0/4.5)
+            Tls12();
             using (var wc = new WebClient())
             {
+                wc.Headers["User-Agent"] = "AssettoMapper-Setup";
                 int last = -10;
                 var done = new ManualResetEvent(false);
                 Exception err = null;
@@ -148,7 +245,7 @@ class Installer
 
     public string EnsurePython()
     {
-        Step(1, "Python 3.13");
+        Step(2, "Python 3.13");
         string py = FindPython();
         if (py != null) { Log("Python found: " + py); return py; }
         Log("Python 3.13 is not installed. Downloading the official installer (python.org, about 25 MB).");
@@ -172,10 +269,10 @@ class Installer
         return py;
     }
 
-    // ------------------------------------------------------------------------------------------------ 2. venv
+    // ------------------------------------------------------------------------------------------------ 3. venv
     public bool EnsureVenv(string py)
     {
-        Step(2, "Python environment and libraries");
+        Step(3, "Python environment and libraries");
         string o;
         if (!IsPython313(Venv))
         {
@@ -201,7 +298,7 @@ class Installer
         return true;
     }
 
-    // ------------------------------------------------------------------------------------------------ 3. settings
+    // ------------------------------------------------------------------------------------------------ 4. settings
     public static string DetectAcRoot()
     {
         var libs = new List<string>();
@@ -248,7 +345,7 @@ class Installer
 
     public bool WriteSettings()
     {
-        Step(3, "Assetto Corsa folder");
+        Step(4, "Assetto Corsa folder");
         string file = Path.Combine(Root, "settings.json");
         if (AcRoot.Length == 0) AcRoot = InitialAcRoot(Root);
         if (AcRoot.Length == 0 || !File.Exists(Path.Combine(AcRoot, "acs.exe")))
@@ -265,10 +362,10 @@ class Installer
         return true;
     }
 
-    // ------------------------------------------------------------------------------------------------ 4. assets
+    // ------------------------------------------------------------------------------------------------ 5. assets
     public bool FetchAssets()
     {
-        Step(4, "Textures and tree sprites");
+        Step(5, "Textures and tree sprites");
         if (SkipAssets) { Log("Assets skipped (--skip-assets)."); return true; }
         Log("Downloading the shared assets (CC0 textures, and the sprite pack of about 330 MB). It resumes if it is interrupted.");
         string o;
@@ -277,7 +374,7 @@ class Installer
         return true;
     }
 
-    // ------------------------------------------------------------------------------------------------ 5. shortcut
+    // ------------------------------------------------------------------------------------------------ 6. shortcut
     public void Shortcut()
     {
         try
@@ -300,14 +397,13 @@ class Installer
     public bool All(bool shortcut)
     {
         Log("Folder: " + Root);
-        if (!File.Exists(Path.Combine(Root, "requirements.txt")) || !Directory.Exists(Path.Combine(Root, "tools")))
-        { Log("This setup has to stay in the AssettoMapper folder (the one with requirements.txt and tools\\)."); return false; }
+        if (!EnsureCode()) return false;
         string py = EnsurePython();
         if (py == null) return false;
         if (!EnsureVenv(py)) return false;
         if (!WriteSettings()) return false;
         if (!FetchAssets()) return false;
-        Step(5, "Done");
+        Step(6, "Done");
         if (shortcut) Shortcut();
         Log("Everything is installed.");
         return true;
@@ -317,39 +413,50 @@ class Installer
 class SetupForm : Form
 {
     string root;
-    TextBox acBox, logBox;
+    TextBox dirBox, acBox, logBox;
+    Button browseDir;
     CheckBox shortcutBox, startBox;
     Button go, browse, close;
     ProgressBar bar;
     Label stepLabel;
     bool finished;
 
-    public SetupForm(string root)
+    public SetupForm(string exeDir)
     {
-        this.root = root;
+        bool alone = !Installer.HasCode(exeDir);         // then the code is downloaded, into a folder to choose
+        root = alone ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AssettoMapper") : exeDir;
         Text = "AssettoMapper setup";
-        ClientSize = new Size(640, 470);
+        ClientSize = new Size(640, 516);
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 9f);
         try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { }
 
-        Controls.Add(new Label { Left = 16, Top = 14, Width = 608, Height = 36,
-            Text = "This installs what AssettoMapper needs in\r\n" + root + "\r\nPython 3.13 (if missing), its libraries, your settings and the shared textures and trees." });
-        Controls.Add(new Label { Left = 16, Top = 62, Width = 400, Text = "Assetto Corsa folder (the one with acs.exe):" });
-        acBox = new TextBox { Left = 16, Top = 82, Width = 520, Text = Installer.InitialAcRoot(root) };
-        browse = new Button { Left = 544, Top = 80, Width = 80, Text = "Browse..." };
+        Controls.Add(new Label { Left = 16, Top = 12, Width = 608, Height = 36,
+            Text = "This installs AssettoMapper and what it needs: the code, Python 3.13 (if missing) and its libraries,\r\nyour settings, and the shared textures and trees." });
+        Controls.Add(new Label { Left = 16, Top = 56, Width = 608, Text = alone ? "Install AssettoMapper in:" : "AssettoMapper folder:" });
+        dirBox = new TextBox { Left = 16, Top = 76, Width = 520, Text = root, ReadOnly = !alone };
+        browseDir = new Button { Left = 544, Top = 74, Width = 80, Text = "Browse...", Enabled = alone };
+        browseDir.Click += delegate
+        {
+            using (var d = new FolderBrowserDialog { Description = "Choose where to install AssettoMapper" })
+                if (d.ShowDialog(this) == DialogResult.OK) dirBox.Text = Installer.ResolveTarget(d.SelectedPath);
+        };
+        Controls.AddRange(new Control[] { dirBox, browseDir });
+        Controls.Add(new Label { Left = 16, Top = 108, Width = 400, Text = "Assetto Corsa folder (the one with acs.exe):" });
+        acBox = new TextBox { Left = 16, Top = 128, Width = 520, Text = Installer.InitialAcRoot(root) };
+        browse = new Button { Left = 544, Top = 126, Width = 80, Text = "Browse..." };
         browse.Click += delegate
         {
             using (var d = new FolderBrowserDialog { Description = "Choose the Assetto Corsa folder (it contains acs.exe)", SelectedPath = acBox.Text })
                 if (d.ShowDialog(this) == DialogResult.OK) acBox.Text = d.SelectedPath;
         };
-        shortcutBox = new CheckBox { Left = 16, Top = 114, Width = 300, Text = "Shortcut on the desktop", Checked = true };
-        startBox = new CheckBox { Left = 330, Top = 114, Width = 290, Text = "Start AssettoMapper when it finishes", Checked = true };
-        stepLabel = new Label { Left = 16, Top = 146, Width = 608, Text = "Ready." };
-        bar = new ProgressBar { Left = 16, Top = 168, Width = 608, Height = 18, Minimum = 0, Maximum = 5 };
-        logBox = new TextBox { Left = 16, Top = 196, Width = 608, Height = 220, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 8.5f), BackColor = Color.White };
-        go = new Button { Left = 444, Top = 428, Width = 100, Height = 28, Text = "Install" };
-        close = new Button { Left = 552, Top = 428, Width = 72, Height = 28, Text = "Close" };
+        shortcutBox = new CheckBox { Left = 16, Top = 160, Width = 300, Text = "Shortcut on the desktop", Checked = true };
+        startBox = new CheckBox { Left = 330, Top = 160, Width = 290, Text = "Start AssettoMapper when it finishes", Checked = true };
+        stepLabel = new Label { Left = 16, Top = 192, Width = 608, Text = "Ready." };
+        bar = new ProgressBar { Left = 16, Top = 214, Width = 608, Height = 18, Minimum = 0, Maximum = 6 };
+        logBox = new TextBox { Left = 16, Top = 242, Width = 608, Height = 220, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 8.5f), BackColor = Color.White };
+        go = new Button { Left = 444, Top = 474, Width = 100, Height = 28, Text = "Install" };
+        close = new Button { Left = 552, Top = 474, Width = 72, Height = 28, Text = "Close" };
         close.Click += delegate { Close(); };
         go.Click += delegate { if (finished) { Launch(); Close(); } else Start(); };
         Controls.AddRange(new Control[] { acBox, browse, shortcutBox, startBox, stepLabel, bar, logBox, go, close });
@@ -381,13 +488,17 @@ class SetupForm : Form
             MessageBox.Show(this, "That folder does not contain acs.exe.\r\nChoose the Assetto Corsa folder (usually ...\\steamapps\\common\\assettocorsa).", "AssettoMapper setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        go.Enabled = false; browse.Enabled = false; acBox.Enabled = false; close.Enabled = false;
+        try { root = Installer.ResolveTarget(dirBox.Text.Trim()); }
+        catch (Exception e) { MessageBox.Show(this, "That is not a valid folder.\r\n" + e.Message, "AssettoMapper setup", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+        dirBox.Text = root;
+        bool alone = browseDir.Enabled;
+        go.Enabled = false; browse.Enabled = false; acBox.Enabled = false; close.Enabled = false; browseDir.Enabled = false; dirBox.Enabled = false;
         bool shortcut = shortcutBox.Checked, start = startBox.Checked;
         var th = new Thread(delegate()
         {
             var ins = new Installer(root, Append, delegate(int n, string title)
             {
-                BeginInvoke(new Action(delegate { bar.Value = n - 1; stepLabel.Text = n + " / 5   " + title; }));
+                BeginInvoke(new Action(delegate { bar.Value = n - 1; stepLabel.Text = n + " / 6   " + title; }));
             });
             ins.AcRoot = ac;
             bool ok = false;
@@ -397,14 +508,14 @@ class SetupForm : Form
                 close.Enabled = true;
                 if (ok)
                 {
-                    bar.Value = 5; stepLabel.Text = "Done.";
+                    bar.Value = 6; stepLabel.Text = "Done.";
                     if (start) { Launch(); Close(); }
                     else { finished = true; go.Text = "Start the app"; go.Enabled = true; }
                 }
                 else
                 {
                     stepLabel.Text = "Something failed: read the last lines of the log (also in setup.log) and press Install to try again.";
-                    go.Enabled = true; browse.Enabled = true; acBox.Enabled = true;
+                    go.Enabled = true; browse.Enabled = true; acBox.Enabled = true; browseDir.Enabled = alone; dirBox.Enabled = true;
                 }
             }));
         });
@@ -428,6 +539,8 @@ static class Program
         var list = new List<string>(args);
         if (list.Contains("--silent"))
         {
+            int d = list.IndexOf("--dir");
+            if (d >= 0 && d + 1 < list.Count) root = Installer.ResolveTarget(list[d + 1]);
             var ins = new Installer(root, delegate(string s) { }, delegate(int n, string t) { });
             int i = list.IndexOf("--ac-root");
             if (i >= 0 && i + 1 < list.Count) ins.AcRoot = list[i + 1];
