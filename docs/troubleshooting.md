@@ -140,3 +140,12 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | A reservoir does not reach its outline of the OSM map | OSM draws it full; the water is at the height of the elevation model, which is usually that of the photo, and the rest of the outline is dry ground | nothing: it is what the photo shows |
 | Big objects disappear depending on where you look from | a mesh larger than ~800 m radius (bounding-sphere culling) | the build refuses such meshes; this only appears in hand-edited tracks |
 | Steps or holes between asphalt and grass at junctions | junction geometry | `tools\junction_views.py --check` lists them by junction; report the junction number and UTM point |
+
+## A bridge over a river looks like a mound of earth over the water
+
+The log says `culvert` for a bridge that crosses a river (clearance about 0 m). The DEM has no channel under the bridge
+(it is filled up to the deck), so the clearance measured on it is small and the bridge was taken for a culvert. Since this
+version a bridge that crosses OSM water (a lake or wide-river outline, or a `waterway=river` / `canal` line) is built as a
+bridge whatever the DEM says (`over water (DEM has no channel)` in its log line). If it still comes out as a culvert, the
+river is not in `data/osm/osm.json` as one of those (a stream is left to the culvert rule): force it with
+`STRUCTURES = [dict(at=(x, y), kind="bridge")]` (UTM of the log line). Rebuild the map to see the change.

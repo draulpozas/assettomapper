@@ -132,7 +132,7 @@ See [data-sources.md](data-sources.md).
 
 | Option | Default | What |
 |---|---|---|
-| `STRUCTURES` | `[]` | bridges and tunnels come from OSM tags. Entries: `dict(at=(x, y), kind="none")` removes one; `dict(at=, kind="viaduct", style="stone")` forces type/style; `dict(start=, end=, kind="tunnel")` adds one. `None` = no structures. Kinds: `culvert`, `bridge`, `viaduct`, `tunnel`, `open`, `gallery`, `cbridge` |
+| `STRUCTURES` | `[]` | bridges and tunnels come from OSM tags. Entries: `dict(at=(x, y), kind="none")` removes one; `dict(at=, kind="viaduct", style="stone")` forces type/style; `dict(start=, end=, kind="tunnel")` adds one. `None` = no structures. Kinds: `culvert`, `bridge`, `viaduct`, `tunnel`, `open`, `gallery`, `cbridge`. A bridge that crosses OSM water (a lake or wide-river outline of 400 m² or more, or a `waterway=river` / `canal` line) is never turned into a `culvert` for having little clearance on the DEM (many DEMs have no channel under a bridge); the log line says `over water (DEM has no channel)`. To undo it for one bridge: `dict(at=(x, y), kind="culvert")` |
 | `BRIDGE_STYLE` | `"concrete"` | `"concrete"` or `"stone"` |
 | `SLOPES` | `{}` (on) | cut and fill faces with their own texture: `dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058")` or `None`. Old name: `TALUD` |
 | `WALLS` | `{}` (on) | retaining and supporting walls where the DEM is near-vertical by the road: `dict(auto=True, rise=3.0, min_len=20, style="stone", add=[dict(start=, end=, side="up"\|"down")], remove=[(x, y)])` or `None` |
