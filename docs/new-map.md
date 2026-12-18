@@ -176,7 +176,7 @@ from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.
   The script switches servers at once, and waits only when every server has failed: lines such as `round 1/4, <server>: HTTP 504` or
   `round 1/4, <server>: empty answer` are normal. A file that already exists is
   not downloaded again. Running it again only fetches what is missing; delete a file to refresh it.
-  The boundaries come last, and they are needed (sign style, region signs): if their download fails after 4 rounds through the servers, the
+  The boundaries come last, and they are needed (sign style, region signs): if their download fails after 6 rounds through the servers, the
   script ends with an error, `boundaries.json NOT downloaded`. `osm.json` and `buildings.json` are already
   saved, so run `fetch_osm.py` again, as many times as needed. The 502 and 504 errors of Overpass are normal and can
   last minutes.

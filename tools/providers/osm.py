@@ -65,7 +65,10 @@ def _get(url, data, banned):
         raise RuntimeError("empty answer" if not raw.strip() else f"not JSON: {_snippet(raw)}") from None
 
 
-def fetch(query, out, tries=4):
+WAITS = (5, 10, 15, 30, 60)                 # s waited after each round in which every server failed
+
+
+def fetch(query, out, tries=len(WAITS) + 1):
     """Download `query` into `out`. `tries` = rounds through the server list (OVERPASS_URLS): a server that fails
     passes straight to the next one, and only when every server of a round has failed is there a wait, 30, 60, 90 s...,
     before the next round starts again with the first one."""
@@ -81,7 +84,7 @@ def fetch(query, out, tries=4):
         if not live:
             break
         if rnd:
-            wait = 30 * rnd
+            wait = WAITS[min(rnd, len(WAITS)) - 1]
             print(f"  every server failed (round {rnd}/{tries}); waiting {wait} s before trying them again", flush=True)
             time.sleep(wait)
         for url in live:
@@ -105,7 +108,7 @@ def fetch(query, out, tries=4):
 WATER_AREAS = M.DATA / "osm" / "water_areas.json"
 
 
-def water_areas(tries=4):
+def water_areas(tries=len(WAITS) + 1):
     """Lakes, reservoirs and wide rivers that OSM stores as a relation, with their members: the big ones and those with
     islands. In a file of their own, so that a map already made gets them without downloading osm.json again (its way ids
     may change). Raises SystemExit if they cannot be downloaded."""

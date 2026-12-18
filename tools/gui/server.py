@@ -232,7 +232,9 @@ def map_payload(mid: str) -> dict:
     imgs = [n for n in IMAGES if (d / "out" / n).exists()]
     return dict(id=mid, path=str(d), options=opts, groups=schema.GROUPS, functions=funcs, images=imgs,
                 polygon=window_polygon(ns), corridor=bool(ns.get("CORRIDOR")), route=route_info(ns, stmts), layouts_empty=not ns.get("LAYOUTS"), layouts=layouts_info(ns, stmts),
-                has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(), **data_state(d),
+                has_network=(d / "network.json").exists(), has_osm=(d / "data/osm/osm.json").exists(), failed_acts=failed_acts(mid),
+                # the step «Map data» is done only with everything fetch_osm.py must get; osm.json alone (what the candidates need) is not
+                osm_complete=all((d / "data/osm" / f).exists() for f in ("osm.json", "buildings.json", "boundaries.json")), **data_state(d),
                 links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")),
                 veg=veg_info(ns, stmts, d), loop=loop_info(ns, stmts, d),
                 building=dict(names=building_regions.NAMES, here=styles_here(ns, d)),
@@ -1261,6 +1263,18 @@ class Job:
 
 JOBS: dict[str, Job] = {}
 JOBS_LOCK = threading.Lock()
+STEP_ACTS = ("fetch_osm", "fetch_dem", "network", "fetch_ortho", "generate")      # the steps of the bar that run a command
+
+
+def failed_acts(mid: str) -> list[str]:
+    """Steps whose last command of this server ended with an exit code other than 0 (a command that the user stopped does
+    not count). Their files may be there, but half done: the step is not done until a run ends with 0."""
+    last = {}
+    for j in list(JOBS.values()):                                    # in the order they were started
+        act, _, m = j.title.partition(" ")
+        if act in STEP_ACTS and m == mid and j.code is not None and not j.stopped:
+            last[act] = j.code
+    return [a for a, c in last.items() if c != 0]
 
 # The check of slopes and junctions (build_track.py --profiles), which the page starts after Network. It is the only job
 # that does not count as a command running: it blocks nothing, and any command cancels it

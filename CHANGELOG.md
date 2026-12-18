@@ -102,7 +102,7 @@ config with its own `tree_weights()` keeps its species and tints: only the model
 - A logo: in the README, in the header and the browser tab of the app, and as the icon of `AssettoMapper.exe`.
 
 ### Changed
-- Overpass downloads: a server that fails passes straight to the next one in `OVERPASS_URLS`. The wait (30, 60, 90 s) comes
+- Overpass downloads: a server that fails passes straight to the next one in `OVERPASS_URLS`. The wait (5, 10, 15, 30, 60 s; 6 rounds) comes
   only when every server has failed, before starting again with the first one.
 - The posts of `block_mesh` fences (`FENCES`) stop at the top of the mesh instead of 3 m above the ground.
 - The building styles that belong to one country have it in their name: `castilian` is `spain_castile`, `rioja` is `spain_rioja`,
