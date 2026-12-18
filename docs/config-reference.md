@@ -126,6 +126,7 @@ See [data-sources.md](data-sources.md).
 | `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
 | `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
 | `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
+| `CENTER_MIN_WIDTH` | `6.0` | m: roads not listed in `MARKINGS` / `CENTER_RANGES` get a centre line where the carriageway is at least this wide; narrower stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise |
 | `CENTER_RANGES` | `{}` | ref → `[((x, y), (x, y))]`: centre line only between those points |
 
 ## Structures, slopes and water (on by default)

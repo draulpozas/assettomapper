@@ -36,6 +36,7 @@ GAP_J = 40.0            # m without profiles next to a junction
 MERGE = 2.5             # m: neighbouring groups closer than this are the same stretch
 MIN_SEG = 6             # groups (~3 km): no stretch with its own width shorter than this (manual fixes: WIDTH_OVERRIDES)
 W_MIN, W_MAX = 3.6, 13.0
+EDGE_FRAC = 0.4         # an edge is the innermost jump with at least this fraction of the strongest one of its side
 OUT = M.DIR / "widths.json"
 
 _blocks = {}
@@ -82,7 +83,15 @@ def edges(S, V, offs):
     left = np.arange(max(1, c - k1), c - k0 + 1); right = np.arange(c + k0, min(len(offs) - 1, c + k1 + 1))
     if len(left) < 4 or len(right) < 4:
         return None
-    lo = left[np.argmax(G[left])]; hi = right[np.argmax(G[right])]
+    # edge = the jump closest to the centre that is at least EDGE_FRAC of the strongest one on that side. The strongest
+    # one alone is often the outer limit of a pale gravel verge against the vegetation, not the asphalt edge, and
+    # narrow roads came out 2-3 m too wide (AV-901 in mijares: 8.1 m measured, ~5.5-6 m real)
+    def inner(idx, outward):
+        g = G[idx]; thr = EDGE_FRAC * g.max()
+        pk = [i for j, i in enumerate(idx) if g[j] >= thr and (j == 0 or g[j] >= g[j - 1])
+              and (j == len(idx) - 1 or g[j] >= g[j + 1])]
+        return pk[0] if outward else pk[-1]
+    lo = inner(left, False); hi = inner(right, True)
     # solid lines (the edge ones; the dashed centre line does not survive the median): narrow brightness peaks with
     # little saturation. If there are two inside the band, the asphalt goes from one to the other (+0.15 m outside
     # each one, as the carriageway texture paints them)

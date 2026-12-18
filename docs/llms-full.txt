@@ -869,8 +869,9 @@ such junctions prints `0 junctions with signs` and an empty list.
 - `build_track.py --profiles` says now, before the long steps, whether the road has a step that would stop the build
   ([troubleshooting.md](troubleshooting.md#build-build_trackpy)). `rebuild.ps1` runs it at the same place.
 
-Look at the orthophoto along each road to fill in `MARKINGS`: edge lines yes/no and centre line yes/no, per road.
-Roads that are not listed get both. Use `EDGE_RANGES` / `CENTER_RANGES` for roads that change along the way. The
+Edge lines are drawn on every road. The centre line is drawn where the carriageway is at least `CENTER_MIN_WIDTH` (6 m)
+wide and, on narrower stretches, only where OSM has `lane_markings=yes`. To override that, look at the orthophoto along
+each road and fill in `MARKINGS`: edge lines yes/no and centre line yes/no, per road. Use `EDGE_RANGES` / `CENTER_RANGES` for roads that change along the way. The
 code decides where the centre line is continuous (no overtaking) from the sight distance.
 
 ## 5. Start points
@@ -1582,6 +1583,7 @@ See [data-sources.md](data-sources.md).
 | `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
 | `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
 | `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
+| `CENTER_MIN_WIDTH` | `6.0` | m: roads not listed in `MARKINGS` / `CENTER_RANGES` get a centre line where the carriageway is at least this wide; narrower stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise |
 | `CENTER_RANGES` | `{}` | ref → `[((x, y), (x, y))]`: centre line only between those points |
 
 ## Structures, slopes and water (on by default)
@@ -2127,7 +2129,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); press **Update starts in AC** in the Starts tab (`rebuild.ps1 <id> -From layouts`) with the current code, or set `AI_LINE = False` first |
 | The loading screen shows an old screenshot | CSP uses the player's own screenshots of that track when the track has no backgrounds | add `maps/<id>/covers/<layout>.jpg` and reinstall |
 | The road is too wide or too narrow on a stretch | the width measured on the orthophoto is wrong (shoulders, tracks or shadows) | `WIDTH_OVERRIDES` for that stretch, or `WIDTH_CLAMP = (0.75, 1.15)` for the whole map |
-| Lines on a road that has none (or the opposite) | `MARKINGS` default is edge + centre lines | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
+| Lines on a road that has none (or the opposite) | edge lines are always drawn; the centre line only where the road is ≥ `CENTER_MIN_WIDTH` (6 m) wide or OSM has `lane_markings=yes` | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
 | Hills almost bare of trees, though the photo shows olive groves, cork oaks or scrub | a summer photo where the trees look brown, not green: the default tree test needs green | `CANOPY = "dry"` in the config, re-run `trees.py` and look at `out/trees_map.png` |
 | Trees on the road or in a lake | the road or water was added after `trees.py` ran | re-run `trees.py` (and `terrain_tex.py`) after network changes, then build |
 | Trees look too bright, the wrong colour, or semi-transparent in the distance | the species tint, or `TREE_ALPHA = "soft"` | adjust the tint in `TREE_SPECIES` (with a biome, an entry there replaces the biome's species of that name); leave `TREE_ALPHA` unset |

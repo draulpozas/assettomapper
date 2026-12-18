@@ -281,8 +281,9 @@ such junctions prints `0 junctions with signs` and an empty list.
 - `build_track.py --profiles` says now, before the long steps, whether the road has a step that would stop the build
   ([troubleshooting.md](troubleshooting.md#build-build_trackpy)). `rebuild.ps1` runs it at the same place.
 
-Look at the orthophoto along each road to fill in `MARKINGS`: edge lines yes/no and centre line yes/no, per road.
-Roads that are not listed get both. Use `EDGE_RANGES` / `CENTER_RANGES` for roads that change along the way. The
+Edge lines are drawn on every road. The centre line is drawn where the carriageway is at least `CENTER_MIN_WIDTH` (6 m)
+wide and, on narrower stretches, only where OSM has `lane_markings=yes`. To override that, look at the orthophoto along
+each road and fill in `MARKINGS`: edge lines yes/no and centre line yes/no, per road. Use `EDGE_RANGES` / `CENTER_RANGES` for roads that change along the way. The
 code decides where the centre line is continuous (no overtaking) from the sight distance.
 
 ## 5. Start points

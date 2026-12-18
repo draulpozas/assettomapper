@@ -1,6 +1,7 @@
 """Road markings: centre line by real visibility, junction markings, return arrows and cat's eyes.
 
-Which roads have lines is said by the orthophoto at full resolution (checked by eye every ~1 km). Where the centre
+Edge lines: on every road unless MARKINGS says otherwise. Centre line: on roads (stretches) at least CENTER_MIN_WIDTH
+wide, and on narrower ones only where OSM has lane_markings=yes; MARKINGS / CENTER_RANGES override both. Where the centre
 line is solid is computed from visibility: line of sight between two cars (1.1 m) blocked by the real terrain (cuts)
 and by the trees outside the carriageway.
 All markings are meshes on the exact vertices of the carriageway (build_track.road_grid), raised 5 mm.
@@ -49,15 +50,59 @@ def edges_at(st, s):
     return np.full(s.shape, MARKINGS.get(st.ref, (True, True))[0])
 
 
+CENTER_MIN_W = float(getattr(_M.C, "CENTER_MIN_WIDTH", 6.0))   # m: from this carriageway width on, always a centre line
+_LANE_TREE = None
+
+
+def _lane_tags():
+    """(KD-tree of the points of the OSM roads, lane_markings tag of each: 'yes', 'no' or '') in local coordinates."""
+    global _LANE_TREE
+    if _LANE_TREE is None:
+        import json
+        d = json.loads(_M.OSM.read_text(encoding="utf-8"))
+        T = _M.to_utm(); pts, val = [], []
+        for e in d["elements"]:
+            t = e.get("tags", {})
+            if e["type"] != "way" or "highway" not in t or len(e.get("geometry", ())) < 2:
+                continue
+            g = np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - (_M.WIN["x0"], _M.WIN["y0"])
+            seg = np.linalg.norm(np.diff(g, axis=0), axis=1)
+            sd = np.r_[0, np.cumsum(seg)]
+            q = np.arange(0, sd[-1] + 1e-6, 5.0)
+            xy = np.column_stack([np.interp(q, sd, g[:, 0]), np.interp(q, sd, g[:, 1])])
+            pts.append(xy); val += [t.get("lane_markings", "")] * len(xy)
+        _LANE_TREE = (cKDTree(np.vstack(pts)), np.array(val)) if pts else (None, np.array([]))
+    return _LANE_TREE
+
+
+def _auto_center(st):
+    """Centre line per point of a road not listed in MARKINGS / CENTER_RANGES: always where the carriageway is at least
+    CENTER_MIN_W wide; on narrower stretches only where OSM says lane_markings=yes."""
+    cache = st.__dict__.setdefault("_center_auto", None)
+    if cache is None:
+        wide = 2 * np.asarray(st.hwv) >= CENTER_MIN_W - 1e-6
+        tree, val = _lane_tags()
+        tagged = np.zeros(len(st.xy), bool)
+        if tree is not None:
+            dist, j = tree.query(st.xy)
+            tagged = (dist < 12.0) & (val[j] == "yes")
+        cache = st._center_auto = wide | tagged
+    return cache
+
+
 def center(st):
-    return MARKINGS.get(st.ref, (True, True))[1] or st.ref in CENTER_RANGES
+    if st.ref in MARKINGS:
+        return MARKINGS[st.ref][1] or st.ref in CENTER_RANGES
+    return st.ref in CENTER_RANGES or bool(_auto_center(st).any())
 
 
 def center_at(st, s):
     """Centre line at position s (m along the stroke)."""
     s = np.asarray(s, float)
     if st.ref not in CENTER_RANGES:
-        return np.full(s.shape, center(st))
+        if st.ref in MARKINGS:
+            return np.full(s.shape, center(st))
+        return np.interp(s, st.s, _auto_center(st).astype(float)) > 0.5
     win = _M.WIN
     out = np.zeros(s.shape, bool)
     for a, b in CENTER_RANGES[st.ref]:
