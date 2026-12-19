@@ -16,8 +16,11 @@ import mapcfg as M
 
 # Overpass servers: a failed one passes straight to the next (the main one often gives 502 / 504)
 CREDIT = "Roads, land use and buildings © OpenStreetMap contributors (ODbL)"      # required by the ODbL
-DEFAULT_URLS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-                "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+# Measured 2026-12-19: openstreetmap.fr answered a 20 x 20 km query in 6 s with current data worldwide, while the
+# main server and mail.ru gave 502/504 on it. kumi.systems serves months-old data without saying so and
+# private.coffee returned errors, so both are left out; set them in OVERPASS_URLS if you want them.
+DEFAULT_URLS = ["https://overpass.openstreetmap.fr/api/interpreter", "https://overpass-api.de/api/interpreter",
+                "https://lz4.overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
 URLS = list(getattr(M.C, "OVERPASS_URLS", None) or DEFAULT_URLS)
 URL = URLS[0]
 

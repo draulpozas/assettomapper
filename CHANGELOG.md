@@ -108,6 +108,7 @@ config with its own `tree_weights()` keeps its species and tints: only the model
 ### Changed
 - Overpass downloads: a server that fails passes straight to the next one in `OVERPASS_URLS`. The wait (5, 10, 15, 30, 60 s; 6 rounds) comes
   only when every server has failed, before starting again with the first one.
+- Photo downloads (`fetch_ortho.py`): the blocks that failed are tried again after 10 s instead of 60 s, in 5 more rounds instead of 3.
 - The posts of `block_mesh` fences (`FENCES`) stop at the top of the mesh instead of 3 m above the ground.
 - The building styles that belong to one country have it in their name: `castilian` is `spain_castile`, `rioja` is `spain_rioja`,
   `sierra` is `spain_mountains_central`, `whitewashed` is `spain_mediterranean` and `tuscan` is `italy_tuscan`. The old names work
