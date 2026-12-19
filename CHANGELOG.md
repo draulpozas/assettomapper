@@ -8,7 +8,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 - Orthophoto: the IGN WMS fails for some blocks at one exact size (256 px, "Failed to draw layer pnoa30n") and always works at
-  the neighbouring ones. `providers/ortho.py` now asks again for n + 1 px and for 2 n px and scales the answer down.
+  the neighbouring ones. `providers/ortho.py` now asks again for n + 1, n - 1 and 2 n px and scales the answer to n.
 
 - Field crops (`tools/field_crops.py`): `FIELD_CROPS = "auto"` turns the farmland of OSM that names its crop (wheat, barley,
   maize, sunflower…) into GrassFX grass of that crop within 140 m of the roads, with its own plants. On in new maps; maps

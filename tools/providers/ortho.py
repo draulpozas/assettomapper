@@ -128,14 +128,14 @@ def _get(url):
 
 def _get_block(tmpl, x0, y0, n):
     """JPEG of a block from the URL template. The IGN WMS (MapServer) fails for some blocks at one exact size ("Failed to draw
-    layer pnoa30n", an XML answer, every time) and works at the neighbouring ones: then it is asked for n + 1 px and for 2 n px
-    and scaled down to n."""
+    layer pnoa30n", an XML answer, every time) and works at the neighbouring ones: then it is asked for n + 1, n - 1 and 2 n px
+    and scaled to n."""
     url = tmpl.format(x0=x0, y0=y0, x1=x0 + 1000, y1=y0 + 1000, n="{n}")
     try:
         return _get(url.format(n=n))
     except ValueError:
         err = None
-        for m in (n + 1, 2 * n):
+        for m in (n + 1, n - 1, 2 * n):
             try:
                 from PIL import Image
                 im = Image.open(io.BytesIO(_get(url.format(n=m)))).convert("RGB").resize((n, n), Image.LANCZOS)
