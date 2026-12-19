@@ -126,11 +126,31 @@ def _get(url):
     return data
 
 
+def _get_block(tmpl, x0, y0, n):
+    """JPEG of a block from the URL template. The IGN WMS (MapServer) fails for some blocks at one exact size ("Failed to draw
+    layer pnoa30n", an XML answer, every time) and works at the neighbouring ones: then it is asked for n + 1 px and for 2 n px
+    and scaled down to n."""
+    url = tmpl.format(x0=x0, y0=y0, x1=x0 + 1000, y1=y0 + 1000, n="{n}")
+    try:
+        return _get(url.format(n=n))
+    except ValueError:
+        err = None
+        for m in (n + 1, 2 * n):
+            try:
+                from PIL import Image
+                im = Image.open(io.BytesIO(_get(url.format(n=m)))).convert("RGB").resize((n, n), Image.LANCZOS)
+                b = io.BytesIO(); im.save(b, "JPEG", quality=92)
+                return b.getvalue()
+            except ValueError as e:
+                err = e
+        raise err
+
+
 def block(x0, y0, n):
     """JPEG of the 1 km block with SW corner (x0, y0) at n x n px: one source, or several blended by zone."""
     zm = zone_mask(x0, y0, n)
     if zm is None:
-        return _get(URL.format(x0=x0, y0=y0, x1=x0 + 1000, y1=y0 + 1000, n=n))
+        return _get_block(URL, x0, y0, n)
     import numpy as np
     from PIL import Image
     ws = [zm if o.get("where") else 1 - zm for o in _OL]
@@ -138,7 +158,7 @@ def block(x0, y0, n):
     for j, (o, u, w) in enumerate(zip(_OL, URLS, ws)):
         if w.max() < 1e-3:
             continue
-        im = Image.open(io.BytesIO(_get(u.format(x0=x0, y0=y0, x1=x0 + 1000, y1=y0 + 1000, n=n))))
+        im = Image.open(io.BytesIO(_get_block(u, x0, y0, n)))
         a = np.asarray(im.convert("RGB"), np.float32)
         if j in _MATCH:
             a = a * _MATCH[j][0] + _MATCH[j][1]
