@@ -2023,6 +2023,10 @@ SHAPE_TIDY = 0.0
 SHAPE_CUT = 0.0
 SHAPE_WIDTH = 1.0
 """
+    import field_crops
+    fx = field_crops.extension(BUILD / "extension", log) if field_crops.settings(M.C) else None
+    if fx:                                                  # field crops: atlas, kinds of grass and where each one goes
+        cfg += fx[0]
     if has_sea() or WATER_MATS:
         # sea surface with CSP's water material (Material_Water template from materials_track.ini, like
         # the lakes of Kunos' tracks); without CSP the blue ksPerPixel of svz_sea remains
@@ -2039,6 +2043,8 @@ UseRecommendedTextures = 1
 UseRecommendedDetailTexture = 1
 UseNormalMapTwice = 1
 """
+    if fx:
+        cfg += fx[1]
     (BUILD / "extension" / "ext_config.ini").write_text(cfg, encoding="utf-8")
 
 

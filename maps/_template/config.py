@@ -129,6 +129,9 @@ CROPS = "auto"
 # parcels drawn by hand, also with CROPS = None; they win over OSM (crop="none" leaves a parcel alone):
 # dict(name=, crop="almendro", poly=[(x, y) UTM, …], spacing=(6, 6), angle=degrees)
 CROP_ZONES = []
+# cereal, maize and sunflower fields of OSM (farmland with crop=wheat, maize, sunflower...) as GrassFX grass near the roads
+# (tools/field_crops.py). None = off; dict(unknown="cereal") = "auto" saying what the farmland without a crop is
+FIELD_CROPS = "auto"
 
 # ------------------------------------------------------------------------------ power lines (powerlines.py)
 # Overhead lines from OpenStreetMap: towers, poles and cables. wood = share of the pole lines without a material in

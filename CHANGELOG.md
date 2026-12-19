@@ -7,6 +7,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+- Field crops (`tools/field_crops.py`): `FIELD_CROPS = "auto"` turns the farmland of OSM that names its crop (wheat, barley,
+  maize, sunflower…) into GrassFX grass of that crop within 140 m of the roads, with its own plants. On in new maps; maps
+  without the option do not change. The distance at which the plants appear is the player's GrassFX setting.
+
 ## [0.3.2] - 2026-12-16
 
 One file to install it: the setup program now downloads the code too. Configs and the sprite pack are the same as in 0.3.0.

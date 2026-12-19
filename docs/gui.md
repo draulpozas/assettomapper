@@ -360,7 +360,7 @@ Changed options turn yellow. **Save** writes only those. What the writer does:
 
 `VINEYARDS` has three states: **Auto** (`"auto"`: only if OSM has vineyard parcels by the chosen roads), **No**
 (`None`) and **Manual** (`max_z`, `south_of`). The preview `out/vines_map.png` appears under it once `vineyards.py` has run.
-`CROPS` has the same three states (Manual: `unknown`).
+`CROPS` and `FIELD_CROPS` (cereal, maize and sunflower fields as GrassFX grass) have the same three states (Manual: `unknown`).
 
 ## Run
 
