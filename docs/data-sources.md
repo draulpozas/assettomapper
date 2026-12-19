@@ -38,7 +38,7 @@ boundaries, the saved query is the second one, built from the ids. The public se
 pauses and alternates servers. To use other servers:
 
 ```python
-OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+OVERPASS_URLS = ["https://overpass.openstreetmap.fr/api/interpreter", "https://overpass-api.de/api/interpreter"]
 ```
 
 Way ids in `WAY_INCLUDE` can change when OSM is downloaded again. Prefer `LINKS` / `ROUTE` with UTM points where

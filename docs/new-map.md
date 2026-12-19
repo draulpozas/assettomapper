@@ -176,7 +176,7 @@ from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.
   The script switches servers at once, and waits only when every server has failed: lines such as `round 1/4, <server>: HTTP 504` or
   `round 1/4, <server>: empty answer` are normal. A file that already exists is
   not downloaded again. Running it again only fetches what is missing; delete a file to refresh it.
-  The boundaries come last, and they are needed (sign style, region signs): if their download fails after 4 rounds through the servers, the
+  The boundaries come last, and they are needed (sign style, region signs): if their download fails after 6 rounds through the servers, the
   script ends with an error, `boundaries.json NOT downloaded`. `osm.json` and `buildings.json` are already
   saved, so run `fetch_osm.py` again, as many times as needed. The 502 and 504 errors of Overpass are normal and can
   last minutes.
@@ -272,7 +272,7 @@ such junctions prints `0 junctions with signs` and an empty list.
 ```
 
 - `fetch_ortho.py` downloads 1 km blocks into `data/pnoa/`. It takes 15–40 minutes for a 10 × 10 km map, and can
-  resume. It retries the blocks that fail (3 more rounds, a minute apart) and, if some are still missing, ends with
+  resume. It retries the blocks that fail (5 more rounds, 10 s apart) and, if some are still missing, ends with
   `N blocks not downloaded: run fetch_ortho.py again`. Running it again only downloads what is missing.
 - `road_widths.py` measures the asphalt width on the orthophoto every ~500 m and writes `widths.json`, plus
   `out/widths.png` to check it. If a road comes out too wide or too narrow, fix that stretch with
@@ -281,8 +281,9 @@ such junctions prints `0 junctions with signs` and an empty list.
 - `build_track.py --profiles` says now, before the long steps, whether the road has a step that would stop the build
   ([troubleshooting.md](troubleshooting.md#build-build_trackpy)). `rebuild.ps1` runs it at the same place.
 
-Look at the orthophoto along each road to fill in `MARKINGS`: edge lines yes/no and centre line yes/no, per road.
-Roads that are not listed get both. Use `EDGE_RANGES` / `CENTER_RANGES` for roads that change along the way. The
+Edge lines are drawn on every road. The centre line is drawn where the carriageway is at least `CENTER_MIN_WIDTH` (6 m)
+wide and, on narrower stretches, only where OSM has `lane_markings=yes`. To override that, look at the orthophoto along
+each road and fill in `MARKINGS`: edge lines yes/no and centre line yes/no, per road. Use `EDGE_RANGES` / `CENTER_RANGES` for roads that change along the way. The
 code decides where the centre line is continuous (no overtaking) from the sight distance.
 
 ## 5. Start points

@@ -764,7 +764,7 @@ from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.
   The script switches servers at once, and waits only when every server has failed: lines such as `round 1/4, <server>: HTTP 504` or
   `round 1/4, <server>: empty answer` are normal. A file that already exists is
   not downloaded again. Running it again only fetches what is missing; delete a file to refresh it.
-  The boundaries come last, and they are needed (sign style, region signs): if their download fails after 4 rounds through the servers, the
+  The boundaries come last, and they are needed (sign style, region signs): if their download fails after 6 rounds through the servers, the
   script ends with an error, `boundaries.json NOT downloaded`. `osm.json` and `buildings.json` are already
   saved, so run `fetch_osm.py` again, as many times as needed. The 502 and 504 errors of Overpass are normal and can
   last minutes.
@@ -860,7 +860,7 @@ such junctions prints `0 junctions with signs` and an empty list.
 ```
 
 - `fetch_ortho.py` downloads 1 km blocks into `data/pnoa/`. It takes 15–40 minutes for a 10 × 10 km map, and can
-  resume. It retries the blocks that fail (3 more rounds, a minute apart) and, if some are still missing, ends with
+  resume. It retries the blocks that fail (5 more rounds, 10 s apart) and, if some are still missing, ends with
   `N blocks not downloaded: run fetch_ortho.py again`. Running it again only downloads what is missing.
 - `road_widths.py` measures the asphalt width on the orthophoto every ~500 m and writes `widths.json`, plus
   `out/widths.png` to check it. If a road comes out too wide or too narrow, fix that stretch with
@@ -869,8 +869,9 @@ such junctions prints `0 junctions with signs` and an empty list.
 - `build_track.py --profiles` says now, before the long steps, whether the road has a step that would stop the build
   ([troubleshooting.md](troubleshooting.md#build-build_trackpy)). `rebuild.ps1` runs it at the same place.
 
-Look at the orthophoto along each road to fill in `MARKINGS`: edge lines yes/no and centre line yes/no, per road.
-Roads that are not listed get both. Use `EDGE_RANGES` / `CENTER_RANGES` for roads that change along the way. The
+Edge lines are drawn on every road. The centre line is drawn where the carriageway is at least `CENTER_MIN_WIDTH` (6 m)
+wide and, on narrower stretches, only where OSM has `lane_markings=yes`. To override that, look at the orthophoto along
+each road and fill in `MARKINGS`: edge lines yes/no and centre line yes/no, per road. Use `EDGE_RANGES` / `CENTER_RANGES` for roads that change along the way. The
 code decides where the centre line is continuous (no overtaking) from the sight distance.
 
 ## 5. Start points
@@ -1582,13 +1583,15 @@ See [data-sources.md](data-sources.md).
 | `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
 | `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
 | `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
+| `CENTER_MIN_WIDTH` | `6.0` | m: roads not listed in `MARKINGS` / `CENTER_RANGES` get a centre line where the carriageway is at least this wide; narrower stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise |
+| `SIDE_FOLLOW` | `True` | terrain beside the road keeps the natural slope: only the height difference between the road and the natural ground at the end of the verge fades out (14–50 m). `False` = old behaviour, a blend with the horizontal plane of the road level (flat ledge on hillsides) |
 | `CENTER_RANGES` | `{}` | ref → `[((x, y), (x, y))]`: centre line only between those points |
 
 ## Structures, slopes and water (on by default)
 
 | Option | Default | What |
 |---|---|---|
-| `STRUCTURES` | `[]` | bridges and tunnels come from OSM tags. Entries: `dict(at=(x, y), kind="none")` removes one; `dict(at=, kind="viaduct", style="stone")` forces type/style; `dict(start=, end=, kind="tunnel")` adds one. `None` = no structures. Kinds: `culvert`, `bridge`, `viaduct`, `tunnel`, `open`, `gallery`, `cbridge` |
+| `STRUCTURES` | `[]` | bridges and tunnels come from OSM tags. Entries: `dict(at=(x, y), kind="none")` removes one; `dict(at=, kind="viaduct", style="stone")` forces type/style; `dict(start=, end=, kind="tunnel")` adds one. `None` = no structures. Kinds: `culvert`, `bridge`, `viaduct`, `tunnel`, `open`, `gallery`, `cbridge`. A bridge that crosses OSM water (a lake or wide-river outline of 400 m² or more, or a `waterway=river` / `canal` line) is never turned into a `culvert` for having little clearance on the DEM (many DEMs have no channel under a bridge); the log line says `over water (DEM has no channel)`. To undo it for one bridge: `dict(at=(x, y), kind="culvert")` |
 | `BRIDGE_STYLE` | `"concrete"` | `"concrete"` or `"stone"` |
 | `SLOPES` | `{}` (on) | cut and fill faces with their own texture: `dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058")` or `None`. Old name: `TALUD` |
 | `WALLS` | `{}` (on) | retaining and supporting walls where the DEM is near-vertical by the road: `dict(auto=True, rise=3.0, min_len=20, style="stone", add=[dict(start=, end=, side="up"\|"down")], remove=[(x, y)])` or `None` |
@@ -1826,7 +1829,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
 | 2b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change |
 | 3 | `network.py` *(needs 1 and 2)* | `network.json`, `out/network.png` | s | roads or window |
-| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 3 more rounds) | 15–40 min | window change; corridor maps: after `network.py` |
+| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 5 more rounds) | 15–40 min | window change; corridor maps: after `network.py` |
 | 4b | `fetch_buildings.py` *(only with `BUILDINGS_SOURCE = "catastro"`)* | `data/catastro/buildings.json` | ~30 min | window change |
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
 | 5b | `build_track.py --profiles` | nothing: it stops the chain (exit code 3) if the road has a step | 3 s for 40 km, 13 s for 135 km | network, widths, elevation |
@@ -2038,7 +2041,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 
 | Message / symptom | Cause | What to do |
 |---|---|---|
-| `round 2/4, <server>: HTTP 504` / `502` / `429` / timeout / `empty answer` / `not JSON: …`, from `fetch_osm.py`; `not JSON: …` shows the start of the reply, e.g. «banned» (that server is then skipped) | the public Overpass servers are busy | it passes to the next server at once, and waits 30, 60, 90 s only when every server has failed; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
+| `round 2/4, <server>: HTTP 504` / `502` / `429` / timeout / `empty answer` / `not JSON: …`, from `fetch_osm.py`; `not JSON: …` shows the start of the reply, e.g. «banned» (that server is then skipped) | the public Overpass servers are busy | it passes to the next server at once, and waits 5, 10, 15, 30, 60 s only when every server has failed; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
 | `retry: HTTP Error 502: Bad Gateway`, repeated, from `horizon.py`; it may end with `could not download https://www.ign.es/…` | the IGN orthophoto WMS fails for a while with the big pieces of the ring (the script already retries them in 4 parts) | run `horizon.py` again: the pieces already downloaded are kept, and the second run usually works. With `rebuild.ps1`, go on with `-From horizon` |
 | A coastal map has no sea, and trees grow on the water | the elevation model was downloaded with AssettoMapper 0.1.0 (IGN) | download it again and rebuild: [the sea](data-sources.md#the-sea) |
 | `boundaries.json NOT downloaded: …` (the script ends with an error) | the Overpass servers kept failing (502/504 can last minutes) for the boundaries, the last of the three downloads; or they answered with no boundary at all (without their area database) | `osm.json` and `buildings.json` are saved: run `fetch_osm.py` again until it ends without that message. If the window really has no boundary (open sea), write `{"elements": []}` into `data/osm/boundaries.json` yourself: there will be no region signs, and the sign style uses `SIGN_STYLE_DEFAULT` |
@@ -2127,7 +2130,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); press **Update starts in AC** in the Starts tab (`rebuild.ps1 <id> -From layouts`) with the current code, or set `AI_LINE = False` first |
 | The loading screen shows an old screenshot | CSP uses the player's own screenshots of that track when the track has no backgrounds | add `maps/<id>/covers/<layout>.jpg` and reinstall |
 | The road is too wide or too narrow on a stretch | the width measured on the orthophoto is wrong (shoulders, tracks or shadows) | `WIDTH_OVERRIDES` for that stretch, or `WIDTH_CLAMP = (0.75, 1.15)` for the whole map |
-| Lines on a road that has none (or the opposite) | `MARKINGS` default is edge + centre lines | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
+| Lines on a road that has none (or the opposite) | edge lines are always drawn; the centre line only where the road is ≥ `CENTER_MIN_WIDTH` (6 m) wide or OSM has `lane_markings=yes` | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
 | Hills almost bare of trees, though the photo shows olive groves, cork oaks or scrub | a summer photo where the trees look brown, not green: the default tree test needs green | `CANOPY = "dry"` in the config, re-run `trees.py` and look at `out/trees_map.png` |
 | Trees on the road or in a lake | the road or water was added after `trees.py` ran | re-run `trees.py` (and `terrain_tex.py`) after network changes, then build |
 | Trees look too bright, the wrong colour, or semi-transparent in the distance | the species tint, or `TREE_ALPHA = "soft"` | adjust the tint in `TREE_SPECIES` (with a biome, an entry there replaces the biome's species of that name); leave `TREE_ALPHA` unset |
@@ -2143,6 +2146,15 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | A reservoir does not reach its outline of the OSM map | OSM draws it full; the water is at the height of the elevation model, which is usually that of the photo, and the rest of the outline is dry ground | nothing: it is what the photo shows |
 | Big objects disappear depending on where you look from | a mesh larger than ~800 m radius (bounding-sphere culling) | the build refuses such meshes; this only appears in hand-edited tracks |
 | Steps or holes between asphalt and grass at junctions | junction geometry | `tools\junction_views.py --check` lists them by junction; report the junction number and UTM point |
+
+## A bridge over a river looks like a mound of earth over the water
+
+The log says `culvert` for a bridge that crosses a river (clearance about 0 m). The DEM has no channel under the bridge
+(it is filled up to the deck), so the clearance measured on it is small and the bridge was taken for a culvert. Since this
+version a bridge that crosses OSM water (a lake or wide-river outline, or a `waterway=river` / `canal` line) is built as a
+bridge whatever the DEM says (`over water (DEM has no channel)` in its log line). If it still comes out as a culvert, the
+river is not in `data/osm/osm.json` as one of those (a stream is left to the culvert rule): force it with
+`STRUCTURES = [dict(at=(x, y), kind="bridge")]` (UTM of the log line). Rebuild the map to see the change.
 
 
 ====================================================================================================
@@ -2189,7 +2201,7 @@ boundaries, the saved query is the second one, built from the ids. The public se
 pauses and alternates servers. To use other servers:
 
 ```python
-OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+OVERPASS_URLS = ["https://overpass.openstreetmap.fr/api/interpreter", "https://overpass-api.de/api/interpreter"]
 ```
 
 Way ids in `WAY_INCLUDE` can change when OSM is downloaded again. Prefer `LINKS` / `ROUTE` with UTM points where
@@ -2548,6 +2560,7 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   The profiles of all nearby roads are blended by distance in the gores. Each road's height ceiling applies only
   within one grid cell of its edge, and also under fillets and turning pads. `clamp_under_roads` lowers any terrain
   cell that pokes through a road vertex.
+- Beyond the verge the terrain keeps the natural slope and only the offset between the road and the natural ground (measured where the verge ends) fades out over 14–50 m (`SIDE_FOLLOW`); blending with a horizontal plane left flat ledges on hillsides.
 - Hairpins and deep cuts: the terrain is blended per ~50 m piece of road, so one leg of a hairpin cannot hide the
   other. The height ceiling reaches out to the cell diagonal.
 - Verges are trimmed to the free width, never removed whole. Where a verge must be removed near a junction it is

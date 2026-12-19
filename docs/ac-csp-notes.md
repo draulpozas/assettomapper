@@ -103,6 +103,7 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   The profiles of all nearby roads are blended by distance in the gores. Each road's height ceiling applies only
   within one grid cell of its edge, and also under fillets and turning pads. `clamp_under_roads` lowers any terrain
   cell that pokes through a road vertex.
+- Beyond the verge the terrain keeps the natural slope and only the offset between the road and the natural ground (measured where the verge ends) fades out over 14–50 m (`SIDE_FOLLOW`); blending with a horizontal plane left flat ledges on hillsides.
 - Hairpins and deep cuts: the terrain is blended per ~50 m piece of road, so one leg of a hairpin cannot hide the
   other. The height ceiling reaches out to the cell diagonal.
 - Verges are trimmed to the free width, never removed whole. Where a verge must be removed near a junction it is

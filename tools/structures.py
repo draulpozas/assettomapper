@@ -10,7 +10,9 @@ network.json need not be regenerated), plus STRUCTURES in the map's config (UTM 
     ]
     BRIDGE_STYLE = "concrete"                             # or "stone" (default for all bridges)
 
-Types (automatic from the span and the clearance under the grade line, measured on the DEM):
+Types (automatic from the span and the clearance under the grade line, measured on the DEM; a bridge that crosses
+OSM water (a wide river or lake outline, a river or canal line) is never a culvert, whatever the DEM says: many DEMs have
+no channel under a bridge. Force `kind="culvert"` in STRUCTURES to undo it):
   culvert  culvert or drainage work: embankment as before and parapets on both sides.
   bridge   slab or girders: deck, parapets with collision, abutments and piers every <= 25 m; natural terrain below.
   viaduct  tall piers every <= 50 m and box-girder deck.
@@ -83,6 +85,9 @@ G_UNDER = 0.8            # gallery: depth of the slab under the carriageway (see
 CB_THICK = 1.2           # covered viaduct: depth of the deck
 CB_PIER_EVERY = 12.0
 CLEAR_UNDER = 5.0        # free headroom over a road passing under another
+WATER_MIN_AREA = 400.0   # m²: smallest OSM water outline that counts as water under a bridge
+WATER_MIN_LEN = 6.0      # m of the structure inside a water outline for it to be over water
+WATER_DECK_MAX = 1.2     # m: deck depth of a bridge that the DEM says is a culvert but that crosses water
 MATCH_COVER = 0.6        # an OSM structure counts if it coincides with the road over >= 60 % of its length (or < 15 m
                          # are missing): it is not enough for the pass road to run over the tunnel in plan
 
@@ -100,6 +105,7 @@ class Struct:
         self.thick = 0.0
         self.spans = 1
         self.portals = {}
+        self.water = False                        # crosses OSM water (over_water)
         self.span = None                          # (row, row) of the original portals: straight grade line
 
     @property
@@ -163,6 +169,74 @@ def _osm_ways():
             continue
         out.append((kind, _densify(g, 1.0), t))
     return out
+
+
+_WATER = None
+
+
+def _water_shapes():
+    """(outlines [MPath], centrelines [points, one per metre]) of the OSM water that a road can bridge, in local metres:
+    closed natural=water ways and relations (water_areas.json, if it is there) of WATER_MIN_AREA m² or more, and
+    waterway=river / canal lines. Streams and ditches are left out: a culvert is right for them."""
+    global _WATER
+    if _WATER is not None:
+        return _WATER
+    from matplotlib.path import Path as MPath
+    import osm_areas
+    T = M.to_utm()
+    local = lambda pts: np.column_stack(T.transform(*np.array(pts, float).T)) - [X0, Y0]
+    area = lambda g: 0.5 * abs(np.dot(g[:-1, 0], g[1:, 1]) - np.dot(g[1:, 0], g[:-1, 1]))
+    polys, lines = [], []
+    if M.OSM.exists():
+        for e in json.loads(M.OSM.read_text(encoding="utf-8"))["elements"]:
+            t = e.get("tags", {})
+            if e.get("type") != "way" or not e.get("geometry"):
+                continue
+            g = local([(q["lon"], q["lat"]) for q in e["geometry"] if q])
+            if len(g) < 2:
+                continue
+            if t.get("natural") == "water" and len(g) > 3 and np.linalg.norm(g[0] - g[-1]) < 1 and area(g) >= WATER_MIN_AREA:
+                polys.append(MPath(g))
+            elif t.get("waterway") in ("river", "canal"):
+                lines.append(_densify(g, 1.0))
+    wa = M.DATA / "osm" / "water_areas.json"
+    if wa.exists():
+        for e in json.loads(wa.read_text(encoding="utf-8"))["elements"]:
+            t = e.get("tags", {})
+            if e.get("type") == "relation" and t.get("type") == "multipolygon" and t.get("natural") == "water":
+                for r, _ in osm_areas.members(e)["outer"]:
+                    g = local(r)
+                    if area(g) >= WATER_MIN_AREA:
+                        polys.append(MPath(g))
+    _WATER = (polys, lines)
+    return _WATER
+
+
+def over_water(st, i0, i1):
+    """True if the stroke rows i0..i1 cross OSM water that a bridge is built for: at least WATER_MIN_LEN m of them inside a
+    water outline, or a river / canal centreline passing under them. The DEM cannot say it: it often has no channel under
+    a bridge (it is filled up to the deck), and the bridge would be taken for a culvert."""
+    polys, lines = _water_shapes()
+    r = np.arange(i0, i1 + 1)
+    P = st.xy[r]
+    for pa in polys:
+        v = pa.get_extents()
+        if (P[:, 0].max() < v.x0 or P[:, 0].min() > v.x1 or P[:, 1].max() < v.y0 or P[:, 1].min() > v.y1):
+            continue
+        ins = pa.contains_points(P)
+        if ins.any():
+            ds = np.diff(st.s[r], prepend=st.s[r][0])
+            if ds[ins].sum() >= WATER_MIN_LEN:
+                return True
+    if lines:
+        lo, hi = P.min(0) - 5, P.max(0) + 5
+        for g in lines:
+            if (g.max(0) < lo).any() or (g.min(0) > hi).any():
+                continue
+            d = cKDTree(g).query(P)[0]
+            if (d < float(st.hw) + 1.5).any():
+                return True
+    return False
 
 
 def _runs(mask):
@@ -347,8 +421,11 @@ def classify(strokes, sample, log=print):
                 kind = s_.force or "cbridge"
             elif s_.osm_kind == "bridge":
                 s_.gap = float(np.max(st.z[r] - ground[r]))
+                s_.water = over_water(st, s_.i0, s_.i1)
                 if s_.force:
                     kind = s_.force
+                elif s_.water and L >= 4 and s_.gap < CULVERT_GAP:
+                    kind = "bridge"                        # over water the DEM has no channel: not an embankment
                 elif L < 4 or s_.gap < CULVERT_GAP or (L < CULVERT_LEN and s_.gap < 4):
                     kind = "culvert"
                 elif L > VIADUCT_LEN or s_.gap > VIADUCT_GAP or (s_.tags.get("bridge") == "viaduct" and L > 60):
@@ -369,6 +446,8 @@ def classify(strokes, sample, log=print):
                 span = L / s_.spans
                 th = float(np.clip(0.45 + span / 22, 0.6, 1.8)) if kind == "bridge" else float(np.clip(span / 18, 2.2, 3.5))
                 s_.thick = float(min(th, max(0.5, s_.gap - 1.0)))
+                if s_.water and s_.gap < CULVERT_GAP:      # the DEM clearance means nothing: the water is under it
+                    s_.thick = float(min(th, WATER_DECK_MAX))
                 st.free[r] = 1
                 st.zb[r] = st.z[r] - s_.thick
                 st.no_verge[r] = True
@@ -419,7 +498,8 @@ def classify(strokes, sample, log=print):
     for st in strokes:
         for s_ in st.structs:
             x, y = s_.utm()
-            extra = (f"clearance {s_.gap:4.1f} m, {s_.spans} span(s), depth {s_.thick:.1f} m" if s_.kind in ("bridge", "viaduct")
+            extra = (f"clearance {s_.gap:4.1f} m, {s_.spans} span(s), depth {s_.thick:.1f} m" + (" over water (DEM has no channel)" if s_.water and s_.gap < CULVERT_GAP else "")
+                     if s_.kind in ("bridge", "viaduct")
                      else f"clearance up to {s_.gap:4.1f} m" if s_.kind == "cbridge"
                      else f"clearance {s_.gap:4.1f} m" if s_.kind == "culvert"
                      else "" if s_.kind == "gallery" else f"hill above up to {s_.cover:.0f} m")

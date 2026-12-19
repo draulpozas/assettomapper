@@ -126,13 +126,15 @@ See [data-sources.md](data-sources.md).
 | `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
 | `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
 | `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
+| `CENTER_MIN_WIDTH` | `6.0` | m: roads not listed in `MARKINGS` / `CENTER_RANGES` get a centre line where the carriageway is at least this wide; narrower stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise |
+| `SIDE_FOLLOW` | `True` | terrain beside the road keeps the natural slope: only the height difference between the road and the natural ground at the end of the verge fades out (14–50 m). `False` = old behaviour, a blend with the horizontal plane of the road level (flat ledge on hillsides) |
 | `CENTER_RANGES` | `{}` | ref → `[((x, y), (x, y))]`: centre line only between those points |
 
 ## Structures, slopes and water (on by default)
 
 | Option | Default | What |
 |---|---|---|
-| `STRUCTURES` | `[]` | bridges and tunnels come from OSM tags. Entries: `dict(at=(x, y), kind="none")` removes one; `dict(at=, kind="viaduct", style="stone")` forces type/style; `dict(start=, end=, kind="tunnel")` adds one. `None` = no structures. Kinds: `culvert`, `bridge`, `viaduct`, `tunnel`, `open`, `gallery`, `cbridge` |
+| `STRUCTURES` | `[]` | bridges and tunnels come from OSM tags. Entries: `dict(at=(x, y), kind="none")` removes one; `dict(at=, kind="viaduct", style="stone")` forces type/style; `dict(start=, end=, kind="tunnel")` adds one. `None` = no structures. Kinds: `culvert`, `bridge`, `viaduct`, `tunnel`, `open`, `gallery`, `cbridge`. A bridge that crosses OSM water (a lake or wide-river outline of 400 m² or more, or a `waterway=river` / `canal` line) is never turned into a `culvert` for having little clearance on the DEM (many DEMs have no channel under a bridge); the log line says `over water (DEM has no channel)`. To undo it for one bridge: `dict(at=(x, y), kind="culvert")` |
 | `BRIDGE_STYLE` | `"concrete"` | `"concrete"` or `"stone"` |
 | `SLOPES` | `{}` (on) | cut and fill faces with their own texture: `dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058")` or `None`. Old name: `TALUD` |
 | `WALLS` | `{}` (on) | retaining and supporting walls where the DEM is near-vertical by the road: `dict(auto=True, rise=3.0, min_len=20, style="stone", add=[dict(start=, end=, side="up"\|"down")], remove=[(x, y)])` or `None` |

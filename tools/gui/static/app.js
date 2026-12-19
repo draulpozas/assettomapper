@@ -598,6 +598,8 @@ function stepList() {
     await runAction(act);
   };
   const has = (k) => !!cur && !!cur[k];
+  // a step that runs a command is done only if its files are there AND its last command ended with exit code 0
+  const ok = (id, done) => done && !(cur && (cur.failed_acts || []).includes(id));
   const s = [];
   // runs = the step starts a command; a finished one of those cannot be clicked (nothing to do, and no work to undo)
   const add = (id, name, done, hint, go, old = false, runs = false) => s.push({ id, name, done, hint, go, old, runs });
@@ -605,16 +607,16 @@ function stepList() {
     !cur ? "Draw a rectangle, or press A → B and click along a road; then give the map a name."
       : corr ? "Add at least two points on the road (Route tab) and save. Click here to edit them." : "The window of the map. Click here to draw another one.",
     corr ? tabTo("route") : startRedraw);
-  add("fetch_osm", "Map data", has("has_osm"), "Download the OpenStreetMap data.", again("fetch_osm"), false, true);
-  add("fetch_dem", "Elevation", has("has_dem"), "Download the elevation model.", again("fetch_dem"), false, true);
+  add("fetch_osm", "Map data", ok("fetch_osm", has("osm_complete")), "Download the OpenStreetMap data.", again("fetch_osm"), false, true);
+  add("fetch_dem", "Elevation", ok("fetch_dem", has("has_dem")), "Download the elevation model.", again("fetch_dem"), false, true);
   if (!corr) add("roads", "Roads", has("roads_chosen"), "Choose the roads: Roads tab → show candidates, and click the ones you want.", tabTo("roads"));
-  const net = has("has_network") && !cur.stale;
+  const net = ok("network", has("has_network") && !cur.stale);
   add("network", "Network", net, has("has_network") && cur.stale ? "The roads changed: make the network again." : "Turn the chosen roads into the network (network.py).",
     again("network"), has("has_network") && !!cur.stale, true);
-  add("fetch_ortho", "Photo", has("has_ortho"), "Download the aerial photo.", again("fetch_ortho"), false, true);
+  add("fetch_ortho", "Photo", ok("fetch_ortho", has("has_ortho")), "Download the aerial photo.", again("fetch_ortho"), false, true);
   add("start", "Start", !!cur && cur.layouts.items.length > 0, "Add at least one start (Starts tab).", tabTo("starts"));
   const ready = s.every((x) => x.done), out = outdated();
-  add("generate", "Build", has("built") && ready && !out.length, out.length ? outdatedNote() : "Generate the track (the Rebuild tab says what it will do).",
+  add("generate", "Build", ok("generate", has("built") && ready && !out.length), out.length ? outdatedNote() : "Generate the track (the Rebuild tab says what it will do).",
     async () => { if (ready && !has("built")) await runAction("generate"); else setSide("rebuild"); }, has("built") && (!ready || out.length > 0), !has("built"));
   return s;
 }
@@ -700,7 +702,7 @@ async function poll(since) {
   else if (cur) {
     const p = await api("/api/map/" + cur.id); cur.images = p.images;
     if (r.title.startsWith("trees_preview ") && r.code === 0 && cur.images.includes("trees_preview.png")) tab = "trees_preview.png";
-    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; cur.built = p.built; cur.outdated = p.outdated; cur.starts_only = p.starts_only; cur.roads_chosen = p.roads_chosen; syncFull(); vegMissing(); renderWarns(); renderSteps(); $("candDl").hidden = cur.has_osm; segButtons(); renderTabs(); loadMaps($("mapSel").value);
+    cur.has_network = p.has_network; cur.has_osm = p.has_osm; cur.osm_complete = p.osm_complete; cur.failed_acts = p.failed_acts; cur.has_dem = p.has_dem; cur.has_ortho = p.has_ortho; cur.built = p.built; cur.outdated = p.outdated; cur.starts_only = p.starts_only; cur.roads_chosen = p.roads_chosen; syncFull(); vegMissing(); renderWarns(); renderSteps(); $("candDl").hidden = cur.has_osm; segButtons(); renderTabs(); loadMaps($("mapSel").value);
     await fineAfterJob(r);
     if (r.title.startsWith("network ") && r.code === 0) {
       cur.has_network = true;

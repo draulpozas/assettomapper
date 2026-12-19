@@ -454,6 +454,28 @@ def run():
     strokes[0].zb = zb
     check(low >= water.ROAD_GAP, f"deck too low: the water stays {low:.1f} m from its axis, as before")
 
+    # ------------------------------------------------------------------ 3b. a DEM without the channel under the bridge
+    # (filled up to the deck): the bridge over the river must stay a bridge, not become a culvert (embankment)
+    def kinds(smp, shapes=None):
+        keep_ = SX._WATER
+        if shapes is not None:
+            SX._WATER = shapes
+        try:
+            SX.classify(strokes, smp, quiet)
+            return [(s_.kind, s_.water, s_.thick) for s_ in road.structs]
+        finally:
+            SX._WATER = keep_
+    zdeck = float(road.z.max()) + 1.0
+    filled = lambda x, y: np.full(np.shape(x), zdeck)
+    got = kinds(filled)
+    check(got and all(k == "bridge" and w_ and t <= SX.WATER_DECK_MAX for k, w_, t in got),
+          f"DEM filled under the bridge over the river: still a bridge {got[:1]}")
+    got = kinds(filled, ([], []))
+    check(got and all(k == "culvert" and not w_ for k, w_, _ in got),
+          "same without any OSM water there: a culvert, as before")
+    kinds(sample)                                                    # the real DEM again
+    check(all(s_.kind == "bridge" for s_ in road.structs), "with the DEM of the scene: a bridge")
+
     # ------------------------------------------------------------------ 4. only the grid near the water
     v = build(osm)
     ok, n, m = same_sheet(v.flows[0])

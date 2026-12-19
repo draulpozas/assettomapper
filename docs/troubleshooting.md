@@ -35,7 +35,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 
 | Message / symptom | Cause | What to do |
 |---|---|---|
-| `round 2/4, <server>: HTTP 504` / `502` / `429` / timeout / `empty answer` / `not JSON: …`, from `fetch_osm.py`; `not JSON: …` shows the start of the reply, e.g. «banned» (that server is then skipped) | the public Overpass servers are busy | it passes to the next server at once, and waits 30, 60, 90 s only when every server has failed; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
+| `round 2/4, <server>: HTTP 504` / `502` / `429` / timeout / `empty answer` / `not JSON: …`, from `fetch_osm.py`; `not JSON: …` shows the start of the reply, e.g. «banned» (that server is then skipped) | the public Overpass servers are busy | it passes to the next server at once, and waits 5, 10, 15, 30, 60 s only when every server has failed; wait. If it ends with `could not download osm.json from Overpass`, run it again later or set other servers in `OVERPASS_URLS` |
 | `retry: HTTP Error 502: Bad Gateway`, repeated, from `horizon.py`; it may end with `could not download https://www.ign.es/…` | the IGN orthophoto WMS fails for a while with the big pieces of the ring (the script already retries them in 4 parts) | run `horizon.py` again: the pieces already downloaded are kept, and the second run usually works. With `rebuild.ps1`, go on with `-From horizon` |
 | A coastal map has no sea, and trees grow on the water | the elevation model was downloaded with AssettoMapper 0.1.0 (IGN) | download it again and rebuild: [the sea](data-sources.md#the-sea) |
 | `boundaries.json NOT downloaded: …` (the script ends with an error) | the Overpass servers kept failing (502/504 can last minutes) for the boundaries, the last of the three downloads; or they answered with no boundary at all (without their area database) | `osm.json` and `buildings.json` are saved: run `fetch_osm.py` again until it ends without that message. If the window really has no boundary (open sea), write `{"elements": []}` into `data/osm/boundaries.json` yourself: there will be no region signs, and the sign style uses `SIGN_STYLE_DEFAULT` |
@@ -124,7 +124,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); press **Update starts in AC** in the Starts tab (`rebuild.ps1 <id> -From layouts`) with the current code, or set `AI_LINE = False` first |
 | The loading screen shows an old screenshot | CSP uses the player's own screenshots of that track when the track has no backgrounds | add `maps/<id>/covers/<layout>.jpg` and reinstall |
 | The road is too wide or too narrow on a stretch | the width measured on the orthophoto is wrong (shoulders, tracks or shadows) | `WIDTH_OVERRIDES` for that stretch, or `WIDTH_CLAMP = (0.75, 1.15)` for the whole map |
-| Lines on a road that has none (or the opposite) | `MARKINGS` default is edge + centre lines | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
+| Lines on a road that has none (or the opposite) | edge lines are always drawn; the centre line only where the road is ≥ `CENTER_MIN_WIDTH` (6 m) wide or OSM has `lane_markings=yes` | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
 | Hills almost bare of trees, though the photo shows olive groves, cork oaks or scrub | a summer photo where the trees look brown, not green: the default tree test needs green | `CANOPY = "dry"` in the config, re-run `trees.py` and look at `out/trees_map.png` |
 | Trees on the road or in a lake | the road or water was added after `trees.py` ran | re-run `trees.py` (and `terrain_tex.py`) after network changes, then build |
 | Trees look too bright, the wrong colour, or semi-transparent in the distance | the species tint, or `TREE_ALPHA = "soft"` | adjust the tint in `TREE_SPECIES` (with a biome, an entry there replaces the biome's species of that name); leave `TREE_ALPHA` unset |
@@ -140,3 +140,12 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | A reservoir does not reach its outline of the OSM map | OSM draws it full; the water is at the height of the elevation model, which is usually that of the photo, and the rest of the outline is dry ground | nothing: it is what the photo shows |
 | Big objects disappear depending on where you look from | a mesh larger than ~800 m radius (bounding-sphere culling) | the build refuses such meshes; this only appears in hand-edited tracks |
 | Steps or holes between asphalt and grass at junctions | junction geometry | `tools\junction_views.py --check` lists them by junction; report the junction number and UTM point |
+
+## A bridge over a river looks like a mound of earth over the water
+
+The log says `culvert` for a bridge that crosses a river (clearance about 0 m). The DEM has no channel under the bridge
+(it is filled up to the deck), so the clearance measured on it is small and the bridge was taken for a culvert. Since this
+version a bridge that crosses OSM water (a lake or wide-river outline, or a `waterway=river` / `canal` line) is built as a
+bridge whatever the DEM says (`over water (DEM has no channel)` in its log line). If it still comes out as a culvert, the
+river is not in `data/osm/osm.json` as one of those (a stream is left to the culvert rule): force it with
+`STRUCTURES = [dict(at=(x, y), kind="bridge")]` (UTM of the log line). Rebuild the map to see the change.
