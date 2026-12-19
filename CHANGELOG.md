@@ -11,7 +11,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   the neighbouring ones. `providers/ortho.py` now asks again for n + 1, n - 1 and 2 n px and scales the answer to n.
 
 - Field crops (`tools/field_crops.py`): `FIELD_CROPS = "auto"` turns the farmland of OSM that names its crop (wheat, barley,
-  maize, sunflower…) into GrassFX grass of that crop within 140 m of the roads, with its own plants. On in new maps; maps
+  maize, sunflower…) into GrassFX grass of that crop within 140 m of the roads, with its own plants, in up to 40 large rectangles inside the parcels. On in new maps; maps
   without the option do not change. The distance at which the plants appear is the player's GrassFX setting.
 
 ## [0.3.2] - 2026-12-16

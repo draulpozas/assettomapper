@@ -5,8 +5,8 @@ Config (maps/<id>/config.py):
       None: no field crops; "auto": the farmland parcels of OSM that say their crop (crop=wheat, maize, sunflower...);
       unknown = what a farmland parcel without a crop is: None = left alone, or one of CATALOG.
 Only near the roads (GrassFX draws grass around the camera, 128 m at most). One kind of GrassFX grass per crop: A cereal,
-B maize, C sunflower (D is free; a track has five kinds in all). The parcels are covered with rectangles of the GrassFX
-adjustments (axis-aligned: the edge of a tilted parcel is a staircase of REACH-sized steps, hidden by the grass itself).
+B maize, C sunflower (D is free; a track has five kinds in all). Each parcel gets a few large axis-aligned rectangles
+(GrassFX adjustments) that lie entirely inside it, on the side of the road; the shape of the parcel behind them is not followed.
 build_track.write_ext_config() calls extension(). The atlas of the plants is drawn here, and it follows SEASON.
 
 No mapcfg at import: the GUI uses the catalogue without an active map.
@@ -28,8 +28,11 @@ CATALOG = {
 }
 NONE = "none"
 REACH = 140.0                     # m from the roads: farther than that no grass is drawn
-MAX_SECTIONS = 500                # adjustments in ext_config.ini: the cell grows until the track fits
-CELLS = (8.0, 12.0, 16.0, 24.0, 32.0)
+ROAD_MARGIN = 8.0                 # m: a rectangle keeps this far from the road axis (the verges and the road are not field)
+CELL = 6.0                        # m: grid on which the rectangles are found
+MIN_AREA = 600.0                  # m2: smaller rectangles are not worth an adjustment
+PER_PARCEL = 3                    # rectangles of one parcel at most
+MAX_SECTIONS = 40                 # adjustments in ext_config.ini: the biggest ones (CSP's own tracks have 19 at most)
 COLS, ROWS, CELL_PX = 8, 5, 128
 
 _WORDS = {
@@ -97,45 +100,61 @@ def parcels(cfg, osm_file, to_utm, win):
     return out
 
 
-def rectangles(ps, near, cell):
-    """[(crop, x0, y0, x1, y1)] covering the parcels, only where near(x, y) is true: the cells of the grid inside each parcel,
-    row runs joined with the run above when they have the same extent."""
+def _largest(m):
+    """(area in cells, i0, i1, j0, j1) of the largest all-True rectangle of the boolean matrix (rows i, columns j; i1, j1 included)."""
+    best = (0, 0, -1, 0, -1)
+    h = np.zeros(m.shape[1], int)
+    for i in range(m.shape[0]):
+        h = np.where(m[i], h + 1, 0)
+        st = []                                             # columns with growing heights
+        for j in range(len(h) + 1):
+            cur = h[j] if j < len(h) else 0
+            start = j
+            while st and st[-1][1] >= cur:
+                k, hh = st.pop()
+                if hh * (j - k) > best[0]:
+                    best = (hh * (j - k), i - hh + 1, i, k, j - 1)
+                start = k
+            st.append((start, cur))
+    return best
+
+
+def rectangles(ps, allowed, cell=CELL):
+    """[(crop, x0, y0, x1, y1)]: for each parcel, up to PER_PARCEL large axis-aligned rectangles that lie entirely inside it,
+    on the cells where allowed(x, y) is true (near a road, off the road itself); the shape of the parcel behind them does not matter.
+    The biggest first, MIN_AREA or more, MAX_SECTIONS in all."""
     out = []
     for p in ps:
         lo, hi = p.poly.min(0), p.poly.max(0)
         x0, y0 = np.floor(lo / cell) * cell
         nx, ny = int(np.ceil((hi[0] - x0) / cell)), int(np.ceil((hi[1] - y0) / cell))
         gx, gy = np.meshgrid(x0 + (np.arange(nx) + 0.5) * cell, y0 + (np.arange(ny) + 0.5) * cell)
-        m = p.contains(gx.ravel(), gy.ravel()).reshape(gx.shape) & near(gx.ravel(), gy.ravel()).reshape(gx.shape)
-        open_ = {}                                          # (i0, i1) -> first row
-        for j in range(ny + 1):
-            runs = set()
-            if j < ny:
-                row = np.concatenate([[False], m[j], [False]])
-                d = np.flatnonzero(np.diff(row.astype(np.int8)))
-                runs = {(int(a), int(b) - 1) for a, b in zip(d[::2], d[1::2])}
-            for k in [k for k in open_ if k not in runs]:
-                out.append((p.crop, x0 + k[0] * cell, y0 + open_.pop(k) * cell, x0 + (k[1] + 1) * cell, y0 + j * cell))
-            for k in runs:
-                open_.setdefault(k, j)
-    return out
+        cx, cy = np.meshgrid(x0 + np.arange(nx + 1) * cell, y0 + np.arange(ny + 1) * cell)
+        c = p.contains(cx.ravel(), cy.ravel()).reshape(cx.shape)               # a cell counts if its four corners are inside
+        m = c[:-1, :-1] & c[:-1, 1:] & c[1:, :-1] & c[1:, 1:] & allowed(gx.ravel(), gy.ravel()).reshape(gx.shape)
+        for _ in range(PER_PARCEL):
+            a, i0, i1, j0, j1 = _largest(m)
+            if a * cell * cell < MIN_AREA:
+                break
+            out.append((p.crop, x0 + j0 * cell, y0 + i0 * cell, x0 + (j1 + 1) * cell, y0 + (i1 + 1) * cell))
+            m[i0:i1 + 1, j0:j1 + 1] = False
+    out.sort(key=lambda r: -(r[3] - r[1]) * (r[4] - r[2]))
+    return out[:MAX_SECTIONS]
 
 
 def layout():
-    """(rectangles, cell) of the active map, near its roads: the smallest cell that keeps MAX_SECTIONS."""
+    """Rectangles of the active map (see rectangles())."""
     import mapcfg as M
     from scipy.spatial import cKDTree
     ps = parcels(M.C, M.OSM, M.to_utm(), M.WIN)
     if not ps:
-        return [], 0.0
-    pts = np.vstack([np.array(s["pts"]) for s in M.network()["strokes"]])
-    road = cKDTree(pts)
-    near = lambda x, y: road.query(np.column_stack([x, y]))[0] < REACH
-    for cell in CELLS:
-        rs = rectangles(ps, near, cell)
-        if len(rs) <= MAX_SECTIONS:
-            break
-    return rs, cell
+        return []
+    road = cKDTree(np.vstack([np.array(s["pts"]) for s in M.network()["strokes"]]))
+
+    def allowed(x, y):
+        d = road.query(np.column_stack([x, y]))[0]
+        return (d < REACH) & (d > ROAD_MARGIN)
+    return rectangles(ps, allowed)
 
 
 # -------------------------------------------------------------------------------------------------------- atlas
@@ -184,7 +203,7 @@ def extension(out_dir, log=print):
     """Writes the atlas to out_dir and returns (lines for [GRASS_FX], sections for the end of ext_config.ini), or None."""
     import dds
     import mapcfg as M
-    rs, cell = layout()
+    rs = layout()
     if not rs:
         return None
     used = sorted({r[0] for r in rs}, key=list(CATALOG).index)
@@ -203,5 +222,5 @@ def extension(out_dir, log=print):
         s += (f"\n[GRASS_FX_ADJUSTMENT_...]\nCENTER = {(x0 + x1) / 2 - W / 2:.1f}, {H / 2 - (y0 + y1) / 2:.1f}\n"
               f"SIZE = {x1 - x0:g}, {y1 - y0:g}\nANGLE = 0\nMAP = {CATALOG[c]['cfg']}\n")
     n = {c: sum(1 for r in rs if r[0] == c) for c in used}
-    log(f"field crops: {len(rs)} GrassFX areas of {cell:g} m cells ({', '.join(f'{c} {v}' for c, v in n.items())}) within {REACH:g} m of the roads")
+    log(f"field crops: {len(rs)} GrassFX rectangles ({', '.join(f'{c} {v}' for c, v in n.items())}), {sum((r[3] - r[1]) * (r[4] - r[2]) for r in rs) / 1e4:.1f} ha, within {REACH:g} m of the roads")
     return f"TEXTURE = {TEXTURE_FILE}\nTEXTURE_GRID = {COLS}, {ROWS}\n", s

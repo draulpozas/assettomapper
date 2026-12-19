@@ -249,8 +249,9 @@ terrain texture, and the photo of the ground is not touched.
 | `girasol` | C | `crop=sunflower` |
 
 - GrassFX draws grass only around the camera (about 128 m with the usual quality settings; each player's CSP settings decide), so
-  the parcels are covered only within 140 m of the roads, with rectangles of the GrassFX adjustments (axis-aligned: the edge of a
-  tilted parcel is a staircase of 8 m steps or more; the step grows if the map has more than 500 rectangles).
+  only the part of a parcel within 140 m of the roads (and farther than 8 m from them) is used. Each parcel gets up to 3 large
+  axis-aligned rectangles (GrassFX adjustments) that lie entirely inside it, 600 m² or more; the shape of the parcel behind them is
+  not followed. At most the 40 biggest of the map: CSP's own tracks have 19 adjustments at most, and 400 small ones did not show.
 - Plants of the crop only appear from the third generation pass of GrassFX: next to the car there is also some normal grass between them.
 - It switches on `FORCE_GRASSFX_GBUFFER_PASS`, which makes the grass cost more. Kind D is free; a track has five kinds in all.
 - A farmland parcel with trees, with several crops or with another crop (vegetables, rape…) is left alone, and so is a parcel
