@@ -2761,7 +2761,9 @@ def main():
             marks_p.append(mk.grid_mesh(Q, UV))
         for Q, UV in roundabouts.marks(st, grids, mcells, mk.rect_world):
             marks_p.append(mk.grid_mesh(Q, UV))
-        stud_p += mk.studs(st, grids, L, SECTIONS[st.cls]["edge_line"])
+        # the edge line is painted in the texture at edge_line / class hw of the half-width, and the carriageway is
+        # stretched to st.hwv: the column of the grid (in units of st.hw) where the line lies is edge_line * st.hw / class hw
+        stud_p += mk.studs(st, grids, L, SECTIONS[st.cls]["edge_line"] * st.hw / SECTIONS[st.cls]["hw"])
         if st.splits:
             strips += [mk.grid_mesh(Q, UV) for Q, UV in ramps.paint(st, SECTIONS[st.cls]["edge_line"] if mk.edges(st) else None, L)]
             marks_p += [mk.grid_mesh(Q, UV) for Q, UV in ramps.give_way(st, mk.rect_world, mcells["yield"], L)]
