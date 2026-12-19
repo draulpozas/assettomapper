@@ -1361,7 +1361,11 @@ def mapend_meshes(st, end_i):
 
 # ------------------------------------------------------------------------------ terrain
 SHOULDER_REACH = 60.0     # m from the centreline up to where the terrain adapts to the road
-MAX_SIDE_SLOPE = 0.22     # target cross slope of the embankment outside the ditch
+MAX_SIDE_SLOPE = 0.22     # target cross slope of the embankment outside the ditch (flat ground)
+# SIDE_FOLLOW (config, 0 = off): the terrain next to the road keeps the natural slope and only the height difference
+# between the road and the natural ground at the end of the verge fades out with distance (before: it blended with the
+# horizontal plane of the road level, which on a hillside left a flat ledge of tens of metres: no drop-off, no steep flank)
+SIDE_FOLLOW = bool(getattr(M.C, "SIDE_FOLLOW", True))
 
 
 def TERRAIN_DROP(rel):
@@ -1578,12 +1582,19 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=()):
                 # transition to the natural terrain: longer the bigger the height difference, so that the slope
                 # does not exceed ~MAX_SIDE_SLOPE where possible (on the flat a gentle, drivable ditch is left)
                 foot = cols_z(z_c, h_w, np.where(lat >= 0, 1.0, -1.0) * h_w) - TERRAIN_DROP(VERGE_W)
-                D = np.clip(1.5 * np.abs(H - foot) / MAX_SIDE_SLOPE, 14.0, SHOULDER_REACH - 10.0)
+                if SIDE_FOLLOW:
+                    # offset of the road against the natural ground where the verge ends (same normal), which then fades out
+                    sd_ = np.where(lat >= 0, 1.0, -1.0) * (h_w + VERGE_W)
+                    Hv = sample(xy[iic, 0] + sd_ * lf[iic, 0], xy[iic, 1] + sd_ * lf[iic, 1])
+                    off_ = np.where(nr, foot - Hv, 0.0)
+                    D = np.clip(1.5 * np.abs(off_) / MAX_SIDE_SLOPE, 14.0, SHOULDER_REACH - 10.0)
+                else:
+                    D = np.clip(1.5 * np.abs(H - foot) / MAX_SIDE_SLOPE, 14.0, SHOULDER_REACH - 10.0)
                 # under a deck, the abutment's earth cone at 3:2 (not a gentle embankment filling the span)
                 D = np.where(fpg, np.clip(1.5 * np.abs(H - foot), 4.0, 40.0), D)
                 bl = 1 - np.clip((np.where(nr, rel, 999) - VERGE_W) / D, 0, 1)
                 bl = bl * bl * (3 - 2 * bl)
-                Hs = np.where(rel <= VERGE_W, band, bl * foot + (1 - bl) * H)
+                Hs = np.where(rel <= VERGE_W, band, H + bl * off_ if SIDE_FOLLOW else bl * foot + (1 - bl) * H)
                 if has_wall:
                     # wall: platform (verge and ditch) up to the change and, behind it, the natural terrain without a slope
                     # (retaining: above the toe; supporting: below). The step of one cell stays

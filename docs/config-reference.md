@@ -127,6 +127,7 @@ See [data-sources.md](data-sources.md).
 | `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
 | `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
 | `CENTER_MIN_WIDTH` | `6.0` | m: roads not listed in `MARKINGS` / `CENTER_RANGES` get a centre line where the carriageway is at least this wide; narrower stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise |
+| `SIDE_FOLLOW` | `True` | terrain beside the road keeps the natural slope: only the height difference between the road and the natural ground at the end of the verge fades out (14–50 m). `False` = old behaviour, a blend with the horizontal plane of the road level (flat ledge on hillsides) |
 | `CENTER_RANGES` | `{}` | ref → `[((x, y), (x, y))]`: centre line only between those points |
 
 ## Structures, slopes and water (on by default)

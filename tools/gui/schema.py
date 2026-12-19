@@ -96,6 +96,7 @@ SCHEMA = [
     O("MARKINGS", _G[5], "literal", {}, "road -> (edge lines, centre line); roads not listed: (True, True)"),
     O("EDGE_RANGES", _G[5], "literal", {}, "ref -> [(s_from, s_to)]: edge lines only there"),
     O("CENTER_MIN_WIDTH", _G[5], "num", 6.0, "m: from this carriageway width on, centre line always; narrower roads only with OSM lane_markings=yes"),
+    O("SIDE_FOLLOW", _G[5], "bool", True, "terrain next to the road keeps the natural slope (drop-offs, steep flanks) instead of a flat ledge"),
     O("CENTER_RANGES", _G[5], "literal", {}, "ref -> [((x, y), (x, y))]: centre line only there"),
     # structures
     O("STRUCTURES", _G[6], "literal", [], "Bridges and tunnels come from OSM; entries add, remove or force one. None = no structures"),
