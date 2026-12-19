@@ -272,7 +272,7 @@ such junctions prints `0 junctions with signs` and an empty list.
 ```
 
 - `fetch_ortho.py` downloads 1 km blocks into `data/pnoa/`. It takes 15–40 minutes for a 10 × 10 km map, and can
-  resume. It retries the blocks that fail (3 more rounds, a minute apart) and, if some are still missing, ends with
+  resume. It retries the blocks that fail (5 more rounds, 10 s apart) and, if some are still missing, ends with
   `N blocks not downloaded: run fetch_ortho.py again`. Running it again only downloads what is missing.
 - `road_widths.py` measures the asphalt width on the orthophoto every ~500 m and writes `widths.json`, plus
   `out/widths.png` to check it. If a road comes out too wide or too narrow, fix that stretch with

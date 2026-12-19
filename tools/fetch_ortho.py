@@ -18,6 +18,8 @@ _W = _M.WIN
 X0, Y0 = int(_W["x0"]), int(_W["y0"])
 NBX, NBY = int(-(-_W["w"] // 1000)), int(-(-_W["h"] // 1000))
 
+ROUNDS, RETRY_WAIT = 6, 10                              # rounds over the blocks that failed (the first included), s between them
+
 
 def fetch(bx, by):
     f = OUT / f"blk_{bx}_{by}.jpg"
@@ -66,11 +68,11 @@ def main():
                 print(f"{i + 1}/{len(todo)} {res}", flush=True)
     print("done", res)
     # the WMS gives 502 in bursts: more rounds for the failed ones; if any is still missing, error (incomplete textures)
-    for rnd in range(3):
+    for rnd in range(ROUNDS - 1):
         if not res.get("failed"):
             break
-        print(f"{res['failed']} block(s) failed: waiting 60 s, then trying them again (round {rnd + 2} of 4)", flush=True)
-        time.sleep(60)
+        print(f"{res['failed']} block(s) failed: waiting {RETRY_WAIT} s, then trying them again (round {rnd + 2} of {ROUNDS})", flush=True)
+        time.sleep(RETRY_WAIT)
         with ThreadPoolExecutor(3) as ex:
             r2 = list(ex.map(lambda t: fetch(*t), todo))
         res = {k: r2.count(k) for k in set(r2)}
