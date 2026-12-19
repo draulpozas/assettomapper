@@ -7,8 +7,28 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-19
+
+Road markings and terrain beside mountain roads, bridges over rivers, faster downloads, and the version in the map description. Configs work as before.
+
+### Added
 - The track description (`ui_track.json`) now ends with the AssettoMapper version that built the map (git tag, or the
   `VERSION` file when there is no git).
+- `CENTER_MIN_WIDTH` (default 6 m): the centre line is drawn where the carriageway is at least this wide, and on narrower
+  stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise.
+- `SIDE_FOLLOW` (default `True`): the terrain beside the road keeps the natural slope instead of a flat ledge on hillsides.
+  `False` brings back the old behaviour.
+
+### Changed
+- Road width measuring and lane markings reviewed.
+- Overpass: the default servers are now `overpass.openstreetmap.fr` and `overpass-api.de`; the wait between rounds is 5, 10,
+  15, 30, 60 s (6 rounds). Photo downloads retry failed blocks after 10 s, in 5 more rounds.
+- Small fixes to the generation page of the app.
+
+### Fixed
+- A bridge over OSM water (lake or wide-river outline, `waterway=river` / `canal`) is never turned into a culvert because
+  the DEM has no channel under it.
+- Cat's eyes are on the edge line again.
 
 ## [0.3.2] - 2026-12-16
 
@@ -371,7 +391,8 @@ First public version.
 - `assettomapper-sprites.zip`: tree sprites, required (installed by `tools/fetch_assets.py`).
 - `assettomapper-procedural.zip`: procedural tree models, optional (only to re-render sprites).
 
-[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/draulpozas/assettomapper/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/draulpozas/assettomapper/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/draulpozas/assettomapper/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/draulpozas/assettomapper/compare/v0.2.1...v0.3.0
