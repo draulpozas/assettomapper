@@ -7,6 +7,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+- The track description (`ui_track.json`) now ends with the AssettoMapper version that built the map (git tag, or the
+  `VERSION` file when there is no git).
+
 ## [0.3.2] - 2026-12-16
 
 One file to install it: the setup program now downloads the code too. Configs and the sprite pack are the same as in 0.3.0.
