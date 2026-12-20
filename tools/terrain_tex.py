@@ -24,6 +24,7 @@ from scipy.spatial import cKDTree
 import corridor
 import dds
 import ramps
+import rocks
 import widthmap
 
 import mapcfg as _M
@@ -39,6 +40,7 @@ ERASE = {"primary": 13.0, "secondary": 11.0, "tertiary": 10.0}   # m from the ce
 # detail grains: (folder, metres per repetition, mix of the original colour)
 DETAILS = {"R": ("Grass004", 2.0, 0.30), "G": ("Ground109", 3.0, 0.30),
            "B": ("Rock058", 4.0, 0.30), "A": ("ScatteredLeaves008", 2.5, 0.35)}
+# with ROCKS (rocks.py), B is its broken rock, rocks.GRAIN_M m per repetition
 GRAIN_MEAN = 0.82
 SEASON = getattr(_M.C, "SEASON", "autumn")
 
@@ -207,6 +209,9 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
     treem = np.clip(gaussian_filter(veg * dark, 1.5 / px) * 1.6, 0, 1)
     bright_grey = smoothstep((v - 0.55) / 0.15) * smoothstep((0.18 - s) / 0.1)
     rock = np.clip(np.maximum(bright_grey * smoothstep((Z - 750) / 100), smoothstep((Sf - 0.85) / 0.3)), 0, 1)
+    mask = rocks.load() if rocks.GROUND and img is None else None      # rocky ground and walls, with what is not rock out
+    if mask is not None:
+        rock = np.where(mask.inside(GX, GY), mask.rock_at(GX, GY), rock)
     soil = smoothstep((r_ - g_ + 0.01) / 0.04) * smoothstep((v - 0.25) / 0.15) * (1 - rock)
     low = smoothstep((760 - Z) / 60)
     vine = veg * (1 - dark) * low
@@ -303,7 +308,12 @@ def main():
     tree, rad = road_tree(dem_sampler(h))
     np.save(SMOOTH, h)
     del h
+    rocks.load(fresh=True)                            # before the worker processes, which read the file
     for key, (folder, tile_m, chroma) in DETAILS.items():
+        if key == "B" and rocks.GROUND:
+            g = np.clip(rocks.saved_texture(fresh=True)[0][..., None] * GRAIN_MEAN, 0, 1).repeat(3, -1)
+            (OUT / "detail_B.dds").write_bytes(dds.encode_bc((g * 255).astype(np.uint8), "DXT1"))
+            continue
         (OUT / f"detail_{key}.dds").write_bytes(dds.encode_bc(grain(detail_texture(folder), chroma), "DXT1"))
     flat = np.zeros((16, 16, 3), np.uint8); flat[...] = (128, 128, 255)
     (OUT / "flat_nm.dds").write_bytes(dds.encode_bc(flat, "DXT1"))

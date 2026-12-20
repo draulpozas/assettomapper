@@ -39,6 +39,18 @@ def views():
     return out
 
 
+def with_rock(photo, mask, detail, mult):
+    """Photo of a 1 km block with the large rock grain of rocks.py (the fine grains are too small to be seen in it)."""
+    n = 2048
+    photo = np.asarray(photo.convert("RGB").resize((n, n))).astype(np.float32)
+    w = np.asarray(mask.convert("RGBA").resize((n, n)))[..., 2:3] / 255.0
+    k = max(8, int(round(n / 1000 / mult)))                  # pixels per repetition
+    d = np.asarray(detail.convert("L").resize((k, k), Image.BOX)).astype(np.float32)
+    i = (np.arange(n) * (1000 / n) * mult % 1 * k).astype(int) % k
+    d = (d / d.mean())[np.ix_(i, i)][..., None]
+    return Image.fromarray(np.clip(photo * (1 - w + w * d), 0, 255).astype(np.uint8))
+
+
 def main():
     tag = sys.argv[sys.argv.index("--tag") + 1] if "--tag" in sys.argv else ""
     only = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else None
@@ -82,7 +94,12 @@ def main():
                         fresh.add(png)
                         try:
                             from io import BytesIO
-                            Image.open(BytesIO(tex_by_name[tx].data)).save(png)
+                            im = Image.open(BytesIO(tex_by_name[tx].data))
+                            tn = {s: n for s, _, n in m.textures}
+                            mb = m.props.get("multB", (0.0,))[0]
+                            if 0 < mb < 0.1 and tn.get("txMask") in tex_by_name and tn.get("txDetailB") in tex_by_name:
+                                im = with_rock(im, *(Image.open(BytesIO(tex_by_name[tn[s]].data)) for s in ("txMask", "txDetailB")), mb)
+                            im.save(png)
                         except Exception as e:                       # format PIL cannot read
                             print("texture not read", tx, e); png = None
                 ks = {n: v[0] for n, v in m.props.items()}

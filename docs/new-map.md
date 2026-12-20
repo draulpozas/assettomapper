@@ -138,6 +138,7 @@ these for your region and write it in the config. Each option is described in
 | Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |
 | Bridges and tunnels | `STRUCTURES` | from OSM tags; entries add, remove or force one | on |
 | Cuts and retaining walls | `SLOPES`, `WALLS` | rock and earth faces where the slope is near vertical | on |
+| Bare rock | `ROCKS` | rock texture on rocky ground, and natural rock walls above and below the road. Look at `out/rock.png` (orange: ground; red: walls) | on |
 | Water | `WATER` | lakes, rivers, streams, dams | on |
 | Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall, on the car parks by the road: up to `max_area` (2500 m²) in built-up areas, up to `max_area_open` (5000 m²) outside them or by a viewpoint | on |
 | Lighthouses | — | OSM `man_made=lighthouse` becomes an invented tower with a lantern, next to a 1-storey keeper's house; minor harbour lights without a `height` are a 5 m beacon on its own. Set `height` and `colour` in OpenStreetMap if the real one differs much from 15 m and white | on |

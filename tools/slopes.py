@@ -31,11 +31,17 @@ TEX_EARTH = _T.get("earth", "Ground109")
 TEX_ROCK = _T.get("rock_tex", "Rock058")
 TILE = 4.0                                # m per texture repetition
 ABOVE_WALL = 25.0                         # m above a retaining wall that are still hillside (not a rock face)
+ROCK_TAN = 0.9                            # natural rock: from 42 degrees it goes to its own mesh
+ROCK_STEEP, ROCK_PATCH = 1.1, 40.0        # a patch needs this many m2 steeper than that
 WALL_GROW = 5                             # rows (10 m) that this hillside extends beyond each end of the wall
 
 
 class Faces:
-    def __init__(self, strokes, natural=None):
+    def __init__(self, strokes, natural=None, rock=None, keep_out=None):
+        """rock: rocks.Mask (None: no natural walls); keep_out(x, y): True where there can be none (rocks.KeepOut)."""
+        self.rock, self.keep_out = rock, keep_out
+        self.natural_parts = []                   # (KN5 vertices, triangles, uv of the rock next to the road or None)
+        self.natural_area = [0.0, 0.0]            # m2 of terrain, of face next to the road
         self.natural = natural                    # natural DEM in local coordinates (to see what the road has moved)
         keep = [st.keep & (st.free == 0) for st in strokes]
         self.xy = np.vstack([st.xy[k] for st, k in zip(strokes, keep)])
@@ -50,17 +56,20 @@ class Faces:
         def wall_up(st, side):
             if not hasattr(st, "wall"):
                 return np.zeros(len(st.xy), bool)
-            m = np.isfinite(st.wall[side]) & st.wall_up[side]
+            m = np.isfinite(st.wall[side]) & st.wall_up[side] & ~st.wall_rock[side]
             return np.convolve(m.astype(int), np.ones(2 * WALL_GROW + 1, int), "same") > 0
         self.wup = {sd: np.concatenate([wall_up(st, sd)[k] for st, k in zip(strokes, keep)]) for sd in (1, -1)}
         self.tree = cKDTree(self.xy)
         self.parts = {}                           # (kind, block) -> pieces
         self.area = {"earth": 0.0, "rock": 0.0}
 
-    def split(self, pos, tris, W, ngrid=None, block=(0, 0)):
+    def split(self, pos, tris, W, ngrid=None, block=(0, 0), works=True):
         """pos: KN5 vertices (X, Y height, Z south); returns the triangles that stay in the terrain and keeps the slope
-        ones (with their own vertices and UV) in self.parts."""
-        if not ON or not len(tris):
+        ones (with their own vertices and UV) in self.parts, and the natural walls in self.natural_parts. works=False:
+        only these ones."""
+        if self.rock is not None and len(tris):
+            tris = self._split_rock(pos, tris, W, ngrid)
+        if not ON or not works or not len(tris):
             return tris
         x, y = W(pos[:, 0], pos[:, 2])
         P = np.column_stack([x, y, pos[:, 1]])
@@ -116,6 +125,85 @@ class Faces:
             self.parts.setdefault((kind, block), []).append((pos[used], uv, inv.reshape(-1, 3)))
             self.area[kind] += float(0.5 * np.linalg.norm(n[m], axis=1).sum())
         return tris[~sel]
+
+    def _split_rock(self, pos, tris, W, ngrid):
+        """Takes out of the terrain the steep triangles that are natural rock."""
+        x, y = W(pos[:, 0], pos[:, 2])
+        P = np.column_stack([x, y, pos[:, 1]])
+        a, b, c = P[tris[:, 0]], P[tris[:, 1]], P[tris[:, 2]]
+        n = np.cross(b - a, c - a)
+        ln = np.linalg.norm(n, axis=1)
+        tan = np.hypot(n[:, 0], n[:, 1]) / np.maximum(np.abs(n[:, 2]), 1e-9)
+        cen = (a + b + c) / 3
+        sel = tan > ROCK_TAN
+        if ngrid is not None:
+            sel &= tris.max(1) < ngrid
+        ids = np.flatnonzero(sel)
+        if not len(ids):
+            return tris
+        q = cen[ids]
+        ids = ids[np.maximum(self.rock.face_at(q[:, 0], q[:, 1]), self.rock.rock_at(q[:, 0], q[:, 1])) > 0.5]
+        if len(ids):
+            q = cen[ids]
+            d, j = self.tree.query(q[:, :2], distance_upper_bound=REACH)
+            ok = ~(d <= self.hw[np.minimum(j, len(self.hw) - 1)] + 1.0)        # not the ditch
+            if self.keep_out is not None:
+                ok &= ~self.keep_out(q[:, 0], q[:, 1])
+            ids = ids[ok]
+        if not len(ids):
+            return tris
+        # no loose triangles: patches of ROCK_PATCH m2 or more
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        tv = tris[ids]
+        A = coo_matrix((np.ones(tv.size), (np.repeat(np.arange(len(ids)), 3), tv.ravel())), shape=(len(ids), len(pos))).tocsr()
+        _, lab = connected_components(A @ A.T, directed=False)
+        # and with a part that is really steep
+        ids = ids[np.bincount(lab, ln[ids] / 2 * (tan[ids] > ROCK_STEEP))[lab] >= ROCK_PATCH]
+        if not len(ids):
+            return tris
+        used, inv = np.unique(tris[ids].ravel(), return_inverse=True)
+        self.natural_parts.append((pos[used], inv.reshape(-1, 3), None))
+        self.natural_area[0] += float(ln[ids].sum() / 2)
+        rest = np.ones(len(tris), bool); rest[ids] = False
+        return tris[rest]
+
+    def natural_meshes(self, W):
+        """(colours, {(colour, is it a collision wall): [(KN5 vertices, uv, triangles)]}). The rock is projected from the
+        side, along one of 8 directions, the nearest to that of the hillside around: the same on both sides of a tile."""
+        import rocks
+        items = []
+        for pos, tris, wall in self.natural_parts:          # wall: the rock next to the road brings its uv
+            x, y = W(pos[:, 0], pos[:, 2])
+            cx, cy = x[tris].mean(1), y[tris].mean(1)
+            e = 8.0
+            gx = self.natural(cx + e, cy) - self.natural(cx - e, cy)
+            gy = self.natural(cx, cy + e) - self.natural(cx, cy - e)
+            sec = np.round(np.arctan2(gy, gx) / (np.pi / 4)).astype(int) % 8
+            items.append((pos, tris, wall, x, y, sec, self.rock.tint_at(cx, cy)))
+        cen, lab = rocks.tints(np.vstack([i[6] for i in items]))
+        out, k = {}, 0
+        for pos, tris, wall, x, y, sec, _ in items:
+            col = lab[k:k + len(tris)]; k += len(tris)
+            if wall is not None:                         # one piece, one colour: no changes along the road
+                out.setdefault((int(np.bincount(col).argmax()), True), []).append((pos, wall, tris))
+                q = pos[tris]
+                self.natural_area[1] += float(np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1).sum() / 2)
+                continue
+            for s in np.unique(sec):
+                a = s * np.pi / 4
+                u = (-np.sin(a) * x + np.cos(a) * y) / rocks.GRAIN_M
+                for c in np.unique(col[sec == s]):
+                    t = tris[(sec == s) & (col == c)]
+                    used, inv = np.unique(t.ravel(), return_inverse=True)
+                    uv = np.column_stack([u[used], -pos[used, 1] * 1.25 / rocks.GRAIN_M])      # 1.25: they lean
+                    uv[:, 0] -= np.floor(uv[:, 0].min())
+                    uv[:, 1] -= np.floor(uv[:, 1].min())
+                    out.setdefault((int(c), False), []).append((pos[used], uv, inv.reshape(-1, 3)))
+        return cen, out
+
+    def natural_summary(self):
+        return f"natural rock walls: {self.natural_area[0] / 1e4:.1f} ha of terrain, {self.natural_area[1] / 1e4:.1f} ha next to the road"
 
     def summary(self):
         return f"slope faces: earth {self.area['earth'] / 1e4:.1f} ha, rock {self.area['rock'] / 1e4:.1f} ha"
@@ -186,6 +274,8 @@ W_TAPER = 4         # rows (8 m) over which the wall goes down to the minimum he
 W_HMIN = 0.6
 W_DOWN = 3.3        # m from the edge to the face of the supporting wall (2.5 m wide coping on top)
 W_TIGHT = 0.6       # supporting wall right at the edge, with a parapet: platform over another, lower road
+ROCK_OFFS = (4.0, 6.0, 9.0, 12.0)   # m from the edge where the rock mask is read, to put rock instead of masonry
+ROCK_SHARE = 0.35   # mean of the mask there, from which it is rock
 STACK_DROP = 1.5    # m the other road next to the edge has to be lower
 
 
@@ -211,12 +301,16 @@ def detect_walls(strokes, sample, log=print):
     After resolve_junctions (no walls at junctions) and structures.classify (nor on bridges, culverts or tunnels)."""
     X0_, Y0_ = float(M.WIN["x0"]), float(M.WIN["y0"])
     tot = {True: 0.0, False: 0.0}
+    import rocks
+    rock = rocks.load(log) if rocks.FACES else None
+    nat = 0.0
     for st in strokes:
         n = len(st.xy)
         st.wall = {1: np.full(n, np.nan), -1: np.full(n, np.nan)}
         st.wall_up = {1: np.zeros(n, bool), -1: np.zeros(n, bool)}
         st.wall_h = {1: np.zeros(n), -1: np.zeros(n)}
         st.wall_tight = {1: np.zeros(n, bool), -1: np.zeros(n, bool)}
+        st.wall_rock = {1: np.zeros(n, bool), -1: np.zeros(n, bool)}     # natural rock: no masonry (rock_faces)
         if not WALLS_ON:
             continue
         rows_all = np.arange(n)
@@ -229,6 +323,7 @@ def detect_walls(strokes, sample, log=print):
             ze = st.edge_z(rows_all, side)
             z1, z6, z12 = zat(1.0), zat(6.0), zat(12.0)
             masks = {True: np.zeros(n, bool), False: np.zeros(n, bool)}
+            added = np.zeros(n, bool)                       # walls asked for in the config: always masonry
             if W_AUTO:
                 masks[True] = (z6 - z1 > W_RISE) & (z12 - ze > W_RISE + 1.5)
                 masks[False] = (z1 - z6 > W_RISE) & (ze - z12 > W_RISE + 1.5)
@@ -241,6 +336,7 @@ def detect_walls(strokes, sample, log=print):
                 rise = np.median(z6[r] - z1[r])
                 if (c.get("side", "up") == "up") == (rise >= 0):
                     masks[c.get("side", "up") == "up"][r] = True
+                    added[r] = True
             for is_up, m in masks.items():
                 m = _close(m & oks, 8) & oks
                 for r in _wall_runs(m, int(W_MIN / 2)):
@@ -250,6 +346,18 @@ def detect_walls(strokes, sample, log=print):
                     ramp = np.clip(np.minimum(k, len(r) - 1 - k) / W_TAPER, 0, 1)
                     st.wall_h[side][r] = W_HMIN + (W_HMAX - W_HMIN) * ramp
                     tot[is_up] += st.s[r[-1]] - st.s[r[0]]
+            if rock is not None and np.isfinite(st.wall[side]).any():
+                v = []
+                for o in ROCK_OFFS:
+                    p = st.xy + (side * (st.hwv + o))[:, None] * st.left
+                    v.append(np.maximum(rock.rock_at(p[:, 0], p[:, 1]), rock.face_at(p[:, 0], p[:, 1])))
+                v = np.convolve(np.mean(v, 0), np.ones(9), "same") / np.convolve(np.ones(n), np.ones(9), "same")
+                is_rock = np.isfinite(st.wall[side]) & (v > ROCK_SHARE) & ~added
+                for r in _wall_runs(~is_rock & np.isfinite(st.wall[side]) & ~added, 1):      # no scraps of masonry
+                    if len(r) < int(W_MIN / 2) and (is_rock[max(r[0] - 1, 0)] or is_rock[min(r[-1] + 1, n - 1)]):
+                        is_rock[r] = True
+                for r in _wall_runs(is_rock, 4):
+                    st.wall_rock[side][r] = True
             # platform that overhangs another, lower road right next to the edge (arms of a hairpin, parallel roads at
             # different levels): no verge, supporting wall at the edge down to the terrain below and a parapet on top
             stack = np.zeros(n, bool)
@@ -267,6 +375,7 @@ def detect_walls(strokes, sample, log=print):
             for r in _wall_runs(stack, 3):
                 r = np.r_[max(0, r[0] - 2):min(n, r[-1] + 3)]
                 st.wall[side][r] = W_TIGHT; st.wall_up[side][r] = False; st.wall_tight[side][r] = True
+                st.wall_rock[side][r] = False
                 st.wall_h[side][r] = 0.0
                 st.no_rail[r] = True                       # the parapet acts as a barrier
                 tot[False] += st.s[r[-1]] - st.s[r[0]]
@@ -293,8 +402,84 @@ def detect_walls(strokes, sample, log=print):
         b = i
         while b < len(w) - 1 and w[b + 1]:
             b += 1
+        st.wall_rock[side][a:b + 1] = False
         st.wall[side][a:b + 1] = np.nan; st.wall_up[side][a:b + 1] = False; st.wall_h[side][a:b + 1] = 0.0
-    log(f"walls: retaining {tot[True] / 1000:.2f} km, supporting {tot[False] / 1000:.2f} km")
+    nat = sum(float(st.wall_rock[sd].sum()) * 2 for st in strokes for sd in (1, -1)) / 1000
+    log(f"walls: retaining {tot[True] / 1000:.2f} km, supporting {tot[False] / 1000:.2f} km"
+        + (f"; {nat:.2f} km of them are natural rock" if rock is not None else ""))
+
+
+SHEET_OUT = 1.3     # m that the rock can recede from the road, at most, from its smooth shape
+SHEET_ROW = 1.6     # m of height between rows of points of the rock
+
+
+def rock_faces(strokes, tz, res=2.5):
+    """Natural rock next to the road, in place of a wall: [(local vertices, triangles, uv)]. It covers the step of the terrain
+    between the platform and the hillside: above the road, from the ditch up to the hillside; below, from the edge of the
+    platform down. Its bumps go away from the road, never towards it, and its ends sink in the terrain."""
+    import rocks
+    import structures as SX
+    rng = np.random.default_rng(12)
+    trees = [(st.tree, st.hwv, st.keep) for st in strokes]
+    out = []
+    for st in strokes:
+        if not hasattr(st, "wall_rock"):
+            continue
+        n = len(st.xy)
+        for side in (1, -1):
+            for up in (True, False):
+                m = st.wall_rock[side] & np.isfinite(st.wall[side]) & (st.wall_up[side] == up)
+                for r in _wall_runs(m, 3):
+                    r = np.r_[max(0, r[0] - 1), r, min(n - 1, r[-1] + 1)]
+                    r = np.unique(r)
+                    o0 = W_UP if up else W_DOWN
+                    o1 = o0 + (2 if up else 1.6) * res + 0.3
+                    ze = st.edge_z(r, side)
+                    at = lambda o: st.xy[r] + (side * (st.hwv[r] + o))[:, None] * st.left[r]
+                    g = lambda o: tz(*at(o).T)
+                    end = np.arange(len(r)); end = np.minimum(end, len(r) - 1 - end)
+                    end = np.clip(end / W_TAPER, 0, 1)                         # 0 at both ends of the run
+                    o1 = o0 + (o1 - o0) * (0.3 + 0.7 * end)                    # narrower there
+                    z1 = g(o1)
+                    z1 = np.where(np.isfinite(z1), z1, ze)
+                    k = int(np.clip(np.percentile(np.abs(z1 - ze), 80) / SHEET_ROW, 3, 9))
+                    f = np.linspace(0, 1, k + 1)
+                    # bumps: smooth along the road and from row to row, none at the foot nor where it meets the hillside
+                    bump = rng.random((k + 1, len(r) + 8))
+                    bump = np.apply_along_axis(lambda a: np.convolve(a, [0.15, 0.7, 0.15], "same"), 1, bump)[:, 4:-4]
+                    bump = (bump - bump.min()) / max(np.ptp(bump), 1e-6) * SHEET_OUT * np.sin(np.pi * np.clip(f, 0, 1))[:, None] ** 0.5
+                    rows = []
+                    if not up:                                                # ledge over the platform
+                        rows += [(np.full(len(r), 0.8), ze - 0.06), (np.full(len(r), 2.2), ze - 0.10)]
+                    for i, fi in enumerate(f):
+                        lean = fi ** 3.0                                      # steep at the foot
+                        o = o0 + (o1 - o0) * lean + bump[i] * end
+                        z = (ze - 0.7) + (z1 - 0.15 - (ze - 0.7)) * fi if up else (ze - 0.15) + (z1 - 0.5 - (ze - 0.15)) * fi
+                        rows.append((o, z))
+                    P = []
+                    for i, (o, z) in enumerate(rows):
+                        q = at(o)
+                        t = tz(q[:, 0], q[:, 1])
+                        t = np.where(np.isfinite(t), t, ze)
+                        last = i == len(rows) - 1 or (up and i == 0)
+                        z = z if last else np.maximum(z, t + 0.12)            # over the terrain
+                        z = np.where(end > 0, z * end + (t - 0.25) * (1 - end), t - 0.25)
+                        for tr, hw, kp in trees:                              # never on a carriageway (hairpins)
+                            d, j = tr.query(q, distance_upper_bound=20.0)
+                            j = np.minimum(j, len(hw) - 1)
+                            z = np.where(np.isfinite(d) & kp[j] & (d < hw[j] + 0.6), np.minimum(z, t - 0.4), z)
+                        P.append(np.column_stack([q, z]))
+                    nr, nc = len(P), len(r)
+                    P = np.array(P)                                           # u along the road, v along the rock
+                    v = np.vstack([np.zeros(nc), np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=2), axis=0)]).mean(1)
+                    uv = np.column_stack([np.tile(st.s[r] - st.s[r[0]], nr), -np.repeat(v, nc)]) / rocks.GRAIN_M
+                    P = P.reshape(-1, 3)
+                    a = (np.arange(nr - 1)[:, None] * nc + np.arange(nc - 1)).ravel()
+                    T = np.vstack([np.column_stack([a, a + nc, a + 1]), np.column_stack([a + 1, a + nc, a + nc + 1])])
+                    away = np.repeat((side * st.left[r])[:-1][None], nr - 1, 0).reshape(-1, 2)     # from the road outwards
+                    nn = np.column_stack([away * (-1 if up else 1), np.full(len(away), 0.6)])
+                    out.append((P, SX._orient(P, T, np.vstack([nn, nn])), uv))
+    return out
 
 
 def wall_parts(strokes, tz, res=2.5):
@@ -308,7 +493,7 @@ def wall_parts(strokes, tz, res=2.5):
             continue
         for side in (1, -1):
             w = st.wall[side]
-            for r in _wall_runs(np.isfinite(w), 2):
+            for r in _wall_runs(np.isfinite(w) & ~st.wall_rock[side], 2):
                 r = np.r_[max(0, r[0] - 1), r, min(len(st.xy) - 1, r[-1] + 1)]
                 up = bool(st.wall_up[side][r[len(r) // 2]])
                 o = float(np.nanmedian(w[r]))

@@ -138,6 +138,12 @@ CROP_ZONES = []
 # OSM that are wooden (the rest, concrete). None = no power lines.
 POWER_LINES = dict(wood=0.4)
 
+# ------------------------------------------------------------------------------ bare rock (rocks.py)
+# Found in the relief, the photo and OpenStreetMap (plan: out/rock.png). ground: large rock texture on rocky ground; faces:
+# natural walls above and below the road, also instead of the masonry walls of WALLS where the ground is rock; kind: shape
+# of the cracks, "limestone", "schist" or "granite". None = no rock. After a change, rebuild from "terrain".
+ROCKS = dict(ground=True, faces=True, kind="limestone")
+
 # ------------------------------------------------------------------------------ fences and walls (barriers.py)
 # Those of OpenStreetMap (osm) and invented ones next to the houses 10 to house_dist m from the road (fill), about
 # offset m from the asphalt. reach: how far from the road an OSM line is still drawn. None = neither (FENCES still are).

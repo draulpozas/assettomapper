@@ -3,7 +3,8 @@
 Usage:  .venv\\Scripts\\python.exe tools\\selftest_rocks.py
 The invented ground has, from west to east: a flat light field; an uneven slope of 17 degrees with light rock among scrub;
 and a step of 60 m at 60 degrees, then one of 42, each half light and half with trees. It checks what is rock, what is
-wall, that nothing is rock next to the road, on a field of OSM or on a track, and the shapes of OSM.
+wall, that nothing is rock next to the road, on a field of OSM or on a track, and the shapes of OSM; rock or
+masonry next to the road; the sheet of rock; and that viewpoints, houses and bridges are kept clear.
 """
 from __future__ import annotations
 
@@ -69,6 +70,65 @@ def invent(d):
         strokes=[dict(id=0, ref="R-1", cls="tertiary", length=1000.0, ends=["mapend", "mapend"], pts=road)])))
 
 
+def walls_and_structures(rocks, data):
+    """Walls next to the road, the sheet of rock and what the build puts on the ground."""
+    from types import SimpleNamespace as NS
+    from matplotlib.path import Path as MPath
+    from scipy.spatial import cKDTree
+    import slopes
+    rocks._MASK = rocks.Mask(data)
+    # road north-south at x = 690, 7 m from the step of 60 degrees (x = 700); another far from any rock, with a step of its own
+    def stroke(x):
+        n = 201
+        xy = np.column_stack([np.full(n, x), 450.0 + 2 * np.arange(n)])
+        st = NS(xy=xy, s=2.0 * np.arange(n), t=np.tile([0.0, 1.0], (n, 1)), left=np.tile([-1.0, 0.0], (n, 1)), hwv=np.full(n, 3.0),
+                z=np.full(n, 100.0), keep=np.ones(n, bool), free=np.zeros(n, int), no_rail=np.zeros(n, bool), tree=cKDTree(xy),
+                verge_skip={1: np.zeros(n, bool), -1: np.zeros(n, bool)}, verge_w={1: np.full(n, 2.0), -1: np.full(n, 2.0)})
+        st.edge_z = lambda rows, side: np.full(len(rows), 100.0)
+        return st
+    ground = lambda x, y: 100 + 1.7 * np.clip(np.asarray(x) - 694, 0, 40) + 1.7 * np.clip(246 - np.asarray(x), 0, 10)
+    a, b = stroke(690.0), stroke(250.0)
+    slopes.detect_walls([a, b], ground, lambda *_: None)
+    check(np.isfinite(a.wall[-1]).mean() > 0.9 and a.wall_rock[-1].mean() > 0.85, "steep rock next to the road: no masonry")
+    check(np.isfinite(b.wall[1]).mean() > 0.9 and not b.wall_rock[1].any(), "steep ground that is not rock: masonry, as before")
+    slopes._WL["add"] = [dict(start=(X0 + 690, Y0 + 450), end=(X0 + 690, Y0 + 850), side="up")]
+    c = stroke(690.0)
+    slopes.detect_walls([c], ground, lambda *_: None)
+    del slopes._WL["add"]
+    check(np.isfinite(c.wall[-1]).mean() > 0.9 and not c.wall_rock[-1].any(), "a wall asked for in the config stays masonry")
+    tz = lambda x, y: np.where(np.asarray(x) < 697.0, 99.8, ground(x, y))
+    sheets = slopes.rock_faces([a, b], tz)
+    P = np.vstack([p for p, _, _ in sheets])
+    check(len(sheets) > 0 and P[:, 0].min() >= 690 + 3 + slopes.W_UP - 1e-6, f"the rock keeps off the asphalt: {P[:, 0].min() - 693:.1f} m")
+    last = np.vstack([p.reshape(-1, len(p) and np.unique(p[:, 1].round(3)).size, 3)[-1] for p, _, _ in sheets])
+    check((last[:, 2] < tz(last[:, 0], last[:, 1]) + 1e-6).all(), "its top sinks in the hillside")
+    up = [np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]) for p, t, _ in sheets]
+    up = np.vstack(up)
+    check((up[:, 0] < 1e-9).mean() > 0.97, "it faces the road")
+    # flat area, houses and bridge on ground that the mask takes for rock
+    pad = dict(path=MPath([(705, 700), (720, 700), (720, 720), (705, 720), (705, 700)]))
+    d = stroke(690.0); d.free[50:60] = 1
+    keep = rocks.KeepOut([d], [pad], houses=lambda x, y: (np.asarray(x) > 725) & (np.asarray(y) > 800))
+    mask = rocks._MASK
+    q = np.array([(712.0, 710.0), (723.0, 710.0), (728.0, 820.0), (697.0, 560.0), (712.0, 760.0)])
+    check(mask.face_at(q[[0, 2, 4], 0], q[[0, 2, 4], 1]).min() > 0.5 and keep(q[:, 0], q[:, 1]).tolist() == [True, True, True, True, False],
+          "kept clear: viewpoint and 5 m around it, house, bridge; not the rest of the wall")
+    f = slopes.Faces([a], natural=ground, rock=mask, keep_out=keep)
+    gx, gy = np.meshgrid(np.arange(700.0, 735.1, 2.5), np.arange(600.0, 900.1, 2.5))
+    n, m = gx.shape[1], gx.shape[0]
+    pos = np.column_stack([gx.ravel(), 1.7 * gx.ravel(), -gy.ravel()])
+    i = (np.arange(m - 1)[:, None] * n + np.arange(n - 1)).ravel()
+    tris = np.vstack([np.column_stack([i, i + 1, i + n]), np.column_stack([i + 1, i + n + 1, i + n])])
+    rest = f.split(pos, tris, lambda x, z: (x, -z), block=(0, 0), works=False)
+    taken = sum(len(t) for _, t, _ in f.natural_parts)
+    qt = np.vstack([p[t].mean(1) for p, t, _ in f.natural_parts])
+    check(taken + len(rest) == len(tris) and taken > 0.5 * len(tris), f"the wall leaves the terrain: {taken} of {len(tris)} triangles, none lost")
+    check(not keep(qt[:, 0], -qt[:, 2]).any(), "no natural wall where the build has put something")
+    g, nrm = rocks.texture(n=512)
+    check(abs(float(g.mean()) - 1) < 0.01 and nrm.shape == (512, 512, 3) and np.abs(g[0] - g[-1]).mean() < 2 * np.abs(np.diff(g[:40], axis=0)).mean() + 0.02,
+          "rock texture: mean 1 and no seam")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         invent(Path(tmp) / "maps" / "rocktest")
@@ -97,6 +157,7 @@ def main():
         check(at(face, 60, 298, 240, 303).min() > 0.7, "natural=cliff: wall along the line")
         check(at(rock, 0, 397, 1000, 403).max() == 0, "nothing on the asphalt")
         check(at(face, 712, 406, 722, 412).min() > 0.9, "the wall starts next to the road")
+        walls_and_structures(rocks, data)
     print("all ok" if not bad else f"{bad} FAILED")
     sys.exit(bool(bad))
 

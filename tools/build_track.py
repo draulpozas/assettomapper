@@ -1439,6 +1439,7 @@ def terrain_sampler(tiles, holes=None):
 
 def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=()):
     """250 m tiles with resolution by distance to the roads, adapted to the grade lines."""
+    import slopes
     strokes = [*strokes, *ramps.all_lanes(strokes)]          # the ramps of the split accesses count as roads
     def eff_z(st):
         # centreline height equivalent to the real surface: at joins, the main road's plane (zover) by
@@ -1494,6 +1495,8 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=()):
                                for st in strokes])[keep][nf]
     woL, woR, wuL, wuR = wall_arr(1, False), wall_arr(-1, False), wall_arr(1, True), wall_arr(-1, True)
     whL = np.concatenate([st.wall_h[1] if hasattr(st, "wall_h") else np.zeros(len(st.xy)) for st in strokes])[keep][nf]
+    wkL, wkR = (np.concatenate([st.wall_rock[sd] if hasattr(st, "wall_rock") else np.zeros(len(st.xy), bool)
+                                for st in strokes])[keep][nf] for sd in (1, -1))
     whR = np.concatenate([st.wall_h[-1] if hasattr(st, "wall_h") else np.zeros(len(st.xy)) for st in strokes])[keep][nf]
     wmask = np.isfinite(woL) | np.isfinite(woR)
     has_wall = bool(wmask.any())
@@ -1609,6 +1612,11 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=()):
                         wh = np.where(lat >= 0, whL[iic], whR[iic])
                         ztop = foot + TERRAIN_DROP(VERGE_W) + wh
                         behind = np.minimum(np.maximum(H, ztop - 0.3), ztop + np.maximum(rel - sw, 0.0))
+                        # natural rock (slopes.rock_faces covers the step): the hillside as it is, lower at the ends
+                        wk = np.where(lat >= 0, wkL[iic], wkR[iic])
+                        k_end = np.clip((wh - slopes.W_HMIN) / max(slopes.W_HMAX - slopes.W_HMIN, 0.1), 0, 1)
+                        behind = np.where(wk, np.minimum(np.maximum(H, foot),
+                                                         ztop + np.maximum(rel - sw, 0.0) * (1 + 40 * k_end ** 2)), behind)
                         Hw = np.where(rel <= sw, np.where(rel <= VERGE_W, band, foot),
                                       np.where(wu, behind, np.minimum(H, foot - 0.5)))
                         Hs = np.where(wpt, Hw, Hs)
@@ -2490,6 +2498,7 @@ def main():
     aprons = apron_edges(strokes, fillets)
     log(f"junction outlines: {sum(int((a['edge']['exposed'] & (a['edge']['w'] >= 0.35)).sum()) for a in aprons) * 0.5:.0f} m "
         f"of verge added on {len(aprons)} edges")
+    import rocks
     import slopes
     slopes.detect_walls(strokes, sample, log)
     import viewpoints
@@ -2562,8 +2571,8 @@ def main():
         m = kn5.Material(f"svz_terrain_{bx}_{by}", shader="ksMultilayer_fresnel_nm")
         for pn, val in (("ksAmbient", 0.23), ("ksDiffuse", 0.2), ("ksSpecular", 0.0), ("ksSpecularEXP", 5.0),
                         ("ksEmissive", 0.0), ("ksAlphaRef", 0.0), ("multR", 1 / 2.0), ("multG", 1 / 3.0),
-                        ("multB", 1 / 4.0), ("multA", 1 / 2.5), ("magicMult", 1.0), ("fresnelC", 0.0),
-                        ("fresnelEXP", 2.0), ("fresnelMaxLevel", 0.0), ("tarmacSpecularMultiplier", 0.0),
+                        ("multB", 1 / (rocks.GRAIN_M if rocks.GROUND else 4.0)), ("multA", 1 / 2.5), ("magicMult", 1.0),
+                        ("fresnelC", 0.0), ("fresnelEXP", 2.0), ("fresnelMaxLevel", 0.0), ("tarmacSpecularMultiplier", 0.0),
                         ("detailNMMult", 0.0)):
             m.prop(pn, val)
         m.textures = [("txDiffuse", 0, f"svz_{key}_d.dds"), ("txMask", 1, f"svz_{key}_m.dds"),
@@ -2686,7 +2695,12 @@ def main():
         blocks.setdefault((int(tx // 1000), int(ty // 1000)), []).append(
             ((int(tx // 500), int(ty // 500)), res, X, Y, H, holes.get((int(round(tx)), int(round(ty))))))
     nverts = 0
-    faces = slopes.Faces(strokes, natural=sample)
+    rmask = rocks.load(log) if rocks.FACES else None
+    houses = None
+    if rmask is not None:
+        import villages
+        houses = villages.footprint_mask(margin=rocks.KeepOut.HOUSE)
+    faces = slopes.Faces(strokes, natural=sample, rock=rmask, keep_out=rocks.KeepOut(strokes, vp.pads, houses))
     for (bx, by), lst in sorted(blocks.items()):
         acc_p, acc_u, acc_t, cnt, part = [], [], [], 0, 0
         def flush():
@@ -2705,8 +2719,8 @@ def main():
                 flush()
             last_q = q_
             p, u, t = tile_mesh(X, Y, H, skirt=2.0 if res <= 10 else 6.0, bx=bx, by=by, hole=hole)
-            if res <= 5.0:                      # slope faces next to the roads: their own mesh (slopes.py)
-                t = faces.split(p, t, W, ngrid=X.shape[0] ** 2, block=(bx, by))
+            # slope faces next to the roads and natural walls: their own mesh (slopes.py)
+            t = faces.split(p, t, W, ngrid=X.shape[0] ** 2, block=(bx, by), works=res <= 5.0)
             if cnt + len(p) > 65000:
                 flush()
             acc_t.append(t + cnt); acc_p.append(p); acc_u.append(u); cnt += len(p)
@@ -2723,6 +2737,23 @@ def main():
             for i, (p, u, t) in enumerate(rp0.merge(parts, 60000, tile=500.0)):
                 terr.children.append(kn5.make_mesh(f"1GRASS_{key_}_{i}", p, u, t, mid[key_]))
         log(faces.summary())
+    if rmask is not None:
+        faces.natural_parts += [(np.column_stack([*L(P_[:, 0], P_[:, 1]), P_[:, 2]])[:, [0, 2, 1]], T_, U_)
+                                for P_, T_, U_ in slopes.rock_faces(strokes, terrain_sampler(tiles))]
+        if faces.natural_parts:
+            alb, nrm_ = rocks.saved_texture()
+            add_tex("svz_rock_nm.dds", dds.encode_bc(nrm_, "DXT1"))
+            cen, groups_ = faces.natural_meshes(W)
+            for c_, rgb_ in enumerate(cen):
+                img_ = np.clip(alb[..., None] * rgb_ * rocks.FACE_LIGHT, 0, 1)
+                add_tex(f"svz_rock_{c_}.dds", dds.encode_bc((img_ * 255).astype(np.uint8), "DXT1"))
+                k.materials.append(material(f"svz_rock_{c_}", f"svz_rock_{c_}.dds", amb=0.23, dif=0.24, spec=0.02, exp=8,
+                                            nm="svz_rock_nm.dds"))
+                mid[f"rock_{c_}"] = len(k.materials) - 1
+            for (c_, wall_), parts in sorted(groups_.items()):
+                for i, (p, u, t) in enumerate(rp0.merge(parts, 60000, tile=500.0)):
+                    terr.children.append(kn5.make_mesh(f"{'1WALL' if wall_ else '1GRASS'}_rock_{c_}_{i}", p, u, t, mid[f"rock_{c_}"]))
+        log(faces.natural_summary())
     if has_sea():
         from PIL import Image as _Im
         sea_rgb = np.zeros((64, 64, 3), np.uint8); sea_rgb[...] = (22, 64, 88)

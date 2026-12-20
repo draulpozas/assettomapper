@@ -11,6 +11,8 @@ The scene (local coordinates, m from the SW corner; 2 x 2 km window):
   houses, detached houses, garages, church, industrial buildings, shops, sheds);
 - stands of each species of TREE_SPECIES at the points of STANDS in the config (dark crown patches in the photo);
 - lone crowns in the rectangles of DEHESA in the config, [(x0, y0, x1, y1) UTM, spacing m], like a wooded pasture;
+- rock west of the T-1, to test rocks.py (ROCK below): a wall 16 m high two metres from the asphalt, a flat area of VIEWPOINTS
+  in the middle of bare rock, and a cliff 14 m deep under the road;
 - with CHM_SYNTH = dict(shift=(dx, dy), tunnels=[(x0, y0, x1, y1) UTM], clearings=[...]) in the config, invented
   measured heights in data/canopy (tools/canopy.py): the crowns of the photo 12-20 m tall, a gap over the roads, and
   in the tunnels crowns over the road both in the photo and in the data (16 m); in the clearings crowns over the road
@@ -70,6 +72,10 @@ ROADS = {   # ref -> (class, name, local points)
     "T-3": ("tertiary", "Camino de la Loma", line((1000, 1000), (1000, 1650))),
 }
 HWS = {"primary": 4.0, "secondary": 3.5, "tertiary": 3.0}
+
+# rock beside the T-1 (x = 300, half-width 3.5 m), local coordinates: (y from, y to, m it goes up or down)
+ROCK = [(1150.0, 1400.0, 16.0), (1400.0, 1540.0, 4.0), (1540.0, 1720.0, -14.0)]
+ROCK_X = (205.0, 294.0)
 
 # scene "river": see the docstring
 SCENE = getattr(M.C, "SCENE", "village")
@@ -352,6 +358,12 @@ def make_dem():
     if SCENE == "route":                                            # long hills: the roads cross them sideways and head-on
         z += 5 * np.sin(X / 130) * np.cos(Y / 170)
     z += 0.015 * (X - 1000) + 0.006 * (Y - 1000)                    # very slight general slope
+    if SCENE == "village":
+        bumps = 1.2 * gaussian_filter(np.random.default_rng(6).standard_normal(X.shape), 1.2) / 0.23
+        for y0, y1, h in ROCK:
+            inside = np.clip(np.minimum(Y - y0, y1 - Y) / 25.0, 0, 1)
+            face = np.clip((ROCK_X[1] - X) * 1.7 / abs(h), 0, 1) * np.clip((X - 130.0) / 75.0, 0, 1)
+            z += inside * face * (h + bumps * (X < ROCK_X[1] - 10))
     if SCENE == "islands":
         z = BASE_Z + HILLSIDE[0] * (X - 500) + HILLSIDE[1] * (Y - 500) + 2.0 * np.sin(X / 60) * np.cos(Y / 45)
     if SCENE == "river":
@@ -534,6 +546,13 @@ def make_ortho(blds):
                         dr.ellipse(P([(q[0] - r, q[1] + r), (q[0] + r, q[1] - r)]), fill=(62, 68, 44))
                     else:
                         dr.line(P([q - 0.5 * u, q + 0.5 * u]), fill=(84, 88, 60), width=max(1, int(0.3 * sp[0] * s)))
+            if SCENE == "village":                               # light broken rock, with some scrub
+                rk = np.random.default_rng(21)
+                dr.polygon(P([(ROCK_X[0], ROCK[0][0]), (ROCK_X[1], ROCK[0][0]), (ROCK_X[1], ROCK[-1][1]), (ROCK_X[0], ROCK[-1][1])]),
+                           fill=(176, 166, 150))
+                for qx, qy, r, c_ in zip(rk.uniform(*ROCK_X, 500), rk.uniform(ROCK[0][0], ROCK[-1][1], 500), rk.uniform(0.8, 3.5, 500),
+                                         rk.uniform(0, 1, 500)):
+                    dr.ellipse(P([(qx - r, qy + r), (qx + r, qy - r)]), fill=(70, 82, 48) if c_ < 0.35 else (int(140 + 50 * c_), int(132 + 47 * c_), int(120 + 40 * c_)))
             rd = np.random.default_rng(13)
             for (x0, y0, x1, y1), sp_ in getattr(M.C, "DEHESA", []):   # lone crowns, 3-7 m of radius
                 gx_, gy_ = np.meshgrid(np.arange(x0, x1, sp_), np.arange(y0, y1, sp_))

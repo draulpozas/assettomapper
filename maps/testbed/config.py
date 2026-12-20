@@ -51,7 +51,7 @@ EDGE_RANGES = {}
 CENTER_RANGES = {}
 
 WATER = None
-VIEWPOINTS = None
+VIEWPOINTS = dict(add=[[(500270, 4401440), (500294, 4401440), (500294, 4401490), (500270, 4401490)]])   # on bare rock
 
 # ------------------------------------------------------------------------------ starts
 LOOP = []
