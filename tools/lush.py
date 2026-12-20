@@ -48,6 +48,8 @@ def settings(cfg_value) -> dict | None:
 
 
 def edge_kind(species: str) -> str:
+    if species.startswith("borde_"):                   # bramble and reeds of a river (tools/riverside.py)
+        return species[6:]
     for k, sps in EDGE_OF.items():
         if species in sps:
             return k

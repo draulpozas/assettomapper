@@ -8,7 +8,8 @@ Crops (CROPS, CROP_ZONES; tools/crops.py): in the orchards, one tree of the crop
 the trees scattered over the canopy.
 --preview: only placement and species (no atlas, no shadows, nothing written in build/) -> out/trees_preview.png.
 Species and weights: tree_weights() of the config if it has one; otherwise the biome TREE_BIOME and the zones
-TREE_ZONES (tools/biomes.py).
+TREE_ZONES (tools/biomes.py). Next to rivers, streams and lakes, riverside species on top of either (TREE_RIVERS,
+tools/riverside.py).
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ import dds
 import lush
 import canopy as chm_                     # measured heights (trees.canopy() is the cover of the photo)
 import ramps
+import riverside
 import tree_sizes
 import trunks
 import widthmap
@@ -55,11 +57,9 @@ FAR_EXT = float(_TF.get("dist", 0.0)); FAR_EXT_DENS = float(_TF.get("dens", 1 / 
 # species -> (model, multiplicative RGB tint, saturation, mean height m): TREE_SPECIES of maps/<id>/config.py
 # with tree_weights(); otherwise the biome's species for SEASON, TREE_SPECIES on top, and the zones' species
 CUSTOM = biomes.is_custom(_M.C)
-if CUSTOM:
-    BIOME = None
-else:
-    _lon, _lat = _M.to_lonlat().transform(WIN["x0"] + WIN["w"] / 2, WIN["y0"] + WIN["h"] / 2)
-    BIOME = biomes.biome_id(_M.C, (_lat, _lon))
+_lon, _lat = _M.to_lonlat().transform(WIN["x0"] + WIN["w"] / 2, WIN["y0"] + WIN["h"] / 2)
+_PLACE = biomes.biome_id(_M.C, (_lat, _lon))      # with tree_weights(), only for the riverside species
+BIOME = None if CUSTOM else _PLACE
 SPECIES = biomes.tree_species(_M.C, BIOME)
 WEIGHTS = biomes.weight_function(_M.C, BIOME)
 
@@ -139,6 +139,9 @@ SIZES = tree_sizes.settings(getattr(_M.C, "TREE_SIZES", {}))
 LONE = []                       # (x, y, crown diameter m) of the lone canopy patches of the photo (filled by place())
 # leafy road edges and the clearance of the crowns over the road (tools/lush.py); None = the edges as before
 LUSH = lush.settings(getattr(_M.C, "TREE_LUSH", {}))
+# riverside species next to fresh water (tools/riverside.py); None = those of the biome everywhere
+RIVERS = riverside.settings(getattr(_M.C, "TREE_RIVERS", {}))
+RIVERSIDE = []                  # (x, y) of the trees that riverside_trees() changed
 HEIGHTS = getattr(_M.C, "TREE_HEIGHTS", {})     # measured heights (tools/canopy.py, Spain); None: off
 # more places where nothing of the leafy edges goes: functions (x, y) local -> bool. The power lines (improvement 7),
 # the sidewalks (8) and the fences and walls (9) add theirs here when their branches are merged
@@ -651,7 +654,37 @@ def species_for(x, y, z, rng, sample):
     W = W / W.sum(1, keepdims=True)
     r = rng.random(len(x))[:, None]
     pick = (np.cumsum(W, 1) < r).sum(1)
-    return np.array(names, object)[np.minimum(pick, len(names) - 1)]
+    sp = np.array(names, object)[np.minimum(pick, len(names) - 1)]
+    riverside_trees(x, y, z, sp, sample)
+    return sp
+
+
+def riverside_trees(x, y, z, sp, sample):
+    """TREE_RIVERS: some of the trees next to fresh water take a riverside species (sp, in place), with a random generator
+    of their own: the others stay as they were."""
+    if RIVERS is None or not len(x):
+        return
+    import water
+    d, kind, level, f = water.shore(x, y, sample, RIVERS["reach"])
+    f = f * (np.nan_to_num(z - level, nan=np.inf) < riverside.ABOVE)
+    if f.any() and json.loads(_M.DEM_META.read_text(encoding="utf-8")).get("sea"):
+        f = f * (sea_distance(x, y) > riverside.COAST)
+    rng = np.random.default_rng(29)
+    take = rng.random(len(x)) < f
+    riverside.mix(_PLACE, d, sp, take, rng, lambda s_, i: stand_noise(s_, x[i], y[i]))
+    RIVERSIDE.append(np.column_stack([x[take], y[take], kind[take]]))
+
+
+def add_riverside_species(sp):
+    """The riverside species that were planted, into SPECIES; and the log, by kind of water."""
+    for s_ in sorted(set(sp.tolist()) - set(SPECIES)):
+        if s_ in biomes.SPECIES:
+            SPECIES[s_] = biomes.species_entry(s_, getattr(_M.C, "SEASON", "autumn"))
+    if RIVERS is None:
+        return
+    k = RIVERSIDE[-1][:, 2].tolist() if RIVERSIDE else []
+    by = ", ".join(f"{n_.replace('_', ' ')} {k.count(n_)}" for n_ in riverside.BANDS if n_ in k)
+    print(f"riverside trees: {len(k)} of {len(sp)}" + (f" ({by})" if k else ""))
 
 
 CROP_BAND = 300.0               # m from the carriageway: closer, every tree of an orchard; beyond, the usual density
@@ -1248,6 +1281,9 @@ def sized_trees(P, sp, h_mean, far, cells):
     rng = np.random.default_rng(23)
     cover = canopy_cover(x, y)
     stand = stand_noise("_age", x, y, scale=220.0)
+    river = [q[:, :2].astype(float) for q in RIVERSIDE if len(q)]
+    if river and n:                                  # riverside trees have water: mature stands
+        stand = np.where(cKDTree(np.vstack(river)).query(P[:, :2])[0] < 1e-6, 0.7 + 0.3 * stand, stand)
     cls = tree_sizes.draw_classes(rng, n, SIZES["shares"], stand, cover, np.isin(sp, tree_sizes.PLANTED))
     scrub = set(cells.get("_scrub", []))
     cap_of = {s_: (1.4 * SPECIES[s_][3] if s_ in scrub else tree_sizes.hmax_of(s_, SPECIES[s_][3], biomes.HMAX))
@@ -1306,6 +1342,7 @@ def main():
         L_road = lush_roads()[1]
     rng = np.random.default_rng(5)
     sp = species_for(P[:, 0], P[:, 1], z, rng, sample)
+    add_riverside_species(sp)
     n_crop = 0
     if found:
         P, z, sp, n_crop = plant_crops(found, P, z, sp, sample)
@@ -1454,7 +1491,8 @@ def species_map(P, sp, path, title):
     import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(10, 10), dpi=110)
     cols = biomes.tree_colors(_M.C, SPECIES) or {s_: plt.get_cmap("tab10")(i) for i, s_ in enumerate(SPECIES)}
-    cols = dict(cols, **{s_: biomes.SPECIES[s_]["color"] for s_ in SPECIES if s_ not in cols and s_ in crops.TREES})
+    cols = dict(cols, **{s_: biomes.SPECIES[s_]["color"] for s_ in SPECIES
+                         if s_ not in cols and s_ in biomes.SPECIES and (s_ in crops.TREES or s_ in riverside.names(_PLACE))})
     for s_, c in cols.items():
         m = sp == s_
         ax.scatter(P[m, 0], P[m, 1], s=0.05, color=c, label=s_)
@@ -1486,6 +1524,7 @@ def preview():
     sample = load_dem()
     P, z = place(sample, m=PREVIEW_PX)
     sp = species_for(P[:, 0], P[:, 1], z, np.random.default_rng(5), sample)
+    add_riverside_species(sp)
     n_crop = 0
     if found:
         P, z, sp, n_crop = plant_crops(found, P, z, sp, sample)

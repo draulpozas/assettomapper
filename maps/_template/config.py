@@ -111,6 +111,9 @@ TREE_SIZES = dict()
 # the asphalt and some understorey; no leaf within 0.5 m of the asphalt below `over` m. `roof`: branches that close over
 # the road above `over` m where the wood covers it (measured heights, or the photo alone); 0 = no roof. None = the edges as before
 TREE_LUSH = dict(edge=1.0, over=5.0, density=1.0, roof=1.0)
+# riverside species (willow, alder, poplar, ash…) next to rivers, streams and lakes; reach stretches the bands (1 = 30 m
+# beside a river, 12 m beside a stream). None = the species of the biome everywhere
+TREE_RIVERS = dict(reach=1.0)
 # measured tree heights (IGN, Spain only; tools/canopy.py); None: the heights of TREE_SIZES
 TREE_HEIGHTS = dict()
 # tree shadows baked into the terrain texture (trees.py, after terrain_tex.py); None = no shadow
@@ -132,6 +135,9 @@ CROPS = "auto"
 # parcels drawn by hand, also with CROPS = None; they win over OSM (crop="none" leaves a parcel alone):
 # dict(name=, crop="almendro", poly=[(x, y) UTM, …], spacing=(6, 6), angle=degrees)
 CROP_ZONES = []
+# the farmland of OSM as GrassFX grass near the roads: cereal, maize or sunflower (tools/field_crops.py). A parcel that does not
+# say its crop gets the commonest one of the map, or cereal. None = off; dict(unknown="maiz") = saying it ("none" = left alone)
+FIELD_CROPS = "auto"
 
 # ------------------------------------------------------------------------------ power lines (powerlines.py)
 # Overhead lines from OpenStreetMap: towers, poles and cables. wood = share of the pole lines without a material in

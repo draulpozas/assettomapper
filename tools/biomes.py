@@ -18,6 +18,8 @@ import inspect
 
 import numpy as np
 
+import riverside
+
 # ------------------------------------------------------------------------------------------- species
 # species -> model (folder of assets/sprites), tint (r, g, b) in autumn and in summer, saturation, mean height m of
 # the open form, colour on out/trees_map.png, and optionally the variants of the model it uses. The proc_* sprites
@@ -82,6 +84,7 @@ SPECIES = {
     "taray":         _sp("proc_taray", 4.0, "#b0a0a0"),
     "palmito":       _sp("proc_palmito", 1.1, "#80a060"),
     # clumps of the edge of a wood (TREE_LUSH, tools/lush.py): placed along the leafy road sides, never by the biomes
+    # (borde_ribera also stands for bramble and reeds at the water's edge, tools/riverside.py)
     "borde_atlantico": _sp("proc_borde_atlantico", 3.5, "#5a8a30", (1.20, 1.04, 0.72), _GREEN),
     "borde_mediterraneo": _sp("proc_borde_mediterraneo", 3.5, "#5a6a30"),
     "borde_ribera":  _sp("proc_borde_ribera", 3.5, "#80a050", (1.25, 1.10, 0.68), _GREEN),
@@ -532,12 +535,15 @@ def weight_function(cfg, bid: str | None = None):
         return cfg["tree_weights"] if isinstance(cfg, dict) else cfg.tree_weights
     b = BIOMES[bid or biome_id(cfg)]
     zs = zones(cfg)
+    rivers = riverside.settings(_get(cfg, "TREE_RIVERS", {}))
     for zn in zs:
         if not zn.get("species") or not zn.get("poly") or len(zn["poly"]) < 3:
             raise SystemExit(f"TREE_ZONES: each zone needs species= and poly= (at least 3 UTM points): {zn!r}")
 
     def biome_weights(z, shade, smoothstep, forest, xy):
         w = dict(b["weights"](z, shade, smoothstep, forest))
+        if rivers and "chopo" in w:                    # the poplars go to the rivers (trees.py)
+            w["chopo"] = w["chopo"] * riverside.DRY_POPLAR
         for zn in zs:
             extra = zone_weight(zn, z, shade, smoothstep, xy)
             w[zn["species"]] = w[zn["species"]] + extra if zn["species"] in w else extra
@@ -555,6 +561,7 @@ def _check():
     for k, b in BIOMES.items():
         for sp in b["species"]:
             assert sp in SPECIES, (k, sp)
+        assert all(sp in SPECIES for sp in riverside.names(k)), k
         assert inspect.signature(b["weights"]).parameters.keys() == {"z", "shade", "smoothstep", "forest"}, k
 
 

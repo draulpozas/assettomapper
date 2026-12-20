@@ -39,8 +39,7 @@ MAIN = """[out:json][timeout:240];
 out geom tags;
 (
   relation["landuse"="orchard"]({b});
-  relation["landuse"="farmland"]["trees"]({b});
-  relation["landuse"="farmland"]["crop"]({b});
+  relation["landuse"="farmland"]({b});
   relation["natural"~"^(bare_rock|scree)$"]({b});
 );
 out geom;

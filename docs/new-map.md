@@ -160,7 +160,7 @@ these for your region and write it in the config. Each option is described in
 The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
 `"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
 are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Orchards come
-from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.md#crops). Check `maps/_template/config.py` for the current defaults.
+from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.md#crops). Farmland becomes cereal, maize or sunflower (GrassFX grass) near the roads (`FIELD_CROPS = "auto"`, [field crops](config-reference.md#field-crops)). Check `maps/_template/config.py` for the current defaults.
 
 ## 2. Download OSM and the elevation model
 

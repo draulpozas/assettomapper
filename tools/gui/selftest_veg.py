@@ -227,6 +227,10 @@ def check_crops():
         if z != want:
             fail(f"CROP_ZONES written as {z}")
         crops.settings(dict(CROP_ZONES=z))
+        server.edit_crop_zones_cfg(f, dict(op="set", i=None, points=ll, name="", crop="lavanda", spacing=["1", "1"], angle="5"))
+        if configio.load(f)[1]["CROP_ZONES"][2] != dict(name="lavanda", crop="lavanda", poly=want[0]["poly"]):
+            fail("a field crop drawn by hand")
+        server.edit_crop_zones_cfg(f, dict(op="del", i=2))
         server.edit_crop_zones_cfg(f, dict(op="del", i=0))
         src = f.read_text(encoding="utf-8")
         if configio.load(f)[1]["CROP_ZONES"] != want[1:] or 'SEASON = "summer"  # kept' not in src:

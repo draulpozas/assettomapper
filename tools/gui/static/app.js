@@ -1367,6 +1367,7 @@ function loadVeg() {
   const b = v.biomes.find((x) => x.id === v.effective);
   const sug = b && !v.custom ? Object.entries(b.suggest).filter(([k, x]) => ctls[k] && ctls[k].get() !== x) : [];
   $("vegSuggest").textContent = (b && !v.custom ? `species: ${b.species.join(", ")} (from ${b.source}). ` : "") +
+    (b && b.riverside.length ? `Next to rivers, streams and lakes: ${b.riverside.join(", ")} (TREE_RIVERS). ` : "") +
     (sug.length ? "Suggested with this biome: " + sug.map(([k, x]) => `${k} = "${x}"`).join(", ") + " (change it in Advanced config)." : "");
   const sel = $("znSp"); sel.textContent = ""; v.species.forEach((s) => sel.append(el("option", { value: s, textContent: s })));
   const cs = $("czCrop"); cs.textContent = ""; v.crops.forEach((s) => cs.append(el("option", { value: s, textContent: s === "none" ? "none (leave it alone)" : s })));

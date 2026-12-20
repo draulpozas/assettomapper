@@ -246,11 +246,14 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   1 minute).
 - For changes to `building_regions.py` (names and regions of the building styles), run `tools\selftest_regions.py` (no map,
   a few seconds).
+- For changes to `field_crops.py`, run `tools\selftest_fields.py` (an invented field, no build, a few seconds).
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
 - For changes to `rocks.py`, `relief.py`, `stones.py` or the natural walls of `slopes.py`, run `tools\selftest_rocks.py` (an invented map, a few seconds), and look at the plan of a real map with
   `rocks.py --map <id> --out <folder>`, which does not write to the map.
+- For changes to `riverside.py` or `water.shore`, run `tools\selftest_riverside.py` (an invented valley, under a minute; `--trees` also
+  runs `trees.py`).
 - For changes to `trunks.py` or the collision prisms of `tree_mesh.py`, run `tools\selftest_collision.py` (invented
   sprites and trees, no build); with `--map <id>` it checks the KN5 of a built map.
 - For changes to `tree_grow.py` or `proc_trees.py`, run `tools\selftest_trees.py` (grows every form; also checks the
@@ -325,6 +328,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
 | `powerlines.py` | Overhead power lines of OSM (`POWER_LINES`): style of each support, placement, lattice towers, poles, cables, collision, and where no tree may stand. |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `tree_grow.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models (catalogue, textures and sprites; `tree_grow.py` grows the crowns by masses, in several forms, and the palms and the clumps of shrubs of the edge of a wood); sprite renders in Blender. |
+| `riverside.py` | Riverside species by biome and their bands beside rivers, streams and lakes (`TREE_RIVERS`); `water.shore` gives the distance, kind and height of the water, and `trees.py` does the mixing. |
 | `trunks.py` | The trunk of each tree sprite (from its JSON, or measured on the image) and the bushes without one, for the collision prisms of `tree_mesh.py`. |
 | `villages.py`, `building_styles.py`, `building_regions.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles by region; fences and estate gates; vineyards detected in the photo. |
 | `barriers.py`, `houses.py` | Fences and walls (`BARRIERS`, `FENCES`, `BARRIERS_REMOVE`): OSM lines, the fill next to houses, plan picture and what the build trims; the meshes are in `roadside.py`. Drawn houses and first facade along each road. |
@@ -777,7 +781,7 @@ these for your region and write it in the config. Each option is described in
 The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
 `"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
 are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Orchards come
-from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.md#crops). Check `maps/_template/config.py` for the current defaults.
+from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.md#crops). Farmland becomes cereal, maize or sunflower (GrassFX grass) near the roads (`FIELD_CROPS = "auto"`, [field crops](config-reference.md#field-crops)). Check `maps/_template/config.py` for the current defaults.
 
 ## 2. Download OSM and the elevation model
 
@@ -1302,7 +1306,8 @@ The tab **Vegetation** says where the species of the trees come from ([biomes](c
 
 - **Crops** (`CROPS`, `CROP_ZONES`): the tab says if the crops of OSM are on (the `CROPS` selector in **Advanced config**: Auto, No, Manual).
   **New crop parcel** draws one by hand like a zone: corners on the map, the crop, and optionally spacing and angle (empty =
-  measured in the photo). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
+  measured in the photo). `cereal`, `maiz`, `girasol` and `lavanda` are fields, without spacing or angle
+  ([field crops](config-reference.md#field-crops)). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
   species** shows the orchards tree by tree. See [crops](config-reference.md#crops).
 
 ## Fences and walls
@@ -1467,7 +1472,7 @@ Changed options turn yellow. **Save** writes only those. What the writer does:
 
 `VINEYARDS` has three states: **Auto** (`"auto"`: only if OSM has vineyard parcels by the chosen roads), **No**
 (`None`) and **Manual** (`max_z`, `south_of`). The preview `out/vines_map.png` appears under it once `vineyards.py` has run.
-`CROPS` has the same three states (Manual: `unknown`).
+`CROPS` and `FIELD_CROPS` (cereal, maize, sunflower and lavender fields as GrassFX grass) have the same three states (Manual: `unknown`).
 
 ## Run
 
@@ -1715,6 +1720,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `tree_weights(z, shade, smoothstep)` | none | your own function returning species → weight at altitude `z` (m) and `shade` (0 sunny side … 1 north-facing). It can take `forest=` (OSM forest patches by leaf type) and `xy=` (UTM) keyword arguments. If it exists it rules: `TREE_BIOME` and `TREE_ZONES` are ignored (the maps made before biomes keep theirs) |
 | `TREE_VARIATION` | `None` (template: `dict()`) | per-tree variation: `dict(tints=3, bright=0.12, hue=0.05, wh=0.15, mirror=True, top=True, paired=True, max_variants=4)`. With the default `max_variants`, the procedural trees take 5 (two open ones and one of each other form) |
 | `TREE_SIZES` | `dict()` (on) | tree sizes of the scattered trees: `dict(young=0.25, adult=0.45, large=0.23, huge=0.07, spacing=0.6)`. Each tree gets a class: young 0.3–0.7 of the species' mean height (young form), adult 0.8–1.15 and large 1.2–1.6 (open or forest form, by the canopy around), huge 1.6–2.1 (old form), never above the species' maximum (`HMAX` in [`tools/biomes.py`](#biomes); 2.1 × the mean if not listed, 1.4 × for shrubs). The shares change by stands: mature patches, young ones, and planted pine and poplar stands of one age; lone trees (dehesa) are more often large. A lone patch of canopy in the photo (20–300 m²) becomes one tree as wide as the patch. Then, from the tallest down, no trunk within `spacing` × the crown radius of a taller tree (young ones fit under it): a big tree replaces several. The mean height in `TREE_SPECIES` stays the mean. Orchards, tree lines and hedges keep their heights. `None`: the old heights (mean × 0.7–1.25) |
+| `TREE_RIVERS` | `dict(reach=1.0)` (on) | riverside species next to fresh water (`tools/riverside.py`), also with `tree_weights()` and with `WATER = None`. The amount of trees does not change (it comes from the photo): only their species. Each tree becomes a riverside one with a probability that is highest at the shore and fades to 0 at the edge of a band: river 30 m (1), stream 12 m (0.9), intermittent stream or lagoon 6 m (0.4), lake 15 m (0.8), reservoir 8 m (0.2); nothing beside canals, irrigation ponds (also reservoirs, and water without a type, under 1 ha), sewage works, pools and salt water, nor 4 m or more above the water, nor within 150 m of the sea. The distance is to the shore: that of the outline in OSM or, without one, the line plus half the width of the river. Species, at the edge (about 6 m) and behind: inland Spain `sauce`, `aliso`, `borde_ribera` (bramble) / `chopo`, `fresno`; Mediterranean `taray`, `borde_ribera` (reeds), `matorral` / `chopo`, `fresno`, `frondosa`; Atlantic `aliso`, `sauce` / `fresno`, `avellano`, `roble`; mountains `sauce`, `aliso` / `abedul`, `abeto`; generic `sauce` / `chopo`, `frondosa`. They are more often large. The biomes keep only 3 % of the weight of their poplars away from the water (a `tree_weights()` of the map keeps its own). `reach` stretches the bands. `None`: the species of the biome everywhere, with its poplars in all the low ground |
 | `TREE_HEIGHTS` | `dict()` | measured tree heights ([`tools/canopy.py`](#biomes)): the height of the vegetation of the IGN (normalised surface model `mdsn_v025`, 2.5 m, LiDAR; Spain only, maps in EPSG:25829/25830/25831). `trees.py` downloads it once into `data/canopy/` (or `tools\canopy.py`). Each scattered tree takes the highest point measured within half its crown, up to the cap of its species, and its size class and form follow; the data is first moved onto the photo, block by block (up to 7.5 m). Where the data sees no tree (under 2 m) or has none, and outside Spain, the tree keeps the height of `TREE_SIZES` (a line in the log says so). Only with `TREE_SIZES` on. `None`: off |
 | `TREE_LUSH` | `dict()` (on: `dict(edge=1.0, over=5.0, density=1.0, roof=1.0)`) | leafy road edges ([`tools/lush.py`](#biomes)). Where the photo shows wood next to the road (mean cover over 50 % in the first 12 m from the asphalt, per side, in runs of 20 m or more; not on bridges nor in tunnels): two rows of edge clumps (`proc_borde_*`, chosen by the wood: pine, Mediterranean, riverside or Atlantic) along the road, the first at 1–2.5 m from the asphalt and 0.5–2 m tall, the second at 3–6 m and 2–4 m tall; trees from 2.5 m (trunk); and clumps up to 25 m inside. Nothing of it within 15 m of a junction, 25 m of a tunnel mouth, nor in the 60 m in front of a sign. Every tree within 40 m of the asphalt keeps its leaves at least 0.5 m from it below `over` m (turned, lowered or removed; checked with the crown profile of its sprite); above, crowns may cover the road (`over=None`: never). `roof` (1.0; 0 = none; `over=None` also turns it off): branches that close over the road from `over` + 0.5 m up, made of a vertical crop of a crown and a nearly flat crown seen from above, on each side where the wood covers the road. With measured heights (`TREE_HEIGHTS`), where the heights over the asphalt are `over` or more and the photo shows some canopy there, in runs of 20 m or more; the heights are first moved across the road per 300 m stretch onto the gap of the road. Without them, only where the photo covers both halves of the road (0.5 or more) along 40 m or more. The log gives the metres of each kind (`roof:` lines). `edge` scales the clumps and edge trees (0 = none), `density` all the scattered trees. Inside the wood, more than 60 m from the road, half the trees (not seen). The bushes near the road are drawn up to 300 m away and cast no shadow. `None`: the edges and crowns as before |
 | `TREE_SHADOW` | `None` (template: `dict(strength=0.35, size=0.8)`) | tree shadows baked into the terrain texture |
@@ -1726,7 +1732,8 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `SEASON` | `"autumn"` (template: `"summer"`) | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` (template: `"auto"`) | Vine rows detected in the photo. `"auto"`: only if OSM has `landuse=vineyard` plots within reach of the roads (otherwise the step is skipped), with `max_z` taken from the height of those plots (95th percentile + 30 m). `dict(max_z=m, south_of=[(x, y)…] or None)`: always on, below `max_z` (left out: measured as in `"auto"`, or unlimited if there are no plots) and south of a ridge line. `None` / `False`: off. Rows are only detected in the strip next to the roads |
 | `CROPS` | `None` (template: `"auto"`) | [orchards](#crops) of OSM near the roads, tree by tree. `"auto"`: all of them; `dict(unknown="olivo")`: the same, saying what the orchards without a tree name are (a tree crop, or `"none"` = leave them alone); `None` / `False`: off |
-| `CROP_ZONES` | `[]` | parcels drawn by hand: `[dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]`. They win over OSM and count with any `CROPS`, also `None`. `crop="none"`: leave the OSM parcel there alone. `spacing` and `angle` (rows, from east towards north) are measured in the photo if left out, or typical ones if it shows nothing |
+| `FIELD_CROPS` | `None` (template: `"auto"`) | [field crops](#field-crops) of OSM near the roads, as GrassFX grass. `"auto"`: the farmland parcels, with the crop they name or, if they name none, the commonest named one of the map (cereal if there is none). `dict(unknown="cereal")`: the same, saying what a farmland without a crop is (`cereal`, `maiz`, `girasol`, `lavanda`, or `"none"` to leave it alone). `None` / `False`: only the ones of `CROP_ZONES`. |
+| `CROP_ZONES` | `[]` | parcels drawn by hand: `[dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]`. `crop`: a tree crop ([orchards](#crops)) or a [field crop](#field-crops) (`cereal`, `maiz`, `girasol`, `lavanda`; no `spacing` nor `angle`). They win over OSM and count with any `CROPS` and `FIELD_CROPS`, also `None`. `crop="none"`: leave the OSM parcel there alone. `spacing` and `angle` (rows, from east towards north) are measured in the photo if left out, or typical ones if it shows nothing |
 | `BUILDING_STYLE` | `None` (template: `"auto"`) | `"auto"` (each house the style of the region where it is), the name of one of the [building styles](#building-styles), or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures. Lighthouses (OSM `man_made=lighthouse`) get an invented tower in every style: `height` tag or 15 m, white or the `lighthouse:colour` / `colour` tag (two colours = bands), and the buildings touching it have 1 storey unless tagged. Minor lights (`seamark:type=light_minor` or `lighthouse=minor` / `light_minor`) without `height` are a single 5 m body with a lantern and no keeper's house. Data downloaded before 0.1.2: delete `data/osm/buildings.json` and run `fetch_osm.py` again |
 | `FENCES` | `[]` | fences and walls placed by hand along a stretch: `dict(road, frm, to, style="wood_wire", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)`. `style`: one of the [eight](#fences-and-walls); the styles other than `wood_wire` and `block_mesh` also take `height=m`. `brush` (scrub along it) is for `wood_wire` |
 | `BARRIERS_REMOVE` | `[]` | where nothing automatic is drawn: `dict(at=(x, y))` removes the whole piece that passes within 3 m of that point; `dict(frm=, to=, side_point=)` removes all on that side of that stretch of road |
@@ -1777,6 +1784,34 @@ own option, `VINEYARDS`; there are no other crops in rows.
 - An orchard without a tree name is the commonest named one of the window; if none is named, olive in the Spanish and Italian
   biomes and `frutal` in `generic` and `generic_mountains`. `unknown=` rules over both.
 - The leaves of almond and fruit trees follow `SEASON`.
+
+### Field crops
+
+Cereal, maize, sunflower and lavender as GrassFX grass (the CSP grass that grows around the camera), over the farmland parcels of OSM
+(`FIELD_CROPS`) and the ones drawn by hand (`CROP_ZONES`; in the app, **Vegetation** → **New crop parcel**). The catalogue is in `tools/field_crops.py`. The terrain of those parcels gets a material of its own
+(`svz_terrain_<block>_<crop>`) with the same textures, so the ground looks the same, and `ext_config.ini` gives that material its plants.
+A change of `FIELD_CROPS` needs a new build of the terrain, not only of the layouts.
+
+| Crop | OSM tags (`landuse=farmland`) |
+|---|---|
+| `cereal` | `crop=wheat`, `barley`, `oat`, `rye`, `triticale`, `cereal`… |
+| `maiz` | `crop=maize`, `corn` |
+| `girasol` | `crop=sunflower` |
+| `lavanda` | `crop=lavender`, `lavandin`; OSM seldom has it: draw it by hand |
+
+- GrassFX draws grass only around the camera (about 128 m with the usual quality settings; each player's CSP settings decide), so
+  only the part of a parcel within 140 m of the roads (and farther than 8 m from their axis) is used. Its border follows the triangles
+  of the terrain.
+- Plants of the crop only appear from the third generation pass of GrassFX: next to the car there is also some normal grass between them.
+- It switches on `FORCE_GRASSFX_GBUFFER_PASS`, which makes the grass cost more. A track has five kinds in all (the base and A–D), so no more crops fit.
+- A farmland parcel with trees, with several crops or with another crop (vegetables, rape…) is left alone.
+- A parcel without a crop gets the commonest named one of the map (never lavender), or cereal if none is named; `unknown=` says another, and
+  `unknown="none"` leaves it alone. Nothing is drawn on it where OSM also has vines, an orchard, wood, scrub, meadow, houses or
+  water, where the photo has vines (`VINEYARDS`), or inside a `CROP_ZONES` parcel.
+- Maps downloaded before 0.4.0 lack the farmland that OSM stores as a relation without a crop: download OSM again to get it.
+- The plants follow `SEASON`: golden cereal, green maize and sunflower with `"summer"`; dry maize and sunflower otherwise. Lavender is always in flower.
+- A parcel drawn by hand wins over OSM. In one of a field crop there are no orchard trees and no vines: the rows of lavender look like
+  vines in the photo.
 
 ### Building styles
 
@@ -2651,7 +2686,10 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   tidiness, colour mask, share of each texture group), placed by `[GRASS_FX_ADJUSTMENT_...]` per material, per mesh, or over a
   rectangle with a mask texture whose RGBA are A–D. Own plants go in one atlas per track (`TEXTURE`, `TEXTURE_GRID`), in up to 4
   groups of 8 pieces, and appear from the third generation pass on (near the car there is still normal grass). The mapper
-  only uses the base. Source: [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-Grass-FX).
+  uses A–D for the field crops, by material (`tools/field_crops.py`), and numbers kinds and groups without gaps (with only
+  the groups 0 and 3 in the file, the plants of group 3 were not seen). Rectangles (`CENTER`, `SIZE`) came and went on a 2 km map and
+  never showed on a 13 km one, with or without the height in `CENTER`, while the same crop by material did (CSP 0.2.7-preview1; the
+  cause was not found). Source: [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-Grass-FX).
 - Water: lakes and sea use one `[Material_Water]` section listing all water materials. Two sections override each
   other.
 

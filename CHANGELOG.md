@@ -8,6 +8,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Added
+- **Field crops**: `FIELD_CROPS = "auto"` turns the farmland of OSM near the roads into cereal, maize or sunflower that CSP
+  (GrassFX) draws around the car. A parcel that does not say its crop gets the commonest one of the map, or cereal. Any
+  of them, and lavender, can also be drawn by hand (**Vegetation** → **New crop parcel**, `CROP_ZONES`). On in new maps; maps without the option do not change. The distance at which the plants appear is
+  the player's GrassFX setting.
 - **Richer, rougher asphalt**: a procedural aggregate (stones, pits, wheel tracks) gives the road texture its colour and a
   normal map (stored uncompressed: DXT1 draws squares on fine noise). `ROAD_ROUGHNESS` sets the relief; `ROAD` in `surfaces.ini`
   now has a tiny bump and vibration that scale with it.
@@ -24,6 +28,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   river was only a narrow ribbon, and a reservoir was missing). The log says how many are cut. Outlines that fit inside stay
   the same, and the ones that OSM stores as a relation are still left out if they go out of the map. Build the map again from
   **build** to get them.
+- **Riverside trees** (`TREE_RIVERS`, on by default): next to rivers, streams and lakes the trees are willows, alders, poplars and
+  ashes (tamarisks and reeds by the Mediterranean, birches in the mountains), up to 30 m from the shore and less than 4 m above
+  the water. The biomes no longer put poplars in all the low ground. Maps with their own `tree_weights()` also get the riverside
+  species and keep their poplars. `None` turns it off; `tools\selftest_riverside.py`. Build the map again from **trees** to get it.
 - **`AssettoMapper-Setup.exe` updates an installation**: run it, from the new release, in your AssettoMapper folder. It reads
   `VERSION` (`unknown` if there is none), tells you if GitHub has a newer release and asks whether to update, saying that the
   tracks already installed in Assetto Corsa are not changed. It then downloads the code, libraries and sprites, and writes
@@ -36,6 +44,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   name is written in capitals. Pass signs are unchanged. Rebuild the signs step of a map to get them.
 - The default bumpiness of a road depends on its class and its width, no longer only on its class: many roads are a bit smoother
   after a rebuild, and main roads of 8 m or more are perfectly smooth. The potholes are in other places.
+
+### Fixed
+- Orthophoto: the IGN WMS fails for some blocks at one exact size (256 px, "Failed to draw layer pnoa30n") and always works at the
+  neighbouring ones. `providers/ortho.py` now asks again for n + 1, n - 1 and 2 n px and scales the answer to n.
 
 ## [0.3.3] - 2026-12-19
 
