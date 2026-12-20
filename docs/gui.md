@@ -38,7 +38,7 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
   the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,
   `trees_preview`…).
 - **On the map**: the box at the top right switches the shaded relief and the real shape, with the legend of its colours.
-- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Fences and walls**, **Widths**, **Signs**,
+- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Spawns & Layouts**, **Vegetation**, **Fences and walls**, **Widths and bumps**, **Signs**,
   **Previews**, **Rebuild** and **Advanced config** (the rest of the options of `config.py` as a form; a dot on the tab =
   unsaved changes).
   Opening a tab with map tools brings the map back. A map tool that is still active is named under the map, with
@@ -97,9 +97,9 @@ run **View route** again.
 come to it ([what it does](config-reference.md#the-exact-line-of-a-route)). It is ticked in new corridor maps and in a route drawn in a map that had
 none. A route that is already saved keeps its value: tick the box, **Save route**, and build from **network** to change it.
 
-## Starts (LAYOUTS)
+## Spawns & Layouts (LAYOUTS)
 
-The tab **Starts** lists the starts of the open map (★ = `DEFAULT_LAYOUT`; green dot = start, red = finish on the
+The tab **Spawns & Layouts** lists the starts of the open map (★ = `DEFAULT_LAYOUT`; green dot = start, red = finish on the
 map). The build stops without at least one.
 
 - **Automatic**: in a corridor map, when `network.py` finishes from **View route** and `LAYOUTS` is empty, the GUI adds
@@ -229,16 +229,25 @@ The tab only writes `config.py`: the next build uses it. A `FENCES` or `BARRIERS
 comments inside is drawn but read-only. `BARRIERS` (on or off, and its distances) is in **General**. On a map downloaded
 before this option, **Download OSM** gets the fences of OpenStreetMap.
 
-## Road widths
+## Road widths and bumpiness
 
-Tab **Widths**. **Show the widths on the map** colours every road of `network.json` by the width the build will use:
-measured (`widths.json`), the width of the road class (dashed) or a correction of yours (black outline).
+Tab **Widths and bumps**. **Show the roads by** colours every road of `network.json` by one of two things:
 
-- Click a stretch: the popup says its width and where it comes from. Type a width and **Correct this stretch**.
-- A stretch of your own: **Pick two points** on one road, type the width (empty = the width of the class) and **Add**.
-- A correction is listed in the tab; × deletes it.
+- **width**: the one the build will use: measured (`widths.json`), the width of the road class (dashed) or a correction of
+  yours (black outline);
+- **bumpiness**: a level from 0 (perfectly smooth) to 6 (barely drivable), which comes from the class and the width of the
+  road or is set by you (black outline). See [the levels](config-reference.md#bumpiness-levels).
 
-Corrections are written to `WIDTH_OVERRIDES` in `config.py`, never to `widths.json`, so measuring again keeps them. They
+Both are corrected in the same way:
+
+- Click a stretch: the popup says its value and where it comes from. Type a width and **Correct this stretch**, or choose a
+  level and **Set bumpiness**.
+- A stretch of your own: **Pick two points** on one road. Several at once: **Select in area** and drag a rectangle, which
+  takes the part of every road inside it; click a selected stretch to leave it out, or another one to add it. Then type the
+  width (empty = the width of the class) and **Set width**, or choose the level and **Set bumpiness**.
+- Bumpiness **default** takes the correction away. Corrections are listed in the tab; × deletes one.
+
+Bumpiness is written to `SURFACE_OVERRIDES` and takes effect from the build step (`-From build`). Width corrections are written to `WIDTH_OVERRIDES` in `config.py`, never to `widths.json`, so measuring again keeps them. They
 take effect from the terrain step (`-From terrain`). When `WIDTH_OVERRIDES` is code or has comments inside it is read-only
 here. **Measure widths** runs `road_widths.py`, which rewrites `widths.json` (it asks first; the previous file is kept as
 `widths.json.bak`).
@@ -333,7 +342,10 @@ it to the Recycle Bin after asking. The track installed in Assetto Corsa is not 
 
 **Open** loads `config.py` into two forms. **General** has the basic settings under plain names: track name, short name,
 place, country, description language, season, house style, where the buildings come from, distant mountains
-(`HORIZON`), AI opponents, the AI loop (below) and traffic. Some need the build to start at an earlier step, and their
+(`HORIZON`), AI opponents, the AI loop (below), traffic and the **Cover photo**. The photo is uploaded at once (it is not part of
+**Save**) and used as the cover in Content Manager and on the loading screen for every start without its own `covers/<start>.jpg`;
+it applies the next time you press **Update starts in AC**. It must be JPEG, PNG or WebP, up to 25 MB, landscape (4:3 to 21:9) and
+at least 1280 × 720 px; it is cropped to 16:9 around the centre. Some need the build to start at an earlier step, and their
 description says which. **House style** is **Automatic (by region)** in new maps; under it, **Here:** says which styles that
 gives in this map (from the buildings if they are downloaded, else from the window). The other choices are one style for the whole
 map, and **Plain**. **Advanced config** has the other options, grouped as in [config-reference.md](config-reference.md).
@@ -374,7 +386,7 @@ priority, and show their output. One command at a time; **Stop** kills it.
 | Photo | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs the network first (the block resolution depends on the roads) |
 | build_track.py --check | profiles and junction report only, no mesh |
 | rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
-| Update starts in AC (Starts tab) | `rebuild.ps1 <id> -From layouts`: only the starts, the AI line and the traffic, installed in AC. Asks first; ~2 min |
+| Update starts in AC (Spawns & Layouts tab) | `rebuild.ps1 <id> -From layouts`: only the starts, the AI line and the traffic, installed in AC. Asks first; ~2 min |
 | Generate… | `rebuild.ps1 <id> [-From …] [-Full] [-NoInstall]`: the real build, installed in AC unless «don't install». Asks first; 10–30 min |
 
 Commands read `config.py` from disk: save before running.

@@ -50,6 +50,7 @@ function setTool(t) {
   $("znAdd").style.fontWeight = tool === "znadd" && znKind === "zone" ? "bold" : "";
   $("czAdd").style.fontWeight = tool === "znadd" && znKind === "crop" ? "bold" : "";
   $("wwPick").style.fontWeight = tool === "wwadd" ? "bold" : "";
+  $("wwArea").style.fontWeight = tool === "wwarea" ? "bold" : "";
   $("fencePick").style.fontWeight = tool === "fenceadd" ? "bold" : "";
   $("loopAdd").style.fontWeight = tool === "loopadd" ? "bold" : "";
   if (typeof drawLinks === "function" && cur) { drawLinks(); refreshLayoutUI(); }
@@ -423,6 +424,46 @@ function renderGeneral() {
     }
     addOption(box, o, c, label, help);
   });
+  box.append(coverRow());
+}
+
+// Cover photo (covers/cover.jpg): uploaded at once, not part of the form's Save. The same limits are checked in cover.py.
+const COVER_MAX = 25 * 1024 * 1024;
+function coverRow() {
+  const row = el("div", { className: "opt" });
+  const msg = el("div", { className: "help" });
+  const holder = el("div");
+  const draw = () => {
+    holder.textContent = "";
+    if (cur.cover) holder.append(el("img", { className: "pv", src: `/api/map/${cur.id}/cover?tok=${encodeURIComponent(TOK)}&t=${Date.now()}` }));
+  };
+  const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
+  const del = el("button", { textContent: "Remove", hidden: !cur.cover });
+  const fail = (t) => { msg.textContent = t; msg.style.color = "#a33"; };
+  input.onchange = async () => {
+    const f = input.files[0]; input.value = "";
+    if (!f) return;
+    if (f.size > COVER_MAX) return fail(`The file is ${(f.size / 2 ** 20).toFixed(0)} MB; the limit is 25 MB.`);
+    msg.style.color = ""; msg.textContent = "Uploading…";
+    try {
+      const data = await new Promise((ok, no) => {
+        const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = no; r.readAsDataURL(f);
+      });
+      const r = await api(`/api/map/${cur.id}/cover`, { data });
+      cur.cover = true; del.hidden = false; draw();
+      msg.textContent = `Saved (${r.width} × ${r.height} px${r.cropped ? ", cropped to 16:9 around the centre" : ""}). It reaches Content Manager the next time you press Update starts in AC (Spawns & Layouts) or generate.`;
+    } catch (e) { fail(e.message); }
+  };
+  del.onclick = async () => {
+    try { await api(`/api/map/${cur.id}/cover`, { remove: true }); cur.cover = false; del.hidden = true; draw(); msg.style.color = ""; msg.textContent = "Removed."; }
+    catch (e) { fail(e.message); }
+  };
+  row.append(el("label", { className: "n plain", textContent: "Cover photo" }), " ", input, " ", del,
+    el("div", { className: "help", textContent: "Shown in Content Manager and on the loading screen, for every start that has no cover of its own " +
+      "(covers/<start>.jpg). JPEG, PNG or WebP, up to 25 MB, landscape (4:3 to 21:9) and at least 1280 × 720 px. It is cropped to 16:9 around " +
+      "the centre, so keep what matters in the middle." }), msg, holder);
+  draw();
+  return row;
 }
 
 function renderForm() {
@@ -530,8 +571,8 @@ function renderTabs() {
 new ResizeObserver(() => { if ($("map").clientHeight) map.invalidateSize(); }).observe($("map"));
 
 // ------------------------------------------------------------------------------------- right panel: tabs
-const SIDE = [["general", "General", null], ["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Starts", "layoutbar"], ["veg", "Vegetation", "vegbar"], ["fences", "Fences and walls", "fencebar"],
-  ["widths", "Widths", "widthbar"], ["signs", "Signs", "signbar"], ["previews", "Previews", "pvbar"], ["rebuild", "Rebuild", "buildbar"], ["config", "Advanced config", null]];
+const SIDE = [["general", "General", null], ["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Spawns & Layouts", "layoutbar"], ["veg", "Vegetation", "vegbar"], ["fences", "Fences and walls", "fencebar"],
+  ["widths", "Widths and bumps", "widthbar"], ["signs", "Signs", "signbar"], ["previews", "Previews", "pvbar"], ["rebuild", "Rebuild", "buildbar"], ["config", "Advanced config", null]];
 const MAP_TABS = ["route", "roads", "starts", "veg", "fences", "widths", "signs"];     // their tools work on the map
 function renderSide() {
   const has = (box) => !box || !$(box).hidden;                  // a box is hidden when the map has no use for it
@@ -571,7 +612,7 @@ const outdated = () => (cur && cur.built ? cur.outdated || [] : []);
 // only LAYOUTS, the AI loop or the traffic changed: the step «layouts» is enough
 const startsOnly = () => outdated().length > 0 && !!cur.starts_only;
 // a new network needs the whole chain: the default one keeps the terrain and widths of the old roads
-const outdatedNote = () => startsOnly() ? "Only the starts changed (or the AI loop or traffic): press «Update starts in AC» in the Starts tab; no need to build the map again."
+const outdatedNote = () => startsOnly() ? "Only the starts changed (or the AI loop or traffic): press «Update starts in AC» in the Spawns & Layouts tab; no need to build the map again."
   : `${outdated().join(", ")} changed after the last build: generate again` +
   (outdated().includes("network.json") ? " with «full» (ticked below the map)." : ".");
 let autoFull = false;
@@ -614,7 +655,7 @@ function stepList() {
   add("network", "Network", net, has("has_network") && cur.stale ? "The roads changed: make the network again." : "Turn the chosen roads into the network (network.py).",
     again("network"), has("has_network") && !!cur.stale, true);
   add("fetch_ortho", "Photo", ok("fetch_ortho", has("has_ortho")), "Download the aerial photo.", again("fetch_ortho"), false, true);
-  add("start", "Start", !!cur && cur.layouts.items.length > 0, "Add at least one start (Starts tab).", tabTo("starts"));
+  add("start", "Spawns & Layouts", !!cur && cur.layouts.items.length > 0, "Add at least one start (Spawns & Layouts tab).", tabTo("starts"));
   const ready = s.every((x) => x.done), out = outdated();
   add("generate", "Build", ok("generate", has("built") && ready && !out.length), out.length ? outdatedNote() : "Generate the track (the Rebuild tab says what it will do).",
     async () => { if (ready && !has("built")) await runAction("generate"); else setSide("rebuild"); }, has("built") && (!ready || out.length > 0), !has("built"));
@@ -981,7 +1022,7 @@ let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shap
 // candidates live in their own pane above the vector layers (window, network, links): otherwise one of those takes the click
 map.createPane("cand"); map.getPane("cand").style.zIndex = 450;
 const canvas = L.canvas({ padding: 0.3, pane: "cand" });
-const TOOL_NAMES = { segdel: "Delete in area", segres: "Restore in area", wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", loopadd: "AI loop points", fenceadd: "Pick start, end and side (fences)", znadd: "New zone / New crop parcel" };
+const TOOL_NAMES = { segdel: "Delete in area", segres: "Restore in area", wwadd: "Pick two points (widths and bumps)", wwarea: "Select in area (widths and bumps)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", loopadd: "AI loop points", fenceadd: "Pick start, end and side (fences)", znadd: "New zone / New crop parcel" };
 
 function confirmLoss() {
   const dirty = formDirty() || rtDirty;

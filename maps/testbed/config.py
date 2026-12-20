@@ -24,6 +24,16 @@ WINDOW = dict(x0=500000.0, y0=4400000.0, w=2000.0, h=2000.0)
 CORRIDOR = None
 SEGMENT = {}
 WIDTH_OVERRIDES = []
+# every bumpiness level in a row along the T-1, from the start "baches"
+SURFACE_OVERRIDES = [
+    dict(road="T-1", frm=(500300, 4401700), to=(500300, 4401410), level=0),
+    dict(road="T-1", frm=(500300, 4401410), to=(500300, 4401080), level=1),
+    dict(road="T-1", frm=(500300, 4400920), to=(500437, 4400310), level=2),
+    dict(road="T-1", frm=(500437, 4400310), to=(500886, 4400300), level=3),
+    dict(road="T-1", frm=(500886, 4400300), to=(501336, 4400300), level=4),
+    dict(road="T-1", frm=(501336, 4400300), to=(501700, 4400622), level=5),
+    dict(road="T-1", frm=(501700, 4400622), to=(501700, 4400920), level=6),
+]
 TURN_PAD = 6.0
 
 # ------------------------------------------------------------------------------ road network
@@ -50,6 +60,8 @@ LAYOUTS = {
                    desc="Test map: village, industrial estate and stands of each tree species by a U-shaped road."),
     "loma": dict(name="La Loma", utm=(501000, 4401250), road="T-3", toward=(501000, 4401300),
                  desc="Climb to the hill: view of the stands from above."),
+    "baches": dict(name="Bumpiness 0-6", utm=(500300, 4401690), road="T-1", toward=(500300, 4401600),
+                   desc="The seven bumpiness levels in a row: 0 and 1 to the village crossroads, then 2 to 6 along the U."),
 }
 DEFAULT_LAYOUT = "pueblo"
 

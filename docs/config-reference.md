@@ -124,11 +124,42 @@ See [data-sources.md](data-sources.md).
 |---|---|---|
 | `ROAD_WIDTHS` | `True` | use `widths.json` (measured by `road_widths.py`); `False` = width of the road class |
 | `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
+| `SURFACE_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), level=0 to 6, or None for the default)]`: bumpiness of a stretch between two UTM points of one road. The levels, and the default of each road, are [below](#bumpiness-levels) |
+| `ROAD_AGE` | `None` | age of the asphalt, from `0` (new: dark, fine) to `1` (old: light grey, exposed coarse aggregate). `None`: each road gets a random age that does not change along it, and is the same on every rebuild (it comes from the map id and the road's name, so it changes only if the road is renamed or merged with another: fix it then with `AGE_OVERRIDES`). Where the bumpiness level is 4 or more the random age is at least 0.4: bad asphalt is not new, but old asphalt can be in good condition. A number gives every road that age. The texture is one of three: new, middle and old |
+| `AGE_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), age=0 to 1)]`: age of the asphalt of a stretch between two UTM points of one road, as `SURFACE_OVERRIDES` does for the bumpiness; it beats `ROAD_AGE` and the level rule. The change of texture is sharp, like a resurfaced stretch. Visual only |
+| `ROAD_ROUGHNESS` | `1.0` | how rough the asphalt grain is: the relief of its normal map (the same for every age) and the contrast of its stones, and the tiny bumps and vibration the car feels on `ROAD` (`SIN_HEIGHT` and `VIBRATION_GAIN` of `surfaces.ini`, which scale with it). `0` = glass; above `1.5` it is coarse |
 | `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
 | `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
 | `CENTER_MIN_WIDTH` | `6.0` | m: roads not listed in `MARKINGS` / `CENTER_RANGES` get a centre line where the carriageway is at least this wide; narrower stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise |
 | `SIDE_FOLLOW` | `True` | terrain beside the road keeps the natural slope: only the height difference between the road and the natural ground at the end of the verge fades out (14–50 m). `False` = old behaviour, a blend with the horizontal plane of the road level (flat ledge on hillsides) |
 | `CENTER_RANGES` | `{}` | ref → `[((x, y), (x, y))]`: centre line only between those points |
+
+### Bumpiness levels
+
+| Level | Road | Undulation (RMS) | Ruts | Sunken edge | Potholes per km |
+|---|---|---|---|---|---|
+| 0 | perfectly smooth | 0 | 0 | 0 | 0 |
+| 1 | good | 4 mm | 4 mm | 0 | 0.4 |
+| 2 | normal | 7 mm | 7 mm | 12 mm | 2.5 |
+| 3 | worn | 10 mm | 5 mm | 25 mm | 7 |
+| 4 | bad | 15 mm | 9 mm | 35 mm | 14 |
+| 5 | very bad | 24 mm | 16 mm | 50 mm | 40 |
+| 6 | barely drivable | 34 mm | 24 mm | 80 mm | 130 |
+
+From level 4 on there is also a chop of short waves (3–6 m). Cracks, patches and crack sealing follow the level. On levels
+5 and 6 the potholes are larger and deeper (up to 6.5 and 9.5 cm), with broken rims and gravel, and the asphalt is washed out
+and peeling, also over the road markings. The edge and centre lines are worn on level 5 and missing on level 6, whatever
+`MARKINGS` says; STOP and give-way markings stay. There are no cat's eyes from level 4 on.
+
+A road without an override gets its level from its class and the width of its carriageway (also a width of `WIDTH_OVERRIDES`):
+
+| Class | < 5.5 m | 5.5–6.5 m | 6.5–8 m | ≥ 8 m |
+|---|---|---|---|---|
+| primary (also motorway and trunk) | 2 | 1 | 1 | 0 |
+| secondary | 3 | 2 | 2 | 1 |
+| tertiary (also unclassified) | 3 | 3 | 2 | 2 |
+
+The level changes over 30 m, and the irregularities fade out from 75 to 45 m before a junction or a map end, whatever the level.
 
 ## Structures, slopes and water (on by default)
 
@@ -156,6 +187,8 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `DIRECTION_TOWNS` | `None` | towns shown on direction signs besides the next town (choose with `direction_signs.py --candidates`) |
 | `PASSES` | `{}` | road → pass name (or `(name, (x, y))`), for the reference map; a pass listed here always gets a pass sign |
 | `PASS_SIGNS` | `dict()` (on) | `dict(climb=100, add=[dict(at=, name=, ele=)], remove=[(x, y)])` or `None` |
+| `NARROWING_SIGNS` | `dict()` (on) | P-17 warning (narrowing of the carriageway) before each place where the road gets narrower: `dict(advance=500, min_drop=0.3)` or `None`. `advance`: m before the narrowing, along the road, in the direction in which it narrows (on the driver's right); `min_drop`: m of total width lost within 50 m for a sign. The width is the one of the map (measured on the orthophoto, class width or `WIDTH_OVERRIDES`); the narrowing is the same on both sides, so it is always the P-17 and never the P-17a / b. Not inside a town, not on a junction, and only where the road has `advance` m behind the narrowing. All sign styles |
+| `SPEED_CAMERAS` | `dict()` (on) | warning signs before the speed cameras of OSM (`data/osm/speed_cameras.json`, downloaded by the build if missing): `dict(advance=1000, fixed=True, sections=True)` or `None`. `advance`: m before the camera, along the road, in each direction; `fixed`: S-991d with an R-301 of the OSM `maxspeed` (without it 90 on a primary road, 70 elsewhere) for each `highway=speed_camera`; `sections`: S-991a with an S-810 panel giving the length of the section, for each `enforcement=average_speed` relation, only in the direction from its `from` to its `to`. Only in Spain's sign style, outside towns, and only where the road has `advance` m behind the camera. The cameras themselves are not modelled |
 | `REGION_AUTO` | on unless `REGION_SIGNS` is set | automatic region signs at every country / region / province border crossing |
 | `REGION_MIN_RUN` | `400.0` | m the road must stay inside the new region for a sign |
 | `REGION_SIGNS_REMOVE` | `None` | `[(x, y)]`: remove automatic region signs within 150 m |

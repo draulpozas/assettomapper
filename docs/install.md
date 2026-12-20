@@ -17,9 +17,11 @@ and run it. It does the rest of this page with a window and no console:
 
 You still need Assetto Corsa, Content Manager and CSP (step 1). It is safe to run again: it repairs what is missing.
 Run from a folder that already has the code (the one of a zip or a clone, or a previous installation), it uses that
-code and does not download or update it. Everything it does is also written in `setup.log`. The `.exe` is not signed:
+code: see [Updating](#updating). The window is in English or Spanish (the language of Windows; the box at the top right
+changes it). Everything it does is also written in `setup.log`. The `.exe` is not signed:
 if Windows SmartScreen warns, choose **More info** → **Run anyway**. For support there is
-`AssettoMapper-Setup.exe --silent [--dir "<folder>"] [--ac-root "<folder>"] [--skip-assets]`, with no window. If a
+`AssettoMapper-Setup.exe --silent [--dir "<folder>"] [--ac-root "<folder>"] [--skip-assets] [--update] [--lang es]`, with
+no window. If a
 download fails with a certificate error, see [troubleshooting.md](troubleshooting.md#downloads). The manual steps are
 below.
 
@@ -151,6 +153,19 @@ version.
 ## Updating
 
 Close the app first, and start it again afterwards.
+
+**With the setup program** (the way for an installation made with it, or from a zip): download
+[AssettoMapper-Setup.exe](https://github.com/draulpozas/assettomapper/releases/latest/download/AssettoMapper-Setup.exe)
+again and run it from your AssettoMapper folder (or run it from anywhere and choose that folder). It reads the `VERSION`
+file (`unknown` if there is none), asks GitHub for the latest release and, if that is newer, says so and asks whether to
+update. If you accept, it downloads the new code, installs the libraries and downloads the tree sprites and textures if
+they changed. It does not touch your maps (`maps\<id>`), `settings.json`, the downloaded assets or the tracks already
+installed in Assetto Corsa: to get the improvements in a map you built, build it again (the `CHANGELOG.md` says from which
+step). If you say no, it only repairs what is missing. A folder that is a git clone is not overwritten: use `git pull`.
+Files that a newer version no longer has stay where they are. With `--silent` it only says that there is a newer version;
+add `--update` to install it.
+
+**By hand:**
 
 ```powershell
 git pull

@@ -6,6 +6,8 @@ The server listens on 127.0.0.1 only. See docs/gui.md.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import math
 import os
@@ -30,6 +32,7 @@ import biomes  # noqa: E402
 import building_regions  # noqa: E402
 import candidates  # noqa: E402
 import configio  # noqa: E402
+import cover  # noqa: E402
 import crops  # noqa: E402
 import loop  # noqa: E402
 import netinputs  # noqa: E402
@@ -113,6 +116,10 @@ def propose_window(body: dict) -> dict:
     poly = [list(reversed(inv.transform(x, y))) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
     km2 = (x1 - x0) * (y1 - y0) / 1e6
     note = f"{(x1 - x0) / 1000:.0f} x {(y1 - y0) / 1000:.0f} km ({km2:.0f} km²), {crs}"
+    import locale_defaults
+    lon_c, lat_c = inv.transform((x0 + x1) / 2, (y0 + y1) / 2)
+    place = locale_defaults.propose(lat_c, lon_c)
+    note += ". " + "; ".join(place["notes"][:1])
     if km2 > 600:
         note += ". Very large: the build will take hours and needs a lot of RAM"
     if body["mode"] == "route" and km2 > 600:
@@ -238,7 +245,7 @@ def map_payload(mid: str) -> dict:
                 links=links_info(ns, stmts), roads=roads_info(ns, stmts), horizon=bool(ns.get("HORIZON")),
                 veg=veg_info(ns, stmts, d), loop=loop_info(ns, stmts, d),
                 building=dict(names=building_regions.NAMES, here=styles_here(ns, d)),
-                built=(d / "build/track").exists(), **build_outdated(d, ns), roads_chosen=any(ns.get(k) for k in ROAD_KEYS))
+                built=(d / "build/track").exists(), cover=(d / "covers" / cover.MAP_COVER).is_file(), **build_outdated(d, ns), roads_chosen=any(ns.get(k) for k in ROAD_KEYS))
 
 
 def route_info(ns: dict, stmts: dict) -> dict:
@@ -560,6 +567,18 @@ def add_layout(mid: str, body: dict) -> dict:
         changes["DEFAULT_LAYOUT"] = lid
     saved = save_cfg(cfg, changes)
     return dict(saved=saved, id=lid, layout=lay, far=far)
+
+
+def save_cover(mid: str, body: dict) -> dict:
+    """The photo of the map (covers/cover.jpg): body {data: base64 of the file} stores it, {remove: true} deletes it."""
+    covers = need_map(mid) / "covers"
+    if body.get("remove"):
+        return dict(removed=cover.remove(covers))
+    try:
+        raw = base64.b64decode(body.get("data") or "", validate=True)
+        return dict(cover.import_photo(raw, covers), saved=True)
+    except (binascii.Error, cover.CoverError) as e:
+        raise ConfigError(str(e) if isinstance(e, cover.CoverError) else "the file did not arrive complete: try again")
 
 
 def set_default_layout(mid: str, lid: str) -> dict:
@@ -1562,7 +1581,7 @@ def stop_job(jid: str) -> dict:
 
 # requests that write config.py, widths.json or data/: refused while the map is being built (rebuild.ps1 reads the
 # config again at each step, so a change in the middle would give a build that matches neither)
-WRITES = {"barriers", "save", "window", "route", "layout", "layout_del", "layout_flip", "roads", "links", "zones", "crop_zones", "widths", "loop_save", "delete"}
+WRITES = {"barriers", "save", "window", "route", "layout", "layout_del", "layout_flip", "roads", "links", "zones", "crop_zones", "widths", "loop_save", "delete", "cover"}
 
 
 def refuse_while_building(mid: str) -> None:
@@ -1573,6 +1592,9 @@ def refuse_while_building(mid: str) -> None:
 
 
 # ------------------------------------------------------------------------------------------------- HTTP
+MAX_BODY = 40 * 1024 * 1024        # the biggest is a photo of 25 MB in base64
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "AssettoMapperGUI"
 
@@ -1615,6 +1637,8 @@ class Handler(BaseHTTPRequestHandler):
         body = {}
         if method == "POST":
             n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                return self._json(dict(error=f"request too large (limit {MAX_BODY >> 20} MB)"), 413)
             body = json.loads(self.rfile.read(n) or b"{}")
         parts = p.strip("/").split("/")[1:]
         try:
@@ -1629,6 +1653,13 @@ class Handler(BaseHTTPRequestHandler):
                 if parts[3] not in IMAGES or not (d / "out" / parts[3]).exists():
                     return self._send(404, b"no image", "text/plain")
                 return self._send(200, (d / "out" / parts[3]).read_bytes(), "image/png")
+            if method == "GET" and len(parts) == 3 and parts[0] == "map" and parts[2] == "cover":
+                f = need_map(parts[1]) / "covers" / cover.MAP_COVER
+                if not f.is_file():
+                    return self._send(404, b"no cover", "text/plain")
+                return self._send(200, f.read_bytes(), "image/jpeg")
+            if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "cover":
+                return self._json(save_cover(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "window":
                 return self._json(save_window(parts[1], body))
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] == "layout":

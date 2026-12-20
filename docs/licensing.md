@@ -8,6 +8,7 @@
 | `fonts/LiberationSans-Bold.ttf` | SIL Open Font License 1.1 | `fonts/LICENSE-LiberationSans.txt`. The letters of signs and markings |
 | `docs/img/logo/`, and its copies in `tools/gui/static/` | same as the code | Original drawing of this project. The name is set in Liberation Sans Bold (SIL OFL 1.1), converted to paths |
 | `signs/regions/*.json` | same as the code | panel definitions |
+| the figures of the speed camera panel in `tools/sign_radar.py` | public domain | outline of the official drawing `Spain_traffic_signal_s991a.svg` on Wikimedia Commons (Spanish traffic sign catalogue) |
 | `signs/regions/escudo_avila.png`, `escudo_alava.png` | public domain | Wikimedia Commons, see `signs/regions/ATTRIBUTION.txt`. Coats of arms are official insignia: their use may be restricted by law regardless of copyright |
 
 ## Assets downloaded by `fetch_assets.py`

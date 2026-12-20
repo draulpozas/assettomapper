@@ -93,6 +93,10 @@ SCHEMA = [
     # carriageway
     O("ROAD_WIDTHS", _G[5], "bool", True, "Use widths.json measured on the orthophoto"),
     O("WIDTH_OVERRIDES", _G[5], "literal", [], "[dict(road=, frm=(x, y), to=(x, y), width=m or None)]"),
+    O("SURFACE_OVERRIDES", _G[5], "literal", [], "[dict(road=, frm=(x, y), to=(x, y), level=0 (smooth) to 6 (barely drivable))]: bumpiness of a stretch; tab Widths and bumps"),
+    O("ROAD_AGE", _G[5], "num", None, "Age of the asphalt of every road, 0 (new: dark, fine) to 1 (old: light, coarse). None = random for each road, always the same one", nullable=True),
+    O("AGE_OVERRIDES", _G[5], "literal", [], "[dict(road=, frm=(x, y), to=(x, y), age=0 (new) to 1 (old))]: age of the asphalt of a stretch"),
+    O("ROAD_ROUGHNESS", _G[5], "num", 1.0, "Roughness of the asphalt grain, visual (relief, contrast) and felt (light vibration of the car); 0 = glass"),
     O("WIDTH_CLAMP", _G[5], "literal", None, "(min, max) factor of the class width, e.g. (0.75, 1.15)"),
     O("MARKINGS", _G[5], "literal", {}, "road -> (edge lines, centre line); roads not listed: (True, True)"),
     O("EDGE_RANGES", _G[5], "literal", {}, "ref -> [(s_from, s_to)]: edge lines only there"),
@@ -126,6 +130,12 @@ SCHEMA = [
     O("DIRECTION_TOWNS", _G[7], "literal", None, "Towns on direction signs besides the next one"),
     O("PASSES", _G[7], "literal", {}, "road -> pass name"),
     O("PASS_SIGNS", _G[7], "dict", {}, "Pass signs. Off = none", nullable=True, fields=[F("climb", "num", 100.0)]),
+    O("SPEED_CAMERAS", _G[7], "dict", {}, "Warning signs (S-991 with the limit, or with the length of an average-speed section) before the "
+      "speed cameras of OpenStreetMap, advance m before each, outside towns, only in Spain. Off = none", nullable=True,
+      fields=[F("advance", "num", 1000.0), F("fixed", "bool", True), F("sections", "bool", True)]),
+    O("NARROWING_SIGNS", _G[7], "dict", {}, "P-17 warning signs (narrowing of the carriageway) advance m before each place where the road gets "
+      "narrower by min_drop m or more, outside towns. Off = none", nullable=True,
+      fields=[F("advance", "num", 500.0), F("min_drop", "num", 0.3)]),
     O("REGION_MIN_RUN", _G[7], "num", 400.0, "m the road must stay inside the new region for a sign"),
     O("REGION_SIGNS_REMOVE", _G[7], "literal", None, "[(x, y)]: remove automatic region signs within 150 m"),
     O("REGION_PANELS", _G[7], "literal", {}, "The map's own panels"),

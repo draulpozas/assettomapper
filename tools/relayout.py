@@ -26,11 +26,11 @@ def check_config(full_build: bool = False, ai_line: bool = True) -> None:
     the root of the track). ai_line=False: build_track.py --check, which makes no AI line."""
     starts = getattr(M.C, "LAYOUTS", None)
     if not starts:
-        raise SystemExit("LAYOUTS in the config is empty: the track needs at least one start (Starts tab of the app, or see "
+        raise SystemExit("LAYOUTS in the config is empty: the track needs at least one start (Spawns & Layouts tab of the app, or see "
                          "docs/new-map.md, 'Start points'). Nothing was changed.")
     if not full_build and getattr(M.C, "DEFAULT_LAYOUT", None) not in starts:
         raise SystemExit(f"DEFAULT_LAYOUT = {getattr(M.C, 'DEFAULT_LAYOUT', None)!r} is not one of the starts of LAYOUTS "
-                         f"({', '.join(starts)}): choose the default one (☆ in the Starts tab). Nothing was changed.")
+                         f"({', '.join(starts)}): choose the default one (☆ in the Spawns & Layouts tab). Nothing was changed.")
     if ai_line and getattr(M.C, "AI_LINE", True) and not getattr(M.C, "LOOP", None):
         raise SystemExit("AI_LINE is on but LOOP is empty: mark the AI loop (AI loop in the General tab of the app) or turn "
                          "the AI line off (untick AI opponents there, or set AI_LINE = False). Nothing was changed.")

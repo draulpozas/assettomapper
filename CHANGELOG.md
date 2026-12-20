@@ -7,12 +7,65 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
-- Orthophoto: the IGN WMS fails for some blocks at one exact size (256 px, "Failed to draw layer pnoa30n") and always works at
-  the neighbouring ones. `providers/ortho.py` now asks again for n + 1, n - 1 and 2 n px and scales the answer to n.
+### Added
+- **Field crops**: `FIELD_CROPS = "auto"` turns the farmland of OSM near the roads into cereal, maize or sunflower that CSP
+  (GrassFX) draws around the car. On in new maps; maps without the option do not change. The distance at which the plants appear is
+  the player's GrassFX setting.
+- **Richer, rougher asphalt**: a procedural aggregate (stones, pits, wheel tracks) gives the road texture its colour and a
+  normal map (stored uncompressed: DXT1 draws squares on fine noise). `ROAD_ROUGHNESS` sets the relief; `ROAD` in `surfaces.ini`
+  now has a tiny bump and vibration that scale with it.
+- **Age of the asphalt**: each road gets a random age (new, middle or old texture) that stays the same on every rebuild;
+  `ROAD_AGE` fixes it, `AGE_OVERRIDES` sets stretches, and bad roads (level 4 or more) are never very new.
+- **Bumpiness levels**, from 0 (perfectly smooth) to 6 (barely drivable): undulation, ruts, sunken edges, potholes, cracks and
+  patches. Levels 5 and 6 have broken potholes and washed-out, peeling asphalt, with worn lines (5) or none (6); from level 4 on
+  there are no cat's eyes. `SURFACE_OVERRIDES` sets the level of a stretch. In the app, the **Widths** tab is now **Widths and
+  bumps**: it shows and corrects both, for one stretch or for everything inside a rectangle.
+- **P-17 narrowing warning**: a sign 500 m before each place where the road gets 30 cm or more narrower (widths measured on the
+  orthophoto, or `WIDTH_OVERRIDES`), on the right and in the direction in which it narrows, outside towns.
+  `NARROWING_SIGNS = dict(advance=500, min_drop=0.3)` or `None`; `tools\selftest_narrow.py`.
+- **Wide rivers and reservoirs that go out of the map**: they are cut at the edge of the terrain instead of being left out (a
+  river was only a narrow ribbon, and a reservoir was missing). The log says how many are cut. Outlines that fit inside stay
+  the same, and the ones that OSM stores as a relation are still left out if they go out of the map. Build the map again from
+  **build** to get them.
+- **`AssettoMapper-Setup.exe` updates an installation**: run it, from the new release, in your AssettoMapper folder. It reads
+  `VERSION` (`unknown` if there is none), tells you if GitHub has a newer release and asks whether to update, saying that the
+  tracks already installed in Assetto Corsa are not changed. It then downloads the code, libraries and sprites, and writes
+  `VERSION`. It never touches `maps\<id>`, `settings.json`, the assets or a git clone's code. `--silent --update` does it
+  without a window.
+- The setup program is in English and Spanish (the language of Windows, or `--lang en|es`; a box in the window changes it).
 
-- Field crops (`tools/field_crops.py`): `FIELD_CROPS = "auto"` turns the farmland of OSM that names its crop (wheat, barley,
-  maize, sunflower…) into GrassFX grass of that crop within 140 m of the roads, with its own plants; the terrain of those parcels has its own material. On in new maps; maps
-  without the option do not change. The distance at which the plants appear is the player's GrassFX setting.
+### Changed
+- Town entry and exit signs have larger letters (about twice the height) and the signs grow with them, for legibility. In Spain the
+  name is written in capitals. Pass signs are unchanged. Rebuild the signs step of a map to get them.
+- The default bumpiness of a road depends on its class and its width, no longer only on its class: many roads are a bit smoother
+  after a rebuild, and main roads of 8 m or more are perfectly smooth. The potholes are in other places.
+
+### Fixed
+- Orthophoto: the IGN WMS fails for some blocks at one exact size (256 px, "Failed to draw layer pnoa30n") and always works at the
+  neighbouring ones. `providers/ortho.py` now asks again for n + 1, n - 1 and 2 n px and scales the answer to n.
+
+## [0.3.3] - 2026-12-19
+
+Road markings and terrain beside mountain roads, bridges over rivers, faster downloads, and the version in the map description. Configs work as before.
+
+### Added
+- The track description (`ui_track.json`) now ends with the AssettoMapper version that built the map (git tag, or the
+  `VERSION` file when there is no git).
+- `CENTER_MIN_WIDTH` (default 6 m): the centre line is drawn where the carriageway is at least this wide, and on narrower
+  stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise.
+- `SIDE_FOLLOW` (default `True`): the terrain beside the road keeps the natural slope instead of a flat ledge on hillsides.
+  `False` brings back the old behaviour.
+
+### Changed
+- Road width measuring and lane markings reviewed.
+- Overpass: the default servers are now `overpass.openstreetmap.fr` and `overpass-api.de`; the wait between rounds is 5, 10,
+  15, 30, 60 s (6 rounds). Photo downloads retry failed blocks after 10 s, in 5 more rounds.
+- Small fixes to the generation page of the app.
+
+### Fixed
+- A bridge over OSM water (lake or wide-river outline, `waterway=river` / `canal`) is never turned into a culvert because
+  the DEM has no channel under it.
+- Cat's eyes are on the edge line again.
 
 ## [0.3.2] - 2026-12-16
 
@@ -137,7 +190,7 @@ signs and the kerbs change, and the bends do not.
 - **Delete in area** and **Restore in area** in the Roads tab of the app: drag a rectangle to exclude every segment of the
   config that touches it, or to bring excluded segments back. A click on a segment keeps or adds it before applying, and only
   `WAY_EXCLUDE` is written.
-- Change the starts without building the map again: **Update starts in AC** in the Starts tab of the app, or
+- Change the starts without building the map again: **Update starts in AC** in the Spawns & Layouts tab of the app, or
   `rebuild.ps1 <id> -From layouts` (about 2 minutes). It adds, moves, reverses, renames and deletes starts, and updates the
   default one, the AI loop and the traffic; the world files are not touched. The app says when only the starts changed
   after the last build and chooses that step, and still asks for a build when anything else changed. It works with maps that
@@ -375,7 +428,8 @@ First public version.
 - `assettomapper-sprites.zip`: tree sprites, required (installed by `tools/fetch_assets.py`).
 - `assettomapper-procedural.zip`: procedural tree models, optional (only to re-render sprites).
 
-[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/draulpozas/assettomapper/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/draulpozas/assettomapper/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/draulpozas/assettomapper/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/draulpozas/assettomapper/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/draulpozas/assettomapper/compare/v0.2.1...v0.3.0

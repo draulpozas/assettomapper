@@ -9,9 +9,9 @@ Small, complete example: maps/testbed/config.py.
 TRACK_ID = "{{ID}}"                     # folder in AC's content/tracks
 TRACK_NAME = "{{NAME}}"
 TRACK_NAME_SHORT = "{{NAME}}"
-COUNTRY = "Spain"
+COUNTRY = "{{COUNTRY}}"
 CITY = "{{NAME}}"
-TAGS = ["freeroam", "mountain", "open world", "spain", "traffic"]
+TAGS = {{TAGS}}
 # data credits in the track description and the reference map. None = built from the sources used
 # ("© OpenStreetMap contributors" + DEM_SOURCE + ORTHO + cadastre); a text replaces them (keep the OSM credit)
 DATA_CREDITS = None
@@ -40,6 +40,9 @@ SEGMENT = {}
 # hand-set widths over those measured by tools/road_widths.py (widths.json): fixed width (m) between two UTM points of a
 # road; width=None = the class's. E.g. dict(road="M-501", frm=(x, y), to=(x, y), width=7.0)
 WIDTH_OVERRIDES = []
+# bumpiness of a stretch, from 0 (perfectly smooth) to 6 (barely drivable), over the default of its class and width.
+# E.g. dict(road="M-501", frm=(x, y), to=(x, y), level=4)
+SURFACE_OVERRIDES = []
 TURN_PAD = 6.0         # m the turning pad at the ends sticks out of the carriageway (the AI turns round on it)
 
 # ------------------------------------------------------------------------------ road network (network.py)

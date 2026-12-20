@@ -14,6 +14,10 @@
   islands: no sheet and no sunk terrain in them, and a shore around. OSM draws a reservoir full, and the DEM has the water
   where it was that day, like the photo: the part of the outline above it stays as dry ground (_survey), and the shore is
   where the DEM has it.
+- An outline that leaves the terrain is cut at its edge (_terrain_ext), and each piece is a body of its own; those of a lake
+  share the level. The cut is not a shore: the ground is not raised there and the bed does not rise towards it. The sheet
+  goes on a little past the cut, straight, and ends just under the natural ground. (Not the outlines of a relation: those
+  are still left out whole.)
 - Dam (waterway=dam): crest with parapets and downstream face down to the terrain.
 
 Data: data/osm/osm.json (lakes and rivers), data/osm/dams.json (dams, rivers and streams) and data/osm/water_areas.json (the
@@ -30,6 +34,7 @@ from matplotlib.path import Path as MPath
 from scipy.ndimage import binary_dilation, gaussian_filter1d, label, median_filter
 from scipy.spatial import cKDTree
 
+import corridor
 import mapcfg as M
 import osm_areas
 import structures as SX
@@ -53,6 +58,9 @@ FLOW_SHORT = 60.0      # m: and so is one smaller than this
 LINK_MAX = 3.0         # m: a river is joined to the level of a lake it touches if the DEM is this close to it
 LINK_RAMP = 60.0       # m of river over which its height is bent to that level (or to that of another arm)
 DAM_NEAR = 8.0         # m: two outlines that touch this close to a dam are not joined
+# outlines cut at the edge of the terrain
+CUT_OVER = 10.0 if corridor.ON else 5.0   # m of sheet past the cut: a terrain cell there (build_terrain), from the bed to the ground
+CUT_DIP = 0.3          # m that the sheet goes down in them at least, to end under the ground (about as high as the water)
 # lakes and rivers that OSM stores as a relation
 MIN_ISLAND = 50.0      # m²: smaller islands are left out (a terrain cell next to a lake is 25 m²)
 FLAT_SHARE = 0.3       # share of the DEM inside the outline at one height: that flat part is the water
@@ -149,6 +157,53 @@ def _inside(P, ext):
     return (P[:, 0] > ext[0]) & (P[:, 0] < ext[2]) & (P[:, 1] > ext[1]) & (P[:, 1] < ext[3])
 
 
+def _clip(g, ext):
+    """Pieces of a closed outline inside a box, as closed outlines. One side of the box after another: the stretches inside
+    are joined along that side, between its crossings 1-2, 3-4... in order (the line is inside the outline there)."""
+    pieces = [np.asarray(g, float)]
+    for ax, v, sgn in ((0, ext[0], 1), (1, ext[1], 1), (0, ext[2], -1), (1, ext[3], -1)):
+        out = []
+        for q in pieces:
+            q = q[:-1] if np.allclose(q[0], q[-1]) else q
+            inn = (q[:, ax] - v) * sgn > 0
+            if inn.all():
+                out.append(np.vstack([q, q[:1]]))
+            if inn.all() or not inn.any():
+                continue
+            k = int(np.flatnonzero(inn & ~np.roll(inn, 1))[0])         # start with the first point of a stretch
+            q, inn = np.roll(q, -k, 0), np.roll(inn, -k)
+            def cross(i, j):
+                p = q[i] + (q[j] - q[i]) * (v - q[i, ax]) / (q[j, ax] - q[i, ax])
+                p[ax] = v
+                return p
+            runs = [np.vstack([cross(a - 1, a), q[a:b + 1], cross(b, (b + 1) % len(q))]) for a, b in _runs(inn)]
+            order = np.argsort([e[1 - ax] for c in runs for e in (c[0], c[-1])], kind="stable")
+            mate = np.empty(len(order), int)           # end 2i of the stretch i is its start, 2i + 1 its end
+            mate[order[::2]], mate[order[1::2]] = order[1::2], order[::2]
+            left = set(range(len(runs)))
+            while left:
+                e = first = 2 * min(left)
+                ring = []
+                while True:
+                    left.discard(e // 2)
+                    c = runs[e // 2]
+                    ring.append(c if e % 2 == 0 else c[::-1])
+                    e = int(mate[e ^ 1])
+                    if e == first:
+                        break
+                ring = np.vstack(ring)
+                out.append(np.vstack([ring, ring[:1]]))
+        pieces = out
+    return pieces
+
+
+def _on_cut(P, box):
+    """(n, 2) with -1 or 1 in x or y for the points of an outline on a side of the box where it was cut, and 0 elsewhere."""
+    if box is None:
+        return np.zeros((len(P), 2))
+    return (np.abs(P - box[2:]) < 1e-6).astype(float) - (np.abs(P - box[:2]) < 1e-6)
+
+
 def _along(g, step):
     """Points every step m at most along a polyline, keeping its vertices (shared by the ways that meet there)."""
     out = [g[:1]]
@@ -189,9 +244,10 @@ class _Wet:
         return bool(self.contains_points(np.array([p]))[0])
 
 
-def _outline(g, t, holes=()):
+def _outline(g, t, holes=(), box=None):
     """Outline of a lake or wide river, with a point every metre (distances to the shore). rings: that of the outline and the
-    ones of its islands, each with the side of the water."""
+    ones of its islands, each with the side of the water. box: the one it was cut with; the points on the cut are in "cut" and
+    not in "ring", which is only the shore."""
     rings = []
     for i, r in enumerate([g, *holes]):
         sc = _length(r)
@@ -199,8 +255,10 @@ def _outline(g, t, holes=()):
         ccw = (np.dot(r[:-1, 0], r[1:, 1]) - np.dot(r[1:, 0], r[:-1, 1])) > 0
         rings.append((np.column_stack([np.interp(u, sc, r[:, 0]), np.interp(u, sc, r[:, 1])]), ccw == (i == 0)))
     ring = np.vstack([r for r, _ in rings])
+    on = _on_cut(ring, box).any(1)
+    ring, cut = ring[~on], ring[on]
     return dict(g=g, holes=list(holes), path=_Wet(g, holes) if len(holes) else MPath(g), name=t.get("name", ""), rings=rings,
-                ring=ring, rtree=cKDTree(ring), lo=g.min(0), hi=g.max(0))
+                box=box, cut=cut, ring=ring, rtree=cKDTree(ring), lo=g.min(0), hi=g.max(0))
 
 
 def _outwards(ring, ccw):
@@ -208,6 +266,15 @@ def _outwards(ring, ccw):
     tg = np.roll(ring, -1, 0) - np.roll(ring, 1, 0)
     tg /= np.linalg.norm(tg, axis=1, keepdims=True) + 1e-9
     return np.column_stack([tg[:, 1], -tg[:, 0]]) * (1 if ccw else -1)
+
+
+def _sheet_edge(ring, ccw, box):
+    """Edge of the sheet: 1 m outside the shore, and CUT_OVER m past a cut, straight."""
+    e = ring + _outwards(ring, ccw) * 1.0
+    side = _on_cut(ring, box)
+    on = side.any(1)
+    e[on] = ring[on] + CUT_OVER * side[on]
+    return e
 
 
 def _grid(lo, hi, step):
@@ -225,7 +292,7 @@ def _grid_near(lo, hi, step, polys, block=80.0):
     n = max(1, int(round(block / step)))
     nbx, nby = (len(xs) - 1) // n + 1, (len(ys) - 1) // n + 1
     hit = np.zeros((nby, nbx), bool)
-    ring = np.vstack([p["ring"] for p in polys])       # a point per metre: with 2 m around, no block it crosses is missed
+    ring = np.vstack([p[k] for p in polys for k in ("ring", "cut")])       # a point per metre: with 2 m around, no block it crosses is missed
     for off in ((-2, -2), (-2, 2), (2, -2), (2, 2)):
         i, j = np.floor((ring + off - lo) / (n * step)).astype(int).T
         k = (i >= 0) & (i < nbx) & (j >= 0) & (j < nby)
@@ -263,9 +330,11 @@ class Water:
         self.jumps = []                                # [(m, at a dam, point)] between outlines that touch
         self.sample = sample
         self.skipped = []
+        self.ncut, self.beyond = 0, []                 # outlines cut at the edge of the terrain, and whole: [Path]
         if not ON:
             return
         self.ext = _terrain_ext()
+        self.sea = bool(json.loads(M.DEM_META.read_text(encoding="utf-8")).get("sea"))
         # the rows on the deck of a bridge (free == 1) do not keep the water away: its abutments and approaches do
         on = [st.keep & (st.free != 1) for st in strokes]
         self.road = np.vstack([st.xy[k] for st, k in zip(strokes, on)])
@@ -329,21 +398,42 @@ class Water:
             rv["low"] = self._low_decks(rv["c"].min(0), rv["c"].max(0), lambda P, tr=tr, z=rv["z"]: z[tr.query(P)[1]])
 
     # --------------------------------------------------------------------------------------------- lakes
-    def _lake(self, g, t):
+    def _pieces(self, g, t):
+        """[(outline, points of the 5 m grid inside it, their heights)]: the whole of it, or what is left inside the terrain."""
+        whole = _inside(g, self.ext).all()
+        box = None if whole else np.array(self.ext, float)
+        out = []
+        for q in [g] if whole else [q for q in _clip(g, self.ext) if _area(q) >= MIN_LAKE]:
+            o = _outline(q, t, box=box)
+            P = _inner(o, 5.0)
+            if len(P) < 10:
+                continue
+            z = self.sample(P[:, 0], P[:, 1])
+            if whole or not self.sea or np.median(z) >= 0:     # a piece that is mostly sea has the sheet of the sea
+                out.append((o, P, z))
+        if not whole and not out:
+            self.skipped.append(f"{t.get('name', '') or '?'} (leaves the terrain)")
+        return out
+
+    def _was_cut(self, g):
+        self.ncut += 1
+        self.beyond.append(MPath(g))
+
+    def _lake(self, g, t, pieces=None):
+        """pieces: those of _pieces, if it was already cut."""
         if not _W.get("lakes", True):
             return
-        o = _outline(g, t)
-        P = _inner(o, 5.0)
-        if len(P) < 10:
+        new = pieces is None
+        pieces = self._pieces(g, t) if new else pieces
+        if not pieces:
             return
-        name = t.get("name", "") or "?"
-        if not _inside(g, self.ext).all():
-            self.skipped.append(f"{name} (leaves the terrain)"); return
-        zin = self.sample(P[:, 0], P[:, 1])
+        zin = np.concatenate([z for *_, z in pieces])
         if np.percentile(zin, 95) - np.percentile(zin, 5) > LAKE_FLAT:
-            self.skipped.append(f"{name} (not flat)"); return
+            self.skipped.append(f"{t.get('name', '') or '?'} (not flat)"); return
         level = float(np.median(zin))
-        self.lakes.append(dict(o, level=level))
+        self.lakes += [dict(o, level=level) for o, *_ in pieces]
+        if new and pieces[0][0]["box"] is not None:
+            self._was_cut(g)
 
     def _reservoir(self, parts, t):
         """Lake of a relation: [(outline, islands)]. Its outlines share the level, unless the DEM says that they do not."""
@@ -452,13 +542,19 @@ class Water:
             return
         polys = []
         for g, t, holes in wide:                       # holes: None without a relation
-            o = _outline(g, t, holes or ())
+            if holes is None:
+                found = self._pieces(g, t)
+                polys += [dict(o, tags=t, area=False, P=P, z=z) for o, P, z in found]
+                if found and found[0][0]["box"] is not None:
+                    self._was_cut(g)
+                continue
+            o = _outline(g, t, holes)
             P = _inner(o, 5.0)
             if len(P) < 10:
                 continue
             if not _inside(g, self.ext).all():
                 self.skipped.append(f"{t.get('name', '') or '?'} (leaves the terrain)"); continue
-            polys.append(dict(o, tags=t, area=holes is not None, z=self.sample(P[:, 0], P[:, 1])))
+            polys.append(dict(o, tags=t, area=True, z=self.sample(P[:, 0], P[:, 1])))
         touch, group = [], list(range(len(polys)))
         for i, a in enumerate(polys):
             for j in range(i):
@@ -474,9 +570,13 @@ class Water:
         # centrelines inside each outline: those of its own kind, or the biggest kind there is
         dense = [(k, _along(g, 3.0)) for k, g in lines]
         for p in polys:
-            near = {k for k, c in dense if (c.max(0) > p["lo"]).all() and (c.min(0) < p["hi"]).all()
-                    and p["path"].contains_points(c).sum() > 2}
+            near = defaultdict(int)                    # kind -> points inside
+            for k, c in dense:
+                if (c.max(0) > p["lo"]).all() and (c.min(0) < p["hi"]).all() and (m := p["path"].contains_points(c).sum()) > 2:
+                    near[k] += m
             p["kind"] = next((k for k in (p["tags"]["water"], *FLOW) if k in near), None)
+            if p["box"] is not None and near:          # the longest: a water=stream can have a waterway=river along it, and its
+                p["kind"] = max(near, key=near.get)    # streams are only the mouths of others
         body, rest = [None] * len(polys), []
         for v in dict.fromkeys(group):
             ids = [i for i, k in enumerate(group) if k == v]
@@ -487,7 +587,7 @@ class Water:
                 if p["area"]:
                     self._reservoir([(p["g"], p["holes"])], p["tags"])
                 else:
-                    self._lake(p["g"], p["tags"])
+                    self._lake(p["g"], p["tags"], [(p, p["P"], p["z"])])
                 if len(self.lakes) > n:
                     body[ids[0]] = self.lakes[-1]
             else:
@@ -520,10 +620,30 @@ class Water:
 
     def shore(self):
         """cKDTree of the lake shores (one point per metre) or None: build_terrain meshes finely only the tiles that
-        touch the shore (not the whole box of the lake: a long diagonal reservoir meant thousands of 5 m tiles)."""
+        touch the shore (not the whole box of the lake: a long diagonal reservoir meant thousands of 5 m tiles). And those
+        of a cut: the cell from the bed to the ground has to fit under the sheet (CUT_OVER)."""
         if not self.lakes and not self.flows:
             return None
-        return cKDTree(np.vstack([lk["ring"] for lk in self.lakes] + [fl.ring for fl in self.flows]))
+        return cKDTree(np.vstack([lk["ring"] for lk in self.lakes] + [fl.ring for fl in self.flows]
+                                 + [p["cut"] for p in self.lakes + [p for fl in self.flows for p in fl.polys]]))
+
+    def _sink_end(self, P, z):
+        """Heights of a sheet that was cut: past the cut it goes down until it is under the natural ground."""
+        box = np.array(self.ext, float)
+        u = np.clip(np.maximum(box[:2] - P, P - box[2:]).max(1) / CUT_OVER, 0, 1)
+        k = np.flatnonzero(u)
+        z = np.array(z, float)
+        end = np.minimum(z[k] - CUT_DIP, self.sample(P[k, 0], P[k, 1]) - 0.1)
+        z[k] += u[k] * (end - z[k])
+        return z
+
+    def _past_cut(self, P):
+        """True in an outline that was cut, on the cut or past it."""
+        out = np.zeros(len(P), bool)
+        k = np.flatnonzero(~_inside(P, self.ext))
+        for p in self.beyond if len(k) else ():
+            out[k] |= p.contains_points(P[k])
+        return out
 
     def drop(self, x, y, margin=2.5):
         """True inside a lake (or closer than margin m to its shore): no trees in the water (the photo of dark water
@@ -539,6 +659,8 @@ class Water:
                                            | (lk["rtree"].query(q, distance_upper_bound=margin)[0] < margin))
         for fl in self.flows:
             out |= fl.inside(P) | (fl.rtree.query(P, distance_upper_bound=margin)[0] < margin)
+        if self.beyond:                                # nor in the water of the photo from a cut to the end of the terrain
+            out |= self._past_cut(P)
         return out.reshape(np.shape(x))
 
     # --------------------------------------------------------------------------------------------- rivers
@@ -637,6 +759,8 @@ class Water:
                 # only the points in the lake or next to its shore: a long reservoir has most of its box dry
                 reach = max(3.0, 1.5 * res)
                 cont = lk["path"].contains_points(P)
+                if lk["box"] is not None:              # past a cut, and on it, the ground as it is
+                    cont &= _inside(P, self.ext)
                 dd = lk["rtree"].query(P, distance_upper_bound=reach)[0]
                 j = np.flatnonzero(cont | (dd < reach))
                 road = self.near_road(P[j], 0.0, lk["low"])
@@ -649,6 +773,8 @@ class Water:
                 # DEM is a little below: next to a dam the downstream terrain stays at its height)
                 band = j[~cont[j] & ~road]                     # (those are closer than reach)
                 lift = band[(Hf[band] < lk["level"] + 0.1) & (Hf[band] > lk["level"] - 1.0)]
+                if lk["box"] is not None:
+                    lift = lift[_inside(P[lift], self.ext)]
                 if self.flows:                         # not across the mouth of a wide river
                     lift = lift[~self.in_wide_river(P[lift])]
                 for o in self.lakes:                   # nor in another lake (two outlines that touch, a lake in an island)
@@ -671,6 +797,9 @@ class Water:
                 if self.flows:                         # a wide river has its own bed
                     k = np.flatnonzero(ok)
                     ok[k] = ~self.in_wide_river(P[k])
+                if self.beyond:                        # nor past the cut of an outline: a hole at the end of its sheet
+                    k = np.flatnonzero(ok)
+                    ok[k] = ~self._past_cut(P[k])
                 jj = np.minimum(j, len(rv["c"]) - 1)
                 bed = rv["z"][jj] - DEPTH[rv["kind"]] + np.clip(d - rv["w"] / 2, 0, None) * 0.8
                 Hf = H.reshape(-1)
@@ -688,7 +817,7 @@ class Water:
         for k, lk in enumerate(self.lakes):
             # sheet that follows the outline (1 m outside, under the shore raised by carve): outline every 3 m +
             # 10 m grid inside, triangulated, and out with the triangles that fall outside the outline or on a road
-            edges = [r[::3] + _outwards(r[::3], ccw) * 1.0 for r, ccw in lk["rings"]]
+            edges = [_sheet_edge(r[::3], ccw, lk["box"]) for r, ccw in lk["rings"]]
             edge = np.vstack(edges)
             G = _inner(lk, 10.0)
             G = G[lk["rtree"].query(G, distance_upper_bound=5.0)[0] > 4.0]
@@ -706,6 +835,8 @@ class Water:
                 continue
             used, inv = np.unique(tri[ok].ravel(), return_inverse=True)
             pos = np.column_stack([P[used], np.full(len(used), lk["level"])])
+            if lk["box"] is not None:
+                pos[:, 2] = self._sink_end(pos[:, :2], pos[:, 2])
             for part, (pp, uu, tt) in enumerate(_split_grid(pos, inv.reshape(-1, 3))):
                 out.append((f"WATER_lake_{k}_{part}", pp, uu, up(pp, tt)))
         for k, fl in enumerate(self.flows):
@@ -819,6 +950,7 @@ class Water:
         return (f"water: {len(self.lakes)} lakes ({names}), "
                 f"{len(self.flows)} wide rivers, {sum(1 for r in self.rivers if r['kind'] == 'river')} rivers, "
                 f"{sum(1 for r in self.rivers if r['kind'] == 'stream')} streams, {len(self.dams)} dams"
+                + (f"; {self.ncut} outlines cut at the edge of the terrain" if self.ncut else "")
                 + (f"; outlines rejected: {', '.join(self.skipped)}" if self.skipped else ""))
 
 
@@ -847,14 +979,20 @@ class Flow:
         self.lo = np.min([p["lo"] for p in polys], axis=0); self.hi = np.max([p["hi"] for p in polys], axis=0)
         # shore: the outlines without the stretches shared by two of them
         ring, edge, shared = [], [], [np.zeros((0, 2))]
+        self.box = next((p["box"] for p in polys if p["box"] is not None), None)       # cut at the edge of the terrain
+        corner = []                                    # points next to the end of a cut
         for p in polys:
             n = np.vstack([_outwards(r, ccw) for r, ccw in p["rings"]])
+            pts = np.vstack([r for r, _ in p["rings"]])
             inner = np.zeros(len(n), bool)
             for q in polys:
                 if q is not p:
-                    inner |= q["path"].contains_points(p["ring"] + 0.5 * n)
-            ring.append(p["ring"][~inner]); edge.append((p["ring"] + n)[~inner]); shared.append(p["ring"][inner])
-        self.ring, self.edge = np.vstack(ring), np.vstack(edge)
+                    inner |= q["path"].contains_points(pts + 0.5 * n)
+            on = _on_cut(pts, p["box"]).any(1)
+            ring.append(pts[~inner & ~on]); shared.append(pts[inner & ~on])
+            edge.append(np.vstack([_sheet_edge(r, ccw, p["box"]) for r, ccw in p["rings"]])[~inner])
+            corner.append(((on != np.roll(on, 1)) | (on != np.roll(on, -1)))[~inner])
+        self.ring, self.edge, self.corner = np.vstack(ring), np.vstack(edge), np.concatenate(corner)
         self.rtree = cKDTree(self.ring)
         shared = np.vstack(shared)
         self.shared = cKDTree(shared) if len(shared) else None
@@ -889,7 +1027,7 @@ class Flow:
                 k = np.flatnonzero(~hit)
                 k = k[self.shared.query(q[k], distance_upper_bound=0.6)[0] < 0.6]
                 hit[k] = self.rtree.query(q[k], distance_upper_bound=1.0)[0] > 0.6
-            out[b] = hit
+            out[b] = hit if self.box is None else hit & _inside(q, self.box)
         return out
 
     def height(self, P):
@@ -907,7 +1045,7 @@ class Flow:
             s = _length(c)
             runs = []
             for a, b in _runs(k):
-                if runs and s[a] - s[runs[-1][1]] < 60.0:
+                if runs and s[a] - s[runs[-1][1]] < 60.0 and (self.box is None or _inside(c[runs[-1][1]:a], self.box).all()):
                     runs[-1][1] = b
                 else:
                     runs.append([a, b])
@@ -1014,6 +1152,8 @@ class Flow:
         # edge (only where the DEM is a little below, as in the lakes, and not inside other water)
         reach = max(3.0, 1.5 * res)
         m = ~k & (self.inside(P) | (self.rtree.query(P, distance_upper_bound=reach)[0] < reach))
+        if self.box is not None:                       # past a cut, the ground as it is
+            m &= _inside(P, self.box)
         if m.any():
             q = P[m]
             lv = self.height(q) + 0.1
@@ -1047,7 +1187,7 @@ class Flow:
         inner = np.vstack([B[self.inside(B)], F[g > 1.2], G])
         inner = inner[self.rtree.query(inner)[0] > 1.5]
         eg = gap(self.edge)[0]
-        P = np.vstack([self.edge[(np.arange(len(eg)) % 3 == 0) | (np.abs(eg) < 6)], inner])
+        P = np.vstack([self.edge[(np.arange(len(eg)) % 3 == 0) | (np.abs(eg) < 6) | self.corner], inner])
         P = P[gap(P)[0] >= 0]
         P = P[np.sort(np.unique(np.round(P / 0.7), axis=0, return_index=True)[1])]
         if len(P) < 3:
@@ -1058,11 +1198,15 @@ class Flow:
         ok = self.inside(cen)                          # (most triangles of a river with bends are over dry land)
         k = np.flatnonzero(~ok)
         ok[k] = self.rtree.query(cen[k], distance_upper_bound=0.8)[0] < 0.8
+        if self.box is not None:                       # past a cut: where there is water at the cut
+            k = np.flatnonzero(~ok & ~_inside(cen, self.box))
+            ok[k] = self.inside(np.clip(cen[k], self.box[:2] + 0.05, self.box[2:] - 0.05))
         k = np.flatnonzero(ok)
         ok[k] = gap(cen[k])[0] > 0
         tri = tri[ok]
         used, inv = np.unique(tri.ravel(), return_inverse=True)
-        return np.column_stack([P[used], self.height(P[used])]), inv.reshape(-1, 3)
+        z = self.height(P[used])
+        return np.column_stack([P[used], z if self.box is None else self.w._sink_end(P[used], z)]), inv.reshape(-1, 3)
 
 
 def _merge(runs):

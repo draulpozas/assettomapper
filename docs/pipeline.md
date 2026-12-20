@@ -123,14 +123,16 @@ disk.
 2. **Junctions**: the minor road takes the main road's surface plane (`zover`) and is trimmed inside it. Corner
    fillets and elbow discs fill the gaps.
 3. **Verges**: trimmed to the free width.
-4. **Surface**: bumps, ruts, edge sag, potholes and superelevation.
+4. **Surface**: bumps, ruts, edge sag and potholes by bumpiness level (the `bumpiness:` line of the log gives the km of each
+   level and the overrides applied), and superelevation.
 5. **Meshes**: 1 m rows across the road, split into chunks of about 300 m.
 6. **Decals**: cracks and patches.
 7. **Terrain**: 250 m tiles; 2.5 m cells near junctions, then 5/10/20/40 m with distance. It is shaped to the road
    shoulders and blended between nearby roads, with height ceilings under every road, fillet and turning pad.
 8. **Structures, slopes, walls, water and viewpoints.** The lakes and wide rivers that OSM stores as a relation come from
    `data/osm/water_areas.json` (downloaded here if it is missing). Their islands keep the ground and the trees, and so does
-   the part of a reservoir's outline that is dry in the elevation model.
+   the part of a reservoir's outline that is dry in the elevation model. An outline that goes out of the map is cut 30 m
+   before the end of the terrain, with the heights of the part inside (not those of a relation, which are left out whole).
 9. **Guardrails**: solid collision prisms.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
 11. **Power lines** (`powerlines.py`), then **trees, vineyards and villages.** The supports near a road (towers within 3 km,
@@ -154,9 +156,11 @@ disk.
 | `AI line on the physical carriageway: … 0 without asphalt` | only with `AI_LINE`; otherwise the build stops |
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
 | `wide river …: N outline(s), A -> B m (falls …)`, `wide rivers: N jumps > 0.3 m between outlines that touch` | the fall is the one of the real river; 0 jumps (the ones at a dam are counted apart). Each one that is left has its line `jump of … m in the water at UTM …  <-- check` |
+| `water: … N outlines cut at the edge of the terrain; outlines rejected: … (leaves the terrain)` | the cut ones are rivers and reservoirs that go out of the map; the rejected ones have nothing useful inside, or are relations |
 | `barriers: …`, `barriers by style: …`, `barriers left out: …` | km of fences and walls by source and style, and what the build removed and why |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
+| `speed cameras: N fixed + M sections in OSM -> A + B signs, …` | the cameras of OSM and the signs they got; the rest say why not (not on a road of the map, without 1000 m of road before them, in a town, on a junction, repeated) |
 | `direction signs: … goes on at UTM …` | the towns reached past each end of the network; `no town off the network in the OSM data`: none within the window + 3 km, or only ones already on the network |
 
 ## After `--install`: check the installed folder

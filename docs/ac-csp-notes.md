@@ -45,7 +45,8 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   `ui/ui_track.json`. Without it CM may launch layout "", which has no spawns, and AC crashes with
   "CANNOT HAVE 0 CARS". `DEFAULT_LAYOUT` selects it.
 - Each other layout has `<layout>/data`, `<layout>/ai`, `models_<layout>.ini` and `ui/<layout>/`.
-- Covers go in `ui/<layout>/preview.png` (16:9, 1280 × 720).
+- Covers go in `ui/<layout>/preview.png` (16:9, 1280 × 720). Source: `covers/<layout>.jpg`, else `covers/cover.jpg` (`tools/cover.py`;
+  any aspect is cropped to 16:9 around the centre).
 - **The CSP loading screen ignores `preview.png`.** It uses `extension/backgrounds/<track>_9NN.jpg` and
   `<track>__<layout>_9NN.jpg`. If there are none, it shows the player's own screenshots of that track. `install()`
   copies the covers there at 1920 × 1080 on every `--install`.
@@ -165,6 +166,9 @@ map and need no config:
   OSM splits them into several outlines: the ones that touch share one profile, from the DEM along the `waterway`
   centreline inside them (or along the outline if there is none), so there is no step at the joints. The bed, the shore and
   the sheet use the same height for each point. Only a dam leaves a jump. The narrow ribbon of the centreline is not drawn there.
+- Water that leaves the terrain is cut at a line 30 m before its end. That line is not a shore: the ground is not raised and
+  the bed does not rise there. The sheet goes on 5 m (10 m in corridor mode: one terrain cell) while it sinks under the
+  natural ground, so the step from the bed to the ground is never seen.
 - Water stays 7 m away from the carriageways and the abutments, because an embankment fills that space. Under the deck of a
   bridge there is no embankment, so the water goes on; where it would be less than 0.5 m below the deck, it stays away.
 - Sea (see [data-sources.md](data-sources.md#the-sea)): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.

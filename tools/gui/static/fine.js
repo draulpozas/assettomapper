@@ -7,15 +7,22 @@ newPane("relief", 250); newPane("widths", 440); newPane("fences", 445); newPane(
 const fileUrl = (n) => `/api/map/${cur.id}/file/${n}?tok=${encodeURIComponent(TOK)}&t=${Date.now()}`;
 const mapAlive = (id) => cur && cur.id === id;            // the answer of a map that is no longer open is dropped
 
-// ------------------------------------------------------------------------------------------------------ widths
-let ww = null, wwLayer = [], wwPts = [];
+// ------------------------------------------------------------------------------------------- widths and bumpiness
+// wwSel: stretches picked to correct together, {k: road (index in ww.strokes), pts, km}
+let ww = null, wwLayer = [], wwPts = [], wwSel = [], wwStart = null, wwRect = null, wwDragged = false;
 const WW_COL = [[5, "#d7263d"], [6, "#f08a24"], [7, "#e6c229"], [8.5, "#2a9d4b"], [99, "#2456c8"]];
 const wwColour = (w) => WW_COL.find(([max]) => w < max)[1];
+const LV_COL = ["#2456c8", "#1fa3c4", "#2a9d4b", "#e6c229", "#f08a24", "#d7263d", "#7a0c2e"];
+const lvColour = (v) => LV_COL[Math.round(v)];
+const lvName = (v) => `${v} (${ww.level_names[Math.round(v)]})`;
+const wwByLevel = () => $("wwView").value === "level";
+const isWw = (t) => t === "wwadd" || t === "wwarea";
 
 function wwClear() { wwLayer.forEach((l) => map.removeLayer(l)); wwLayer = []; }
 function wwReset() {
-  ww = null; wwPts = []; wwClear(); $("wwOn").checked = false; $("wwList").textContent = ""; $("wwInfo").textContent = "";
-  $("wwTools").hidden = true; if (tool === "wwadd") setTool(null);
+  wwDragEnd(); ww = null; wwPts = []; wwSel = []; wwClear(); $("wwOn").checked = false; $("wwInfo").textContent = "";
+  $("wwList").textContent = $("wwBumps").textContent = "";
+  $("wwTools").hidden = true; if (isWw(tool)) setTool(null);
 }
 async function wwLoad() {
   if (!cur) return;
@@ -28,71 +35,158 @@ async function wwLoad() {
     ww = r;
   } catch (e) { wwReset(); throw e; }
   $("wwTools").hidden = false;
+  const was = $("wwLevel").value;
+  $("wwLevel").replaceChildren(...lvOptions()); $("wwLevel").value = was;
+  $("wwLevels").replaceChildren(...ww.level_names.map((n, i) => { const s = el("span", { className: "lg", textContent: `${i} ${n}` }); s.style.borderColor = LV_COL[i]; return s; }));
   wwDraw();
+}
+const lvOptions = () => [el("option", { value: "", textContent: "default" }), ...ww.level_names.map((n, i) => el("option", { value: String(i), textContent: `${i} – ${n}` }))];
+
+function wwTip(s, g) {
+  if (wwByLevel()) return `${s.ref || "?"}: bumpiness ${lvName(g.lv)} · ${g.src === "manual" ? `set by hand (default ${g.default})` : "default for its class and width"} · ${g.km} km`;
+  return `${s.ref || "?"}: ${g.w} m · ${g.src === "class" ? "width of its class (not measured)" : g.src === "manual" ? "corrected by hand" : "measured"} · ${g.km} km`;
 }
 function wwDraw() {
   wwClear();
   if (!ww) return;
-  ww.strokes.forEach((s) => s.segments.forEach((g) => {
+  const byLv = wwByLevel();
+  ww.strokes.forEach((s, k) => (byLv ? s.levels : s.segments).forEach((g) => {
     if (g.src === "manual") wwLayer.push(L.polyline(g.pts, { pane: "widths", color: "#000", weight: 10, opacity: 0.85, interactive: false }).addTo(map));
-    const l = L.polyline(g.pts, { pane: "widths", color: wwColour(g.w), weight: 6, opacity: 0.95, dashArray: g.src === "class" ? "7 6" : null })
-      .bindTooltip(`${s.ref || "?"}: ${g.w} m · ${g.src === "class" ? "width of its class (not measured)" : g.src === "manual" ? "corrected by hand" : "measured"} · ${g.km} km`, { sticky: true }).addTo(map);
+    const l = L.polyline(g.pts, { pane: "widths", color: byLv ? lvColour(g.lv) : wwColour(g.w), weight: 6, opacity: 0.95, dashArray: g.src === "class" ? "7 6" : null })
+      .bindTooltip(wwTip(s, g), { sticky: true }).addTo(map);
     l.on("click", (e) => {
+      if (tool === "wwarea") { L.DomEvent.stopPropagation(e); if (!wwDragged) wwPick(k, g); return; }
       if (tool) return;                                    // the click goes to the active tool (two points of a correction)
-      L.DomEvent.stopPropagation(e); wwPopup(s, g, e.latlng);
+      L.DomEvent.stopPropagation(e); wwPopup(s, k, g, e.latlng);
     });
     wwLayer.push(l);
   }));
+  wwSel.forEach((p) => {
+    const l = L.polyline(p.pts, { pane: "widths", color: "#00e5ff", weight: 12, opacity: 0.6, interactive: tool !== "wwadd" })
+      .bindTooltip("selected: click it with Select in area to leave it out", { sticky: true }).addTo(map);
+    l.on("click", (e) => { if (tool !== "wwarea") return; L.DomEvent.stopPropagation(e); if (wwDragged) return; wwSel = wwSel.filter((q) => q !== p); wwDraw(); });
+    wwLayer.push(l);
+  });
   wwPts.forEach((p, i) => wwLayer.push(L.circleMarker(p, { pane: "widths", radius: 6, color: "#000", fillColor: "#fff", fillOpacity: 1 })
     .bindTooltip(i ? "to" : "from", { permanent: true, direction: "top" }).addTo(map)));
-  const list = $("wwList"); list.textContent = "";
-  if (!ww.corrections.length) list.append(el("span", { className: "dim", textContent: "none " }));
-  ww.corrections.forEach((c) => {
-    const chip = el("span", { className: "chip" });
-    chip.append(el("a", { href: "#", className: "plain", textContent: `${c.road || "?"}: ${c.width == null ? "class width" : c.width + " m"}`, title: "show it on the map",
-      onclick: (ev) => { ev.preventDefault(); map.fitBounds(L.latLngBounds([c.frm, c.to]).pad(0.5), { maxZoom: 16 }); } }));
-    if (!c.applies) chip.append(el("span", { className: "warn", textContent: " (on no road)" }));
-    if (ww.editable) chip.append(" ", el("a", { href: "#", textContent: "×", title: "delete", onclick: (ev) => {
-      ev.preventDefault(); if (confirm("Delete this width correction?")) guard(() => wwOp({ op: "del", i: c.i }, "correction deleted")); } }));
-    list.append(chip);
-  });
+  wwChips($("wwList"), ww.corrections, (c) => (c.width == null ? "class width" : c.width + " m"), ww.editable, "del", "width");
+  wwChips($("wwBumps"), ww.bumps, (c) => (c.level == null ? "default" : lvName(c.level)), ww.bumps_editable, "level_del", "bumpiness");
   const msgs = [];
   if (!ww.measured) msgs.push("no widths.json yet: every road has the width of its class (Measure widths needs the orthophoto)");
   else if (ww.stale) msgs.push("widths.json is older than network.json: measure again if the roads changed");
   if (!ww.on) msgs.push("ROAD_WIDTHS = False: the measurements are not used");
   if (ww.clamp) msgs.push(`WIDTH_CLAMP ${ww.clamp.join("–")} × class width limits the measurements`);
   if (!ww.editable) msgs.push("WIDTH_OVERRIDES is code or has comments: edit it by hand in config.py");
-  else if (tool === "wwadd") msgs.push(wwPts.length < 2 ? `click the ${wwPts.length ? "END" : "START"} of the stretch on the road` : "type the width and press Add");
+  if (!ww.bumps_editable) msgs.push("SURFACE_OVERRIDES is code or has comments: edit it by hand in config.py");
   $("wwInfo").textContent = msgs.join(" · ");
-  $("wwPick").disabled = !ww.editable;
-  $("wwPick").style.fontWeight = tool === "wwadd" ? "bold" : "";
-  $("wwAdd").disabled = !(ww.editable && wwPts.length === 2);
+  $("wwLegend").hidden = byLv; $("wwLevels").hidden = !byLv;
+  $("wwKey").textContent = byLv ? "0–6, by road class and width; black outline = set by hand. It fades out beside the junctions"
+    : "dashed = not measured; black outline = corrected by hand";
+  const km = wwSel.reduce((a, p) => a + p.km, 0);
+  const any = wwSel.length > 0 || wwPts.length === 2;
+  $("wwSelInfo").textContent = tool === "wwadd" && wwPts.length < 2 ? `click the ${wwPts.length ? "END" : "START"} of the stretch on the road`
+    : wwPts.length === 2 ? "stretch between the two points: set its width or its bumpiness"
+    : wwSel.length ? `${wwSel.length} stretch${wwSel.length > 1 ? "es" : ""}, ${km.toFixed(2)} km (click one to leave it out, or another one to add it)`
+    : tool === "wwarea" ? "drag a rectangle on the map, or click stretches" : "";
+  const ed = ww.editable || ww.bumps_editable;
+  $("wwPick").disabled = $("wwArea").disabled = !ed;
+  $("wwNone").disabled = !wwSel.length && !wwPts.length;
+  $("wwAdd").disabled = !(ww.editable && any);
+  $("wwLevelSet").disabled = !(ww.bumps_editable && any);
+}
+function wwChips(list, items, text, editable, op, what) {
+  list.textContent = "";
+  if (!items.length) list.append(el("span", { className: "dim", textContent: "none " }));
+  items.forEach((c) => {
+    const chip = el("span", { className: "chip" });
+    chip.append(el("a", { href: "#", className: "plain", textContent: `${c.road || "?"}: ${text(c)}`, title: "show it on the map",
+      onclick: (ev) => { ev.preventDefault(); map.fitBounds(L.latLngBounds([c.frm, c.to]).pad(0.5), { maxZoom: 16 }); } }));
+    if (!c.applies) chip.append(el("span", { className: "warn", textContent: " (on no road)" }));
+    if (editable) chip.append(" ", el("a", { href: "#", textContent: "×", title: "delete", onclick: (ev) => {
+      ev.preventDefault(); if (confirm(`Delete this ${what} correction?`)) guard(() => wwOp({ op, i: c.i }, "correction deleted")); } }));
+    list.append(chip);
+  });
 }
 async function wwOp(body, msg) {
   if (!confirmLoss()) return;
   const r = await api(`/api/map/${cur.id}/widths`, body);
-  map.closePopup(); wwPts = []; if (tool === "wwadd") setTool(null);
+  const bump = body.op.startsWith("level"), view = $("wwView").value;
+  map.closePopup(); wwPts = []; wwSel = []; if (isWw(tool)) setTool(null);
   await openMap(cur.id);
-  $("wwOn").checked = true; await wwLoad();
-  status(`${msg}${r.road ? " on " + r.road : ""} (config.py only; previous file: config.py.bak). The build uses it from the terrain step on (-From terrain).`, "ok");
+  $("wwOn").checked = true; $("wwView").value = view; await wwLoad();
+  status(`${msg}${r.road ? " on " + r.road : ""} (config.py only; previous file: config.py.bak). The build uses it from the ${bump ? "build step on (-From build)" : "terrain step on (-From terrain)"}.`, "ok");
 }
-function wwPopup(s, g, latlng) {
-  const box = el("div", { className: "pop" });
-  box.append(el("b", { textContent: `${s.ref || "?"}: ${g.w} m` }),
-    el("div", { className: "dim", textContent: `${g.src === "manual" ? "corrected by hand" : g.src === "measured" ? "measured on the orthophoto" : "class width"} · ${g.km} km · class width ${s.default} m` }));
-  const w = el("input", { type: "text", value: g.w, title: "width in m; empty = the width of the class" });
-  box.append(el("div", {}, "width ", w, " m"));
-  if (g.src === "manual") {
-    box.append(popBtn("Change this correction", () => wwOp({ op: "set", i: g.n, width: w.value.trim() }, "width changed"), !ww.editable),
+function wwPopup(s, k, g, latlng) {
+  const box = el("div", { className: "pop" }), byLv = wwByLevel(), manualW = !byLv && g.src === "manual";
+  box.append(el("b", { textContent: `${s.ref || "?"}: ${byLv ? "bumpiness " + lvName(g.lv) : g.w + " m"}` }),
+    el("div", { className: "dim", textContent: byLv ? `${g.src === "manual" ? "set by hand" : "default for its class and width"} · ${g.km} km · default ${g.default}`
+      : `${g.src === "manual" ? "corrected by hand" : g.src === "measured" ? "measured on the orthophoto" : "class width"} · ${g.km} km · class width ${s.default} m` }));
+  const piece = { k, frm: g.pts[0], to: g.pts[g.pts.length - 1] };
+  const w = el("input", { type: "text", value: byLv ? "" : g.w, placeholder: "class", title: "width in m; empty = the width of the class" });
+  const width = el("div", {}, "width ", w, " m ");
+  if (manualW) {
+    width.append(popBtn("Change this correction", () => wwOp({ op: "set", i: g.n, width: w.value.trim() }, "width changed"), !ww.editable),
       popBtn("Delete this correction", () => wwOp({ op: "del", i: g.n }, "correction deleted"), !ww.editable));
-  } else {
-    box.append(popBtn("Correct this stretch", () => wwOp({ op: "add", frm: g.pts[0], to: g.pts[g.pts.length - 1], width: w.value.trim() }, "correction added"), !ww.editable));
-  }
+  } else width.append(popBtn("Correct this stretch", () => wwOp({ op: "add", ...piece, width: w.value.trim() }, "correction added"), !ww.editable));
+  const lv = el("select", {}, ...lvOptions());
+  if (byLv && g.src === "manual") lv.value = String(g.lv);
+  const bump = el("div", {}, "bumpiness ", lv, " ", popBtn("Set bumpiness", () => wwOp({ op: "level", ...piece, level: lv.value }, "bumpiness set"), !ww.bumps_editable));
+  box.append(...(byLv ? [bump, width] : [width, bump]));
   L.popup().setLatLng(latlng).setContent(box).openOn(map);
 }
+
+// selection: a whole stretch with a click, or the part of each road inside a rectangle
+const wwKm = (p) => p.reduce((a, q, i) => (i ? a + map.distance(p[i - 1], q) / 1000 : 0), 0);
+const wwPiece = (k, pts) => ({ k, pts, km: wwKm(pts) });
+function wwPick(k, g) { wwPts = []; wwSel.push(wwPiece(k, g.pts)); wwDraw(); }
+function wwInside(bounds) {
+  const out = [];
+  ww.strokes.forEach((s, k) => {
+    let run = [];
+    const end = () => { if (run.length > 1) out.push(wwPiece(k, run)); run = []; };
+    s.segments.flatMap((g, i) => (i ? g.pts.slice(1) : g.pts)).forEach((p) => { if (bounds.contains(p)) run.push(p); else end(); });
+    end();
+  });
+  return out;
+}
+function wwDragEnd() {
+  window.removeEventListener("mouseup", wwUp);
+  if (wwRect) map.removeLayer(wwRect);
+  if (wwStart) map.dragging.enable();
+  wwRect = wwStart = null;
+}
+function wwUp(ev) {                       // on window: the button may be released outside the map
+  const end = map.mouseEventToLatLng(ev);
+  if (map.latLngToContainerPoint(wwStart).distanceTo(map.latLngToContainerPoint(end)) > 4) wwDragged = true;
+  const b = wwDragged ? L.latLngBounds(wwStart, end) : null;
+  wwDragEnd();
+  if (!b || !ww || tool !== "wwarea") return;
+  const got = wwInside(b);
+  if (!got.length) { status("No road of the network in this rectangle."); return; }
+  status(""); wwPts = []; wwSel.push(...got); wwDraw();
+}
+map.on("mousedown", (e) => {
+  wwDragged = false;
+  if (tool !== "wwarea" || !ww || e.originalEvent.button !== 0) return;
+  wwDragEnd();
+  map.dragging.disable(); wwStart = e.latlng;
+  wwRect = L.rectangle([wwStart, wwStart], { color: "#00b8d4", weight: 1, dashArray: "4", interactive: false }).addTo(map);
+  window.addEventListener("mouseup", wwUp);
+});
+map.on("mousemove", (e) => {
+  if (!wwStart) return;
+  if (map.latLngToContainerPoint(wwStart).distanceTo(e.containerPoint) > 4) wwDragged = true;
+  wwRect.setBounds([wwStart, e.latlng]);
+});
+const wwPieces = () => (wwSel.length ? wwSel.map((p) => ({ k: p.k, frm: p.pts[0], to: p.pts[p.pts.length - 1] })) : [{ frm: wwPts[0], to: wwPts[1] }]);
+
 $("wwOn").onchange = () => guard(wwLoad);
-$("wwPick").onclick = () => { wwPts = []; setTool("wwadd"); wwDraw(); };
-$("wwAdd").onclick = () => guard(() => wwOp({ op: "add", frm: wwPts[0], to: wwPts[1], width: $("wwWidth").value.trim() }, "correction added"));
+$("wwView").onchange = () => { map.closePopup(); if (!$("wwOn").checked) $("wwOn").checked = true; if (ww) wwDraw(); else guard(wwLoad); };
+$("wwPick").onclick = () => { wwPts = []; wwSel = []; setTool("wwadd"); wwDraw(); };
+$("wwArea").onclick = () => { wwPts = []; map.closePopup(); setTool("wwarea"); wwDraw(); };
+$("wwNone").onclick = () => { wwPts = []; wwSel = []; wwDraw(); };
+$("wwAdd").onclick = () => guard(() => wwOp({ op: "add", pieces: wwPieces(), width: $("wwWidth").value.trim() }, "correction added"));
+$("wwLevelSet").onclick = () => guard(() => wwOp({ op: "level", pieces: wwPieces(), level: $("wwLevel").value }, "bumpiness set"));
 $("wwMeasure").onclick = () => guard(async () => {
   if (cur.has_widths && !confirm("road_widths.py rewrites widths.json (hand edits of that file are replaced; the previous file is kept as widths.json.bak). The corrections of WIDTH_OVERRIDES stay. Measure?")) return;
   await runAction("widths");

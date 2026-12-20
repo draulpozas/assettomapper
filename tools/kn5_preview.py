@@ -86,7 +86,7 @@ def main():
                         except Exception as e:                       # format PIL cannot read
                             print("texture not read", tx, e); png = None
                 ks = {n: v[0] for n, v in m.props.items()}
-                mats[mk] = dict(name=m.name, shader=m.shader, alpha=bool(m.alpha_tested or m.blend), tex=str(png) if png else None,
+                mats[mk] = dict(name=m.name, shader=m.shader, alpha=bool(m.alpha_tested or m.blend), blend=bool(m.blend), tex=str(png) if png else None,
                                 diffuse=ks.get("ksDiffuse", 0.6), ambient=ks.get("ksAmbient", 0.4),
                                 emissive=ks.get("ksEmissive", 0.0), mult=ks.get("diffuseMult", 1.0),
                                 uvmult=ks.get("txDiffuse_mult", 1.0) if "txDiffuse_mult" in ks else 1.0)

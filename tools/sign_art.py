@@ -49,6 +49,10 @@ P14_SHAPE = [(0.5745, 0.3780), (0.5788, 0.3769), (0.5818, 0.3797), (0.6136, 0.41
              (0.3384, 0.5739), (0.3562, 0.5498), (0.3758, 0.5384), (0.4091, 0.5378), (0.5333, 0.5850), (0.5354,
              0.4227), (0.5745, 0.3780)]
 
+# P-17 narrowing of the carriageway: the right bar of the black figure of the official drawing (Spain_traffic_signal_p17.svg,
+# Wikimedia Commons, public domain); the left one is its mirror
+P17_BAR = [(0.5839, 0.8546), (0.6563, 0.8546), (0.6563, 0.6269), (0.6079, 0.5221), (0.6079, 0.3901), (0.5358, 0.3901), (0.5358, 0.5541), (0.5839, 0.6587)]
+
 # P-13a (dangerous curve to the right) and P-1 (junction with priority): outline of the black figure of the
 # official drawings on Wikimedia Commons (Spain_traffic_signal_p13a.svg / _p1.svg, BOE 2025 revision, public domain)
 P13_SHAPE = [(0.3496, 0.8546), (0.3497, 0.7427), (0.3538, 0.6990), (0.3603, 0.6683), (0.3702, 0.6377), (0.3848,
@@ -65,6 +69,9 @@ P1_SHAPE = [(0.5002, 0.3359), (0.4221, 0.4245), (0.4221, 0.5577), (0.3200, 0.557
 TRI_W, DISC_W, KM_W = 1.35, 0.9, 0.40
 TOWN_CAP, TOWN_PITCH, TOWN_VPAD, TOWN_HPAD = 0.16, 0.30, 0.18, 0.24    # m: letter, line spacing and margins
 PX_TRI = 512                            # px of width of a triangle in the atlas
+# Town entry / exit signs: larger letters than the pass signs (legibility from a car), and capitals in Spain
+TOWN_SIGN_CAP, TOWN_SIGN_PITCH, TOWN_SIGN_VPAD, TOWN_SIGN_HPAD = 0.30, 0.54, 0.26, 0.38
+TOWN_UPPER = {"es"}                     # styles whose town names are written in capitals
 PPM_TOWN = 300                          # px per metre of the town signs
 
 
@@ -272,6 +279,11 @@ def draw_common(A):
     im, d, W, H = _triangle()
     _shape(d, P1_SHAPE, W, H)
     A.add("cross", _done(im), (W_m, W_m * H / W), "tri")
+    # P-17 narrowing of the carriageway on both sides (narrow_signs.py)
+    im, d, W, H = _triangle()
+    _shape(d, P17_BAR, W, H)
+    _shape(d, P17_BAR, W, H, mirror=True)
+    A.add("narrow", _done(im), (W_m, W_m * H / W), "tri")
     # P-4 roundabout junction: three arrows in a circle (anticlockwise)
     im, d, W, H = _triangle()
     c = (W / 2, 0.665 * H); R = 0.15 * W
@@ -337,20 +349,21 @@ def draw_town(A, style, name, end=False):
     """S-500 / S-510 (or the style's equivalent): name in one or two lines ("A / B"), border and, at the end of the
     town, the diagonal red bar."""
     ts = STYLES[style]["town"]
-    lines = name.split(" / ") if " / " in name else [name]
+    text = name.upper() if style in TOWN_UPPER else name      # the atlas key keeps the original name
+    lines = text.split(" / ") if " / " in text else [text]
     k = PPM_TOWN * SS
-    f = _font(TOWN_CAP * k / 0.716)                 # cap height of Arial Bold = 0.716 em
+    f = _font(TOWN_SIGN_CAP * k / 0.716)                 # cap height of Arial Bold = 0.716 em
     probe = ImageDraw.Draw(Image.new("L", (8, 8)))
     tw = max(probe.textlength(l, font=f) for l in lines)
-    H = (2 * TOWN_VPAD + TOWN_CAP + (len(lines) - 1) * TOWN_PITCH) * k
-    W = max(tw + 2 * TOWN_HPAD * k, H * 1.6)
+    H = (2 * TOWN_SIGN_VPAD + TOWN_SIGN_CAP + (len(lines) - 1) * TOWN_SIGN_PITCH) * k
+    W = max(tw + 2 * TOWN_SIGN_HPAD * k, H * 1.6)
     im, d = _canvas(W / SS, H / SS)
     rad = ts["radius"] * k
     d.rounded_rectangle([0, 0, W - 1, H - 1], radius=max(rad, 1), fill=ts["bg"])
     m, lw = 0.025 * k, 0.022 * k
     d.rounded_rectangle([m, m, W - 1 - m, H - 1 - m], radius=max(rad - m, 1), outline=ts["frame"], width=int(lw))
     for i, l in enumerate(lines):
-        y = (TOWN_VPAD + TOWN_CAP / 2 + i * TOWN_PITCH) * k
+        y = (TOWN_SIGN_VPAD + TOWN_SIGN_CAP / 2 + i * TOWN_SIGN_PITCH) * k
         d.text((W / 2, y), l, font=f, fill=ts["fg"], anchor="lm" if False else "mm")
     if end:
         e = m + lw
@@ -862,6 +875,15 @@ def draw_atlas(keys, maxh=None):
             draw_arrow(A, k, SPECS[k][1])
         elif k in SPECS and SPECS[k][0] == "pre":
             draw_preavis(A, k, SPECS[k][1])
+        elif kind == "radar":                       # speed camera ahead (S-991d with R-301), sign_radar.py
+            import sign_radar
+            sign_radar.draw_fixed(A, int(k.split(":")[1]))
+        elif k == "radar_tramo":                    # average-speed section (S-991a)
+            import sign_radar
+            sign_radar.draw_section(A)
+        elif kind == "dist":                        # complementary distance panel (S-810)
+            import sign_radar
+            sign_radar.draw_dist(A, k.split(":", 1)[1])
         elif kind == "adv":
             draw_advise(A, int(k.split(":")[1]))
         elif kind == "len":

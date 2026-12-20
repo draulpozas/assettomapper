@@ -1,6 +1,6 @@
-"""Checks the water (water.py) on invented data, without building a track. Takes about a minute.
+"""Checks the water (water.py) on invented data, without building a track. Takes about a minute and a half.
 
-Usage:  .venv\\Scripts\\python.exe tools\\selftest_water.py [--keep <folder>]
+Usage:  .venv\\Scripts\\python.exe tools\\selftest_water.py [--keep <folder>] [--only scene|relations|cuts|houses]
 It copies maps/testbed/river.py to a temporary workspace as the map testbed_river, invents its data (synth_map.py), makes
 its network and its terrain, and checks:
   1. the wide river in two outlines: same height on both sides of the joint, never up downstream, no ground above the
@@ -12,7 +12,10 @@ its network and its terrain, and checks:
      km, nearly all dry) takes seconds;
   5. water that OSM stores as a relation: islands, outlines in pieces, two outlines, a ring that does not close, a way that
      is also a member, a reservoir that is not full, and no connection to download them;
-  6. the footprint mask of the houses (villages.py) is the same as an image of the whole window.
+  6. outlines that leave the terrain: a river that comes in and goes out, a reservoir that is cut, one cut in two pieces,
+     and others outside or in the sea;
+  7. the footprint mask of the houses (villages.py) is the same as an image of the whole window.
+--only runs one part (scene: 1 to 4): several can run at the same time.
 --keep <folder> leaves the workspace there, to build the map and look at it:
     $env:ASSETTOMAPPER_WORKSPACE = "<folder>"; then terrain_tex.py, trees.py, build_track.py --map testbed_river
 """
@@ -272,6 +275,151 @@ def relations(osm, strokes, way, build, sample):
     build(osm)
 
 
+def cuts(osm, way, build):
+    """Outlines that leave the terrain, at its west and north edges, away from the roads."""
+    import json
+
+    import numpy as np
+
+    import build_track as bt
+    import mapcfg as M
+    import water
+
+    x0, y0, x1, y1 = box = np.array(water._terrain_ext())
+    dem = box + [-30, -30, 30, 30]
+    new = lambda w: [p for p in w.lakes if p["box"] is not None]
+
+    def closed(*p):
+        return np.array([*p, p[0]], float)
+
+    def only_inside(h):
+        """The DEM h, with absurd heights outside the terrain: they cannot reach the water."""
+        def smp(x, y):
+            x, y = np.asarray(x, float), np.asarray(y, float)
+            out = (x < dem[0]) | (x > dem[2]) | (y < dem[1]) | (y > dem[3])
+            return np.where(out, 900.0, h(x, y))
+        return smp
+
+    def carved(w, smp, x, y, nx, ny):
+        tiles = []
+        for tx in x + 250 * np.arange(nx):
+            for ty in y + 250 * np.arange(ny):
+                X, Y = np.meshgrid(np.arange(tx, tx + 251, 5.0), np.arange(ty, ty + 251, 5.0))
+                tiles.append((tx, ty, 5.0, X, Y, np.array(smp(X, Y), float)))
+        w.carve(tiles)
+        return bt.terrain_sampler(tiles), tiles
+
+    def look(v, smp, prefix, inside, shore, area, window, what):
+        """The sheets, the ground under them, and the end of both at the cut."""
+        T = np.concatenate([p[t] for nm, p, _, t in v.meshes() if nm.startswith(prefix)])
+        P = T.reshape(-1, 3)
+        over = np.maximum(box[:2] - P[:, :2], P[:, :2] - box[2:]).max(1)
+        a, b = T[:, 1, :2] - T[:, 0, :2], T[:, 2, :2] - T[:, 0, :2]
+        size = np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum() / 2
+        check(0.97 < size / area < 1.12 and over.max() <= water.CUT_OVER + 1e-6, f"{what}: its sheet is {size / area:.1%} of the part "
+              f"inside the terrain, and ends {over.max():.1f} m past the cut, {30 - over.max():.0f} m before the end of the terrain")
+        tz, tiles = carved(v, smp, *window)
+        q = np.concatenate([P, T.mean(1)])
+        ov = np.maximum(box[:2] - q[:, :2], q[:, :2] - box[2:]).max(1)
+        wet = inside(q[:, :2]) & (shore.query(q[:, :2])[0] > 8) & (ov < -6)          # a cell from the shore and from the cut
+        g = q[:, 2] - tz(q[:, 0], q[:, 1])
+        check(wet.sum() > 20 and g[wet].min() > 0.2, f"no ground over it (at least {g[wet].min():.2f} m of water away from the shore)")
+        end = ov > water.CUT_OVER - 0.01
+        check(end.any() and g[end].max() < 0, f"its end is under the ground ({-g[end].max():.2f} m or more): no hole at the cut")
+        q = water._grid(box[:2], box[2:], 5.0)
+        q = q[(np.minimum(q - box[:2], box[2:] - q).min(1) < 6)]
+        q = q[inside(q)]
+        q = q[shore.query(q)[0] > 12]
+        deep = np.concatenate([(H - smp(X, Y))[water._inside(np.column_stack([X.ravel(), Y.ravel()]), box).reshape(X.shape)]
+                               for _, _, _, X, Y, H in tiles]).min()
+        depth = smp(*q.T) - tz(*q.T)
+        check(len(q) and depth.max() > 1.3 and deep > -2.2, f"the bed does not rise towards the cut ({depth.max():.2f} m deep next to it)")
+        diff = max(np.abs(H - smp(X, Y))[~water._inside(np.column_stack([X.ravel(), Y.ravel()]), box).reshape(X.shape)].max(initial=0)
+                   for _, _, _, X, Y, H in tiles)
+        check(diff == 0, "and the ground past it is as it was")
+        return T
+
+    # ---- a river 60 m wide that comes in from the north and goes out to the west, falling 4 m per km
+    a, b = np.array([-600.0, 2300.0]), np.array([-1300.0, 200.0])
+    L = np.linalg.norm(b - a); t = (b - a) / L; side = np.array([-t[1], t[0]]) * 30
+    run = lambda x, y: (np.asarray(x, float) - a[0]) * t[0] + (np.asarray(y, float) - a[1]) * t[1]
+    off = lambda x, y: np.abs((np.asarray(x, float) - a[0]) * t[1] - (np.asarray(y, float) - a[1]) * t[0])
+    valley = only_inside(lambda x, y: 610 - 0.004 * run(x, y) + 0.2 * np.maximum(0, off(x, y) - 30))
+    along = np.linspace(a, b, 60)
+    out = way(dict(natural="water", water="river", name="Río Largo"), np.vstack([along + side, (along - side)[::-1], along[:1] + side]))
+    line = way(dict(waterway="river", name="Río Largo"), along)
+    base = build(osm, valley)
+    for els, what in (([out, line], "river that comes in and goes out"), ([out], "the same without a centreline")):
+        v = build(osm + els, valley)
+        f = next(f for f in v.flows if f.name == "Río Largo")
+        check(len(f.polys) == 1 and v.ncut == 1 and not any("Largo" in s for s in v.skipped) and "1 outlines cut" in v.summary(),
+              f"{what}: cut, not left out")
+        q = np.linspace(a, b, 2000); q = q[water._inside(q, box)]
+        h = f.height(q)
+        err = np.abs(h - (610 - 0.004 * run(*q.T)))
+        check(np.diff(h).max() <= 1e-9 and err.max() < (0.1 if len(els) == 2 else 0.5), f"its height: {err.max():.2f} m from the DEM, never up")
+        look(v, valley, f"WATER_wide_{v.flows.index(f)}_", f.inside, f.rtree, water._area(f.polys[0]["g"]), (-1000.0, 1000.0, 3, 4), what)
+        c = q[len(q) // 2]
+        past = a + t * np.linspace(0, L, 500)[:, None]
+        past = past[~water._inside(past, box) & water._inside(past, dem)]
+        check(v.drop(*c[:, None]).all() and v.drop(*past.T).all(), "no trees in it, nor in the water of the photo past the cut")
+    mouth = way(dict(waterway="stream"), [along[30] + side * 5, along[30]])
+    v = build(osm + [dict(out, tags=dict(out["tags"], water="stream")), line, mouth], valley)
+    f = next(f for f in v.flows if f.name == "Río Largo")
+    h = f.height(q)
+    check(np.abs(h - (610 - 0.004 * run(*q.T))).max() < 0.1, "tagged as a stream, with a river along it and the mouth of a stream: same height")
+    same = [(x[0], x[1].shape) for x in base.meshes() if x[0].startswith(("WATER_lake", "WATER_wide"))]
+    check(all(any(n == m for m in [(x[0], x[1].shape) for x in v.meshes()]) for n in same), "the other water does not change")
+
+    # ---- a reservoir with its west half outside
+    cx, cy, rx, ry = x0 + 50, 400.0, 250.0, 150.0
+    u = np.linspace(0, 2 * np.pi, 80)
+    lake = np.column_stack([cx + rx * np.cos(u), cy + ry * np.sin(u)]); lake[-1] = lake[0]
+    flat = only_inside(lambda x, y: 610.0 + 0.2 * np.maximum(0, (np.hypot((x - cx) / rx, (y - cy) / ry) - 1) * ry))
+    E = dict(natural="water", water="reservoir", name="Embalse")
+    v = build(osm + [way(E, lake)], flat)
+    n = new(v)
+    check(len(n) == 1 and n[0]["level"] == 610.0, "reservoir cut at the edge: at its level")
+    look(v, flat, f"WATER_lake_{next(i for i, k in enumerate(v.lakes) if k is n[0])}_", n[0]["path"].contains_points, n[0]["rtree"], water._area(n[0]["g"]), (-1000.0, 0.0, 2, 3), "reservoir")
+
+    # ---- two arms of a reservoir that join outside the terrain; the DEM has one 0.4 m higher
+    e = x0 + 270
+    arms = closed((e, 0), (e, 80), (x0 - 60, 80), (x0 - 60, 160), (e, 160), (e, 300), (x0 - 150, 300), (x0 - 150, 0))
+    two = only_inside(lambda x, y: np.where(y < 120, 610.4, 610.0) + 0.2 * np.maximum(0, x - e))
+    v = build(osm + [way(E, arms)], two)
+    n = new(v)
+    check(len(n) == 2 and n[0]["level"] == n[1]["level"] == 610.0 and v.ncut == 1, "reservoir cut in two pieces: one level")
+    check(abs(sum(water._area(p["g"]) for p in n) - 270 * (80 + 140)) < 1, "and its pieces are what is left inside")
+    tip = closed((x0 + 20, 0), (x0 + 20, 40), (x0 - 60, 40), (x0 - 60, 160), (e, 160), (e, 300), (x0 - 150, 300), (x0 - 150, 0))
+    check(len(new(build(osm + [way(E, tip)], two))) == 1, "a piece smaller than min_lake is left out")
+
+    # ---- nothing useful inside, and the sea
+    v = build(osm + [way(E, lake - [rx + 60, 0])], flat)
+    check(not new(v) and not v.ncut and "Embalse (leaves the terrain)" in v.skipped,
+              "outside the terrain: left out, with its line in the log")
+    meta = M.DEM_META.read_text(encoding="utf-8")
+    M.DEM_META.write_text(json.dumps(dict(json.loads(meta), sea=True)), encoding="utf-8")
+    try:
+        v = build(osm + [way(E, lake)], only_inside(lambda x, y: 0 * x - 3.0))
+        check(not new(v), "a piece over the sea: left to the sheet of the sea")
+        check(len(new(build(osm + [way(E, lake)], flat))) == 1, "and the one on land stays, also in a map with sea")
+    finally:
+        M.DEM_META.write_text(meta, encoding="utf-8")
+
+    # ---- the cut itself, against points: random stars over the corners and sides of a box
+    rng = np.random.default_rng(3)
+    wrong = total = 0
+    B = (0.0, 0.0, 100.0, 80.0)
+    Q = np.column_stack([rng.uniform(-30, 130, 4000), rng.uniform(-30, 110, 4000)])
+    for _ in range(300):
+        u = np.sort(rng.uniform(0, 2 * np.pi, rng.integers(5, 40)))
+        p = np.column_stack([np.cos(u), np.sin(u)]) * rng.uniform(5, 120, len(u))[:, None] + rng.uniform(-10, 110, 2)
+        p = np.vstack([p, p[:1]])
+        got = np.sum([water.MPath(c).contains_points(Q) for c in water._clip(p, B)] or [np.zeros(len(Q), bool)], axis=0)
+        wrong += int((got != (water.MPath(p).contains_points(Q) & water._inside(Q, B))).sum()); total += len(Q)
+    check(wrong == 0, f"300 random outlines cut by a box: {wrong} of {total} points wrong")
+
+
 def stage(ws: Path):
     d = ws / "maps" / MAP
     d.mkdir(parents=True, exist_ok=True)
@@ -284,7 +432,7 @@ def stage(ws: Path):
             raise SystemExit(f"{s} failed:\n{r.stdout}{r.stderr}")
 
 
-def run():
+def run(part=None):
     import json
 
     import numpy as np
@@ -323,6 +471,11 @@ def run():
     ch = lambda y: np.column_stack([sm.river_x(y), y])
     ys = np.arange(895.0, 105.0, -1.0)                              # downstream
     falls = lambda fl: np.diff(fl.height(ch(ys))).max() < 1e-9      # along the river, as it is seen
+
+    parts = dict(scene=None, relations=lambda: relations(osm, strokes, way, build, sample), cuts=lambda: cuts(osm, way, build),
+                 houses=footprints)
+    if part not in (None, "scene"):
+        return parts[part]()
 
     # ------------------------------------------------------------------ 1. the river of the scene
     w = build(osm)
@@ -519,22 +672,24 @@ def run():
         water._terrain_ext = ext
     build(osm)
 
-    # ------------------------------------------------------------------ 5. relations
-    relations(osm, strokes, way, build, sample)
-
-    # ------------------------------------------------------------------ 6. houses
-    footprints()
+    # ------------------------------------------------------------------ 5 to 7. relations, outlines that are cut, houses
+    if part is None:
+        for k in ("relations", "cuts", "houses"):
+            parts[k]()
 
 
 def main():
     sys.path.insert(0, str(TOOLS))
     keep = Path(sys.argv[sys.argv.index("--keep") + 1]).resolve() if "--keep" in sys.argv else None
+    part = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
+    if part not in (None, "scene", "relations", "cuts", "houses"):
+        raise SystemExit("--only scene|relations|cuts|houses")
     tmp = None if keep else tempfile.mkdtemp(prefix="am_water_")
     ws = keep or Path(tmp)
     try:
         stage(ws)
         sys.argv = [sys.argv[0], "--map", MAP]
-        run()
+        run(part)
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)

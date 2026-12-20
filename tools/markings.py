@@ -4,6 +4,7 @@ Edge lines: on every road unless MARKINGS says otherwise. Centre line: on roads 
 wide, and on narrower ones only where OSM has lane_markings=yes; MARKINGS / CENTER_RANGES override both. Where the centre
 line is solid is computed from visibility: line of sight between two cars (1.1 m) blocked by the real terrain (cuts)
 and by the trees outside the carriageway.
+On very bad roads (surface.paint) the lines are worn (level 5) or missing (level 6); no cat's eyes from level 4 on.
 All markings are meshes on the exact vertices of the carriageway (build_track.road_grid), raised 5 mm.
 """
 from __future__ import annotations
@@ -197,7 +198,13 @@ def _paint_noise(shape, rng, scale=6):
     return np.clip(0.8 + 0.35 * gaussian_filter(rng.standard_normal(shape), scale), 0.35, 1)
 
 
-def center_atlas(rng):
+def worn_paint(shape, rng, px):
+    """Mask of the paint left on a worn line: flakes, with stretches almost gone. px: pixels per metre."""
+    n = lambda sig: (lambda a: a / (a.std() + 1e-6))(gaussian_filter(rng.standard_normal(shape), sig, mode="wrap"))  # noqa: E731
+    return 0.75 * n((1.1 * px, 0.4 * px)) + 0.8 * n(0.035 * px) > 0.25
+
+
+def center_atlas(rng, worn=False):
     """1024x1024 texture: 9 columns of 64 px (combination of line type for each direction), 25 m of road."""
     H, Wc = 1024, 64
     img = np.zeros((H, 1024, 4), np.float32)
@@ -215,6 +222,8 @@ def center_atlas(rng):
                 m |= on(ta)[:, None] & ((o > -0.15) & (o < -0.05))[None, :]
                 m |= on(tb)[:, None] & ((o > 0.05) & (o < 0.15))[None, :]
             wear = _paint_noise((H, Wc), rng, 3)
+            if worn:
+                m &= worn_paint((H, Wc), rng, H / PERIOD); wear = 0.72 * wear
             img[:, c * Wc:(c + 1) * Wc, :3] = (0.86 * wear)[..., None]
             img[:, c * Wc:(c + 1) * Wc, 3] = m
     img[..., :3] = np.where(img[..., 3:4] > 0, img[..., :3], 0.8)
@@ -263,8 +272,9 @@ def _col(offs, o):
     return int(np.argmin(np.abs(offs - o)))
 
 
-def center_meshes(st, grids, types, col_index):
-    """Centre line strips (±0.15 m) by stretches of constant combination; nothing on junction rows."""
+def center_meshes(st, grids, types, col_index, state=surface.PAINTED):
+    """Centre line strips (±0.15 m) by stretches of constant combination, where the paint is in that state (surface.paint);
+    nothing on junction rows."""
     out = []
     if not center(st):
         return out
@@ -272,7 +282,7 @@ def center_meshes(st, grids, types, col_index):
         i2 = np.clip(np.round(np.interp(sf, st.s, np.arange(len(st.s)))).astype(int), 0, len(st.s) - 1)
         combo = types[1][i2] * 3 + types[-1][i2]
         junction = (~np.isnan(st.zover[i2]).all(1)) if st.zover is not None else np.zeros(len(sf), bool)
-        combo = np.where(junction | ~center_at(st, sf), -1, combo)
+        combo = np.where(junction | ~center_at(st, sf) | (surface.paint(st, sf) != state), -1, combo)
         ja, jb = _col(offs, -surface.CENTER_STRIP), _col(offs, surface.CENTER_STRIP)
         cols = np.arange(ja, jb + 1)
         brk = np.flatnonzero(np.diff(combo)) + 1
@@ -352,6 +362,8 @@ def return_arrows(st, grids, types, cells):
         for a, b in _runs(t == CONT):
             start = a if dr == 1 else b
             s_arr = st.s[start] - dr * 40.0
+            if surface.paint(st, s_arr) == surface.BARE:
+                continue
             S0 = s_arr - 5.0 if dr == 1 else s_arr
             lane_c = dr * st.hw / 2                     # overtaking lane of that direction
             for g in grids:
@@ -377,7 +389,7 @@ def studs(st, grids, L, edge_line):
     s_arr = np.array(s_list)
     for sf, offs, P, fade in grids:
         sel = s_arr[(s_arr > sf[0]) & (s_arr < sf[-1])]
-        sel = sel[edges_at(st, sel)]
+        sel = sel[edges_at(st, sel) & surface.has_studs(st, sel)]
         for s0 in sel:
             k = int(np.searchsorted(sf, s0)) - 1; fk = (s0 - sf[k]) / (sf[k + 1] - sf[k])
             if fade[k] < 0.5:
