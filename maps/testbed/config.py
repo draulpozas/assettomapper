@@ -152,6 +152,9 @@ BUILDINGS_SOURCE = "osm"
 BUILDING_STYLE = "spain_castile"           # house style (tools/building_styles.py)
 TREE_VARIATION = dict()                 # per-tree variation (tones, views, overhead canopy, width, mirroring)
 TREE_SHADOW = dict(strength=0.35, size=0.8)   # tree shadows baked into the terrain texture
+SEASON = "winter"                       # TEMPORARY: to look at the snow
+# the testbed is low (560-640 m): the snow line is set to its own altitudes
+SNOW = dict(line=585, full=630)
 
 # cameras of tools/kn5_preview.py (Blender previews): pos/look UTM, h/lh m above the terrain, fov degrees
 PREVIEW_VIEWS = {

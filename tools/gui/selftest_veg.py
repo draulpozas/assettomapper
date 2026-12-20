@@ -105,6 +105,21 @@ def check_biomes():
                                  TREE_ZONES=[dict(species="haya", poly=[(0, 0), (1, 0), (0, 1)])]))
     if t["pino"][3] != 20.0 or "haya" not in t:
         fail("TREE_SPECIES override or zone species not in the table")
+    import snow
+    if snow.settings(dict(TREE_BIOME="pyrenees"), 42.5, 0.5) != (1100.0, 1500.0) or snow.settings(dict(TREE_BIOME="spain_dehesa"), 39, -6) is not None:
+        fail("snow: the biome table (pyrenees has a line, dehesa has none)")
+    if snow.settings(dict(TREE_BIOME="pyrenees", SNOW=None), 42.5, 0.5) is not None or snow.settings(dict(TREE_BIOME="pyrenees", SNOW=dict(line=900)), 42.5, 0.5) != (900.0, 1500.0):
+        fail("snow: SNOW = None is off and a missing key comes from the biome")
+    for bad in (dict(TREE_BIOME="spain_dehesa", SNOW=dict(line=900)), dict(SNOW=dict(line=900, full=800)), dict(SNOW=dict(altura=1)), dict(SNOW="si")):
+        try:
+            snow.settings(dict(TREE_BIOME="pyrenees", **bad) if "TREE_BIOME" not in bad else bad, 42.5, 0.5)
+        except SystemExit:
+            continue
+        fail(f"snow: {bad} must be an error")
+    xs, ys = np.meshgrid(np.arange(0, 600, 3.0), np.arange(0, 600, 3.0))
+    share = [float(snow.amount(xs, ys, snow.cover(xs, ys, np.full_like(xs, z), 0 * xs, 1000, 1400)).mean()) for z in (900, 1100, 1250, 1500)]
+    if share[0] != 0 or share[-1] < 0.99 or not (0.05 < share[1] < share[2] < 0.95):
+        fail(f"snow: cover by altitude should rise from none to all white, got {share}")
     print(f"  1. {len(biomes.BIOMES)} biomes, {len(biomes.SPECIES)} species")
 
 

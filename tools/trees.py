@@ -31,6 +31,7 @@ import canopy as chm_                     # measured heights (trees.canopy() is 
 import ramps
 import riverside
 import seasons
+import snow
 import tree_sizes
 import trunks
 import widthmap
@@ -60,6 +61,7 @@ FAR_EXT = float(_TF.get("dist", 0.0)); FAR_EXT_DENS = float(_TF.get("dens", 1 / 
 # with tree_weights(); otherwise the biome's species for SEASON, TREE_SPECIES on top, and the zones' species
 CUSTOM = biomes.is_custom(_M.C)
 _lon, _lat = _M.to_lonlat().transform(WIN["x0"] + WIN["w"] / 2, WIN["y0"] + WIN["h"] / 2)
+SNOW = snow.settings(_M.C, _lat, _lon) if SEASON == "winter" else None   # (line, full) in m, or None
 _PLACE = biomes.biome_id(_M.C, (_lat, _lon))      # with tree_weights(), only for the riverside species
 BIOME = None if CUSTOM else _PLACE
 SPECIES = biomes.tree_species(_M.C, BIOME)
@@ -107,6 +109,32 @@ def paint(img, rgb, second, rows=True):
     leaf = np.clip(base * rel ** 0.95, 0, 1)
     out = rgb0 * (1 - w) + leaf * w
     return np.concatenate([np.clip(out, 0, 1), a], -1)
+
+
+SNOWY = 10                           # tone of the evergreens with snow on the crown (winter, SNOW): after the plain tones
+
+
+def snowy(img, rows=True):
+    """Crown with snow: white on the upper part and on the lit side, in blotches, less towards the bottom of the crown.
+    rows=False (overhead view): all of it faces up."""
+    a = img[..., 3]
+    rgb0 = img[..., :3]
+    h, w = a.shape
+    lum = rgb0 @ np.array([0.299, 0.587, 0.114])
+    vis = a > 0.5
+    ref = float(lum[vis].mean()) + 1e-6 if vis.any() else 1.0
+    rel = np.clip(lum / ref, 0.4, 1.6)
+    rr = np.flatnonzero(vis.any(1))
+    t = np.zeros(h)
+    if rows and len(rr) > 1:
+        t = np.clip((np.arange(h) - rr[0]) / (rr[-1] - rr[0]), 0, 1)
+    k = (0.12 + 0.88 * (1.0 - t) ** 1.7)[:, None] * np.clip(0.45 + 0.7 * (rel - 0.6), 0.2, 1.1)
+    blot = gaussian_filter(np.random.default_rng(h * 7919 + w).random((h, w)), 1.6)
+    blot = np.clip((blot - blot.mean()) / (blot.std() + 1e-6) * 0.45 + 0.7, 0.1, 1.2)
+    k = np.clip(k * blot, 0, 0.93)[..., None]
+    white = np.array(snow.SNOW_RGB) * np.clip(0.85 + 0.15 * rel, 0.8, 1.05)[..., None]
+    out = rgb0 * (1 - k) + np.clip(white, 0, snow.TOP_CAP) * k
+    return np.concatenate([out, img[..., 3:]], -1)
 
 
 def bleed(img, it=12):
@@ -401,20 +429,24 @@ def build_atlas():
                 tone_list = [(k, lambda im, rows=True, c=c: paint(im, c, seasons.second_color(c), rows))
                              for k, (_, c, _) in enumerate(seasons.tones(pal))]
             else:
-                tone_list = [(k, lambda im, m_=m_, s_=s_: tint(im, m_, s_))
+                tone_list = [(k, lambda im, rows=True, m_=m_, s_=s_: tint(im, m_, s_))
                              for k, (m_, s_) in enumerate(_tint_set(sp, mul, sat, v))]
                 if SEASON == "winter":
                     if files and (SPR / files[0].replace(".png", "_bare.png")).exists():
                         tone_list = [(0, lambda im, rows=True: im)]          # leafless: the render as it is, one tone
                     else:                                                    # evergreens and shrubs: a bit duller
-                        tone_list = [(k, lambda im, m_=m_, s_=s_: tint(im, m_ * WINTER_TINT[0], s_ * WINTER_TINT[1]))
+                        tone_list = [(k, lambda im, rows=True, m_=m_, s_=s_: tint(im, m_ * WINTER_TINT[0], s_ * WINTER_TINT[1]))
                                      for k, (m_, s_) in enumerate(_tint_set(sp, mul, sat, v))]
+                        if SNOW is not None:
+                            m0, s0 = _tint_set(sp, mul, sat, v)[0]           # with snow on the crown: one more tone
+                            tone_list.append((SNOWY, lambda im, rows=True, m_=m0, s_=s0: snowy(
+                                tint(im, m_ * WINTER_TINT[0], s_ * WINTER_TINT[1]), rows)))
             if pal and len(vis) >= 3 and len(tone_list) >= 3:   # tones x variants overflow the atlas: each variant lacks one
                 nt = len(tone_list)                              # tone, a different one for each variant (all of them are seen)
                 tone_list = [t_ for t_ in tone_list if (t_[0] - vis.index(vi)) % nt >= TONE_DROP]
             for tone, fn_t in tone_list:
                 tv = [fn_t(im) for im in views]
-                tt = (fn_t(top, False) if pal else fn_t(top)) if top is not None else None
+                tt = fn_t(top, False) if top is not None else None
                 if v["paired"]:
                     out.append((sp, tv[0], tv[-1], tt, crown, [model, vi, files[0], files[-1]], form, tone))
                     if len(tv) > 1:
@@ -1225,7 +1257,13 @@ def _profiles(cells, order, sp_id, form, var):
     return prof, mh, ws
 
 
-def assign_tones(P, sp_id, form, var, order, cells, rng):
+def _shade(sample, x, y, e=15.0):
+    """0..1, 1 on a north-facing (shady) slope: the same measure the weights of the biomes use."""
+    north = (sample(x, y + e) - sample(x, y - e)) / (2 * e)
+    return smoothstep((-north - 0.05) / 0.25)
+
+
+def assign_tones(P, z, sample, sp_id, form, var, order, cells, rng):
     """The tone of each tree of a species with a palette: half from the soft patch of its position (seasons.patch, the
     same one terrain_tex.py uses) and half from chance. A tree draws the atlas entry var % len(pool) (tree_mesh.py), so the
     tone is set by choosing, among the entries of its form that have that tone, the one var already pointed at; the
@@ -1236,6 +1274,22 @@ def assign_tones(P, sp_id, form, var, order, cells, rng):
         es = cells.get(name, [])
         spec = SPECIES[name]
         pal = palette_of(name, spec)
+        if SNOW is not None and es and len(es[0]) >= 10 and any(e[9] == SNOWY for e in es):
+            for f, fname in enumerate(FORMS):             # winter: the evergreens that stand on white ground carry snow
+                pool = [e for e in es if e[8] == fname] or es
+                plain = np.array([i for i, e in enumerate(pool) if e[9] != SNOWY], int)
+                white = np.array([i for i, e in enumerate(pool) if e[9] == SNOWY], int)
+                sel = np.flatnonzero((sp_id == k) & (form == f))
+                if not len(sel) or not len(plain) or not len(white):
+                    continue
+                L = len(pool)
+                flag = snow.tree_snowy(P[sel, 0], P[sel, 1], z[sel], _shade(sample, P[sel, 0], P[sel, 1]),
+                                       SNOW[0], SNOW[1], rng.random(len(sel)))
+                tone[sel] = np.where(flag, SNOWY, 0)
+                for idx, m_ in ((plain, ~flag), (white, flag)):
+                    s_t = sel[m_]
+                    var[s_t] = (var[s_t] // L) * L + idx[(var[s_t] // L) % len(idx)]
+            continue
         if not pal or not es or len(es[0]) < 10:
             continue
         n_t = len(seasons.tones(pal))
@@ -1538,7 +1592,7 @@ def main():
     ex = {k_: v_[keep] for k_, v_ in ex.items()}
     yaw = rng.uniform(0, np.pi, len(P))
     var = rng.integers(0, 1 << 30, len(P))
-    var, tone = assign_tones(P, sp_id, form, var, order, cells, np.random.default_rng(23))
+    var, tone = assign_tones(P, z, sample, sp_id, form, var, order, cells, np.random.default_rng(23))
     extra = {}
     if LUSH is not None:                             # no leaf within the clearance of the road below LUSH["over"]
         clear_, n_ = L_road.near(P[:, 0], P[:, 1]) if len(P) else (np.zeros(0), np.zeros((0, 2)))

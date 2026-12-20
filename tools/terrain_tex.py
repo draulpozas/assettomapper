@@ -26,6 +26,7 @@ import corridor
 import dds
 import ramps
 import seasons
+import snow
 import widthmap
 
 import mapcfg as _M
@@ -157,6 +158,20 @@ def deciduous_mix(GX, GY, Z, sample):
     Wd = Wd / np.maximum(Wd.sum(-1, keepdims=True), 1e-9)
     share = np.clip(zoom(share, m / share.shape[0], order=1)[:m, :m], 0, 1)
     return Wd, share, keys
+
+
+_SNOW = []
+
+
+def snow_line():
+    """(line, full) of the snow of the map in winter, or None (snow.settings)."""
+    if not _SNOW:
+        if SEASON != "winter":
+            _SNOW.append(None)
+        else:
+            lon, lat = _M.to_lonlat().transform(WIN["x0"] + WIN["w"] / 2, WIN["y0"] + WIN["h"] / 2)
+            _SNOW.append(snow.settings(_M.C, lat, lon))
+    return _SNOW[0]
 
 
 def autumn_paint(GX, GY, Z, sample):
@@ -345,6 +360,17 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
         col = col * (1 - A) + bare_c * A
         col = col * (1 - 0.15 * EG) + lum[..., None] * 0.15 * EG
         col = col * (1 - 0.05 * EG)
+        sl = snow_line()
+        if sl is not None:                 # snow: patches whose cover grows with the altitude (snow.py)
+            shade = smoothstep((dzdy - 0.05) / 0.25)
+            curv = gaussian_filter(Z, 8.0 / px) - Z
+            amt = snow.amount(GX, GY, snow.cover(GX, GY, Z, shade, sl[0], sl[1], Sf, curv))
+            # crowns hold less of it: the snow of a bare crown falls, an evergreen keeps some
+            amt = amt * (1 - treem * (0.55 * dshare + 0.25 * (1 - dshare)))
+            g = seasons.spread(seasons.patch(GX, GY, 2.5, seed=47))[..., None]
+            white = np.clip(np.array(snow.SNOW_RGB) * (0.94 + 0.06 * g), 0, snow.TOP_CAP)
+            SN = np.clip(up(amt), 0, 1)[..., None]
+            col = col * (1 - SN) + up(white) * SN
 
     # 4) grain mask (512 px)
     Wt = np.stack([np.clip(1 - treem - soil - rock, 0, 1), np.clip(soil + 0.5 * vine, 0, 1), rock, treem], -1)
