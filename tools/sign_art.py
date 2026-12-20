@@ -866,6 +866,15 @@ def draw_atlas(keys, maxh=None):
             draw_arrow(A, k, SPECS[k][1])
         elif k in SPECS and SPECS[k][0] == "pre":
             draw_preavis(A, k, SPECS[k][1])
+        elif kind == "radar":                       # speed camera ahead (S-991d with R-301), sign_radar.py
+            import sign_radar
+            sign_radar.draw_fixed(A, int(k.split(":")[1]))
+        elif k == "radar_tramo":                    # average-speed section (S-991a)
+            import sign_radar
+            sign_radar.draw_section(A)
+        elif kind == "dist":                        # complementary distance panel (S-810)
+            import sign_radar
+            sign_radar.draw_dist(A, k.split(":", 1)[1])
         elif kind == "adv":
             draw_advise(A, int(k.split(":")[1]))
         elif kind == "len":

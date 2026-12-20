@@ -251,6 +251,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   rendered sprites if they are there). `proc_trees.py <species> --quick` draws small previews in seconds.
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
+- For changes to `speed_cameras.py` or `sign_radar.py`, run `tools\selftest_speedcams.py` (an invented road, a few seconds).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
 - **Check without a build whenever possible:**
@@ -309,6 +310,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
 | `ramps.py` | Large roundabouts with the entry and the exit of each access apart and an island between them (`ROUNDABOUT_ISLANDS`): ramps, fills, kerb, paint, signs and the way of the AI and the traffic. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
+| `speed_cameras.py`, `sign_radar.py` | Warning signs 1 km before the speed cameras and average-speed sections of OSM (`SPEED_CAMERAS`), outside towns, Spain only; the S-991 / R-301 / S-810 panels drawn from the official outlines. |
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
 | `powerlines.py` | Overhead power lines of OSM (`POWER_LINES`): style of each support, placement, lattice towers, poles, cables, collision, and where no tree may stand. |
@@ -1629,6 +1631,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `DIRECTION_TOWNS` | `None` | towns shown on direction signs besides the next town (choose with `direction_signs.py --candidates`) |
 | `PASSES` | `{}` | road → pass name (or `(name, (x, y))`), for the reference map; a pass listed here always gets a pass sign |
 | `PASS_SIGNS` | `dict()` (on) | `dict(climb=100, add=[dict(at=, name=, ele=)], remove=[(x, y)])` or `None` |
+| `SPEED_CAMERAS` | `dict()` (on) | warning signs before the speed cameras of OSM (`data/osm/speed_cameras.json`, downloaded by the build if missing): `dict(advance=1000, fixed=True, sections=True)` or `None`. `advance`: m before the camera, along the road, in each direction; `fixed`: S-991d with an R-301 of the OSM `maxspeed` (without it 90 on a primary road, 70 elsewhere) for each `highway=speed_camera`; `sections`: S-991a with an S-810 panel giving the length of the section, for each `enforcement=average_speed` relation, only in the direction from its `from` to its `to`. Only in Spain's sign style, outside towns, and only where the road has `advance` m behind the camera. The cameras themselves are not modelled |
 | `REGION_AUTO` | on unless `REGION_SIGNS` is set | automatic region signs at every country / region / province border crossing |
 | `REGION_MIN_RUN` | `400.0` | m the road must stay inside the new region for a sign |
 | `REGION_SIGNS_REMOVE` | `None` | `[(x, y)]`: remove automatic region signs within 150 m |
@@ -1978,6 +1981,7 @@ disk.
 | `barriers: …`, `barriers by style: …`, `barriers left out: …` | km of fences and walls by source and style, and what the build removed and why |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
+| `speed cameras: N fixed + M sections in OSM -> A + B signs, …` | the cameras of OSM and the signs they got; the rest say why not (not on a road of the map, without 1000 m of road before them, in a town, on a junction, repeated) |
 | `direction signs: … goes on at UTM …` | the towns reached past each end of the network; `no town off the network in the OSM data`: none within the window + 3 km, or only ones already on the network |
 
 ## After `--install`: check the installed folder
@@ -2201,6 +2205,9 @@ source. The licence and attribution of each source are in [licensing.md](licensi
 - overhead power lines (`power=line`, `minor_line`) for the window + 1 km and the `tower`, `pole` and `portal` nodes on
   them, written to `power.json` (`fetch_osm.py --extras` downloads only this and `barriers.json`; `rebuild.ps1` does it
   for a map that does not have the files). Underground and submarine cables (`power=cable`) are not drawn;
+- speed cameras (`highway=speed_camera`) and the `type=enforcement` relations (average-speed sections) with their member
+  nodes, for the window + 200 m, written to `speed_cameras.json` (`SPEED_CAMERAS`; `--extras` downloads it, and the build
+  does too if it is missing);
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
 - the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window
   (in practice, a border crossing the window) or that contain the centre of the window (a temporary file
@@ -2409,6 +2416,10 @@ whole map. When no boundary of a known country is found, the build log says
 - **Mountain passes**: name and altitude at the summit, one sign in each direction. They come from OSM
   `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.
+- **Speed cameras** (Spain): a warning 1 km before each fixed camera of OSM (`highway=speed_camera`) in each direction,
+  with an R-301 of its limit, and before each average-speed section (`type=enforcement` relation) a radar sign with a
+  distance panel giving the length of the section. Not inside a town. They are decoration: the cameras do not exist.
+  `SPEED_CAMERAS = dict(advance=…, fixed=…, sections=…)` or `None`; `tools\selftest_speedcams.py` checks it without a build.
 - **Roundabouts** (radius ≥ `ROUNDABOUT_MIN_R`): a roundabout warning, give-way and roundabout signs, and a painted
   give-way line. With `ROUNDABOUT_ISLANDS` the give-way and roundabout signs stand on the right of each entry.
 - **Region signs** at border crossings (below).
@@ -2661,6 +2672,7 @@ FILE: docs/licensing.md
 | `fonts/LiberationSans-Bold.ttf` | SIL Open Font License 1.1 | `fonts/LICENSE-LiberationSans.txt`. The letters of signs and markings |
 | `docs/img/logo/`, and its copies in `tools/gui/static/` | same as the code | Original drawing of this project. The name is set in Liberation Sans Bold (SIL OFL 1.1), converted to paths |
 | `signs/regions/*.json` | same as the code | panel definitions |
+| the figures of the speed camera panel in `tools/sign_radar.py` | public domain | outline of the official drawing `Spain_traffic_signal_s991a.svg` on Wikimedia Commons (Spanish traffic sign catalogue) |
 | `signs/regions/escudo_avila.png`, `escudo_alava.png` | public domain | Wikimedia Commons, see `signs/regions/ATTRIBUTION.txt`. Coats of arms are official insignia: their use may be restricted by law regardless of copyright |
 
 ## Assets downloaded by `fetch_assets.py`

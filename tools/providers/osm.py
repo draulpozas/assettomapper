@@ -134,6 +134,18 @@ def power(tries=2):                         # optional data: give up sooner
         raise SystemExit(f"{M.OSM_POWER.name}: {d['remark']}")
 
 
+def speed_cameras(tries=2):                 # optional data: give up sooner
+    """Speed cameras (nodes highway=speed_camera) and the enforcement relations (average-speed sections, red-light
+    cameras) with their member nodes, in a file of their own. Raises SystemExit if they cannot be downloaded."""
+    fetch(('[out:json][timeout:120];node["highway"="speed_camera"]({b});out;'
+           'rel["type"="enforcement"]({b})->.r;.r out body;node(r.r);out;').format(b=bbox(200)),
+          M.OSM_SPEEDCAMS, tries)
+    d = json.loads(M.OSM_SPEEDCAMS.read_text(encoding="utf-8"))
+    if "error" in str(d.get("remark", "")) and not d["elements"]:
+        M.OSM_SPEEDCAMS.unlink()
+        raise SystemExit(f"{M.OSM_SPEEDCAMS.name}: {d['remark']}")
+
+
 def barriers(tries=2):                      # optional data: give up sooner
     """Walls, fences and hedges around the window, the gates on them and the footways (osm.json has no footways, and a
     barrier is open where one crosses it), in a file of their own. Raises SystemExit if they cannot be downloaded."""

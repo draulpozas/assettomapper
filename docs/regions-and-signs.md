@@ -49,6 +49,10 @@ whole map. When no boundary of a known country is found, the build log says
 - **Mountain passes**: name and altitude at the summit, one sign in each direction. They come from OSM
   `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.
+- **Speed cameras** (Spain): a warning 1 km before each fixed camera of OSM (`highway=speed_camera`) in each direction,
+  with an R-301 of its limit, and before each average-speed section (`type=enforcement` relation) a radar sign with a
+  distance panel giving the length of the section. Not inside a town. They are decoration: the cameras do not exist.
+  `SPEED_CAMERAS = dict(advance=…, fixed=…, sections=…)` or `None`; `tools\selftest_speedcams.py` checks it without a build.
 - **Roundabouts** (radius ≥ `ROUNDABOUT_MIN_R`): a roundabout warning, give-way and roundabout signs, and a painted
   give-way line. With `ROUNDABOUT_ISLANDS` the give-way and roundabout signs stand on the right of each entry.
 - **Region signs** at border crossings (below).
