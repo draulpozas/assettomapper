@@ -207,7 +207,8 @@ The tab **Vegetation** says where the species of the trees come from ([biomes](c
 
 - **Crops** (`CROPS`, `CROP_ZONES`): the tab says if the crops of OSM are on (the `CROPS` selector in **Advanced config**: Auto, No, Manual).
   **New crop parcel** draws one by hand like a zone: corners on the map, the crop, and optionally spacing and angle (empty =
-  measured in the photo). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
+  measured in the photo). `cereal`, `maiz`, `girasol` and `lavanda` are fields, without spacing or angle
+  ([field crops](config-reference.md#field-crops)). `none` leaves an OSM parcel alone. Click a parcel (brown, dotted) to edit or delete it. **Preview
   species** shows the orchards tree by tree. See [crops](config-reference.md#crops).
 
 ## Fences and walls
@@ -372,7 +373,7 @@ Changed options turn yellow. **Save** writes only those. What the writer does:
 
 `VINEYARDS` has three states: **Auto** (`"auto"`: only if OSM has vineyard parcels by the chosen roads), **No**
 (`None`) and **Manual** (`max_z`, `south_of`). The preview `out/vines_map.png` appears under it once `vineyards.py` has run.
-`CROPS` has the same three states (Manual: `unknown`).
+`CROPS` and `FIELD_CROPS` (cereal, maize, sunflower and lavender fields as GrassFX grass) have the same three states (Manual: `unknown`).
 
 ## Run
 

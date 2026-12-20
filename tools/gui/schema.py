@@ -14,6 +14,7 @@ from __future__ import annotations
 import biomes
 import building_regions
 import crops
+import field_crops
 from configio import ConfigError, fmt, safe_eval
 
 GROUPS = ["Identity and credits", "Window", "Road network", "Corridor mode and background", "Data sources",
@@ -180,6 +181,10 @@ SCHEMA = [
       "all those near the roads. No: none (only CROP_ZONES). Manual: unknown = what an orchard without a tree name is (empty: the "
       "commonest named one of the map, or the biome's)",
       nullable=True, auto=True, fields=[F("unknown", "choice", None, [*crops.TREES, crops.NONE])]),
+    O("FIELD_CROPS", _G[8], "dict", None, "Cereal, maize, sunflower or lavender on the farmland of OSM, as GrassFX grass near the roads. Auto: all "
+      "of it, with the crop each parcel names. No: none. Manual: unknown = what a farmland parcel without a crop is (empty: the "
+      "commonest named one of the map, or cereal; none: left alone)",
+      nullable=True, auto=True, fields=[F("unknown", "choice", None, [*field_crops.CATALOG, field_crops.NONE])]),
     O("CROP_ZONES", _G[8], "literal", [], "Parcels drawn by hand: [dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]. "
       "They win over OSM; crop='none' leaves a parcel alone. Drawn and edited in the Vegetation bar"),
     O("BUILDING_STYLE", _G[8], "choice", None, "House style: 'auto' = each house that of its region; empty = plain. A dict with "

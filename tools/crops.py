@@ -8,8 +8,9 @@ Config (maps/<id>/config.py):
   CROP_ZONES = [dict(name=, crop=, poly=[(x, y) UTM...], spacing=(m, m), angle=degrees)]
       parcels drawn by hand: they count even with CROPS = None, and win over OSM. crop = "none" leaves a parcel as if
       OSM did not have it. spacing / angle are optional (measured on the photo, otherwise the crop's typical ones).
+      A crop of FIELDS is drawn by field_crops.py: no orchard and no vines there.
 The trees are placed by trees.py (one on each crown of the photo). vineyards.py leaves the orchards out of the vineyard.
-Only tree crops: the vineyard is VINEYARDS, and there are no other crops in rows.
+The vineyard is VINEYARDS, and there are no other crops in rows.
 
 No mapcfg at import: the GUI uses the catalogue without an active map.
 """
@@ -35,7 +36,8 @@ TREES = {
     "aguacate": dict(h=6.0, spacing=(6.0, 5.0), closed=True),
 }
 NONE = "none"
-NAMES = [*TREES]
+FIELDS = ("cereal", "maiz", "girasol", "lavanda")      # field crops (field_crops.py): here, only as crops of CROP_ZONES
+NAMES = [*TREES, *FIELDS]
 
 # words of the OSM values (trees=, crop=, produce=, genus=, species=): whole word or its plural; 5 letters or more, prefix
 _WORDS = {
@@ -162,7 +164,7 @@ def parcels(cfg, osm_file, to_utm, win, center_latlon, road=None, reach=None):
     road points (cKDTree)."""
     osm, zs = settings(cfg)
     o = np.array([win["x0"], win["y0"]], float)
-    out = [Parcel(z["crop"], np.array(z["poly"], float) - o, zone=z) for z in zs]
+    out = [Parcel(NONE if z["crop"] in FIELDS else z["crop"], np.array(z["poly"], float) - o, zone=z) for z in zs]
     if osm:
         els = [(e, c) for e in json.loads(osm_file.read_text(encoding="utf-8"))["elements"] if (c := classify(e.get("tags", {})))]
         count = {}
@@ -184,6 +186,15 @@ def parcels(cfg, osm_file, to_utm, win, center_latlon, road=None, reach=None):
     if road is not None:
         out = [p for p in out if road.query(_border(p.poly))[0].min() < reach]
     return out
+
+
+def in_field_zone(ps, x, y):
+    """Points inside the parcels of a field crop drawn by hand."""
+    m = np.zeros(np.shape(x), bool)
+    for p in ps:
+        if p.zone and p.zone["crop"] in FIELDS:
+            m |= p.contains(x, y)
+    return m
 
 
 def _border(p, step=15.0):

@@ -99,6 +99,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   1 minute).
 - For changes to `building_regions.py` (names and regions of the building styles), run `tools\selftest_regions.py` (no map,
   a few seconds).
+- For changes to `field_crops.py`, run `tools\selftest_fields.py` (an invented field, no build, a few seconds).
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
