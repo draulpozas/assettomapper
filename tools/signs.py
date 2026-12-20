@@ -511,6 +511,9 @@ def place(strokes, find_main, tz=None):
     # speed camera warnings (speed_cameras.py): S-991 with the limit or the section length, 1 km before, outside towns
     import speed_cameras
     out += speed_cameras.signs(rds, town_of, style_at)
+    # P-17 before the places where the carriageway gets narrower (narrow_signs.py)
+    import narrow_signs
+    out += narrow_signs.signs(rds, town_of)
     for x in out:
         x["st"], x["i"] = piece(x["st"], x["i"])
     # kilometre posts every 1 km, on the right side of the increasing direction (not in the styles without posts)
