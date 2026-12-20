@@ -9,7 +9,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ### Added
 - **Field crops**: `FIELD_CROPS = "auto"` turns the farmland of OSM near the roads into cereal, maize or sunflower that CSP
-  (GrassFX) draws around the car. On in new maps; maps without the option do not change. The distance at which the plants appear is
+  (GrassFX) draws around the car. A parcel that does not say its crop gets the commonest one of the map, or cereal. On in new maps; maps without the option do not change. The distance at which the plants appear is
   the player's GrassFX setting.
 - **Richer, rougher asphalt**: a procedural aggregate (stones, pits, wheel tracks) gives the road texture its colour and a
   normal map (stored uncompressed: DXT1 draws squares on fine noise). `ROAD_ROUGHNESS` sets the relief; `ROAD` in `surfaces.ini`

@@ -2,8 +2,9 @@
 
 Config (maps/<id>/config.py):
   FIELD_CROPS = None | "auto" | dict(unknown=None)
-      None: no field crops; "auto": the farmland parcels of OSM that say their crop (crop=wheat, maize, sunflower...);
-      unknown = what a farmland parcel without a crop is: None = left alone, or one of CATALOG.
+      None: no field crops; "auto": the farmland parcels of OSM, with the crop they name (crop=wheat, maize, sunflower...);
+      unknown = what a parcel that names none is: one of CATALOG; None = the commonest named one of the map, or cereal;
+      "none" = left alone. Where such a parcel overlaps vines, orchards, woods, meadows, houses or water, those win.
 Only near the roads (GrassFX draws grass around the camera, 128 m at most). One kind of GrassFX grass per crop: A cereal,
 B maize, C sunflower (D is free; a track has five kinds in all). The terrain triangles of a parcel get a material of their own
 (svz_terrain_<bx>_<by>_<crop>, the same textures as the rest of the block), and a GrassFX adjustment gives that material its
@@ -80,33 +81,49 @@ def settings(cfg):
     raise SystemExit(f'FIELD_CROPS = {v!r}: use None, "auto" or dict(unknown=)')
 
 
+def _other_use(tags):
+    """True for the areas that say better than a farmland without a crop what is there."""
+    return (tags.get("landuse") in ("vineyard", "orchard", "forest", "residential", "meadow", "reservoir", "basin")
+            or tags.get("natural") in ("wood", "scrub", "water", "bare_rock", "grassland")
+            or (tags.get("landuse") == "farmland" and crops.classify(tags) is not None))
+
+
 def parcels(cfg, osm_file, to_utm, win):
-    """[crops.Parcel] in local coordinates (m from the window's SW corner) of the farmland parcels with a crop."""
+    """(parcels, others), crops.Parcel in local coordinates (m from the window's SW corner): the farmland with a crop, the ones that
+    name it first (named), and the areas where a parcel that does not name it grows nothing (see _other_use and CROP_ZONES)."""
     opt = settings(cfg)
     if not opt:
-        return []
+        return [], []
     o = np.array([win["x0"], win["y0"]], float)
-    out = []
+    out, others = [], [crops.Parcel(z["crop"], np.array(z["poly"], float) - o) for z in crops.settings(cfg)[1]]
     for e in json.loads(osm_file.read_text(encoding="utf-8"))["elements"]:
-        c = classify(e.get("tags", {}))
-        if c == "unknown":
-            c = opt["unknown"]
-        if not c or c == NONE:
+        tags = e.get("tags", {})
+        c = classify(tags)
+        if not c and not _other_use(tags):
             continue
         outer, inner = osm_areas.rings(e)
-        loc = [[np.column_stack(to_utm.transform([p[0] for p in r], [p[1] for p in r])) - o for r in rs] for rs in (outer, inner)]
-        out += [crops.Parcel(c, r, loc[1], osm_id=e["id"]) for r in loc[0] if len(r) >= 4]
-    return out
+        loc = [[np.column_stack(to_utm.transform([p[0] for p in r], [p[1] for p in r])) - o for r in rs if len(r) >= 4]
+               for rs in (outer, inner)]
+        (out if c else others).extend(crops.Parcel(c, r, loc[1], osm_id=e.get("id"), named=c != "unknown") for r in loc[0])
+    named = [p.crop for p in out if p.named]
+    unknown = opt["unknown"] or max(CATALOG, key=named.count)          # none named: the first of the catalogue, cereal
+    for p in out:
+        if not p.named:
+            p.crop = unknown
+    return sorted((p for p in out if p.crop != NONE), key=lambda p: not p.named), others
 
 
 class Fields:
     """The parcels with a crop of the active map, and which points of the terrain are theirs."""
-    def __init__(self, ps=None, road=None):
+    def __init__(self, ps=None, road=None, others=(), vines=None):
         if ps is None:
             import mapcfg as M
-            ps = parcels(M.C, M.OSM, M.to_utm(), M.WIN)
-            road = np.vstack([np.array(s["pts"]) for s in M.network()["strokes"]]) if ps else None
-        self.parcels, self.area = ps, {}                    # area: m2 of terrain per crop, filled by split()
+            ps, others = parcels(M.C, M.OSM, M.to_utm(), M.WIN)
+            if ps:
+                import vineyards                            # the vines found in the photo, also where OSM has no vineyard
+                road = np.vstack([np.array(s["pts"]) for s in M.network()["strokes"]])
+                vines = vineyards.in_vineyard() if getattr(M.C, "VINEYARDS", None) else None
+        self.parcels, self.others, self.vines, self.area = ps, others, vines, {}     # area: m2 per crop, filled by split()
         if ps:
             from scipy.spatial import cKDTree
             self.road = cKDTree(road)
@@ -114,12 +131,23 @@ class Fields:
     def crop_at(self, x, y):
         """For each point (local m), the index of its crop in CATALOG, or -1: inside a parcel, within REACH of a road and off it."""
         out = np.full(len(x), -1)
-        for p in self.parcels:
-            out[(out < 0) & p.contains(x, y)] = list(CATALOG).index(p.crop)
-        i = np.flatnonzero(out >= 0)
-        if len(i):
-            d = self.road.query(np.column_stack([x[i], y[i]]))[0]
-            out[i[(d > REACH) | (d < ROAD_MARGIN)]] = -1
+        d = self.road.query(np.column_stack([x, y]), distance_upper_bound=REACH)[0]
+        near = np.flatnonzero((d <= REACH) & (d >= ROAD_MARGIN))
+        if not len(near):
+            return out
+        x, y = x[near], y[near]
+        lo, hi = (x.min(), y.min()), (x.max(), y.max())
+        here = lambda ps: [p for p in ps if (p.poly.max(0) >= lo).all() and (p.poly.min(0) <= hi).all()]
+        kind, free = np.full(len(x), -1), np.ones(len(x), bool)         # free: nothing else is known to be there
+        ps = here(self.parcels)
+        if any(not p.named for p in ps):
+            for p in here(self.others):
+                free &= ~p.contains(x, y)
+            if self.vines:
+                free &= ~self.vines(x, y)
+        for p in ps:
+            kind[(kind < 0) & p.contains(x, y) & (p.named | free)] = list(CATALOG).index(p.crop)
+        out[near] = kind
         return out
 
     def split(self, node, to_local):
@@ -147,43 +175,63 @@ class Fields:
         return out
 
     def summary(self):
-        return (f"field crops: {len(self.parcels)} parcels; terrain within {REACH:g} m of the roads: "
+        return (f"field crops: {len(self.parcels)} parcels ({sum(not p.named for p in self.parcels)} without a crop in OSM); terrain within {REACH:g} m of the roads: "
                 + (", ".join(f"{c} {a / 1e4:.1f} ha" for c, a in sorted(self.area.items())) or "none"))
 
 
 # -------------------------------------------------------------------------------------------------------- atlas
 def atlas(season="autumn", seed=1):
     """(ROWS x COLS) cells of CELL_PX: row 0 base grass (pure green: GrassFX takes the colour of the ground), 1 cereal,
-    2-3 maize (one piece two cells tall), 4 sunflower. RGBA uint8. Dry colours with SEASON != "summer"."""
+    2-3 maize (one piece two cells tall), 4 sunflower. RGBA uint8. Dry colours with SEASON != "summer". Strong colours, with plants in
+    shadow behind the lit ones and dark feet: the light of the game and the mips wash out anything softer."""
     from PIL import Image, ImageDraw, ImageFilter
     C = CELL_PX
     dry = season != "summer"
     rng = np.random.default_rng(seed)
     im = Image.new("RGBA", (C * COLS, C * ROWS), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    tone = lambda c, g: (*(int(min(255, v * g)) for v in c), 255)
+    stem = (185, 135, 60) if dry else (95, 150, 45)
+    leaf = (190, 140, 60) if dry else (90, 165, 40)
+    petal, heart = ((200, 135, 25), (60, 35, 15)) if dry else ((255, 200, 15), (65, 35, 12))
     for c in range(COLS):
         x0 = c * C
         for _ in range(14):
             x = x0 + rng.uniform(16, 112)
             d.line([(x, C - 1), (x + rng.uniform(-12, 12), rng.uniform(20, 80))], fill=(0, int(rng.uniform(150, 255)), 0, 255), width=4)
-        for _ in range(16):                                              # cereal: golden stem and ear (greener when it is not summer: no)
+        for g in [0.45] * 7 + [0.75] * 5 + [1.0] * 8:                    # cereal: golden stem and ear, the ones in shadow behind
             x, top, l = x0 + rng.uniform(14, 114), C + rng.uniform(8, 40), rng.uniform(-8, 8)
-            g = rng.uniform(0.8, 1.1); col = (int(190 * g), int(150 * g), int(75 * g), 255)
-            d.line([(x, 2 * C - 1), (x + l, top)], fill=col, width=3)
-            d.ellipse([x + l - 4, top - 6, x + l + 4, top + 22], fill=(int(205 * g), int(165 * g), int(85 * g), 255))
+            g *= rng.uniform(0.9, 1.05)
+            d.line([(x, 2 * C - 1), (x + l, top)], fill=tone((225, 165, 50), g), width=3)
+            d.ellipse([x + l - 5, top - 6, x + l + 5, top + 22], fill=tone((215, 145, 35), g))
+            d.ellipse([x + l - 4, top - 5, x + l + 1, top + 18], fill=tone((255, 210, 95), g))                     # its lit side
         base, x = 4 * C - 1, x0 + C / 2                                  # maize
-        leaf = (112, 92, 40) if dry else (70, 115, 38)
-        d.line([(x, base), (x, 2 * C + 14)], fill=(120, 100, 50, 255) if dry else (95, 120, 45, 255), width=7)
-        for i in range(9):
-            y, s, e = base - 20 - i * 22, 1 if i % 2 else -1, rng.uniform(38, 58)
-            d.polygon([(x, y), (x + s * e * .6, y - 26), (x + s * e, y - 4), (x + s * e * .55, y - 17)],
-                      fill=(leaf[0] + int(rng.uniform(0, 25)), leaf[1], leaf[2], 255))
-        base, top = 5 * C - 1, 4 * C + 30                                 # sunflower
-        d.line([(x, base), (x, top)], fill=(110, 95, 50, 255) if dry else (90, 120, 50, 255), width=5)
+        for g in (0.5, 1.0):                                              # leaves in shadow, then the lit ones
+            if g == 1.0:
+                d.line([(x, base), (x, 2 * C + 14)], fill=tone(stem, 0.6), width=8)
+                d.line([(x - 2, base), (x - 2, 2 * C + 14)], fill=tone(stem, 1.1), width=3)
+            for i in range(9):
+                y, s, e = base - 20 - i * 22 - (0 if g == 1.0 else 11), 1 if (i % 2) == (g == 1.0) else -1, rng.uniform(38, 58)
+                k = g * rng.uniform(0.85, 1.1)
+                d.polygon([(x, y), (x + s * e * .6, y - 26), (x + s * e, y - 4), (x + s * e * .55, y - 15)], fill=tone(leaf, k * 0.6))
+                d.polygon([(x, y), (x + s * e * .6, y - 26), (x + s * e, y - 4), (x + s * e * .58, y - 20)], fill=tone(leaf, k * 1.15))
+        for a in (-12, -4, 5, 13):                                        # its tassel
+            d.line([(x, 2 * C + 22), (x + a, 2 * C + 3)], fill=(235, 195, 95, 255), width=3)
+        top = 4 * C + 30                                                  # sunflower
+        d.line([(x, 5 * C - 1), (x, top)], fill=tone(stem, 0.9), width=6)
         for s, y in ((-1, 70), (1, 88), (-1, 105)):
-            d.ellipse([x + s * 34 - 18, 4 * C + y - 9, x + s * 34 + 18, 4 * C + y + 9], fill=(105, 95, 45, 255) if dry else (75, 115, 45, 255))
-        d.ellipse([x - 26, top - 24, x + 26, top + 28], fill=(150, 110, 25, 255) if dry else (225, 170, 25, 255))
-        d.ellipse([x - 12, top - 10, x + 12, top + 14], fill=(55, 38, 20, 255) if dry else (70, 45, 22, 255))
+            d.ellipse([x + s * 34 - 20, 4 * C + y - 9, x + s * 34 + 20, 4 * C + y + 11], fill=tone(leaf, 0.5))
+            d.ellipse([x + s * 34 - 18, 4 * C + y - 9, x + s * 34 + 18, 4 * C + y + 4], fill=tone(leaf, 1.05))
+        for i in range(32):                                               # two rings of petals, the one behind darker
+            u, r, g = 2 * np.pi * i / 16 + (i >= 16) * np.pi / 16, 29 - 4 * (i >= 16), 1.0 if i >= 16 else 0.72
+            q = lambda a, k: (x + k * np.cos(a), top + 2 + k * np.sin(a))
+            d.polygon([q(u - .28, 12), q(u - .12, r * .8), q(u, r), q(u + .12, r * .8), q(u + .28, 12)], fill=tone(petal, g))
+        d.ellipse([x - 13, top - 11, x + 13, top + 15], fill=tone(heart, 1.0))
+        d.ellipse([x - 7, top - 6, x + 5, top + 6], fill=tone(heart, 1.7))
     a = np.array(im)
+    for r0, n in ((1, 1), (2, 2), (4, 1)):                                                               # dark feet of the crops
+        h = np.linspace(1, 0, C * n)[:, None, None]
+        rows = slice(r0 * C, (r0 + n) * C)
+        a[rows, :, :3] = a[rows, :, :3] * np.clip(0.45 + 1.4 * h, 0, 1)
     rgb = np.array(Image.fromarray(a[..., :3]).filter(ImageFilter.MaxFilter(9))); m = a[..., 3] == 0   # colour where alpha is 0
     a[m, :3] = rgb[m]                                                                                    # (else mips darken edges)
     return a

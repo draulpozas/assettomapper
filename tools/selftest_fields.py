@@ -2,6 +2,7 @@
 sections of GrassFX. A few seconds."""
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -46,7 +47,32 @@ def main():
             d = np.abs(x - 200)
             assert (d >= F.ROAD_MARGIN - 0.1).all() and (d <= F.REACH + 0.1).all(), c
             assert not crops.in_poly(hole, x, y).any() and ((y > 50) & (y < 350)).all(), c
+    # a parcel without a crop: the named one wins over it, and so do another use of the land and the vines of the photo
+    wood = sq(60, 200, 100, 300)
+    g = F.Fields([crops.Parcel("maiz", sq(210, 50, 300, 350)), crops.Parcel("cereal", sq(20, 50, 390, 350), named=False)], road,
+                 [crops.Parcel(None, wood)], lambda x, y: np.asarray(y) < 100)
+    at = lambda x, y: g.crop_at(np.array([float(x)]), np.array([float(y)]))[0]
+    cereal, maiz = list(F.CATALOG).index("cereal"), list(F.CATALOG).index("maiz")
+    assert [at(250, 150), at(250, 80), at(150, 150), at(150, 80), at(80, 250)] == [maiz, maiz, cereal, -1, -1]
+
     assert f.split(terrain(9), lambda X, Z: (X + 5000, -Z))[0][0] is None                # far from the fields: untouched
+
+    # which crop a parcel without one gets
+    ring = [dict(lon=a, lat=b) for a, b in sq(0, 0, 9, 9)]
+    el = lambda i, **tags: dict(type="way", id=i, tags=tags, geometry=ring)
+    with tempfile.TemporaryDirectory() as t:
+        o = Path(t) / "osm.json"
+        def got(cfg, *els):
+            o.write_text(json.dumps(dict(elements=els)), encoding="utf-8")
+            ps, others = F.parcels(dict(FIELD_CROPS=cfg), o, SimpleNamespace(transform=lambda a, b: (a, b)), dict(x0=0, y0=0))
+            return [(p.osm_id, p.crop) for p in ps], [p.osm_id for p in others]
+        bare, sun, vine = el(1, landuse="farmland"), el(2, landuse="farmland", crop="sunflower"), el(3, landuse="vineyard")
+        veg = el(4, landuse="farmland", crop="potato")                                   # names a crop that is not ours: left alone
+        assert got("auto", bare, vine, veg) == ([(1, "cereal")], [3])
+        assert got("auto", bare, sun) == ([(2, "girasol"), (1, "girasol")], [])
+        assert got(dict(unknown="maiz"), bare, sun) == ([(2, "girasol"), (1, "maiz")], [])
+        assert got(dict(unknown="none"), bare, sun) == ([(2, "girasol")], [])
+        assert got(None, bare, sun) == ([], [])
 
     sys.modules["mapcfg"] = SimpleNamespace(C=SimpleNamespace(SEASON="summer"))
     with tempfile.TemporaryDirectory() as t:
