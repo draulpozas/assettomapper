@@ -30,7 +30,7 @@ MAIN = """[out:json][timeout:240];
   way["waterway"~"^(river|stream|canal)$"]({b});
   way["natural"="water"]({b});
   way["landuse"~"^(vineyard|farmland|forest|residential|orchard|meadow)$"]({b});
-  way["natural"~"^(wood|scrub|bare_rock|grassland)$"]({b});
+  way["natural"~"^(wood|scrub|bare_rock|scree|cliff|grassland)$"]({b});
   node["place"~"^(town|village|hamlet)$"]({b});
   node["natural"~"^(peak|saddle)$"]({b});
   node["mountain_pass"="yes"]({b});
@@ -41,6 +41,7 @@ out geom tags;
   relation["landuse"="orchard"]({b});
   relation["landuse"="farmland"]["trees"]({b});
   relation["landuse"="farmland"]["crop"]({b});
+  relation["natural"~"^(bare_rock|scree)$"]({b});
 );
 out geom;
 """
