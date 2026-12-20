@@ -60,11 +60,12 @@ def main():
     # which crop a parcel without one gets
     ring = [dict(lon=a, lat=b) for a, b in sq(0, 0, 9, 9)]
     el = lambda i, **tags: dict(type="way", id=i, tags=tags, geometry=ring)
+    assert tuple(F.CATALOG) == crops.FIELDS
     with tempfile.TemporaryDirectory() as t:
         o = Path(t) / "osm.json"
-        def got(cfg, *els):
+        def got(cfg, *els, zones=()):
             o.write_text(json.dumps(dict(elements=els)), encoding="utf-8")
-            ps, others = F.parcels(dict(FIELD_CROPS=cfg), o, SimpleNamespace(transform=lambda a, b: (a, b)), dict(x0=0, y0=0))
+            ps, others = F.parcels(dict(FIELD_CROPS=cfg, CROP_ZONES=list(zones)), o, SimpleNamespace(transform=lambda a, b: (a, b)), dict(x0=0, y0=0))
             return [(p.osm_id, p.crop) for p in ps], [p.osm_id for p in others]
         bare, sun, vine = el(1, landuse="farmland"), el(2, landuse="farmland", crop="sunflower"), el(3, landuse="vineyard")
         veg = el(4, landuse="farmland", crop="potato")                                   # names a crop that is not ours: left alone
@@ -73,6 +74,20 @@ def main():
         assert got(dict(unknown="maiz"), bare, sun) == ([(2, "girasol"), (1, "maiz")], [])
         assert got(dict(unknown="none"), bare, sun) == ([(2, "girasol")], [])
         assert got(None, bare, sun) == ([], [])
+        lav = el(5, landuse="farmland", crop="lavender")
+        assert got("auto", bare, lav) == ([(5, "lavanda"), (1, "cereal")], [])                # one field of lavender does not fill the map
+        hand = [dict(crop="lavanda", poly=[(0, 0), (9, 0), (9, 9)]), dict(crop="olivo", poly=[(0, 0), (9, 0), (9, 9)])]
+        assert got(None, bare, zones=hand) == ([(None, "lavanda")], [None])
+        assert got("auto", bare, zones=hand) == ([(None, "lavanda"), (1, "cereal")], [None])
+
+    # the zones drawn by hand win over a named parcel of OSM, and no orchard nor vines grow in the ones of a field crop
+    z = lambda c, *b: crops.Parcel(c, sq(*b), zone=dict(crop=c))
+    g = F.Fields([z("lavanda", 220, 50, 260, 350), crops.Parcel("maiz", sq(210, 50, 330, 350))], road, [z("olivo", 280, 50, 300, 350)])
+    at = lambda x: g.crop_at(np.array([float(x)]), np.array([150.0]))[0]
+    assert [at(240), at(270), at(290)] == [list(F.CATALOG).index("lavanda"), maiz, -1]
+    ps = crops.parcels(dict(CROP_ZONES=[dict(crop="lavanda", poly=sq(0, 0, 9, 9).tolist()), dict(crop="olivo", poly=sq(20, 0, 29, 9).tolist())]), None, None,
+                       dict(x0=0, y0=0), None)
+    assert [p.crop for p in ps] == ["none", "olivo"] and crops.in_field_zone(ps, np.array([5, 25]), np.array([5, 5])).tolist() == [True, False]
 
     sys.modules["mapcfg"] = SimpleNamespace(C=SimpleNamespace(SEASON="summer"))
     with tempfile.TemporaryDirectory() as t:

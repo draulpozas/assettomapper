@@ -216,8 +216,8 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `SEASON` | `"autumn"` (template: `"summer"`) | `"autumn"` grades the orthophoto to autumn; `"summer"` keeps it as it is |
 | `VINEYARDS` | `None` (template: `"auto"`) | Vine rows detected in the photo. `"auto"`: only if OSM has `landuse=vineyard` plots within reach of the roads (otherwise the step is skipped), with `max_z` taken from the height of those plots (95th percentile + 30 m). `dict(max_z=m, south_of=[(x, y)…] or None)`: always on, below `max_z` (left out: measured as in `"auto"`, or unlimited if there are no plots) and south of a ridge line. `None` / `False`: off. Rows are only detected in the strip next to the roads |
 | `CROPS` | `None` (template: `"auto"`) | [orchards](#crops) of OSM near the roads, tree by tree. `"auto"`: all of them; `dict(unknown="olivo")`: the same, saying what the orchards without a tree name are (a tree crop, or `"none"` = leave them alone); `None` / `False`: off |
-| `FIELD_CROPS` | `None` (template: `"auto"`) | [field crops](#field-crops) of OSM near the roads, as GrassFX grass. `"auto"`: the farmland parcels, with the crop they name or, if they name none, the commonest named one of the map (cereal if there is none). `dict(unknown="cereal")`: the same, saying what a farmland without a crop is (`cereal`, `maiz`, `girasol`, or `"none"` to leave it alone). |
-| `CROP_ZONES` | `[]` | parcels drawn by hand: `[dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]`. They win over OSM and count with any `CROPS`, also `None`. `crop="none"`: leave the OSM parcel there alone. `spacing` and `angle` (rows, from east towards north) are measured in the photo if left out, or typical ones if it shows nothing |
+| `FIELD_CROPS` | `None` (template: `"auto"`) | [field crops](#field-crops) of OSM near the roads, as GrassFX grass. `"auto"`: the farmland parcels, with the crop they name or, if they name none, the commonest named one of the map (cereal if there is none). `dict(unknown="cereal")`: the same, saying what a farmland without a crop is (`cereal`, `maiz`, `girasol`, `lavanda`, or `"none"` to leave it alone). `None` / `False`: only the ones of `CROP_ZONES`. |
+| `CROP_ZONES` | `[]` | parcels drawn by hand: `[dict(name=, crop=, poly=[(x, y) UTM…], spacing=(m, m), angle=degrees)]`. `crop`: a tree crop ([orchards](#crops)) or a [field crop](#field-crops) (`cereal`, `maiz`, `girasol`, `lavanda`; no `spacing` nor `angle`). They win over OSM and count with any `CROPS` and `FIELD_CROPS`, also `None`. `crop="none"`: leave the OSM parcel there alone. `spacing` and `angle` (rows, from east towards north) are measured in the photo if left out, or typical ones if it shows nothing |
 | `BUILDING_STYLE` | `None` (template: `"auto"`) | `"auto"` (each house the style of the region where it is), the name of one of the [building styles](#building-styles), or `dict(base=…, …)` to change finishes and colours; `None` = the 5 basic textures. Lighthouses (OSM `man_made=lighthouse`) get an invented tower in every style: `height` tag or 15 m, white or the `lighthouse:colour` / `colour` tag (two colours = bands), and the buildings touching it have 1 storey unless tagged. Minor lights (`seamark:type=light_minor` or `lighthouse=minor` / `light_minor`) without `height` are a single 5 m body with a lantern and no keeper's house. Data downloaded before 0.1.2: delete `data/osm/buildings.json` and run `fetch_osm.py` again |
 | `FENCES` | `[]` | fences and walls placed by hand along a stretch: `dict(road, frm, to, style="wood_wire", sides=(1, -1) or side_point=, offset=(min, max), gaps=True, brush=True)`. `style`: one of the [eight](#fences-and-walls); the styles other than `wood_wire` and `block_mesh` also take `height=m`. `brush` (scrub along it) is for `wood_wire` |
 | `BARRIERS_REMOVE` | `[]` | where nothing automatic is drawn: `dict(at=(x, y))` removes the whole piece that passes within 3 m of that point; `dict(frm=, to=, side_point=)` removes all on that side of that stretch of road |
@@ -271,8 +271,8 @@ own option, `VINEYARDS`; there are no other crops in rows.
 
 ### Field crops
 
-Cereal, maize and sunflower as GrassFX grass (the CSP grass that grows around the camera), over the farmland parcels of OSM
-(`FIELD_CROPS`). The catalogue is in `tools/field_crops.py`. The terrain of those parcels gets a material of its own
+Cereal, maize, sunflower and lavender as GrassFX grass (the CSP grass that grows around the camera), over the farmland parcels of OSM
+(`FIELD_CROPS`) and the ones drawn by hand (`CROP_ZONES`; in the app, **Vegetation** → **New crop parcel**). The catalogue is in `tools/field_crops.py`. The terrain of those parcels gets a material of its own
 (`svz_terrain_<block>_<crop>`) with the same textures, so the ground looks the same, and `ext_config.ini` gives that material its plants.
 A change of `FIELD_CROPS` needs a new build of the terrain, not only of the layouts.
 
@@ -281,18 +281,21 @@ A change of `FIELD_CROPS` needs a new build of the terrain, not only of the layo
 | `cereal` | A | `crop=wheat`, `barley`, `oat`, `rye`, `triticale`, `cereal`… |
 | `maiz` | B | `crop=maize`, `corn` |
 | `girasol` | C | `crop=sunflower` |
+| `lavanda` | D | `crop=lavender`, `lavandin`; OSM seldom has it: draw it by hand |
 
 - GrassFX draws grass only around the camera (about 128 m with the usual quality settings; each player's CSP settings decide), so
   only the part of a parcel within 140 m of the roads (and farther than 8 m from their axis) is used. Its border follows the triangles
   of the terrain.
 - Plants of the crop only appear from the third generation pass of GrassFX: next to the car there is also some normal grass between them.
-- It switches on `FORCE_GRASSFX_GBUFFER_PASS`, which makes the grass cost more. Kind D is free; a track has five kinds in all.
+- It switches on `FORCE_GRASSFX_GBUFFER_PASS`, which makes the grass cost more. A track has five kinds in all (the base and A–D), so no more crops fit.
 - A farmland parcel with trees, with several crops or with another crop (vegetables, rape…) is left alone.
-- A parcel without a crop gets the commonest named one of the map, or cereal if none is named; `unknown=` says another, and
+- A parcel without a crop gets the commonest named one of the map (never lavender), or cereal if none is named; `unknown=` says another, and
   `unknown="none"` leaves it alone. Nothing is drawn on it where OSM also has vines, an orchard, wood, scrub, meadow, houses or
   water, where the photo has vines (`VINEYARDS`), or inside a `CROP_ZONES` parcel.
 - Maps downloaded before 0.4.0 lack the farmland that OSM stores as a relation without a crop: download OSM again to get it.
-- The plants follow `SEASON`: golden cereal, green maize and sunflower with `"summer"`; dry maize and sunflower otherwise.
+- The plants follow `SEASON`: golden cereal, green maize and sunflower with `"summer"`; dry maize and sunflower otherwise. Lavender is always in flower.
+- A parcel drawn by hand wins over OSM. In one of a field crop there are no orchard trees and no vines: the rows of lavender look like
+  vines in the photo.
 
 ### Building styles
 

@@ -1,12 +1,13 @@
-"""Field crops (cereal, maize, sunflower) as GrassFX grass: the crop of each farmland parcel of OSM, painted over the parcel.
+"""Field crops (cereal, maize, sunflower, lavender) as GrassFX grass, over the farmland parcels of OSM and the ones drawn by hand.
 
 Config (maps/<id>/config.py):
   FIELD_CROPS = None | "auto" | dict(unknown=None)
       None: no field crops; "auto": the farmland parcels of OSM, with the crop they name (crop=wheat, maize, sunflower...);
-      unknown = what a parcel that names none is: one of CATALOG; None = the commonest named one of the map, or cereal;
+      unknown = what a parcel that names none is: one of CATALOG; None = the commonest named one of the map (not lavender), or cereal;
       "none" = left alone. Where such a parcel overlaps vines, orchards, woods, meadows, houses or water, those win.
+  CROP_ZONES (crops.py): the parcels drawn by hand with a crop of CATALOG count with any FIELD_CROPS, and all the zones win over OSM.
 Only near the roads (GrassFX draws grass around the camera, 128 m at most). One kind of GrassFX grass per crop: A cereal,
-B maize, C sunflower (D is free; a track has five kinds in all). The terrain triangles of a parcel get a material of their own
+B maize, C sunflower, D lavender (a track has five kinds in all, with the base: no more crops fit). The terrain triangles of a parcel get a material of their own
 (svz_terrain_<bx>_<by>_<crop>, the same textures as the rest of the block), and a GrassFX adjustment gives that material its
 kind of grass. Not the rectangles GrassFX also has (CENTER, SIZE): on a 13 km map they never showed, and by material the same crop did.
 build_track.py calls split() on the terrain meshes and write_ext_config() calls extension(). The atlas of the plants is drawn here,
@@ -29,17 +30,19 @@ CATALOG = {
     "cereal":  dict(cfg="A", group=0, row=1, rows=1, size=4.0, tidy=0.6),
     "maiz":    dict(cfg="B", group=1, row=2, rows=2, size=9.0, tidy=0.8),
     "girasol": dict(cfg="C", group=2, row=4, rows=1, size=7.0, tidy=0.8),
+    "lavanda": dict(cfg="D", group=3, row=5, rows=1, size=3.5, tidy=0.8),
 }
 NONE = "none"
 REACH = 140.0                     # m from the roads: farther than that no grass is drawn
 ROAD_MARGIN = 8.0                 # m: no crop nearer than this to the road axis (the verges and the road are not field)
-COLS, ROWS, CELL_PX = 8, 5, 128
+COLS, ROWS, CELL_PX = 8, 6, 128
 
 _WORDS = {
     "cereal": "wheat barley oat oats rye triticale cereal cereals durum spelt trigo cebada avena centeno cereales grano frumento "
               "orzo avoine ble orge segale",
     "maiz": "maize corn maiz mais panizo",
     "girasol": "sunflower sunflowers girasol helianthus girasole tournesol",
+    "lavanda": "lavender lavandin lavandula lavanda lavande lavandino espliego",
 }
 _KEYS = ("crop", "produce")
 
@@ -90,12 +93,15 @@ def _other_use(tags):
 
 def parcels(cfg, osm_file, to_utm, win):
     """(parcels, others), crops.Parcel in local coordinates (m from the window's SW corner): the farmland with a crop, the ones that
-    name it first (named), and the areas where a parcel that does not name it grows nothing (see _other_use and CROP_ZONES)."""
+    name it first (named), after the ones drawn by hand (zone), and the areas of something else: the other zones, where no parcel of
+    OSM counts, and the ones where only a parcel that does not name its crop gives way (see _other_use)."""
     opt = settings(cfg)
-    if not opt:
-        return [], []
     o = np.array([win["x0"], win["y0"]], float)
-    out, others = [], [crops.Parcel(z["crop"], np.array(z["poly"], float) - o) for z in crops.settings(cfg)[1]]
+    zs = [crops.Parcel(z["crop"], np.array(z["poly"], float) - o, zone=z) for z in crops.settings(cfg)[1]]
+    mine, others = [p for p in zs if p.crop in CATALOG], [p for p in zs if p.crop not in CATALOG]
+    if not opt:
+        return mine, others
+    out = []
     for e in json.loads(osm_file.read_text(encoding="utf-8"))["elements"]:
         tags = e.get("tags", {})
         c = classify(tags)
@@ -106,11 +112,11 @@ def parcels(cfg, osm_file, to_utm, win):
                for rs in (outer, inner)]
         (out if c else others).extend(crops.Parcel(c, r, loc[1], osm_id=e.get("id"), named=c != "unknown") for r in loc[0])
     named = [p.crop for p in out if p.named]
-    unknown = opt["unknown"] or max(CATALOG, key=named.count)          # none named: the first of the catalogue, cereal
+    unknown = opt["unknown"] or max([c for c in CATALOG if c != "lavanda"], key=named.count)      # none named: the first, cereal
     for p in out:
         if not p.named:
             p.crop = unknown
-    return sorted((p for p in out if p.crop != NONE), key=lambda p: not p.named), others
+    return mine + sorted((p for p in out if p.crop != NONE), key=lambda p: not p.named), others
 
 
 class Fields:
@@ -138,15 +144,19 @@ class Fields:
         x, y = x[near], y[near]
         lo, hi = (x.min(), y.min()), (x.max(), y.max())
         here = lambda ps: [p for p in ps if (p.poly.max(0) >= lo).all() and (p.poly.min(0) <= hi).all()]
-        kind, free = np.full(len(x), -1), np.ones(len(x), bool)         # free: nothing else is known to be there
-        ps = here(self.parcels)
+        ps, others = here(self.parcels), here(self.others)
+        kind, osm = np.full(len(x), -1), np.ones(len(x), bool)          # osm: no zone drawn by hand there
+        for p in others:
+            if p.zone:
+                osm &= ~p.contains(x, y)
+        free = osm.copy()                                               # free: nothing else is known to be there
         if any(not p.named for p in ps):
-            for p in here(self.others):
+            for p in others:
                 free &= ~p.contains(x, y)
             if self.vines:
                 free &= ~self.vines(x, y)
         for p in ps:
-            kind[(kind < 0) & p.contains(x, y) & (p.named | free)] = list(CATALOG).index(p.crop)
+            kind[(kind < 0) & p.contains(x, y) & (True if p.zone else osm if p.named else free)] = list(CATALOG).index(p.crop)
         out[near] = kind
         return out
 
@@ -182,7 +192,7 @@ class Fields:
 # -------------------------------------------------------------------------------------------------------- atlas
 def atlas(season="autumn", seed=1):
     """(ROWS x COLS) cells of CELL_PX: row 0 base grass (pure green: GrassFX takes the colour of the ground), 1 cereal,
-    2-3 maize (one piece two cells tall), 4 sunflower. RGBA uint8. Dry colours with SEASON != "summer". Strong colours, with plants in
+    2-3 maize (one piece two cells tall), 4 sunflower, 5 lavender. RGBA uint8. Dry colours with SEASON != "summer". Strong colours, with plants in
     shadow behind the lit ones and dark feet: the light of the game and the mips wash out anything softer."""
     from PIL import Image, ImageDraw, ImageFilter
     C = CELL_PX
@@ -227,8 +237,16 @@ def atlas(season="autumn", seed=1):
             d.polygon([q(u - .28, 12), q(u - .12, r * .8), q(u, r), q(u + .12, r * .8), q(u + .28, 12)], fill=tone(petal, g))
         d.ellipse([x - 13, top - 11, x + 13, top + 15], fill=tone(heart, 1.0))
         d.ellipse([x - 7, top - 6, x + 5, top + 6], fill=tone(heart, 1.7))
+        bush, flower = (95, 125, 70), (140, 75, 225)                      # lavender: a low bush full of spikes, in flower in any season
+        for g in [0.5] * 12 + [0.78] * 10 + [1.05] * 12:
+            f = rng.uniform(-1, 1)
+            foot, tip, top = x + f * 16, x + f * 54, 5 * C + 12 + 40 * f * f + rng.uniform(0, 22)
+            g *= rng.uniform(0.9, 1.08)
+            d.line([(foot, 6 * C - 1), (tip, top + 20)], fill=tone(bush, g), width=3)
+            d.ellipse([tip - 5, top, tip + 5, top + 36], fill=tone(flower, g))
+            d.ellipse([tip - 4, top + 2, tip, top + 26], fill=tone(flower, g * 1.3))
     a = np.array(im)
-    for r0, n in ((1, 1), (2, 2), (4, 1)):                                                               # dark feet of the crops
+    for r0, n in ((1, 1), (2, 2), (4, 1), (5, 1)):                                                               # dark feet of the crops
         h = np.linspace(1, 0, C * n)[:, None, None]
         rows = slice(r0 * C, (r0 + n) * C)
         a[rows, :, :3] = a[rows, :, :3] * np.clip(0.45 + 1.4 * h, 0, 1)

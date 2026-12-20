@@ -144,7 +144,9 @@ FIELDS = [
 CROPS = "auto"
 FIELD_CROPS = "auto"
 CROP_ZONES = [dict(name="Almendral a mano", crop="almendro",      # not in OSM nor in the photo
-                   poly=[(500120, 4401400), (500288, 4401400), (500288, 4401520), (500120, 4401520)])]
+                   poly=[(500120, 4401400), (500288, 4401400), (500288, 4401520), (500120, 4401520)]),
+              dict(name="Lavanda a mano", crop="lavanda",         # across the road from the sunflower
+                   poly=[(500330, 4401013), (500430, 4401013), (500430, 4401063), (500330, 4401063)])]
 VINEYARDS = "auto"
 BUILDINGS_SOURCE = "osm"
 BUILDING_STYLE = "spain_castile"           # house style (tools/building_styles.py)

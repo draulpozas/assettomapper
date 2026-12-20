@@ -526,10 +526,13 @@ def build():
     tracks = osm_lines()
     print(f"OSM tracks: {len(tracks)}")
     V, A = detect(road, hw, dem)
-    orchard = crops.map_layout()[1].crop_at if crops.active(_M.C) else None      # (x, y) -> crop, "" outside the orchards
+    orchard = None                       # (x, y) -> inside an orchard or a field drawn by hand (the rows of lavender look like vines)
+    if crops.active(_M.C):
+        parcels_, orch = crops.map_layout()
+        orchard = lambda x, y: (orch.crop_at(x, y) != "") | crops.in_field_zone(parcels_, x, y)
     if orchard is not None:
         r, c = np.nonzero(V)
-        off = orchard((c + 0.5) * CSTP * PX, NBY * 1000 - (r + 0.5) * CSTP * PX) != ""
+        off = orchard((c + 0.5) * CSTP * PX, NBY * 1000 - (r + 0.5) * CSTP * PX)
         V[r[off], c[off]] = False
     flds = fields(V, A)
     print(f"vineyard cells detected in the orthophoto: {V.sum()} ({V.sum() * (CSTP * PX) ** 2 / 1e4:.0f} ha); plots: {len(flds)}")
@@ -557,7 +560,7 @@ def build():
     if orchard is not None:                          # rows that enter an orchard (an OSM vineyard under a zone)
         cut = []
         for seg, i_ in zip(rows, info):
-            k = np.flatnonzero(orchard(seg[:, 0], seg[:, 1]) == "")
+            k = np.flatnonzero(~orchard(seg[:, 0], seg[:, 1]))
             cut += [(seg[q], i_) for q in np.split(k, np.flatnonzero(np.diff(k) > 1) + 1) if len(q) >= 2]
         rows, info = [p for p, _ in cut], [i_ for _, i_ in cut]
     if not rows:
