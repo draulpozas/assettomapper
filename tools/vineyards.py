@@ -196,7 +196,7 @@ def rows_for(poly, d, spacing, road_tree, road_hw, rng):
 # ------------------------------------------------------------------------------ texture
 def tex_vines(seed=5, season="autumn"):
     """Two 1024x256 strips (4.8 m x 1.25 m): reddish tempranillo and golden white grape, trained cordon; in summer, two
-    greens; in winter, the bare trunk and cordon with a few canes and no leaves."""
+    greens; in spring, short light-green shoots; in winter, the bare trunk and cordon with a few canes and no leaves."""
     rng = np.random.default_rng(seed)
     w, h = 1024, 256
     out = np.zeros((2 * h, w, 4), np.float32)
@@ -213,6 +213,8 @@ def tex_vines(seed=5, season="autumn"):
             [((0.30, 0.42, 0.14), 3), ((0.37, 0.49, 0.18), 2.5), ((0.24, 0.35, 0.12), 2), ((0.45, 0.53, 0.20), 1.0),
              ((0.55, 0.53, 0.20), 0.3)],
         ]
+    if season == "spring":                  # short shoots: light, yellowish green
+        palettes = [[((0.40, 0.55, 0.18), 3), ((0.47, 0.60, 0.22), 3), ((0.36, 0.50, 0.16), 2), ((0.55, 0.62, 0.25), 1.0)]] * 2
     yy, xx = np.mgrid[0:h, 0:w]
     for s, pal in enumerate(palettes):
         rgb = np.zeros((h, w, 3), np.float32); a = np.zeros((h, w), np.float32)
@@ -241,11 +243,11 @@ def tex_vines(seed=5, season="autumn"):
                     xi = int(x0c + np.sin(ang) * ln * t) % w; yi = int(148 - np.cos(ang) * ln * t)
                     if 0 <= yi < h:
                         rgb[yi:yi + 2, xi] = (0.30, 0.24, 0.19); a[yi:yi + 2, xi] = 1
-        for _ in range(0 if season == "winter" else 2100):
+        for _ in range({"winter": 0, "spring": 650}.get(season, 2100)):
             xc = rng.uniform(0, w)
             if rng.random() > dens[int(xc)]:
                 continue
-            r = rng.uniform(6, 13)
+            r = rng.uniform(4, 8) if season == "spring" else rng.uniform(6, 13)
             top = 22 + 16 * np.cos((xc % 256) / 256 * 2 * np.pi) ** 2      # canopy higher over each vine
             yc = np.clip(rng.normal(100, 34), top + r, 178)
             base = cols[rng.choice(len(cols), p=wts)] * (0.72 + 0.45 * rng.random())

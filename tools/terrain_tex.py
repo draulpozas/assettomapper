@@ -187,6 +187,7 @@ def autumn_paint(GX, GY, Z, sample):
     Wd = Wd / np.maximum(Wd.sum(-1, keepdims=True), 1e-9)
     r_sp = seasons.spread(seasons.patch(GX, GY, 12.0, 11))
     pick = np.minimum((np.cumsum(Wd, -1) < r_sp[..., None]).sum(-1), len(keys) - 1)
+    pick = np.where(np.take_along_axis(Wd, pick[..., None], -1)[..., 0] > 0, pick, Wd.argmax(-1))   # never a species of weight 0 (an evergreen: no colour, black)
     u = seasons.tone_u(GX, GY, seasons.spread(seasons.patch(GX, GY, 7.0, 19)))
     CT = np.zeros(GX.shape + (3,))
     for i, k in enumerate(keys):
@@ -194,7 +195,7 @@ def autumn_paint(GX, GY, Z, sample):
             continue
         sel = pick == i
         if sel.any():
-            CT[sel] = seasons.rgb_at(k, u[sel])
+            CT[sel] = seasons.rgb_at(seasons.season_key(k, SEASON), u[sel])
     return CT, share
 
 
@@ -302,12 +303,15 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
     vine = veg * (1 - dark) * low
     grass = veg * (1 - dark) * (1 - low)
     macro = value_noise((m, m), 6, seed=bx * 7 + by * 3 + 1)
-    paint = autumn_paint(GX, GY, Z, sample) if SEASON == "autumn" else None
+    paint = autumn_paint(GX, GY, Z, sample) if SEASON in ("autumn", "spring") else None
+    spring = SEASON == "spring"
     winter = SEASON == "winter"
     if winter:                                                     # the crowns of the deciduous species lose their leaves
         mx = deciduous_mix(GX, GY, Z, sample)
         dshare = mx[1] if mx is not None else np.zeros_like(Z)
         autumn_tree = treem * dshare
+    elif paint is None and spring:                                 # no deciduous species to repaint: the photo's crowns stay
+        autumn_tree = treem * 0
     elif paint is None:
         autumn_tree = treem * smoothstep((macro - 0.35) / 0.4) * (0.45 + 0.4 * smoothstep((Z - 800) / 200))
     else:                                                          # palette: the greens are part of it
@@ -323,6 +327,9 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
     if winter:                                                     # bare vines: grey-brown canes over dull soil
         H = H * (1 - VINE) + 0.08 * VINE
         S = S * (1 - 0.40 * VINE); V = V * (1 - 0.15 * VINE)
+    elif spring:                                                   # short light-green shoots on the vines
+        H = H * (1 - VINE) + 0.20 * VINE
+        S = S * (1 + 0.15 * VINE); V = V * (1 + 0.12 * VINE)
     else:
         H = H * (1 - VINE) + vine_h * VINE
         S = S * (1 + 0.35 * VINE); V = V * (1 + 0.15 * VINE)
@@ -332,7 +339,10 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
     elif paint is None:
         H = H * (1 - AT) + 0.08 * AT
         S = S * (1 + 0.2 * AT); V = V * (1 + 0.25 * AT)
-    if not winter:
+    if spring:                                                     # fresh, greener grass
+        H = H * (1 - 0.6 * GR) + 0.23 * 0.6 * GR
+        S = S * (1 + 0.30 * GR); V = V * (1 + 0.04 * GR)
+    elif not winter:
         H = H * (1 - 0.5 * GR) + 0.16 * 0.5 * GR
     # bare ground (between vines, stubble, ploughed fields): the summer orthophoto shows it as almost white beige and
     # in AC, with the CSP exposure, it looks like sand. It is turned into brownish autumn clay soil (darker and more
@@ -344,7 +354,7 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
     else:
         H = H * (1 - 0.4 * BA) + 0.075 * 0.4 * BA
         S = S * (1 + 0.30 * BA)
-        V = V * (1 - (0.38 if winter else 0.25) * BA)        # winter: darker, damp soil
+        V = V * (1 - (0.38 if winter else 0.18 if spring else 0.25) * BA)        # winter: darker, damp soil
     col = hsv_to_rgb(np.clip(H, 0, 1), np.clip(S, 0, 1), np.clip(V, 0, 1))
     col = np.clip(col * np.array([1.04, 1.0, 0.94]), 0, 1)
     if paint is not None:                  # crowns: the luminosity of the photo with the leaf colour of the palette

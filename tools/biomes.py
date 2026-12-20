@@ -460,7 +460,7 @@ def species_entry(sp: str, season: str = "autumn", over: dict | None = None) -> 
         raise SystemExit(f"tree species {sp!r} is not in tools/biomes.py SPECIES; add it to TREE_SPECIES in the config")
     seasons.check(season)
     e = dict(SPECIES[sp], **(over or {}))
-    tint = e["summer"] if season in ("summer", "winter") and e["summer"] else e["autumn"]
+    tint = e["summer"] if season in ("summer", "winter", "spring") and e["summer"] else e["autumn"]
     out = (e["model"], tuple(tint), e["sat"], e["h"])
     return out + (dict(variants=e["variants"]),) if e.get("variants") else out
 

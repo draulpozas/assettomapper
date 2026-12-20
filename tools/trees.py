@@ -112,6 +112,31 @@ def paint(img, rgb, second, rows=True):
 
 
 SNOWY = 10                           # tone of the evergreens with snow on the crown (winter, SNOW): after the plain tones
+FLOWER = 11                          # tone of the bushes in flower (spring)
+SPRING_TINT = (np.array([1.05, 1.09, 0.97]), 1.06)   # evergreens in spring: lighter, yellower new growth
+
+
+def flowering(img, rgb, rows=True, cover=0.45):
+    """Bush in flower: blotches of the flower colour over the leaves (and a few specks everywhere), more of them on
+    top. The leaf mask (5th channel), if there is, keeps the stems as they are."""
+    a = img[..., 3]
+    rgb0 = img[..., :3]
+    h, w = a.shape
+    lum = rgb0 @ np.array([0.299, 0.587, 0.114])
+    vis = a > 0.5
+    ref = float(lum[vis].mean()) + 1e-6 if vis.any() else 1.0
+    rel = np.clip(lum / ref, 0.5, 1.5)
+    rng = np.random.default_rng(h * 104729 + w)
+    blot = gaussian_filter(rng.random((h, w)), 2.2) + 0.35 * gaussian_filter(rng.random((h, w)), 0.8)
+    blot = (blot - blot.mean()) / (blot.std() + 1e-6)
+    top = (1.0 - 0.4 * (np.arange(h) / max(h - 1, 1)))[:, None] if rows else 1.0
+    sc = blot * top
+    k = np.clip((sc - np.quantile(sc[vis], 1 - cover)) * 3.0, 0, 1) * 0.92 if vis.any() and cover > 0 else 0 * sc
+    if img.shape[-1] > 4:
+        k = k * img[..., 4]
+    k = k[..., None]
+    fl = np.clip(np.asarray(rgb, float) * (0.8 + 0.25 * rel)[..., None], 0, 1)
+    return np.concatenate([rgb0 * (1 - k) + fl * k, img[..., 3:]], -1)
 
 
 def snowy(img, rows=True):
@@ -363,6 +388,11 @@ TONE_DROP = 1                       # autumn palettes: tones each variant of a s
 WINTER_TINT = (0.93, 0.88)          # evergreens in winter: tint factor and saturation factor (duller)
 
 
+def bare_model(files):
+    """The sprite has a leafless render (a deciduous model)."""
+    return bool(files) and (SPR / files[0].replace(".png", "_bare.png")).exists()
+
+
 def palette_of(sp, spec):
     """Palette (species of seasons.PALETTES) that repaints the leaves of this species, or None (seasons.palette_for)."""
     return seasons.palette_for(sp, spec, SEASON)
@@ -426,8 +456,11 @@ def build_atlas():
             out = items[shrub]
             pal = palette_of(sp, spec) if views[0].shape[-1] > 4 else None
             if pal:                                # autumn: one repainted copy of the sprite per tone of the palette
-                tone_list = [(k, lambda im, rows=True, c=c: paint(im, c, seasons.second_color(c), rows))
-                             for k, (_, c, _) in enumerate(seasons.tones(pal))]
+                tone_list = [(k, (lambda im, rows=True, c=c: paint(im, c, seasons.second_color(c), rows)) if nm not in seasons.BLOSSOM_COVER
+                              or not pal.startswith("spring:") else                       # blossom: flowers and young leaf together
+                              (lambda im, rows=True, c=c, cv=seasons.BLOSSOM_COVER[nm]: flowering(
+                                  paint(im, seasons.LEAF, seasons.second_color(seasons.LEAF), rows), c, rows, cv)))
+                             for k, (nm, c, _) in enumerate(seasons.tones(pal))]
             else:
                 tone_list = [(k, lambda im, rows=True, m_=m_, s_=s_: tint(im, m_, s_))
                              for k, (m_, s_) in enumerate(_tint_set(sp, mul, sat, v))]
@@ -441,6 +474,13 @@ def build_atlas():
                             m0, s0 = _tint_set(sp, mul, sat, v)[0]           # with snow on the crown: one more tone
                             tone_list.append((SNOWY, lambda im, rows=True, m_=m0, s_=s0: snowy(
                                 tint(im, m_ * WINTER_TINT[0], s_ * WINTER_TINT[1]), rows)))
+                elif SEASON == "spring":                                     # evergreens and shrubs: new growth
+                    tone_list = [(k, lambda im, rows=True, m_=m_, s_=s_: tint(im, m_ * SPRING_TINT[0], s_ * SPRING_TINT[1]))
+                                 for k, (m_, s_) in enumerate(_tint_set(sp, mul, sat, v))]
+                    if sp in seasons.FLOWERS and not bare_model(files):  # some of the bushes in flower: one more tone
+                        m0, s0 = _tint_set(sp, mul, sat, v)[0]
+                        tone_list.append((FLOWER, lambda im, rows=True, m_=m0, s_=s0, c=seasons.FLOWERS[sp]: flowering(
+                            tint(im, m_ * SPRING_TINT[0], s_ * SPRING_TINT[1]), c, rows)))
             if pal and len(vis) >= 3 and len(tone_list) >= 3:   # tones x variants overflow the atlas: each variant lacks one
                 nt = len(tone_list)                              # tone, a different one for each variant (all of them are seen)
                 tone_list = [t_ for t_ in tone_list if (t_[0] - vis.index(vi)) % nt >= TONE_DROP]
@@ -1274,18 +1314,22 @@ def assign_tones(P, z, sample, sp_id, form, var, order, cells, rng):
         es = cells.get(name, [])
         spec = SPECIES[name]
         pal = palette_of(name, spec)
-        if SNOW is not None and es and len(es[0]) >= 10 and any(e[9] == SNOWY for e in es):
-            for f, fname in enumerate(FORMS):             # winter: the evergreens that stand on white ground carry snow
+        extra = next((t_ for t_ in (SNOWY, FLOWER) if es and len(es[0]) >= 10 and any(e[9] == t_ for e in es)), None)
+        if extra is not None:
+            for f, fname in enumerate(FORMS):   # winter: the evergreens on white ground carry snow; spring: bushes in flower
                 pool = [e for e in es if e[8] == fname] or es
-                plain = np.array([i for i, e in enumerate(pool) if e[9] != SNOWY], int)
-                white = np.array([i for i, e in enumerate(pool) if e[9] == SNOWY], int)
+                plain = np.array([i for i, e in enumerate(pool) if e[9] != extra], int)
+                white = np.array([i for i, e in enumerate(pool) if e[9] == extra], int)
                 sel = np.flatnonzero((sp_id == k) & (form == f))
                 if not len(sel) or not len(plain) or not len(white):
                     continue
                 L = len(pool)
-                flag = snow.tree_snowy(P[sel, 0], P[sel, 1], z[sel], _shade(sample, P[sel, 0], P[sel, 1]),
-                                       SNOW[0], SNOW[1], rng.random(len(sel)))
-                tone[sel] = np.where(flag, SNOWY, 0)
+                if extra == SNOWY:
+                    flag = snow.tree_snowy(P[sel, 0], P[sel, 1], z[sel], _shade(sample, P[sel, 0], P[sel, 1]),
+                                           SNOW[0], SNOW[1], rng.random(len(sel)))
+                else:                                 # soft patches of ~70 m, the same share of every species
+                    flag = seasons.tone_u(P[sel, 0] + 1000.0 * k, P[sel, 1], rng.random(len(sel))) < seasons.FLOWER_SHARE
+                tone[sel] = np.where(flag, extra, 0)
                 for idx, m_ in ((plain, ~flag), (white, flag)):
                     s_t = sel[m_]
                     var[s_t] = (var[s_t] // L) * L + idx[(var[s_t] // L) % len(idx)]

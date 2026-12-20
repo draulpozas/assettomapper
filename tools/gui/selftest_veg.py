@@ -105,6 +105,17 @@ def check_biomes():
                                  TREE_ZONES=[dict(species="haya", poly=[(0, 0), (1, 0), (0, 1)])]))
     if t["pino"][3] != 20.0 or "haya" not in t:
         fail("TREE_SPECIES override or zone species not in the table")
+    for key in seasons.SPRING:
+        w = [x[2] for x in seasons.tones("spring:" + key)]
+        if abs(sum(w) - 1) > 1e-9:
+            fail(f"spring palette {key}: weights must add up to 1")
+    if set(seasons.PALETTES) - set(seasons.SPRING):
+        fail("spring: every autumn palette needs a spring one")
+    if seasons.palette_for("haya", ("proc_haya", (1,) * 3, 1, 9), "spring") != "spring:haya" or seasons.palette_for("pino", ("pine_tree_01", (1,) * 3, 1, 9), "spring"):
+        fail("spring palette of a deciduous species, none for an evergreen")
+    import decals
+    if [decals.leaf_class(c) for c in ((0.6, 0.1, 0.1), (0.7, 0.35, 0.1), (0.8, 0.7, 0.2), (0.4, 0.28, 0.15), (0.3, 0.5, 0.2))] != ["red", "orange", "yellow", "brown", None]:
+        fail("fallen leaves: class of each crown colour (green drops none)")
     import snow
     if snow.settings(dict(TREE_BIOME="pyrenees"), 42.5, 0.5) != (1100.0, 1500.0) or snow.settings(dict(TREE_BIOME="spain_dehesa"), 39, -6) is not None:
         fail("snow: the biome table (pyrenees has a line, dehesa has none)")

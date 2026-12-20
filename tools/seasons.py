@@ -14,7 +14,7 @@ import zlib
 
 import numpy as np
 
-SEASONS = ("autumn", "summer", "winter")   # spring comes with the next step of the plan
+SEASONS = ("spring", "summer", "autumn", "winter")
 DEFAULT = "autumn"
 
 PATCH_M = 60.0                           # size of the soft patches of the same tone
@@ -102,20 +102,66 @@ def palette_key(name: str, model: str | None = None) -> str | None:
     return MODEL_KEY.get(model) if model else None
 
 
+def season_key(key: str | None, season: str) -> str | None:
+    """The palette of this season for a species key (the autumn palettes are PALETTES, the spring ones 'spring:<key>')."""
+    return f"spring:{key}" if key and season == "spring" else key
+
+
 def palette_for(name: str, spec, season: str) -> str | None:
-    """Palette that repaints a species of TREE_SPECIES (spec = its tuple) in this season, or None: only in autumn, and
-    not if its fifth element says dict(palette=False) to keep the hand-written tint."""
+    """Palette that repaints a species of TREE_SPECIES (spec = its tuple) in this season, or None: only in autumn and
+    spring, and not if its fifth element says dict(palette=False) to keep the hand-written tint."""
     own = spec[4] if len(spec) > 4 and isinstance(spec[4], dict) else {}
-    if season != "autumn" or own.get("palette", True) is False:
+    if season not in ("autumn", "spring") or own.get("palette", True) is False:
         return None
-    return palette_key(name, spec[0])
+    return season_key(palette_key(name, spec[0]), season)
+
+
+# spring: the young leaves are lighter and yellower than the summer ones (the sprites' leaf is a dark summer green), the
+# oaks and beeches start bronze-green, and the almond and the fruit trees are in blossom (their leaves come later)
+LEAF = (0.34, 0.46, 0.13)                  # young leaf under the blossom
+_SPRING_GREENS = [("verde tierno", (0.36, 0.48, 0.11), 3.0), ("verde claro", (0.32, 0.46, 0.15), 3.0),
+                  ("verde amarillento", (0.44, 0.50, 0.12), 2.0)]
+SPRING = {
+    "haya": _SPRING_GREENS + [("verde bronce", (0.40, 0.40, 0.12), 1.0)],
+    "roble": _SPRING_GREENS + [("verde bronce", (0.40, 0.38, 0.12), 2.0)],
+    "castano": _SPRING_GREENS,
+    "chopo": _SPRING_GREENS, "abedul": _SPRING_GREENS, "alerce": _SPRING_GREENS, "fresno": _SPRING_GREENS,
+    "frondosa": _SPRING_GREENS + [("verde bronce", (0.40, 0.40, 0.12), 1.0)],
+    "aliso": _SPRING_GREENS, "sauce": _SPRING_GREENS, "avellano": _SPRING_GREENS,
+    "borde_atlantico": _SPRING_GREENS, "borde_ribera": _SPRING_GREENS,
+    "almendro": [("flor blanca", (0.84, 0.78, 0.76), 2.0), ("blanca y hoja", (0.84, 0.78, 0.76), 2.5),
+                 ("poca flor blanca", (0.84, 0.78, 0.76), 1.5), ("flor rosada", (0.80, 0.58, 0.62), 1.5),
+                 ("rosada y hoja", (0.80, 0.58, 0.62), 2.0), ("hoja tierna", LEAF, 1.0)],
+    "frutal": [("flor blanca", (0.86, 0.84, 0.80), 2.5), ("blanca y hoja", (0.86, 0.84, 0.80), 2.5),
+               ("poca flor blanca", (0.86, 0.84, 0.80), 1.5), ("rosada y hoja", (0.82, 0.64, 0.68), 1.5),
+               ("hoja tierna", LEAF, 1.5)],
+}
+# share of the leaf of a tree in blossom that is covered with flowers (the rest is young leaf): blossom is not all
+# white or all green. terrain_tex.py paints the mean of the two
+BLOSSOM_COVER = {"flor blanca": 0.85, "blanca y hoja": 0.5, "poca flor blanca": 0.2, "flor rosada": 0.85,
+                 "rosada y hoja": 0.5, "hoja tierna": 0.0}
+SPRING["quejigo"] = SPRING["melojo"] = SPRING["roble"]
+SPRING["chopo_lombardo"] = SPRING["chopo"]
+
+# shrubs in flower in spring: species -> flower colour (the species that are not here do not flower). FLOWER_SHARE of
+# the bushes of a species flower, by soft patches of ~70 m (trees.py)
+FLOWERS = {"matorral": (0.88, 0.74, 0.10), "retama": (0.90, 0.78, 0.10), "jara": (0.93, 0.92, 0.88),
+           "brezo": (0.60, 0.26, 0.52), "borde_mediterraneo": (0.88, 0.74, 0.10), "macchia": (0.88, 0.74, 0.10)}
+FLOWER_SHARE = 0.25
 
 
 _TONES = {}
 
 
 def tones(key: str) -> list:
-    """[(name, rgb array, weight)] of a species with the green tone added; the weights add up to 1."""
+    """[(name, rgb array, weight)] of a species with the green tone added (autumn); the weights add up to 1. The spring
+    palettes ('spring:<key>') have no extra green: they are all green or blossom."""
+    if key.startswith("spring:"):
+        if key not in _TONES:
+            base = SPRING[key[7:]]
+            tot = sum(w for _, _, w in base)
+            _TONES[key] = [(n, np.array(c, float), w / tot) for n, c, w in base]
+        return _TONES[key]
     if key not in _TONES:
         base = PALETTES[key]
         tot = sum(w for _, _, w in base)
@@ -190,8 +236,12 @@ def tone_index(key: str, u) -> np.ndarray:
 
 
 def rgb_at(key: str, u) -> np.ndarray:
-    """Leaf colour (…, 3) of the palette of `key` at the position u along it."""
-    return np.array([c for _, c, _ in tones(key)])[tone_index(key, u)]
+    """Mean colour (…, 3) of the crown of the palette of `key` at the position u along it (a tree in blossom: the
+    flowers and the leaf mixed)."""
+    t = tones(key)
+    cov = np.array([BLOSSOM_COVER.get(n, 1.0) if key.startswith("spring:") and key[7:] in ("almendro", "frutal") else 1.0 for n, _, _ in t])
+    rgb = np.array([c * k + np.array(LEAF) * (1 - k) for (_, c, _), k in zip(t, cov)])
+    return rgb[tone_index(key, u)]
 
 
 def stable_seed(name: str) -> int:

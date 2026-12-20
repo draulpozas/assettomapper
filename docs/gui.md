@@ -192,7 +192,7 @@ The tab **Vegetation** says where the species of the trees come from ([biomes](c
   the biome and the options it suggests (`SEASON = "summer"`, `CANOPY = "dry"` for the Mediterranean ones) are listed, never
   changed by themselves.
 - **Season** (`SEASON`, in **Advanced config**): `autumn` gives each deciduous species its own palette of leaf colours, `summer` keeps the
-  plain tints, `winter` leaves the deciduous trees bare and adds snow above the altitude of **Snow** (`SNOW`, from the biome unless you set it; none in the warm biomes). Changing either affects the trees, the terrain textures and the vineyards: run **Trees**, **Terrain textures** and **Vineyards** again, not
+  plain tints, `spring` has light new greens, blossom on almond and fruit trees and some flowering bushes, `winter` leaves the deciduous trees bare and adds snow above the altitude of **Snow** (`SNOW`, from the biome unless you set it; none in the warm biomes). Changing either affects the trees, the terrain textures and the vineyards: run **Trees**, **Terrain textures** and **Vineyards** again, not
   only the last step.
 - **Custom vegetation**: when `config.py` has its own `tree_weights()` (every map made before the biomes), that function decides
   and the tab says so; biome and zones are ignored, and the GUI does not touch the function.
