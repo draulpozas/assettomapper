@@ -424,6 +424,46 @@ function renderGeneral() {
     }
     addOption(box, o, c, label, help);
   });
+  box.append(coverRow());
+}
+
+// Cover photo (covers/cover.jpg): uploaded at once, not part of the form's Save. The same limits are checked in cover.py.
+const COVER_MAX = 25 * 1024 * 1024;
+function coverRow() {
+  const row = el("div", { className: "opt" });
+  const msg = el("div", { className: "help" });
+  const holder = el("div");
+  const draw = () => {
+    holder.textContent = "";
+    if (cur.cover) holder.append(el("img", { className: "pv", src: `/api/map/${cur.id}/cover?tok=${encodeURIComponent(TOK)}&t=${Date.now()}` }));
+  };
+  const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
+  const del = el("button", { textContent: "Remove", hidden: !cur.cover });
+  const fail = (t) => { msg.textContent = t; msg.style.color = "#a33"; };
+  input.onchange = async () => {
+    const f = input.files[0]; input.value = "";
+    if (!f) return;
+    if (f.size > COVER_MAX) return fail(`The file is ${(f.size / 2 ** 20).toFixed(0)} MB; the limit is 25 MB.`);
+    msg.style.color = ""; msg.textContent = "Uploading…";
+    try {
+      const data = await new Promise((ok, no) => {
+        const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = no; r.readAsDataURL(f);
+      });
+      const r = await api(`/api/map/${cur.id}/cover`, { data });
+      cur.cover = true; del.hidden = false; draw();
+      msg.textContent = `Saved (${r.width} × ${r.height} px${r.cropped ? ", cropped to 16:9 around the centre" : ""}). It reaches Content Manager the next time you press Update starts in AC (Spawns & Layouts) or generate.`;
+    } catch (e) { fail(e.message); }
+  };
+  del.onclick = async () => {
+    try { await api(`/api/map/${cur.id}/cover`, { remove: true }); cur.cover = false; del.hidden = true; draw(); msg.style.color = ""; msg.textContent = "Removed."; }
+    catch (e) { fail(e.message); }
+  };
+  row.append(el("label", { className: "n plain", textContent: "Cover photo" }), " ", input, " ", del,
+    el("div", { className: "help", textContent: "Shown in Content Manager and on the loading screen, for every start that has no cover of its own " +
+      "(covers/<start>.jpg). JPEG, PNG or WebP, up to 25 MB, landscape (4:3 to 21:9) and at least 1280 × 720 px. It is cropped to 16:9 around " +
+      "the centre, so keep what matters in the middle." }), msg, holder);
+  draw();
+  return row;
 }
 
 function renderForm() {

@@ -342,7 +342,10 @@ it to the Recycle Bin after asking. The track installed in Assetto Corsa is not 
 
 **Open** loads `config.py` into two forms. **General** has the basic settings under plain names: track name, short name,
 place, country, description language, season, house style, where the buildings come from, distant mountains
-(`HORIZON`), AI opponents, the AI loop (below) and traffic. Some need the build to start at an earlier step, and their
+(`HORIZON`), AI opponents, the AI loop (below), traffic and the **Cover photo**. The photo is uploaded at once (it is not part of
+**Save**) and used as the cover in Content Manager and on the loading screen for every start without its own `covers/<start>.jpg`;
+it applies the next time you press **Update starts in AC**. It must be JPEG, PNG or WebP, up to 25 MB, landscape (4:3 to 21:9) and
+at least 1280 × 720 px; it is cropped to 16:9 around the centre. Some need the build to start at an earlier step, and their
 description says which. **House style** is **Automatic (by region)** in new maps; under it, **Here:** says which styles that
 gives in this map (from the buildings if they are downloaded, else from the window). The other choices are one style for the whole
 map, and **Plain**. **Advanced config** has the other options, grouped as in [config-reference.md](config-reference.md).

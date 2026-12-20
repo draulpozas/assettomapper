@@ -2116,7 +2116,7 @@ def install():
     (extension/backgrounds/<track>_9NN.jpg and <track>__<layout>_901.jpg). Without them, CSP uses the player's
     screenshots of that track (Documents/Assetto Corsa/screens), which can be anything."""
     import layouts as lay
-    from PIL import Image
+    import cover as cv
     dst = AC_TRACKS / TRACK_ID
     locked = []
     def _copy(src, d):
@@ -2150,14 +2150,10 @@ def install():
         f.unlink()
     n = 0
     for name in lay.LAYOUTS:
-        cover = M.COVERS / f"{name}.jpg"
-        if not cover.exists():
+        cover = cv.find(M.COVERS, name)
+        if cover is None:
             continue
-        im = Image.open(cover).convert("RGB")
-        w_, h_ = im.size; th = int(w_ * 9 / 16)
-        if h_ > th:
-            im = im.crop((0, (h_ - th) // 2, w_, (h_ - th) // 2 + th))
-        im = im.resize((1920, 1080), Image.LANCZOS)
+        im = cv.fit(cover, (1920, 1080))
         n += 1
         im.save(AC_BACKGROUNDS / f"{TRACK_ID}_{900 + n}.jpg", quality=90)
         if name != lay.DEFAULT_LAYOUT:
@@ -2179,6 +2175,7 @@ def write_layouts(strokes, terrain_mats, world=(f"{TRACK_ID}.kn5",), road_nodes=
     """A shared world KN5 + per layout: KN5 with the grid, models_*.ini, data/, ai/, map.png and ui/.
     road_nodes: 1ROAD meshes of the world (if not given, read from the written KN5) to fit the AI line."""
     import layouts as lay
+    import cover as cv
     nodes = {n["id"]: (n["x"], n["y"]) for n in NET["nodes"]}
     lp = lay.loop_path(strokes, nodes) if AI_LINE else None
     if lp is None:
@@ -2267,15 +2264,10 @@ def _write_layouts(strokes, terrain_mats, world, lp, nodes):
         ax.plot([fx], [fy], "o", color="white", ms=9, mec="black")
         ax.set_aspect("equal"); ax.axis("off"); ax.set_title(f"{TRACK_NAME} · {d['name']}", color="white", fontsize=10)
         fig.savefig(ui / "preview.png"); plt.close(fig)
-        # cover: the player's screenshot for this start (design/covers/<layout>.jpg), if it exists
-        cover = M.COVERS / f"{name}.jpg"
-        if cover.exists():
-            from PIL import Image
-            im = Image.open(cover).convert("RGB")
-            w_, h_ = im.size; th = int(w_ * 9 / 16)
-            if h_ > th:                                   # centred 16:9 crop
-                im = im.crop((0, (h_ - th) // 2, w_, (h_ - th) // 2 + th))
-            im.resize((1280, 720), Image.LANCZOS).save(ui / "preview.png")
+        # cover: the player's screenshot for this start (covers/<layout>.jpg) or the photo of the map (covers/cover.jpg)
+        cover = cv.find(M.COVERS, name)               # its own, else the cover of the whole map
+        if cover is not None:
+            cv.fit(cover, (1280, 720)).save(ui / "preview.png")    # centred 16:9 crop
         # start with A→B timing (finish in LAYOUTS)
         stage = lay.stage_length(lp, name) if lp is not None else lay.stage_length_roads(strokes, name)
         t = UI_TEXT[UI_LANG]
