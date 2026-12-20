@@ -168,7 +168,8 @@ def loose_rocks(road, keep, mask):
     tz = lambda x, y: 100 + 0.3 * np.clip(np.asarray(x, float) - 700, 0, None)
     q = stones.place(full, [road], tz, drop=keep, amount=3.0)
     n, s, half = len(q["x"]), q["size"], 0.5 * q["size"]
-    check(n > 500 and np.median(s) < 0.7 and s.max() > 2.5 and s.max() <= 4.0, f"{n} rocks, most of them small (median {np.median(s):.2f} m)")
+    check(n > 500 and 0.6 < np.median(s) < 1.1 and (s > 2).mean() > 0.08 and s.max() <= 6.0,
+          f"{n} rocks, median {np.median(s):.2f} m, {100 * (s > 2).mean():.0f} % over 2 m")
     check((q["rel"] - half)[s < 0.5].min() >= 1.5 and (q["rel"] - half)[s >= 0.5].min() >= 3.0, "rocks: 1.5 and 3 m clear of the asphalt")
     check(not keep(q["x"], q["y"]).any(), "rocks: none on viewpoints, houses or bridges")
     again = stones.place(full, [road], tz, drop=keep, amount=3.0)
@@ -180,17 +181,24 @@ def loose_rocks(road, keep, mask):
         vol = (P[T[:, 0]] * np.cross(P[T[:, 1]], P[T[:, 2]])).sum() / 6
         good &= vol > 0 and set(map(tuple, e)) == set(map(tuple, e[:, ::-1])) and len(np.unique(e, axis=0)) == len(e)
         nt += len(T)
-    check(good and len(solid) == int(((s > 0.5) & (q["rel"] < 15)).sum()), f"rocks: {len(solid)} closed collision volumes ({nt / len(solid):.0f} triangles)")
-    ok, tri = True, []
+    check(good and len(solid) >= int(((s > 0.5) & (q["rel"] < 15)).sum()) > 0, f"rocks: {len(solid)} closed collision volumes ({nt / len(solid):.0f} triangles)")
+    ok, tri, under = True, [], 0
     one = {k: v[:400] for k, v in q.items()}
     sh, R = stones.shapes(), stones._frames(one)
     for k in range(len(one["x"])):
-        S = sh[one["shape"][k]][0]
+        S = sh[one["shape"][k]][0 if one["size"][k] >= stones.BIG else 1][0]
         P = stones._put(S[0], (S[0][:, 2].min(), S[0][:, 2].max()), one, k, R)
         over = P[:, 2] - tz(P[:, 0], P[:, 1])
         ok &= over.max() > 0.2 * one["size"][k] * 0.5 and over.min() < -0.05 * one["size"][k]
         tri.append(len(S[3]))
-    check(ok and max(tri) <= 400, "rocks: none floats nor is buried whole; 320 triangles at most")
+        down = S[1][S[3][:, 0], 2] < -0.2                  # faces that look at the ground must go under it
+        face = S[3][down]
+        if len(face):
+            nrm = np.unique(S[1][face[:, 0]].round(5), axis=0, return_inverse=True)[1].ravel()
+            low = np.full(nrm.max() + 1, 9.0); np.minimum.at(low, nrm, over[face].min(1))
+            under += (low > 0).any()
+    check(ok and max(tri) <= 400, f"rocks: none floats nor is buried whole; {max(tri)} triangles at most")
+    check(under <= 0.01 * len(one["x"]), f"rocks: no hollow under them ({under} of {len(one['x'])})")
     face = [np.mean((np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * N[T].mean(1)).sum(1) > 0) for lst in drawn.values()
             for P, N, _, T in lst]
     check(min(face) > 0.98, "rocks: seen from outside")

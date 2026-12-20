@@ -1,49 +1,40 @@
 """Loose rocks and outcrops on the rocky ground (ROCKS["stones"]: how many; 1 = normal, 0 = none).
 
 Where: the "stone" layer of rocks.py (rocky ground, the foot of the walls and, a few, the scrub around the rock), never on
-fields, roads, houses or water, up to REACH m from a road. They go in groups of 3 to 12 around a large one, with many more
-small ones than large; buried by a third, tilted with the ground and turned at random, always the same for the same map.
-Their shapes are a sphere cut by planes, one set per kind of rock, so nothing is downloaded.
+fields, roads, houses or water, up to REACH m from a road. They go in groups of 3 to 12 around a large one; partly
+buried, tilted with the ground, those of a group turned more or less alike, always the same for the same map.
+Their shapes are blocks with flat faces cut by planes, as the joints of the rock do, one set per kind of rock, so nothing is
+downloaded; the large ones are several blocks together. Flat faces take fewer triangles than round shapes.
 """
 from __future__ import annotations
 
 import numpy as np
-from scipy.spatial import ConvexHull, cKDTree
+from scipy.spatial import ConvexHull, HalfspaceIntersection, cKDTree
 
 import rocks
 
 REACH = 300.0
-NEAR_FULL = 50.0                 # m from the road with all the groups; then fewer and fewer
-PER_HA = 14.0                    # groups per ha of rocky ground next to the road
-MAX_ROCKS = 16000                # per map, with stones = 1
-SIZE = (0.3, 4.0)                # m: smallest and largest
+NEAR_FULL = 80.0                 # m from the road with all the groups; then fewer and fewer
+FAR_SHARE = 0.15                 # ...down to this share of them
+PER_HA = 60.0                    # groups per ha of rocky ground next to the road
+MAX_ROCKS = 40000                # per map, with stones = 1
+# m: smallest, smallest of the large one of each group, and largest; the exponents: the larger, the more large ones
+SEEN = 120.0                     # m from the road where the ones that are not large (LARGE m) end: nobody sees them
+LARGE = 0.8
+SIZE, BIG_FROM = (0.4, 6.0), 1.5
+TAIL_BIG, TAIL = 0.5, 0.75
 SMALL, EDGE_SMALL, EDGE_BIG = 0.5, 1.5, 3.0     # m: rocks under SMALL can be EDGE_SMALL m from the asphalt, the others EDGE_BIG
 COLL_SIZE, COLL_REACH = 0.5, 15.0               # collision: larger than, and nearer to the asphalt than
-BURIED = (0.30, 0.40)            # share of the height under the ground
+BURIED = (0.57, 0.66)            # share of the height under the ground: the blocks go on below it (DEEP), so no side ends in the air
 MAX_TAN = 0.8                    # steepest ground where a rock stays
 WALL_CLEAR = 12.0                # m from the edge, on the side of a wall or of a rock face
-SHAPES = 7
-BIG = 1.2                        # m: from here the detailed shape
-# planes of the cut, flattening, and share of planes that follow the beds of the rock (blocks and slabs)
-FORM = dict(limestone=(13, 0.75, 0.3), schist=(10, 0.45, 0.85), granite=(18, 0.85, 0.0))
-
-
-def _sphere(k):
-    """Icosphere of 20 * 4^k triangles: (points, triangles seen from outside)."""
-    g = (1 + 5 ** 0.5) / 2
-    P = [(-1, g, 0), (1, g, 0), (-1, -g, 0), (1, -g, 0), (0, -1, g), (0, 1, g), (0, -1, -g), (0, 1, -g), (g, 0, -1), (g, 0, 1),
-         (-g, 0, -1), (-g, 0, 1)]
-    P = np.array(P, float) / np.hypot(1, g)
-    T = ConvexHull(P).simplices
-    for _ in range(k):
-        n = len(P)
-        e = np.sort(np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), axis=1)
-        u, inv = np.unique(e, axis=0, return_inverse=True)
-        mid = P[u].mean(1)
-        P = np.vstack([P, mid / np.linalg.norm(mid, axis=1)[:, None]])
-        a, b, c = np.split(inv.ravel() + n, 3)
-        T = np.vstack([np.column_stack(t) for t in ((T[:, 0], a, c), (T[:, 1], b, a), (T[:, 2], c, b), (a, b, c))])
-    return P, _outwards(P, T)
+SHAPES = 9
+BIG = 1.2                        # m: from here several blocks together
+# cuts of the corners, size of the block (long, wide, high), how far its faces are from square, and depth of the cuts
+FORM = dict(limestone=(9, (1.0, 0.8, 0.7), 0.30, 0.72), schist=(7, (1.0, 0.55, 0.6), 0.24, 0.74),
+            granite=(16, (1.0, 0.85, 0.75), 0.25, 0.72))
+DEEP = 0.55                      # how much longer the blocks are at the bottom
+LEAN = 0.22                      # rad: how far the blocks lean (standard deviation)
 
 
 def _outwards(P, T, centre=0.0):
@@ -55,54 +46,71 @@ def _outwards(P, T, centre=0.0):
     return T
 
 
-def _with_uv(P, N, T):
-    """Splits a shape by the side each triangle faces and gives it uv (m, seen from that side): (P, N, uv, T)."""
-    ax = np.abs(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])).argmax(1)
-    p, q, uv, t, k = [], [], [], [], 0
-    for a in range(3):
-        m = T[ax == a]
-        if not len(m):
-            continue
-        used, inv = np.unique(m.ravel(), return_inverse=True)
-        p.append(P[used]); q.append(N[used]); uv.append(np.delete(P[used], a, 1)); t.append(inv.reshape(-1, 3) + k)
-        k += len(used)
-    return np.vstack(p), np.vstack(q), np.vstack(uv), np.vstack(t)
+def _block(rng, kind, cuts=None):
+    """Convex block cut by planes, up to 1 m from its centre: (points, triangles, plane of each triangle)."""
+    k, box, skew, deep = FORM[kind]
+    n = np.vstack([np.eye(3), -np.eye(3), rng.normal(size=(k if cuts is None else cuts, 3))])
+    n[:6] += skew * rng.normal(size=(6, 3))
+    n[6:, 2] = np.abs(n[6:, 2])                          # the corners of the top, not those of the bottom
+    n[[0, 1, 3, 4], 2] = np.abs(n[[0, 1, 3, 4], 2]) + 0.12      # narrower at the top: no overhangs
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    half = np.array(box) * rng.uniform(0.85, 1.1, 3) / 2
+    d = (np.abs(n) * half).sum(1)                        # distance at which each plane touches the box
+    d[:6] = np.r_[half, half] * rng.uniform(0.9, 1.1, 6)
+    d[5] += DEEP
+    d[6:] *= deep * rng.uniform(0.85, 1.1, len(d) - 6)
+    P = HalfspaceIntersection(np.column_stack([n, -d]), np.zeros(3)).intersections
+    P = P[np.unique(P.round(4), axis=0, return_index=True)[1]]
+    a, b = LEAN * rng.normal(size=2)
+    lean = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]) @ np.array(
+        [[1, 0, 0], [0, np.cos(b), -np.sin(b)], [0, np.sin(b), np.cos(b)]])
+    P, n = P @ lean.T, n @ lean.T
+    T = _outwards(P, ConvexHull(P).simplices)
+    return P, T, np.argmax(_normals(P, T) @ n.T, axis=1), n
+
+
+def _normals(P, T):
+    n = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+    return n / np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
+
+
+def _faces(P, T, side, n):
+    """A block with its own vertices in each flat face and uv (m, seen from that side): (P, N, uv, T)."""
+    key, inv = np.unique(np.column_stack([np.repeat(side, 3), T.ravel()]), axis=0, return_inverse=True)
+    N, ax = n[key[:, 0]], np.abs(n[key[:, 0]]).argmax(1)
+    q = P[key[:, 1]]
+    uv = np.where((ax == 0)[:, None], q[:, [1, 2]], np.where((ax == 1)[:, None], q[:, [0, 2]], q[:, [0, 1]]))
+    return q, N, uv, inv.reshape(-1, 3)
 
 
 def shapes(kind=None, seed=7):
-    """[(detailed, simple, volume)]: (P, N, uv, T) of the first two and (P, T) of the closed convex volume; z up, 1 m
-    across."""
-    planes, flat, beds = FORM[kind or rocks.KIND]
+    """[(large, small)], each one (drawn, volumes): drawn = (P, N, uv, T), volumes = [(P, T)], closed and convex; z up,
+    1 m across."""
+    kind = kind or rocks.KIND
     rng = np.random.default_rng(seed)
     out = []
     for _ in range(SHAPES):
-        n = rng.normal(size=(planes, 3))
-        k = int(beds * planes)                           # horizontal and vertical faces
-        n[:k] = np.eye(3)[rng.integers(0, 3, k)] * rng.choice([-1, 1], (k, 1)) + 0.12 * rng.normal(size=(k, 3))
-        n /= np.linalg.norm(n, axis=1)[:, None]
-        d = rng.uniform(0.62, 0.88, planes)
-        s = np.array([1.0, rng.uniform(0.6, 0.95), flat * rng.uniform(0.8, 1.15)])
-        got = []
-        for level in (2, 1):
-            S, T = _sphere(level)
-            c = S @ n.T
-            r = np.where(c > 1e-3, d / np.maximum(c, 1e-3), 9.0)
-            j, r = r.argmin(1), r.min(1)
-            N = np.where((r < 1)[:, None], n[j], S) / s  # flat faces, slightly rounded edges
-            P = S * np.minimum(r, 1.0)[:, None] * s
-            if not got:
-                size = np.ptp(P[:, :2], axis=0).max()
-            P = P / size
-            got.append(_with_uv(P, N / np.linalg.norm(N, axis=1)[:, None], T))
-        far = np.unique(np.argmax(P @ _sphere(1)[0].T, axis=0))           # simple volume: a few of its points
-        used, inv = np.unique(ConvexHull(P[far]).simplices.ravel(), return_inverse=True)
-        hp = P[far][used]
-        out.append((*got, (hp, _outwards(hp, inv.reshape(-1, 3), hp.mean(0)))))
+        blocks = [(_block(rng, kind), np.zeros(3), 1.0)]
+        for _ in range(rng.integers(1, 4)):              # lower blocks against its sides
+            a, s = rng.uniform(0, 2 * np.pi), rng.uniform(0.45, 0.75)
+            at = np.array([0.42 * np.cos(a), 0.42 * np.sin(a) * FORM[kind][1][1], -0.5 * (1 - s) * FORM[kind][1][2]])
+            blocks.append((_block(rng, kind), at, s))
+        both = []
+        for group in (blocks, [(_block(rng, kind, 5 if kind != "granite" else 8), np.zeros(3), 1.0)]):
+            every = np.vstack([b[0] * s + at for b, at, s in group])
+            size, mid = np.ptp(every[:, :2], axis=0).max(), (every.max(0) + every.min(0)) / 2
+            parts, vol, off = [], [], 0
+            for (P, T, side, n), at, s in group:
+                P = (P * s + at - mid) / size
+                q, N, uv, tq = _faces(P, T, side, n)
+                parts.append((q, N, uv, tq + off)); vol.append((P, T)); off += len(q)
+            both.append((tuple(np.vstack([p[i] for p in parts]) for i in range(4)), vol))
+        out.append(tuple(both))
     return out
 
 
 def place(mask, strokes, tz, drop=None, sight=None, amount=1.0, seed=15):
-    """dict of arrays, one value per rock: x, y, z (of the ground), size, yaw, shape, bury, normal (of the ground), rel (m from
+    """dict of arrays, one value per rock: x, y, z (of the ground, or lower where it is uneven), size, yaw, shape, bury, normal (of the ground), rel (m from
     the asphalt to its centre). tz: height of the terrain mesh; drop(x, y): True where there can be none; sight(x, y):
     True in front of a sign (there, only small ones)."""
     rng = np.random.default_rng(seed)
@@ -113,18 +121,21 @@ def place(mask, strokes, tz, drop=None, sight=None, amount=1.0, seed=15):
                                for st in strokes]) for s in (1, -1)}
     tree = cKDTree(xy)
 
-    i, j = np.nonzero(mask.stone > 25)
+    i, j = np.nonzero(mask.stone > 12)
     cx, cy = (j + 0.5) * rocks.RES, (i + 0.5) * rocks.RES
     d = np.full(len(cx), np.inf)
     for a in range(0, len(cx), 2_000_000):
         s_ = np.s_[a:a + 2_000_000]
         d[s_] = tree.query(np.column_stack([cx[s_], cy[s_]]), distance_upper_bound=REACH)[0]
     k = np.isfinite(d)
-    cx, cy, d, p = cx[k], cy[k], d[k], mask.stone[i[k], j[k]] / 255.0
-    p = p * np.clip((NEAR_FULL / np.maximum(d, NEAR_FULL)) ** 1.3, 0.08, 1) * PER_HA * amount * rocks.RES ** 2 / 1e4
-    most = MAX_ROCKS * amount / 7.5                      # 7.5 rocks per group
-    if p.sum() > most:
-        p *= most / p.sum()
+    cx, cy, d, p = cx[k], cy[k], d[k], (mask.stone[i[k], j[k]] / 255.0) ** 0.5      # more in the scrub around
+    p = p * np.clip((NEAR_FULL / np.maximum(d, NEAR_FULL)) ** 1.3, FAR_SHARE, 1) * PER_HA * amount * rocks.RES ** 2 / 1e4
+    # 7.5 rocks per group, 4 of them large; with too many, fewer of those far from the road
+    per, most = np.where(d < SEEN, 7.5, 4.0), MAX_ROCKS * amount
+    far = d > NEAR_FULL
+    if (p * per).sum() > most:
+        p[far] *= np.clip((most - (p * per)[~far].sum()) / (p * per)[far].sum(), 0.2, 1) if far.any() else 1
+        p *= min(1.0, most / (p * per).sum())
     g = np.flatnonzero(rng.random(len(p)) < p)
     gi = np.repeat(np.arange(len(g)), rng.integers(3, 13, len(g)))
     n = len(gi)
@@ -132,14 +143,16 @@ def place(mask, strokes, tz, drop=None, sight=None, amount=1.0, seed=15):
         z0 = np.zeros(0)
         return dict(x=z0, y=z0, z=z0, size=z0, yaw=z0, shape=z0.astype(int), bury=z0, normal=np.zeros((0, 3)), rel=z0)
     first = np.r_[True, gi[1:] != gi[:-1]]
-    # the large one of each group, from 0.8 to 4 m, rarely the largest; the others are fractions of it
-    big = np.clip(0.8 * (1 - rng.random(len(g))) ** -0.55, 0.8, SIZE[1])[gi]
-    size = np.where(first, big, np.clip(SIZE[0] * (1 - rng.random(n)) ** -0.6, SIZE[0], 0.6 * big))
+    # the large one of each group, rarely the largest; the others are at most 0.6 of it
+    big = np.clip(BIG_FROM * (1 - rng.random(len(g))) ** -TAIL_BIG, BIG_FROM, SIZE[1])[gi]
+    size = np.where(first, big, np.clip(SIZE[0] * (1 - rng.random(n)) ** -TAIL, SIZE[0], 0.6 * big))
     ang = rng.uniform(0, 2 * np.pi, n)
     r = np.where(first, 0, big * 0.5 + size * 0.5 + rng.exponential(1.0, n) * (0.8 + big))
     x = cx[g][gi] + r * np.cos(ang) + rng.uniform(-1.2, 1.2, len(g))[gi]
     y = cy[g][gi] + r * np.sin(ang) + rng.uniform(-1.2, 1.2, len(g))[gi]
-    yaw, shape, bury = rng.uniform(0, 2 * np.pi, n), rng.integers(0, SHAPES, n), rng.uniform(*BURIED, n)
+    # the joints of a place go the same way
+    yaw = rng.uniform(0, 2 * np.pi, len(g))[gi] + rng.normal(0, 0.3, n)
+    shape, bury = rng.integers(0, SHAPES, n), rng.uniform(*BURIED, n)
 
     half = 0.6 * size                                    # its farthest corner, whatever its turn
     d, j = tree.query(np.column_stack([x, y]))
@@ -147,12 +160,20 @@ def place(mask, strokes, tz, drop=None, sight=None, amount=1.0, seed=15):
     lat = ((np.column_stack([x, y]) - xy[j]) * left[j]).sum(1)
     wall = np.where(lat >= 0, side[1][j], side[-1][j])
     ok = rel - half > np.where(size < SMALL, EDGE_SMALL, EDGE_BIG)
+    ok &= (size >= LARGE) | (d < SEEN)
     ok &= ~(wall & (rel - half < WALL_CLEAR)) & (mask.stone_at(x, y) > 0)
     e = np.maximum(0.5 * size, 0.4)
     z = tz(x, y)
     gx, gy = (tz(x + e, y) - tz(x - e, y)) / (2 * e), (tz(x, y + e) - tz(x, y - e)) / (2 * e)
     with np.errstate(invalid="ignore"):
         ok &= np.isfinite(z + gx + gy) & (np.hypot(gx, gy) < MAX_TAN)
+    # uneven ground: sunk until its lowest corner touches, if that does not bury it
+    gap = np.zeros(n)
+    for a in np.arange(0, 2 * np.pi, np.pi / 4):
+        dx, dy = 0.45 * size * np.cos(a), 0.45 * size * np.sin(a)
+        gap = np.fmax(gap, z + gx * dx + gy * dy - tz(x + dx, y + dy))
+    ok &= gap < 0.2 * size
+    z = z - gap
     if drop is not None:                                 # its whole outline, not only its centre
         for a, f in [(0.0, 0.0)] + [(a, 1.0) for a in np.arange(0, 2 * np.pi, np.pi / 2)]:
             ok &= ~np.asarray(drop(x + f * half * np.cos(a), y + f * half * np.sin(a)), bool)
@@ -181,19 +202,20 @@ def _put(P, base, q, k, R):
 
 def meshes(q, tint_of, kind=None, tile=250.0, most=60000):
     """(drawn, collision) in local coordinates, z up. Drawn: {(tile, is it large, tint): [(P, N, uv, T)]}, pieces of fewer
-    than `most` vertices. Collision: [(P, T)], one closed volume per rock. tint_of(x, y): index of the colour."""
+    than `most` vertices. Collision: [(P, T)], closed convex volumes: one per block. tint_of(x, y): index of the colour."""
     sh, R = shapes(kind), _frames(q)
-    base = [(s[0][0][:, 2].min(), s[0][0][:, 2].max()) for s in sh]
+    base = [[(v[0][0][:, 2].min(), v[0][0][:, 2].max()) for v in s] for s in sh]
     tint = tint_of(q["x"], q["y"]) if len(q["x"]) else []
     groups, coll = {}, []
     for k in range(len(q["x"])):
         i, size = q["shape"][k], q["size"][k]
-        P, N, uv, T = sh[i][0 if size >= BIG else 1]
-        key = ((int(q["x"][k] // tile), int(q["y"][k] // tile)), bool(size >= 0.8), int(tint[k]))
+        v = 0 if size >= BIG else 1
+        (P, N, uv, T), vol = sh[i][v]
+        key = ((int(q["x"][k] // tile), int(q["y"][k] // tile)), bool(size >= LARGE), int(tint[k]))
         shift = np.array([k * 0.37 % 1, k * 0.61 % 1])   # another part of the texture for each one
-        groups.setdefault(key, []).append((_put(P, base[i], q, k, R), N @ R[k].T, uv * size / rocks.GRAIN_M * 2 + shift, T))
+        groups.setdefault(key, []).append((_put(P, base[i][v], q, k, R), N @ R[k].T, uv * size / rocks.GRAIN_M * 2 + shift, T))
         if size > COLL_SIZE and q["rel"][k] < COLL_REACH:
-            coll.append((_put(sh[i][2][0], base[i], q, k, R), sh[i][2][1]))
+            coll += [(_put(Pv, base[i][v], q, k, R), Tv) for Pv, Tv in vol]
 
     def joined(lst):
         off = np.cumsum([0] + [len(a[0]) for a in lst[:-1]])
@@ -211,7 +233,7 @@ def meshes(q, tint_of, kind=None, tile=250.0, most=60000):
 
 def drop_trees(q):
     """Function (x, y) -> True on a rock: no tree stands there. None without large ones."""
-    big = q["size"] > 0.8
+    big = q["size"] > LARGE
     if not big.any():
         return None
     tree, rad = cKDTree(np.column_stack([q["x"][big], q["y"][big]])), q["size"][big] * 0.5

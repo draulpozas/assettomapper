@@ -179,7 +179,8 @@ map and need no config:
 - Next to the road the rock takes the place of a masonry wall with the same platform and the same step, so the road profile
   is the same with `ROCKS` and with `None`. Its bumps go away from the road.
 - Rugged heights start 12 m from the asphalt and 6 m from a shore. Everything that decides the road reads the smoothed DEM.
-- Loose rocks: the collision of each one is a closed convex volume of about 50 triangles, not the drawn mesh.
+- Loose rocks: flat-faced blocks (about 30 triangles a small one, 70 to 240 a large one, made of several). Round shapes took more
+  triangles and did not look like rock. The collision of each block is its own closed convex volume, not the drawn mesh.
 
 ## Logs and screenshots
 
