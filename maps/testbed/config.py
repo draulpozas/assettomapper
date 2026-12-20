@@ -136,11 +136,17 @@ FIELDS = [
     (dict(landuse="orchard", trees="orange_trees"), [(1120, 130), (1290, 130), (1290, 288), (1120, 288)], (6, 4), 0),
     (dict(landuse="orchard", trees="avocado"),      [(1300, 130), (1470, 130), (1470, 288), (1300, 288)], (6, 5), 0),
     (dict(landuse="orchard"),                       [(700, 150), (870, 150), (870, 288), (700, 288)], (8, 8), 30),
+    (dict(landuse="farmland", crop="wheat"),        [(570, 937), (670, 937), (670, 987), (570, 987)], (7, 7), 0),
+    (dict(landuse="farmland", crop="maize"),        [(450, 937), (550, 937), (550, 987), (450, 987)], (7, 7), 0),
+    (dict(landuse="farmland", crop="sunflower"),    [(330, 937), (430, 937), (430, 987), (330, 987)], (7, 7), 0),
     (dict(landuse="vineyard", crop="grape"),        [(120, 1150), (288, 1150), (288, 1320), (120, 1320)], (2.7,), 70),
 ]
 CROPS = "auto"
+FIELD_CROPS = "auto"
 CROP_ZONES = [dict(name="Almendral a mano", crop="almendro",      # not in OSM nor in the photo
-                   poly=[(500120, 4401400), (500288, 4401400), (500288, 4401520), (500120, 4401520)])]
+                   poly=[(500120, 4401400), (500288, 4401400), (500288, 4401520), (500120, 4401520)]),
+              dict(name="Lavanda a mano", crop="lavanda",         # across the road from the sunflower
+                   poly=[(500330, 4401013), (500430, 4401013), (500430, 4401063), (500330, 4401063)])]
 VINEYARDS = "auto"
 BUILDINGS_SOURCE = "osm"
 BUILDING_STYLE = "spain_castile"           # house style (tools/building_styles.py)

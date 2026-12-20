@@ -525,8 +525,10 @@ def make_ortho(blds):
             def P(q):
                 return [((x - bx * 1000) * s, (by * 1000 + 1000 - y) * s) for x, y in q]
             rnd = np.random.default_rng(9)
-            for _, ring, sp, ang in fields():                    # crops: bare soil with dark crowns or rows
+            for tg, ring, sp, ang in fields():                   # crops: bare soil with dark crowns or rows
                 dr.polygon(P(ring), fill=(168, 142, 108))
+                if tg.get("landuse") == "farmland":              # fields: GrassFX grass, nothing to see in the photo
+                    continue
                 marks, u = field_marks(ring, sp, ang)
                 for q in marks:
                     if len(sp) > 1:

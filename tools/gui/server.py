@@ -1088,9 +1088,10 @@ def edit_crop_zones_cfg(cfg: Path, body: dict) -> dict:
     z = dict(name=(body.get("name") or "").strip() or crop, crop=crop,
              poly=[tuple(round(v) for v in tr.transform(float(lon), float(lat))) for lat, lon in pts])
     sp = [num(v, "spacing", 1, 30) for v in (body.get("spacing") or []) if v not in (None, "")]
-    if sp and crop != crops.NONE:
+    rows = crop in crops.TREES                       # the field crops and "none" have no rows
+    if sp and rows:
         z["spacing"] = tuple((sp * 2)[:2])
-    if body.get("angle") not in (None, "") and crop != crops.NONE:
+    if body.get("angle") not in (None, "") and rows:
         z["angle"] = num(body["angle"], "angle", -180, 180)
     if i is None:
         zs.append(z)
