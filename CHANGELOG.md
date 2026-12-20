@@ -7,6 +7,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Changed
+- Town entry and exit signs have larger letters (about twice the height) and the signs grow with them, for legibility. In Spain the
+  name is written in capitals. Pass signs are unchanged. Rebuild the signs step of a map to get them.
+
 ## [0.3.3] - 2026-12-19
 
 Road markings and terrain beside mountain roads, bridges over rivers, faster downloads, and the version in the map description. Configs work as before.
