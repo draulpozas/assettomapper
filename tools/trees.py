@@ -30,6 +30,7 @@ import lush
 import canopy as chm_                     # measured heights (trees.canopy() is the cover of the photo)
 import ramps
 import riverside
+import seasons
 import tree_sizes
 import trunks
 import widthmap
@@ -42,6 +43,7 @@ OUT = _M.BUILD / "trees"
 PNOA = _M.PNOA
 NET = _M.network()
 WIN = NET["window"]
+SEASON = seasons.get(_M.C)         # checked: a misspelt value is an error, not autumn
 HW = {"primary": 4.25, "secondary": 3.0, "tertiary": 2.9}
 
 # cells of the atlases: each sprite at its real proportion within CELL_W x CELL_H (bushes, CELL_W x CELL_SHRUB_H),
@@ -86,23 +88,41 @@ def tint(img, mul, sat):
     return np.concatenate([rgb, a], -1)
 
 
+def paint(img, rgb, second, rows=True):
+    """Autumn colour of the crown: the leaves go to their luminosity and take the colour rgb (multiplying a green by
+    an orange always gives the same brown); inside the crown and below, where the leaves stay greener, they take the
+    second colour. Trunk and branches keep theirs. img needs the leaf mask (5th channel)."""
+    a = img[..., 3:4]
+    rgb0 = img[..., :3]
+    w = img[..., 4:5]
+    lum = rgb0 @ np.array([0.299, 0.587, 0.114])
+    wl = (w[..., 0] * a[..., 0]) > 0.5
+    ref = float(lum[wl].mean()) if wl.any() else float(lum.mean()) + 1e-6
+    rel = np.clip(lum / max(ref, 1e-3), 0.3, 2.2)[..., None]
+    green = np.clip(0.30 * smoothstep((1.0 - rel) / 0.6), 0, 1)
+    if rows:
+        top = (np.arange(img.shape[0]) / max(img.shape[0] - 1, 1))[:, None, None]
+        green = np.clip(green + 0.30 * top ** 2, 0, 0.55)
+    base = np.asarray(rgb, float) * (1 - green) + np.asarray(second, float) * green
+    leaf = np.clip(base * rel ** 0.95, 0, 1)
+    out = rgb0 * (1 - w) + leaf * w
+    return np.concatenate([np.clip(out, 0, 1), a], -1)
+
+
 def bleed(img, it=12):
-    """Extends the colour of the leaves into the transparent pixels (avoids dark halos in the mipmaps)."""
-    rgb = img[..., :3].copy(); a = img[..., 3] > 0.1
-    filled = a.copy()
-    for _ in range(it):
-        grown = binary_dilation(filled)
-        ring = grown & ~filled
-        if not ring.any():
-            break
-        acc = np.zeros_like(rgb); cnt = np.zeros(rgb.shape[:2])
-        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            sh = np.roll(np.roll(rgb * filled[..., None], dy, 0), dx, 1)
-            sm = np.roll(np.roll(filled, dy, 0), dx, 1)
-            acc += sh; cnt += sm
-        rgb[ring] = acc[ring] / np.maximum(cnt[ring], 1)[:, None]
-        filled = grown
-    return np.concatenate([rgb, img[..., 3:4]], -1)
+    """Extends the colour of the leaves (and the leaf mask) into the transparent pixels, up to `it` pixels (avoids dark
+    halos in the mipmaps). Done once per sprite view, before the tones are made: the tint and the autumn paint work
+    pixel by pixel, so they give the same colour there as bleeding each tone would, at a fraction of the cost."""
+    vis = img[..., 3] > 0.1
+    if vis.all() or not vis.any():
+        return img
+    d, (iy, ix) = distance_transform_edt(~vis, return_indices=True)
+    take = (~vis) & (d <= it)
+    out = img.copy()
+    for c in range(img.shape[-1]):
+        if c != 3:
+            out[..., c][take] = img[iy[take], ix[take], c]
+    return out
 
 
 # per-tree variation (config TREE_VARIATION; None = the usual look): several tones of each sprite in the atlas
@@ -169,7 +189,7 @@ def form_heights(info, chosen):
             for f in forms}
 
 
-def _load_sprite(f, crop=True, foot=False):
+def _load_sprite(f, crop=True, foot=False, like=None):
     """RGBA (+ 5th channel: leaf mask, 1 = leaf, if <sprite>_leaf.png of the same size exists). foot: the foot of the
     trunk is at the centre of the image ("foot" in the JSON), and stays there after cropping."""
     im = np.asarray(Image.open(f).convert("RGBA")).astype(np.float32) / 255
@@ -181,7 +201,10 @@ def _load_sprite(f, crop=True, foot=False):
             leaf = mk[..., 0] * mk[..., 3] + (1 - mk[..., 3])
             im = np.dstack([im, gaussian_filter(leaf, 0.6)])
     if crop:
-        ys, xs = np.where(im[..., 3] > 0.05)
+        if like is not None:                  # the same frame as another render (the bare tree as the leafy one)
+            ys, xs = np.where(np.asarray(Image.open(like).convert("RGBA"))[..., 3] > 13)
+        else:
+            ys, xs = np.where(im[..., 3] > 0.05)
         if len(xs) == 0:
             return None
         x0, x1 = xs.min(), xs.max() + 1
@@ -284,9 +307,9 @@ def _write_atlas(name, items, width, min_h, hmax):
         x, y = pos[id(im)]; h, w = small[id(im)].shape[:2]
         return [x / width, y / H, (x + w) / width, (y + h) / H], w / h
     cells = {}
-    for k, (sp, A, B, T, crown, src, form) in enumerate(items):
+    for k, (sp, A, B, T, crown, src, form, tone) in enumerate(items):
         (ua, aa), (ub, ab) = uv(A), uv(B)
-        cells.setdefault(sp, []).append((k, ua, aa, ub, ab, uv(T)[0] if T is not None else None, crown, src, form))
+        cells.setdefault(sp, []).append((k, ua, aa, ub, ab, uv(T)[0] if T is not None else None, crown, src, form, tone))
     # bleeding: the pixels that are not seen (alpha < 0.5) take the colour of the nearest visible one. Some almost
     # transparent ones carry garbage colours (pure red with alpha 1/255) that the DXT compressor took as the end of
     # the block, painting the 4 x 4 pixels red, yellow or purple; this way the mipmaps also do not darken.
@@ -306,6 +329,15 @@ def _write_atlas(name, items, width, min_h, hmax):
           + (f", to fit in {width} x {hmax}: cells at most {wmax} px wide" if wmax < CELL_W else "")
           + (f" and at {sc * 100:.0f} %" if sc < 1 else ""))
     return cells
+
+
+TONE_DROP = 1                       # autumn palettes: tones each variant of a species lacks (1: all but one; 3 of 6: half the images)
+WINTER_TINT = (0.93, 0.88)          # evergreens in winter: tint factor and saturation factor (duller)
+
+
+def palette_of(sp, spec):
+    """Palette (species of seasons.PALETTES) that repaints the leaves of this species, or None (seasons.palette_for)."""
+    return seasons.palette_for(sp, spec, SEASON)
 
 
 def build_atlas():
@@ -348,28 +380,48 @@ def build_atlas():
                 if not f.exists():
                     f = SPR / f"{model}_{vi}.png"      # a single view: used in both crossed planes
                 if f.exists():
-                    im = _load_sprite(f, foot=info[vi].get("foot", False))
+                    fb = f.with_name(f.stem + "_bare.png")     # winter: the same tree without leaves (deciduous models)
+                    bare = SEASON == "winter" and fb.exists()
+                    im = _load_sprite(fb if bare else f, foot=info[vi].get("foot", False), like=f if bare else None)
                     if im is not None:
-                        views.append(_fit(im, CELL_W, CELL_SHRUB_H if shrub else CELL_H))
+                        views.append(bleed(_fit(im, CELL_W, CELL_SHRUB_H if shrub else CELL_H)))
                         files.append(f.name)
             if not views:
                 continue
             ft = SPR / f"{model}_{vi}_top.png"
-            top = _fit(_load_sprite(ft, crop=False), CELL_TOP, CELL_TOP) if v["top"] and ft.exists() else None
+            if SEASON == "winter" and ft.with_name(ft.stem + "_bare.png").exists():
+                ft = ft.with_name(ft.stem + "_bare.png")
+            top = bleed(_fit(_load_sprite(ft, crop=False), CELL_TOP, CELL_TOP)) if v["top"] and ft.exists() else None
             # height of the widest canopy and size of the overhead view (framing = model width x 1.02) relative to the height
             crown = (float(np.mean([_crown_height(im) for im in views])), 1.02 * info[vi]["width"] / info[vi]["height"])
             form = info[vi].get("form", "open")
             out = items[shrub]
-            for mul_t, sat_t in _tint_set(sp, mul, sat, v):
-                tv = [bleed(tint(im, mul_t, sat_t)) for im in views]
-                tt = bleed(tint(top, mul_t, sat_t)) if top is not None else None
+            pal = palette_of(sp, spec) if views[0].shape[-1] > 4 else None
+            if pal:                                # autumn: one repainted copy of the sprite per tone of the palette
+                tone_list = [(k, lambda im, rows=True, c=c: paint(im, c, seasons.second_color(c), rows))
+                             for k, (_, c, _) in enumerate(seasons.tones(pal))]
+            else:
+                tone_list = [(k, lambda im, m_=m_, s_=s_: tint(im, m_, s_))
+                             for k, (m_, s_) in enumerate(_tint_set(sp, mul, sat, v))]
+                if SEASON == "winter":
+                    if files and (SPR / files[0].replace(".png", "_bare.png")).exists():
+                        tone_list = [(0, lambda im, rows=True: im)]          # leafless: the render as it is, one tone
+                    else:                                                    # evergreens and shrubs: a bit duller
+                        tone_list = [(k, lambda im, m_=m_, s_=s_: tint(im, m_ * WINTER_TINT[0], s_ * WINTER_TINT[1]))
+                                     for k, (m_, s_) in enumerate(_tint_set(sp, mul, sat, v))]
+            if pal and len(vis) >= 3 and len(tone_list) >= 3:   # tones x variants overflow the atlas: each variant lacks one
+                nt = len(tone_list)                              # tone, a different one for each variant (all of them are seen)
+                tone_list = [t_ for t_ in tone_list if (t_[0] - vis.index(vi)) % nt >= TONE_DROP]
+            for tone, fn_t in tone_list:
+                tv = [fn_t(im) for im in views]
+                tt = (fn_t(top, False) if pal else fn_t(top)) if top is not None else None
                 if v["paired"]:
-                    out.append((sp, tv[0], tv[-1], tt, crown, [model, vi, files[0], files[-1]], form))
+                    out.append((sp, tv[0], tv[-1], tt, crown, [model, vi, files[0], files[-1]], form, tone))
                     if len(tv) > 1:
-                        out.append((sp, tv[1], tv[0], tt, crown, [model, vi, files[1], files[0]], form))
+                        out.append((sp, tv[1], tv[0], tt, crown, [model, vi, files[1], files[0]], form, tone))
                 else:
                     for im, fn in zip(tv, files):
-                        out.append((sp, im, im, tt, crown, [model, vi, fn, fn], form))
+                        out.append((sp, im, im, tt, crown, [model, vi, fn, fn], form, tone))
     OUT.mkdir(parents=True, exist_ok=True)
     out = {"_vary": {sp: dict(wh=species_vary(sp)["wh"], mirror=bool(species_vary(sp)["mirror"])) for sp in SPECIES},
            "_forms": forms, "_scrub": scrub}
@@ -683,7 +735,7 @@ def add_riverside_species(sp):
     """The riverside species that were planted, into SPECIES; and the log, by kind of water."""
     for s_ in sorted(set(sp.tolist()) - set(SPECIES)):
         if s_ in biomes.SPECIES:
-            SPECIES[s_] = biomes.species_entry(s_, getattr(_M.C, "SEASON", "autumn"))
+            SPECIES[s_] = biomes.species_entry(s_, SEASON)
     if RIVERS is None:
         return
     k = RIVERSIDE[-1][:, 2].tolist() if RIVERSIDE else []
@@ -704,7 +756,7 @@ def use_crops():
         print(line)
     for c in crops.TREES:
         if c not in SPECIES and any(ps_[k].crop == c for ps_, k, _ in orch.cells):
-            SPECIES[c] = biomes.species_entry(c, getattr(_M.C, "SEASON", "autumn"))
+            SPECIES[c] = biomes.species_entry(c, SEASON)
     return ps, orch
 
 
@@ -797,7 +849,7 @@ def plant_palms(x, y, z, sp):
     for i, k in enumerate(kinds):
         sp[palm[pick == i]] = k
         if k not in SPECIES and (pick == i).any():
-            SPECIES[k] = biomes.species_entry(k, getattr(_M.C, "SEASON", "autumn"))
+            SPECIES[k] = biomes.species_entry(k, SEASON)
     print(f"palms: {len(palm)} of {int((share > 0).sum())} trees near houses and the coast")
 
 
@@ -805,7 +857,7 @@ def add_row_species():
     """The species of TREE_ROWS that are only in the catalogue (a promenade of palms, a row of cypresses)."""
     for r in getattr(_M.C, "TREE_ROWS", []):
         if r["species"] not in SPECIES and r["species"] in biomes.SPECIES:
-            SPECIES[r["species"]] = biomes.species_entry(r["species"], getattr(_M.C, "SEASON", "autumn"))
+            SPECIES[r["species"]] = biomes.species_entry(r["species"], SEASON)
 
 
 def hedge_points(rng):
@@ -1003,7 +1055,7 @@ def lush_points(sample):
     spc = np.array(["borde_" + (lush.EDGE_PARTNER.get(k_, k_) if m_ else k_) for k_, m_ in zip(kind, mix)], object)
     for s_ in sorted(set(spc.tolist())):              # the clumps used, into the atlas
         if s_ not in SPECIES:
-            SPECIES[s_] = biomes.species_entry(s_, getattr(_M.C, "SEASON", "autumn"))
+            SPECIES[s_] = biomes.species_entry(s_, SEASON)
     side_m = len(S["x"]) * S["step"]
     print(f"leafy road sides: {side_m / 1000:.2f} km; {len(et)} edge trees, {int(k[:len(cxy)].sum())} curtain clumps, "
           f"{int(k[len(cxy):].sum())} understorey clumps")
@@ -1171,6 +1223,44 @@ def _profiles(cells, order, sp_id, form, var):
         wh = cells["_vary"].get(order[sp_id[t]], {}).get("wh", 0.0)
         ws[t] = 1 + wh * (2 * (((int(var[t]) >> 8) & 1023) / 1023.0) - 1)
     return prof, mh, ws
+
+
+def assign_tones(P, sp_id, form, var, order, cells, rng):
+    """The tone of each tree of a species with a palette: half from the soft patch of its position (seasons.patch, the
+    same one terrain_tex.py uses) and half from chance. A tree draws the atlas entry var % len(pool) (tree_mesh.py), so the
+    tone is set by choosing, among the entries of its form that have that tone, the one var already pointed at; the
+    low digits of var change and nothing else does. -> (var, tone per tree, -1 where the species has no palette)."""
+    tone = np.full(len(sp_id), -1, np.int16)
+    var = var.copy()
+    for k, name in enumerate(order):
+        es = cells.get(name, [])
+        spec = SPECIES[name]
+        pal = palette_of(name, spec)
+        if not pal or not es or len(es[0]) < 10:
+            continue
+        n_t = len(seasons.tones(pal))
+        for f, fname in enumerate(FORMS):
+            pool = [e for e in es if e[8] == fname] or es
+            by_tone = [[i for i, e in enumerate(pool) if e[9] == t] for t in range(n_t)]
+            have = [t for t in range(n_t) if by_tone[t]]
+            sel = np.flatnonzero((sp_id == k) & (form == f))
+            if not len(sel) or not have:
+                continue
+            for t in range(n_t):                   # a form that lacks a tone (each tone has half of the variants): the nearest
+                if not by_tone[t]:
+                    by_tone[t] = by_tone[min(have, key=lambda h_: abs(h_ - t))]
+            u = seasons.tone_u(P[sel, 0], P[sel, 1], rng.random(len(sel)))
+            ti = seasons.tone_index(pal, u)
+            tone[sel] = ti
+            L = len(pool)
+            for t in range(n_t):
+                s_t = sel[ti == t]
+                if not len(s_t):
+                    continue
+                idx = np.array(by_tone[t])
+                j = idx[(var[s_t] // L) % len(idx)]
+                var[s_t] = (var[s_t] // L) * L + j
+    return var, tone
 
 
 def fit_crowns(P, sp_id, form, var, h, yaw, cells, road, cand, turn):
@@ -1448,20 +1538,21 @@ def main():
     ex = {k_: v_[keep] for k_, v_ in ex.items()}
     yaw = rng.uniform(0, np.pi, len(P))
     var = rng.integers(0, 1 << 30, len(P))
+    var, tone = assign_tones(P, sp_id, form, var, order, cells, np.random.default_rng(23))
     extra = {}
     if LUSH is not None:                             # no leaf within the clearance of the road below LUSH["over"]
         clear_, n_ = L_road.near(P[:, 0], P[:, 1]) if len(P) else (np.zeros(0), np.zeros((0, 2)))
         yaw = np.where(clear_ < lush.FACING_NEAR, lush.facing(n_, rng), yaw)
         yaw = np.where(np.isfinite(ex["fyaw"]), ex["fyaw"], yaw)
         height, yaw, k_ = fit_crowns(P, sp_id, form, var, height, yaw, cells, L_road, ex["cand"], ex["lush"] != 1)
-        P, z, sp, sp_id, height, form, yaw, var = (a_[k_] for a_ in (P, z, sp, sp_id, height, form, yaw, var))
+        P, z, sp, sp_id, height, form, yaw, var, tone = (a_[k_] for a_ in (P, z, sp, sp_id, height, form, yaw, var, tone))
         ex = {k2: v_[k_] for k2, v_ in ex.items()}
         extra = dict(lush=ex["lush"])
         top = np.array([any(c[5] is not None for c in cells[s_]) for s_ in order])[sp_id] if len(P) else np.zeros(0)
         print(f"vegetation: {len(P)} sprites, ~{int(16 * len(P) + 4 * top.sum())} vertices "
               f"({int((ex['lush'] == 1).sum())} edge clumps, {int((ex['lush'] == 2).sum())} edge trees)")
     np.savez_compressed(OUT / "instances.npz", x=P[:, 0], y=P[:, 1], z=z, h=height, yaw=yaw, sp=sp_id, var=var,
-                        near=P[:, 2].astype(bool), species=np.array(order), form=form, **extra)
+                        near=P[:, 2].astype(bool), species=np.array(order), form=form, tone=tone, **extra)
     # branch tunnel: crowns over the road where the wood closes, each from a tree planted at the edge
     roof(L_roof, cells, sample, dict(P=P[:, :2], z=z, h=height, sp=np.array(order)[sp_id] if len(P) else
                                      np.zeros(0, str), form=form))

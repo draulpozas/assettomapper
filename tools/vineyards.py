@@ -24,6 +24,7 @@ from scipy.spatial import cKDTree
 
 import crops
 import dds
+import seasons
 import widthmap
 from trees import load_dem
 
@@ -195,7 +196,7 @@ def rows_for(poly, d, spacing, road_tree, road_hw, rng):
 # ------------------------------------------------------------------------------ texture
 def tex_vines(seed=5, season="autumn"):
     """Two 1024x256 strips (4.8 m x 1.25 m): reddish tempranillo and golden white grape, trained cordon; in summer, two
-    greens."""
+    greens; in winter, the bare trunk and cordon with a few canes and no leaves."""
     rng = np.random.default_rng(seed)
     w, h = 1024, 256
     out = np.zeros((2 * h, w, 4), np.float32)
@@ -233,7 +234,14 @@ def tex_vines(seed=5, season="autumn"):
         # leaves: discs with a dark edge, denser around the cordon
         # density varying along the row (vines more or less stripped) and rounded canopy
         dens = 0.55 + 0.45 * np.sin(np.linspace(0, 2 * np.pi * 3, w, endpoint=False) + rng.uniform(0, 6)) ** 2
-        for _ in range(2100):
+        if season == "winter":                  # pruned canes over the cordon, thin and grey-brown
+            for _ in range(70):
+                x0c = rng.uniform(0, w); ang = rng.normal(0, 0.45); ln = rng.uniform(25, 70)
+                for t in np.linspace(0, 1, int(ln)):
+                    xi = int(x0c + np.sin(ang) * ln * t) % w; yi = int(148 - np.cos(ang) * ln * t)
+                    if 0 <= yi < h:
+                        rgb[yi:yi + 2, xi] = (0.30, 0.24, 0.19); a[yi:yi + 2, xi] = 1
+        for _ in range(0 if season == "winter" else 2100):
             xc = rng.uniform(0, w)
             if rng.random() > dens[int(xc)]:
                 continue
@@ -606,7 +614,7 @@ def build():
             mask[r0 + jr[off], c0 + jc[off]] = False
     np.savez_compressed(OUT / "mask.npz", mask=mask, x0=mx0, y1=my1, res=mres)
 
-    tex = tex_vines(season=getattr(_M.C, "SEASON", "autumn"))
+    tex = tex_vines(season=seasons.get(_M.C))
     (OUT / "vines.dds").write_bytes(dds.encode_bc(tex, "DXT5"))
     Image.fromarray(tex).save(OUT / "vines_preview.png")
     preview(rows, polys)

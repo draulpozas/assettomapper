@@ -15,6 +15,7 @@ import biomes
 import building_regions
 import crops
 import field_crops
+import seasons
 from configio import ConfigError, fmt, safe_eval
 
 GROUPS = ["Identity and credits", "Window", "Road network", "Corridor mode and background", "Data sources",
@@ -177,7 +178,9 @@ SCHEMA = [
     O("TREE_ALPHA", _G[8], "choice", "sharp", "'soft' = the old averaged alpha", choices=["sharp", "soft"]),
     O("TREE_COLORS", _G[8], "literal", None, "species -> colour on trees_map.png"),
     O("TREE_ROWS", _G[8], "literal", [], "Tree lines"),
-    O("SEASON", _G[8], "choice", "autumn", "'autumn' grades the photo; 'summer' keeps it", choices=["autumn", "summer"]),
+    O("SEASON", _G[8], "choice", "autumn", "'autumn' paints each deciduous species with its palette (reds, ochres, yellows, some still green) "
+      "and grades the photo; 'summer' keeps it; 'winter': deciduous trees without leaves, dull grass, darker soil, no snow. A change needs Trees, Terrain textures and Vineyards again, not only the last step",
+      choices=list(seasons.SEASONS)),
     O("VINEYARDS", _G[8], "dict", None, "Vine rows detected in the photo. Auto: only where OSM has vineyard parcels by the roads "
       "(needs a mapper with vineyards.py 'auto'). Off: none. Manual: max_z / south_of", nullable=True, auto=True,
       fields=[F("max_z", "num", None), F("south_of", "lit", None)], preview="vines_map.png"),

@@ -76,6 +76,31 @@ def check_biomes():
                 fail(f"{k}: species order of the table")
     if biomes.species_entry("castano", "summer")[1] == biomes.species_entry("castano", "autumn")[1]:
         fail("castano: same tint in summer and autumn")
+    # a misspelt season is an error, not autumn
+    for bad in ("otono", "Autumn", "spring "):
+        try:
+            biomes.tree_species(dict(TREE_BIOME="spain_interior", SEASON=bad))
+            fail(f"SEASON = {bad!r} was accepted")
+        except SystemExit:
+            pass
+    # autumn palettes: weights add up to 1, the ends of each palette are not the main tones, aliases and palette=False
+    import seasons
+    for key in seasons.PALETTES:
+        w = [x[2] for x in seasons.tones(key)]
+        if abs(sum(w) - 1) > 1e-9 or not 0.05 < w[-1] < 0.4:
+            fail(f"palette {key}: weights {w}")
+    if seasons.palette_key("castagno") != "castano" or seasons.palette_key("x", "proc_haya") != "haya":
+        fail("palette aliases")
+    if seasons.palette_key("pino", "pine_tree_01") is not None or seasons.palette_for("haya", ("proc_haya", (1,) * 3, 1, 9, dict(palette=False)), "autumn"):
+        fail("evergreens have no palette; palette=False keeps the hand-written tint")
+    if seasons.palette_for("haya", ("proc_haya", (1,) * 3, 1, 9), "summer") or seasons.palette_for("haya", ("proc_haya", (1,) * 3, 1, 9), "winter"):
+        fail("summer and winter have no palette")
+    if biomes.species_entry("haya", "winter")[1] != biomes.species_entry("haya", "summer")[1]:
+        fail("winter uses the summer tints (the leafless render and duller evergreens)")
+    xs, ys = np.random.default_rng(3).uniform(0, 2000, (2, 4000))
+    ix = seasons.tone_index("haya", seasons.tone_u(xs, ys, np.random.default_rng(4).random(4000)))
+    if len(set(ix.tolist())) < 5:
+        fail("beech: fewer than 5 tones on a 2 km square")
     t = biomes.tree_species(dict(TREE_BIOME="spain_interior", TREE_SPECIES={"pino": ("pine_tree_01", (1, 1, 1), 1.0, 20.0)},
                                  TREE_ZONES=[dict(species="haya", poly=[(0, 0), (1, 0), (0, 1)])]))
     if t["pino"][3] != 20.0 or "haya" not in t:

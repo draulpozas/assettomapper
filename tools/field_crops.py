@@ -24,6 +24,7 @@ import numpy as np
 
 import crops
 import osm_areas
+import seasons
 
 # atlas rows (row 0 is the base grass: green, takes the colour of the ground) and size of the plants
 CATALOG = {
@@ -268,7 +269,7 @@ def extension(out_dir, terrain_mats):
     used = [c for c in CATALOG if mats[c]]
     if not used:
         return None
-    (out_dir / TEXTURE_FILE).write_bytes(dds.encode_bc(atlas(getattr(M.C, "SEASON", "autumn")), "DXT5"))
+    (out_dir / TEXTURE_FILE).write_bytes(dds.encode_bc(atlas(seasons.get(M.C)), "DXT5"))
     s = f"\n[EXTRA_FX]\nFORCE_GRASSFX_GBUFFER_PASS = 1\n"
     # kinds and texture groups numbered by the crops of this map, with no gaps: with only groups 0 and 3, CSP drew nothing of group 3
     for g, c in enumerate(used):

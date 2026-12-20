@@ -134,7 +134,7 @@ these for your region and write it in the config. Each option is described in
 |---|---|---|---|
 | Houses | `BUILDING_STYLE` | `"auto"`: each house the style of the region where it is, so nothing to choose. Or one style for the whole map (in the app, **House style** in the General tab); see [building styles](config-reference.md#building-styles) | template: auto |
 | Species | `TREE_BIOME`, `TREE_ZONES` | which trees grow at each altitude and slope aspect: the biome `new_map.py` proposed for the place ([list](config-reference.md#biomes)); zones for a wood the biome does not know (a chestnut grove…). Check it with `trees.py --preview` | proposed |
-| Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` grades the photo to autumn | summer (new maps) |
+| Season | `SEASON` | `"summer"` keeps the photo's colours; `"autumn"` repaints the deciduous trees with a palette of reds, ochres and yellows (some stay green) and grades the photo to autumn; `"winter"` has bare deciduous trees, dull grass and darker soil (no snow). Changing it needs Trees, Terrain textures and Vineyards again | summer (new maps) |
 | Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |
 | Bridges and tunnels | `STRUCTURES` | from OSM tags; entries add, remove or force one | on |
 | Cuts and retaining walls | `SLOPES`, `WALLS` | rock and earth faces where the slope is near vertical | on |
@@ -324,7 +324,7 @@ only to race against the AI (see the config reference). With `AI_LINE` on and no
 
 | Script | Time | Check in `out/` |
 |---|---|---|
-| `terrain_tex.py` | ~10 min | `build/tex/preview_*.png`: the photo graded to autumn (`SEASON = "summer"` keeps it as it is), with the roads erased |
+| `terrain_tex.py` | ~10 min | `build/tex/preview_*.png`: the photo graded to autumn, with the crowns in the colours of the tree palettes (`SEASON = "summer"` keeps it as it is), with the roads erased |
 | `trees.py` | ~5 min | `trees_map.png`: tree density and species. Species come from `TREE_BIOME` and `TREE_ZONES` (or your own `TREE_SPECIES` and `tree_weights()`); `trees.py --preview` shows them in seconds (`out/trees_preview.png`, coarse, nothing written in `build/`). Bare hills where the photo shows brown trees and scrub: `CANOPY = "dry"`. With `CROPS`, the log counts the orchards and how many trees come from the photo's crowns |
 | `vineyards.py` | ~10 min | `vines_map.png`. Vine rows are detected in the photo. With `VINEYARDS = "auto"` it skips itself if OSM has no vineyard plots near the roads; `None` turns it off, `dict(max_z=…)` forces it |
 
