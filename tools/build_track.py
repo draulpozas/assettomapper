@@ -2687,6 +2687,33 @@ def main():
         dnode.children.append(nd)
     log("surface decals: " + ", ".join(f"{k_} {v_}" for k_, v_ in sorted(dcount.items())))
 
+    # fallen leaves on the asphalt in autumn, under the deciduous trees of the roadside (ROAD_LEAVES; no physics)
+    import seasons
+    leaves = getattr(M.C, "ROAD_LEAVES", "auto")
+    if leaves is not None and leaves != "auto" and not isinstance(leaves, dict):
+        raise SystemExit(f"ROAD_LEAVES = {leaves!r}: use None, \"auto\" or dict(density=1.0, reach=12.0)")
+    ltrees = dc.load_leaf_trees(M.BUILD) if leaves is not None and seasons.get(M.C) == "autumn" else None
+    if ltrees is not None:
+        lopt = leaves if isinstance(leaves, dict) else {}
+        lat_ = dc.draw_leaf_atlas()
+        add_tex("svz_leaves.dds", dds.encode_bc((np.clip(lat_.img, 0, 1) * 255).astype(np.uint8), "DXT5"))
+        mlv = kn5.Material("svz_leaves", alpha_tested=True)
+        for pn, val in (("ksAmbient", 0.3), ("ksDiffuse", 0.3), ("ksSpecular", 0.02), ("ksSpecularEXP", 10.0),
+                        ("ksEmissive", 0.0), ("ksAlphaRef", 0.5)):
+            mlv.prop(pn, val)
+        mlv.textures = [("txDiffuse", 0, "svz_leaves.dds")]
+        k.materials.append(mlv); mid["leaves"] = len(k.materials) - 1
+        lrng = np.random.default_rng(19)
+        lparts = []
+        for st in strokes:
+            lparts += dc.place_leaves(st, road_grid(st), lat_, lrng, ltrees, float(lopt.get("density", 1.0)),
+                                      float(lopt.get("reach", dc.LEAF_REACH)))
+        for i, (p, u, t) in enumerate(rp0.merge(lparts, 30000, tile=250.0)):
+            nd = kn5.make_mesh(f"LEAVES_{i}", p, u, t, mid["leaves"])
+            nd.lod_out = 120.0; nd.cast_shadows = False
+            dnode.children.append(nd)
+        log(f"fallen leaves: {len(lparts)} patches under {len(ltrees[1])} trees")
+
     import water
     wat = water.Water(sample, strokes)
     tiles = build_terrain(sample, ext, strokes, fillets, shore=wat.shore(), aprons=aprons,

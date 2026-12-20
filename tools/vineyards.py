@@ -24,6 +24,7 @@ from scipy.spatial import cKDTree
 
 import crops
 import dds
+import seasons
 import widthmap
 from trees import load_dem
 
@@ -195,7 +196,7 @@ def rows_for(poly, d, spacing, road_tree, road_hw, rng):
 # ------------------------------------------------------------------------------ texture
 def tex_vines(seed=5, season="autumn"):
     """Two 1024x256 strips (4.8 m x 1.25 m): reddish tempranillo and golden white grape, trained cordon; in summer, two
-    greens."""
+    greens; in spring, short light-green shoots; in winter, the bare trunk and cordon with a few canes and no leaves."""
     rng = np.random.default_rng(seed)
     w, h = 1024, 256
     out = np.zeros((2 * h, w, 4), np.float32)
@@ -212,6 +213,8 @@ def tex_vines(seed=5, season="autumn"):
             [((0.30, 0.42, 0.14), 3), ((0.37, 0.49, 0.18), 2.5), ((0.24, 0.35, 0.12), 2), ((0.45, 0.53, 0.20), 1.0),
              ((0.55, 0.53, 0.20), 0.3)],
         ]
+    if season == "spring":                  # short shoots: light, yellowish green
+        palettes = [[((0.40, 0.55, 0.18), 3), ((0.47, 0.60, 0.22), 3), ((0.36, 0.50, 0.16), 2), ((0.55, 0.62, 0.25), 1.0)]] * 2
     yy, xx = np.mgrid[0:h, 0:w]
     for s, pal in enumerate(palettes):
         rgb = np.zeros((h, w, 3), np.float32); a = np.zeros((h, w), np.float32)
@@ -233,11 +236,18 @@ def tex_vines(seed=5, season="autumn"):
         # leaves: discs with a dark edge, denser around the cordon
         # density varying along the row (vines more or less stripped) and rounded canopy
         dens = 0.55 + 0.45 * np.sin(np.linspace(0, 2 * np.pi * 3, w, endpoint=False) + rng.uniform(0, 6)) ** 2
-        for _ in range(2100):
+        if season == "winter":                  # pruned canes over the cordon, thin and grey-brown
+            for _ in range(70):
+                x0c = rng.uniform(0, w); ang = rng.normal(0, 0.45); ln = rng.uniform(25, 70)
+                for t in np.linspace(0, 1, int(ln)):
+                    xi = int(x0c + np.sin(ang) * ln * t) % w; yi = int(148 - np.cos(ang) * ln * t)
+                    if 0 <= yi < h:
+                        rgb[yi:yi + 2, xi] = (0.30, 0.24, 0.19); a[yi:yi + 2, xi] = 1
+        for _ in range({"winter": 0, "spring": 650}.get(season, 2100)):
             xc = rng.uniform(0, w)
             if rng.random() > dens[int(xc)]:
                 continue
-            r = rng.uniform(6, 13)
+            r = rng.uniform(4, 8) if season == "spring" else rng.uniform(6, 13)
             top = 22 + 16 * np.cos((xc % 256) / 256 * 2 * np.pi) ** 2      # canopy higher over each vine
             yc = np.clip(rng.normal(100, 34), top + r, 178)
             base = cols[rng.choice(len(cols), p=wts)] * (0.72 + 0.45 * rng.random())
@@ -606,7 +616,7 @@ def build():
             mask[r0 + jr[off], c0 + jc[off]] = False
     np.savez_compressed(OUT / "mask.npz", mask=mask, x0=mx0, y1=my1, res=mres)
 
-    tex = tex_vines(season=getattr(_M.C, "SEASON", "autumn"))
+    tex = tex_vines(season=seasons.get(_M.C))
     (OUT / "vines.dds").write_bytes(dds.encode_bc(tex, "DXT5"))
     Image.fromarray(tex).save(OUT / "vines_preview.png")
     preview(rows, polys)

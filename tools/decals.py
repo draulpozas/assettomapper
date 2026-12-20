@@ -78,20 +78,21 @@ def _snake(h, w, rng, width, branches=0):
 
 
 class Atlas:
-    def __init__(self):
-        self.img = np.zeros((ATLAS, ATLAS, 4), np.float32)
+    def __init__(self, size=ATLAS):
+        self.size = size
+        self.img = np.zeros((size, size, 4), np.float32)
         self.cells = {}
         self.x = self.y = self.rowh = 0
 
     def put(self, kind, tile):
         h, w = tile.shape[:2]
-        if self.x + w > ATLAS:
+        if self.x + w > self.size:
             self.x = 0; self.y += self.rowh + 8; self.rowh = 0
         x0, y0 = self.x, self.y
         self.img[y0:y0 + h, x0:x0 + w] = tile
         self.x += w + 8; self.rowh = max(self.rowh, h)
         # half a pixel inwards so that filtering does not pick the neighbouring cell
-        self.cells.setdefault(kind, []).append(((x0 + 1) / ATLAS, (y0 + 1) / ATLAS, (x0 + w - 1) / ATLAS, (y0 + h - 1) / ATLAS))
+        self.cells.setdefault(kind, []).append(((x0 + 1) / self.size, (y0 + 1) / self.size, (x0 + w - 1) / self.size, (y0 + h - 1) / self.size))
 
 
 def draw_atlas(seed=4):
@@ -318,3 +319,124 @@ def place(st, grids, A, rng, worn=None):
         oc = rng.choice([0.0, -lane_c, lane_c]) + rng.normal(0, 0.3)
         add("tar", s0, 4.0, oc - 0.25, oc + 0.25)
     return out, soft, counts
+
+
+# ------------------------------------------------------------------------------ fallen leaves (autumn)
+LEAF_CLASSES = {"red": (0.55, 0.14, 0.08), "orange": (0.70, 0.32, 0.07), "yellow": (0.72, 0.58, 0.10), "brown": (0.42, 0.27, 0.12)}
+LEAF_LIFT = 0.007
+LEAF_REACH = 12.0                # m from the edge of the asphalt: the trees farther than this drop no leaf on it
+
+
+def leaf_class(rgb):
+    """Class of the fallen leaves of a tree whose crown has this colour (autumn palettes), or None: a green crown drops
+    green leaves, which cannot be told from the road's dirt."""
+    r, g, b = (float(v) for v in rgb)
+    if g > r * 0.98:
+        return None
+    if g < 0.35 * r:
+        return "red"
+    if g < 0.6 * r:
+        return "orange"
+    return "yellow" if r > 0.5 and g > 0.65 * r else "brown"
+
+
+def draw_leaf_atlas(seed=8, variants=3):
+    """Cells of 240 x 240 (about 2.5 m of road) with ~80 small leaves, thinning out towards the edges of the cell, in each class of colour: x = transverse, y = along."""
+    rng = np.random.default_rng(seed)
+    A = Atlas(1024)
+    n = 240                                              # 4 x 3 cells fit in 1024
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    for name, base in LEAF_CLASSES.items():
+        for _ in range(variants):
+            rgb = np.zeros((n, n, 3), np.float32); alpha = np.zeros((n, n), np.float32)
+            for _k in range(80):
+                cx, cy = np.clip(rng.normal(n / 2, n * 0.2, 2), 24, n - 24); ang = rng.uniform(0, np.pi); a, b = rng.uniform(6.0, 10.0), rng.uniform(3.2, 5.5)
+                dx, dy = xx - cx, yy - cy
+                u = dx * np.cos(ang) + dy * np.sin(ang); v = -dx * np.sin(ang) + dy * np.cos(ang)
+                m = (u / a) ** 2 + (v / (b * (1 - 0.35 * np.clip(u / a, -1, 1)))) ** 2 < 1      # pointed at one end
+                col = np.array(base) * rng.uniform(0.7, 1.25) * (1 + 0.1 * rng.standard_normal(3))
+                shade = np.where(np.abs(v) < 0.6, 0.7, 1.0)[..., None]                              # the midrib
+                rgb[m] = np.clip(col * shade[m], 0, 1); alpha[m] = 1
+            t = np.zeros((n, n, 4), np.float32); t[..., :3] = rgb; t[..., 3] = alpha
+            A.put("leaf_" + name, t)
+    a = A.img[..., 3:4]
+    A.img[..., :3] = np.where(a > 0, A.img[..., :3], 0.3)
+    return A
+
+
+def place_leaves(st, grids, A, rng, trees, density=1.0, reach=LEAF_REACH):
+    """Fallen leaves on the asphalt of a stroke, under the deciduous trees that stand within `reach` m of its edge and
+    whose crowns are of an autumn colour. trees = (KD-tree of their positions, class of the leaves of each, height).
+    More of them next to the edge, on the side of the tree. -> list of meshes."""
+    from scipy.spatial import cKDTree
+    kd, cls, hgt = trees
+    hw = st.hw
+    near = sorted({j for lst in kd.query_ball_point(st.xy[::2], hw + reach) for j in lst})
+    if not near:
+        return []
+    road = cKDTree(st.xy)
+    d, i = road.query(kd.data[near])
+    out = []
+    for k, j in enumerate(near):
+        edge = max(d[k] - hw, 0.0)
+        if edge > reach:
+            continue
+        lam = density * 3.0 * (hgt[j] / 12.0) * (1 - edge / reach) ** 1.5
+        n = min(int(rng.poisson(lam)), 8)
+        if not n:
+            continue
+        side = 1.0 if np.dot(kd.data[j] - st.xy[i[k]], st.left[i[k]]) > 0 else -1.0
+        cells = A.cells["leaf_" + LEAF_CLASSES_NAMES[cls[j]]]
+        for _ in range(n):
+            s0 = st.s[i[k]] + rng.normal(0, 4.0)
+            half = rng.uniform(0.9, 2.0)
+            wid = rng.uniform(1.0, 2.2)
+            # Traffic sweeps the wheel tracks (about the middle of each lane) and leaves the leaves along the edges
+            # and the centre line: mostly the edge on the side of the tree, then the centre, a few on the far edge.
+            u = rng.random()
+            if u < 0.5:
+                oc = side * (hw - rng.uniform(0.0, 1.2) - wid / 2)
+            elif u < 0.85:
+                oc = rng.normal(0.0, 0.3)
+            else:
+                oc = -side * (hw - rng.uniform(0.0, 1.0) - wid / 2)
+            cell = cells[rng.integers(len(cells))]
+            for g in grids:
+                if g[0][0] <= s0 - half and s0 + half <= g[0][-1]:
+                    r = _rect(g, s0 - half, s0 + half, max(oc - wid / 2, -hw), min(oc + wid / 2, hw), cell,
+                              rng.random() < 0.5, True, LEAF_LIFT)
+                    if r is not None:
+                        out.append(r)
+                    break
+    return out
+
+
+LEAF_CLASSES_NAMES = list(LEAF_CLASSES)
+
+
+def load_leaf_trees(build_dir):
+    """(KD-tree, class index, height) of the trees of build/trees/instances.npz whose crown is of an autumn colour, or None
+    (no trees, or built in another season: no tone)."""
+    import seasons
+    from scipy.spatial import cKDTree
+    f = Path(build_dir) / "trees" / "instances.npz"
+    if not f.exists():
+        return None
+    z = np.load(f, allow_pickle=True)
+    if "tone" not in z.files:
+        return None
+    names = [str(n) for n in z["species"]]
+    cls = np.full(len(z["x"]), -1, np.int8)
+    for k, name in enumerate(names):
+        pal = seasons.palette_key(name)
+        if pal is None:
+            continue
+        tones = seasons.tones(pal)
+        for t in range(len(tones)):
+            c = leaf_class(tones[t][1])
+            if c is not None:
+                cls[(z["sp"] == k) & (z["tone"] == t)] = LEAF_CLASSES_NAMES.index(c)
+    keep = cls >= 0
+    if not keep.any():
+        return None
+    return cKDTree(np.column_stack([z["x"][keep], z["y"][keep]])), cls[keep], z["h"][keep]

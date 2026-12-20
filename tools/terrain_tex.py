@@ -21,11 +21,14 @@ from PIL import Image
 from scipy.ndimage import gaussian_filter, map_coordinates, zoom
 from scipy.spatial import cKDTree
 
+import biomes
 import corridor
 import dds
 import ramps
 import relief
 import rocks
+import seasons
+import snow
 import widthmap
 
 import mapcfg as _M
@@ -44,7 +47,7 @@ DETAILS = {"R": ("Grass004", 2.0, 0.30), "G": ("Ground109", 3.0, 0.30),
 # with ROCKS (rocks.py), B is its broken rock, rocks.GRAIN_M m per repetition
 GRAIN_MEAN = 0.82
 WARM = np.array([1.04, 1.0, 0.94])    # last touch of colour of the ground (also of the rock walls, in build_track.py)
-SEASON = getattr(_M.C, "SEASON", "autumn")
+SEASON = seasons.get(_M.C)
 
 
 SMOOTH = OUT / "dem_smooth.npy"     # smoothed DEM that the worker processes share, only while they run
@@ -102,6 +105,94 @@ def hsv_to_rgb(h, s, v):
 
 
 DESHADOW = bool(getattr(_M.C, "DESHADOW", False))
+
+
+_MIX = []
+
+
+def _deciduous():
+    """(weight function, its arguments, palette of each species, species) of the map, to paint the crowns in autumn
+    with the palettes trees.py uses. None if the map has no deciduous species."""
+    if not _MIX:
+        import inspect
+        lon, lat = _M.to_lonlat().transform(WIN["x0"] + WIN["w"] / 2, WIN["y0"] + WIN["h"] / 2)
+        bid = None if biomes.is_custom(_M.C) else biomes.biome_id(_M.C, (lat, lon))
+        species = biomes.tree_species(_M.C, bid)
+        wfun = biomes.weight_function(_M.C, bid)
+        names = list(species)
+        keys = [seasons.palette_for(n, species[n], "autumn") for n in names]   # the deciduous ones, whatever the season
+        _MIX.append(None if not any(keys) else (wfun, inspect.signature(wfun).parameters, keys, names))
+    return _MIX[0]
+
+
+def deciduous_mix(GX, GY, Z, sample):
+    """(weights of the deciduous species (m, m, S) adding 1, share of deciduous trees (m, m), palette key of each
+    species) of a block, from the weights of the biome on a coarse grid (the same ones trees.py uses). None where the map
+    has no deciduous species. The share also says which crowns of the photo lose their leaves in winter."""
+    mix = _deciduous()
+    if mix is None:
+        return None
+    wfun, params, keys, names = mix
+    m = GX.shape[0]
+    st = max(1, m // 64)
+    cx, cy, cz = GX[::st, ::st], GY[::st, ::st], Z[::st, ::st]
+    e = 15.0
+    north = (sample(cx, cy + e) - sample(cx, cy - e)) / (2 * e)
+    shade = smoothstep((-north - 0.05) / 0.25)
+    kw = {}
+    if "forest" in params:
+        one = np.ones_like(cz)
+        kw["forest"] = dict(broadleaved=one, needleleaved=0 * one, mixed=0 * one, any=one)
+    if "xy" in params:
+        kw["xy"] = (cx + WIN["x0"], cy + WIN["y0"])
+    w = wfun(cz, shade, smoothstep, **kw)
+    W = np.stack([np.clip(np.broadcast_to(w[k], cz.shape), 0, None) if k in w else np.zeros_like(cz) for k in names], -1)
+    dmask = np.array([k is not None for k in keys])
+    tot = W.sum(-1)
+    share = np.where(tot > 1e-9, (W * dmask).sum(-1) / np.maximum(tot, 1e-9), 0.0)
+    Wd = W * dmask
+    Wd = Wd / np.maximum(Wd.sum(-1, keepdims=True), 1e-9)
+    share = np.clip(zoom(share, m / share.shape[0], order=1)[:m, :m], 0, 1)
+    return Wd, share, keys
+
+
+_SNOW = []
+
+
+def snow_line():
+    """(line, full) of the snow of the map in winter, or None (snow.settings)."""
+    if not _SNOW:
+        if SEASON != "winter":
+            _SNOW.append(None)
+        else:
+            lon, lat = _M.to_lonlat().transform(WIN["x0"] + WIN["w"] / 2, WIN["y0"] + WIN["h"] / 2)
+            _SNOW.append(snow.settings(_M.C, lat, lon))
+    return _SNOW[0]
+
+
+def autumn_paint(GX, GY, Z, sample):
+    """(colour of the leaves (m, m, 3), share of deciduous trees (m, m)) of the crowns of a block: each point takes a
+    deciduous species by the weights of the biome, and a tone of its palette by the same soft patches and chance as
+    trees.py. None where the map has no deciduous species."""
+    mx = deciduous_mix(GX, GY, Z, sample)
+    if mx is None:
+        return None
+    Wd, share, keys = mx
+    m = GX.shape[0]
+    Wd = np.clip(zoom(Wd, (m / Wd.shape[0], m / Wd.shape[1], 1), order=1)[:m, :m], 0, None)
+    Wd = Wd / np.maximum(Wd.sum(-1, keepdims=True), 1e-9)
+    r_sp = seasons.spread(seasons.patch(GX, GY, 12.0, 11))
+    pick = np.minimum((np.cumsum(Wd, -1) < r_sp[..., None]).sum(-1), len(keys) - 1)
+    pick = np.where(np.take_along_axis(Wd, pick[..., None], -1)[..., 0] > 0, pick, Wd.argmax(-1))   # never a species of weight 0 (an evergreen: no colour, black)
+    u = seasons.tone_u(GX, GY, seasons.spread(seasons.patch(GX, GY, 7.0, 19)))
+    CT = np.zeros(GX.shape + (3,))
+    for i, k in enumerate(keys):
+        if k is None:
+            continue
+        sel = pick == i
+        if sel.any():
+            CT[sel] = seasons.rgb_at(seasons.season_key(k, SEASON), u[sel])
+    return CT, share
 
 
 def deshadow_gain(lum, bx, by, size_m, sample, g=128):
@@ -211,7 +302,19 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
     vine = veg * (1 - dark) * low
     grass = veg * (1 - dark) * (1 - low)
     macro = value_noise((m, m), 6, seed=bx * 7 + by * 3 + 1)
-    autumn_tree = treem * smoothstep((macro - 0.35) / 0.4) * (0.45 + 0.4 * smoothstep((Z - 800) / 200))
+    paint = autumn_paint(GX, GY, Z, sample) if SEASON in ("autumn", "spring") else None
+    spring = SEASON == "spring"
+    winter = SEASON == "winter"
+    if winter:                                                     # the crowns of the deciduous species lose their leaves
+        mx = deciduous_mix(GX, GY, Z, sample)
+        dshare = mx[1] if mx is not None else np.zeros_like(Z)
+        autumn_tree = treem * dshare
+    elif paint is None and spring:                                 # no deciduous species to repaint: the photo's crowns stay
+        autumn_tree = treem * 0
+    elif paint is None:
+        autumn_tree = treem * smoothstep((macro - 0.35) / 0.4) * (0.45 + 0.4 * smoothstep((Z - 800) / 200))
+    else:                                                          # palette: the greens are part of it
+        autumn_tree = treem * (0.55 + 0.45 * smoothstep((macro - 0.35) / 0.4)) * paint[1]
 
     # 3) autumn grading at full resolution (interpolated weights)
     H, S, V = rgb_to_hsv(full)
@@ -220,11 +323,26 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
         VINE = VINE * 0; AT = AT * 0; GR = GR * 0
     parcel = value_noise((n, n), 40, seed=bx * 131 + by * 17)
     vine_h = np.where(parcel < 0.35, 0.02, np.where(parcel < 0.7, 0.07, 0.12))
-    H = H * (1 - VINE) + vine_h * VINE
-    S = S * (1 + 0.35 * VINE); V = V * (1 + 0.15 * VINE)
-    H = H * (1 - AT) + 0.08 * AT
-    S = S * (1 + 0.2 * AT); V = V * (1 + 0.25 * AT)
-    H = H * (1 - 0.5 * GR) + 0.16 * 0.5 * GR
+    if winter:                                                     # bare vines: grey-brown canes over dull soil
+        H = H * (1 - VINE) + 0.08 * VINE
+        S = S * (1 - 0.40 * VINE); V = V * (1 - 0.15 * VINE)
+    elif spring:                                                   # short light-green shoots on the vines
+        H = H * (1 - VINE) + 0.20 * VINE
+        S = S * (1 + 0.15 * VINE); V = V * (1 + 0.12 * VINE)
+    else:
+        H = H * (1 - VINE) + vine_h * VINE
+        S = S * (1 + 0.35 * VINE); V = V * (1 + 0.15 * VINE)
+    if winter:                                                     # dull, yellowish-brown grass
+        H = H * (1 - 0.6 * GR) + 0.10 * 0.6 * GR
+        S = S * (1 - 0.45 * GR); V = V * (1 - 0.10 * GR)
+    elif paint is None:
+        H = H * (1 - AT) + 0.08 * AT
+        S = S * (1 + 0.2 * AT); V = V * (1 + 0.25 * AT)
+    if spring:                                                     # fresh, greener grass
+        H = H * (1 - 0.6 * GR) + 0.23 * 0.6 * GR
+        S = S * (1 + 0.30 * GR); V = V * (1 + 0.04 * GR)
+    elif not winter:
+        H = H * (1 - 0.5 * GR) + 0.16 * 0.5 * GR
     # bare ground (between vines, stubble, ploughed fields): the summer orthophoto shows it as almost white beige and
     # in AC, with the CSP exposure, it looks like sand. It is turned into brownish autumn clay soil (darker and more
     # saturated), keeping the variation of the photo (contrast between fields)
@@ -235,9 +353,33 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
     else:
         H = H * (1 - 0.4 * BA) + 0.075 * 0.4 * BA
         S = S * (1 + 0.30 * BA)
-        V = V * (1 - 0.25 * BA)
+        V = V * (1 - (0.38 if winter else 0.18 if spring else 0.25) * BA)        # winter: darker, damp soil
     col = hsv_to_rgb(np.clip(H, 0, 1), np.clip(S, 0, 1), np.clip(V, 0, 1))
     col = np.clip(col * WARM, 0, 1)
+    if paint is not None:                  # crowns: the luminosity of the photo with the leaf colour of the palette
+        lum = col @ np.array([0.299, 0.587, 0.114])
+        leaf = np.clip(up(paint[0]) * np.clip(lum / 0.20, 0.45, 1.9)[..., None], 0, 1)
+        A = AT[..., None]
+        col = col * (1 - A) + leaf * A
+    if winter:                             # bare crowns: grey-brown, the photo's luminosity; evergreens a bit duller
+        lum = col @ np.array([0.299, 0.587, 0.114])
+        bare_c = np.clip(np.array(seasons.WINTER_CROWN) * np.clip(lum / 0.20, 0.6, 1.5)[..., None], 0, 1)
+        A = AT[..., None]
+        EG = np.clip(up(treem * (1 - dshare)), 0, 1)[..., None]
+        col = col * (1 - A) + bare_c * A
+        col = col * (1 - 0.15 * EG) + lum[..., None] * 0.15 * EG
+        col = col * (1 - 0.05 * EG)
+        sl = snow_line()
+        if sl is not None:                 # snow: patches whose cover grows with the altitude (snow.py)
+            shade = smoothstep((dzdy - 0.05) / 0.25)
+            curv = gaussian_filter(Z, 8.0 / px) - Z
+            amt = snow.amount(GX, GY, snow.cover(GX, GY, Z, shade, sl[0], sl[1], Sf, curv))
+            # crowns hold less of it: the snow of a bare crown falls, an evergreen keeps some
+            amt = amt * (1 - treem * (0.55 * dshare + 0.25 * (1 - dshare)))
+            g = seasons.spread(seasons.patch(GX, GY, 2.5, seed=47))[..., None]
+            white = np.clip(np.array(snow.SNOW_RGB) * (0.94 + 0.06 * g), 0, snow.TOP_CAP)
+            SN = np.clip(up(amt), 0, 1)[..., None]
+            col = col * (1 - SN) + up(white) * SN
 
     # 4) grain mask (512 px)
     Wt = np.stack([np.clip(1 - treem - soil - rock, 0, 1), np.clip(soil + 0.5 * vine, 0, 1), rock, treem], -1)

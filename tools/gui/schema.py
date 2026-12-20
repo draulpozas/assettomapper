@@ -15,6 +15,7 @@ import biomes
 import building_regions
 import crops
 import field_crops
+import seasons
 from configio import ConfigError, fmt, safe_eval
 
 GROUPS = ["Identity and credits", "Window", "Road network", "Corridor mode and background", "Data sources",
@@ -184,7 +185,21 @@ SCHEMA = [
     O("TREE_ALPHA", _G[8], "choice", "sharp", "'soft' = the old averaged alpha", choices=["sharp", "soft"]),
     O("TREE_COLORS", _G[8], "literal", None, "species -> colour on trees_map.png"),
     O("TREE_ROWS", _G[8], "literal", [], "Tree lines"),
-    O("SEASON", _G[8], "choice", "autumn", "'autumn' grades the photo; 'summer' keeps it", choices=["autumn", "summer"]),
+    O("SEASON", _G[8], "choice", "autumn", "'autumn' paints each deciduous species with its palette (reds, ochres, yellows, some still green) "
+      "and grades the photo; 'summer' keeps it; 'spring': light yellowish greens, almond and fruit trees in blossom, some bushes in flower, fresh grass, shoots on the vines; 'winter': deciduous trees without leaves, dull grass, darker soil, and snow above the altitude of SNOW. A change needs Trees, Terrain textures and Vineyards again, not only the last step",
+      choices=list(seasons.SEASONS)),
+    O("SNOW", _G[8], "dict", None, "Snow of the winter season (visual only; needs SEASON = winter, then Trees and Terrain textures again): "
+      "white patches on the ground and on the evergreen crowns between 'line' (m: the first patches) and 'full' (m: all white), lower on shady "
+      "slopes, less on steep ones. Auto: the altitudes of the biome (none in the warm ones). Off: no snow",
+      nullable=True, auto=True, fields=[F("line", "num", None), F("full", "num", None)]),
+    O("ROAD_LEAVES", _G[8], "dict", None, "Fallen leaves on the road in autumn (visual only; needs SEASON = autumn and Trees built in that season): "
+      "patches of red, orange, yellow and brown leaves along the edges and the centre line, under the deciduous trees within 'reach' m of the asphalt. "
+      "Auto: on with autumn. Off: none. Manual: density (1 = default), reach (m)",
+      nullable=True, auto=True, fields=[F("density", "num", None), F("reach", "num", None)]),
+    O("ROAD_LEAVES", _G[8], "dict", None, "Fallen leaves on the road in autumn (visual only; needs SEASON = autumn and Trees built in that season): "
+      "patches of red, orange, yellow and brown leaves along the edges and the centre line, under the deciduous trees within 'reach' m of the asphalt. "
+      "Auto: on with autumn. Off: none. Manual: density (1 = default), reach (m)",
+      nullable=True, auto=True, fields=[F("density", "num", None), F("reach", "num", None)]),
     O("VINEYARDS", _G[8], "dict", None, "Vine rows detected in the photo. Auto: only where OSM has vineyard parcels by the roads "
       "(needs a mapper with vineyards.py 'auto'). Off: none. Manual: max_z / south_of", nullable=True, auto=True,
       fields=[F("max_z", "num", None), F("south_of", "lit", None)], preview="vines_map.png"),

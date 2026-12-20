@@ -76,10 +76,61 @@ def check_biomes():
                 fail(f"{k}: species order of the table")
     if biomes.species_entry("castano", "summer")[1] == biomes.species_entry("castano", "autumn")[1]:
         fail("castano: same tint in summer and autumn")
+    # a misspelt season is an error, not autumn
+    for bad in ("otono", "Autumn", "spring "):
+        try:
+            biomes.tree_species(dict(TREE_BIOME="spain_interior", SEASON=bad))
+            fail(f"SEASON = {bad!r} was accepted")
+        except SystemExit:
+            pass
+    # autumn palettes: weights add up to 1, the ends of each palette are not the main tones, aliases and palette=False
+    import seasons
+    for key in seasons.PALETTES:
+        w = [x[2] for x in seasons.tones(key)]
+        if abs(sum(w) - 1) > 1e-9 or not 0.05 < w[-1] < 0.4:
+            fail(f"palette {key}: weights {w}")
+    if seasons.palette_key("castagno") != "castano" or seasons.palette_key("x", "proc_haya") != "haya":
+        fail("palette aliases")
+    if seasons.palette_key("pino", "pine_tree_01") is not None or seasons.palette_for("haya", ("proc_haya", (1,) * 3, 1, 9, dict(palette=False)), "autumn"):
+        fail("evergreens have no palette; palette=False keeps the hand-written tint")
+    if seasons.palette_for("haya", ("proc_haya", (1,) * 3, 1, 9), "summer") or seasons.palette_for("haya", ("proc_haya", (1,) * 3, 1, 9), "winter"):
+        fail("summer and winter have no palette")
+    if biomes.species_entry("haya", "winter")[1] != biomes.species_entry("haya", "summer")[1]:
+        fail("winter uses the summer tints (the leafless render and duller evergreens)")
+    xs, ys = np.random.default_rng(3).uniform(0, 2000, (2, 4000))
+    ix = seasons.tone_index("haya", seasons.tone_u(xs, ys, np.random.default_rng(4).random(4000)))
+    if len(set(ix.tolist())) < 5:
+        fail("beech: fewer than 5 tones on a 2 km square")
     t = biomes.tree_species(dict(TREE_BIOME="spain_interior", TREE_SPECIES={"pino": ("pine_tree_01", (1, 1, 1), 1.0, 20.0)},
                                  TREE_ZONES=[dict(species="haya", poly=[(0, 0), (1, 0), (0, 1)])]))
     if t["pino"][3] != 20.0 or "haya" not in t:
         fail("TREE_SPECIES override or zone species not in the table")
+    for key in seasons.SPRING:
+        w = [x[2] for x in seasons.tones("spring:" + key)]
+        if abs(sum(w) - 1) > 1e-9:
+            fail(f"spring palette {key}: weights must add up to 1")
+    if set(seasons.PALETTES) - set(seasons.SPRING):
+        fail("spring: every autumn palette needs a spring one")
+    if seasons.palette_for("haya", ("proc_haya", (1,) * 3, 1, 9), "spring") != "spring:haya" or seasons.palette_for("pino", ("pine_tree_01", (1,) * 3, 1, 9), "spring"):
+        fail("spring palette of a deciduous species, none for an evergreen")
+    import decals
+    if [decals.leaf_class(c) for c in ((0.6, 0.1, 0.1), (0.7, 0.35, 0.1), (0.8, 0.7, 0.2), (0.4, 0.28, 0.15), (0.3, 0.5, 0.2))] != ["red", "orange", "yellow", "brown", None]:
+        fail("fallen leaves: class of each crown colour (green drops none)")
+    import snow
+    if snow.settings(dict(TREE_BIOME="pyrenees"), 42.5, 0.5) != (1100.0, 1500.0) or snow.settings(dict(TREE_BIOME="spain_dehesa"), 39, -6) is not None:
+        fail("snow: the biome table (pyrenees has a line, dehesa has none)")
+    if snow.settings(dict(TREE_BIOME="pyrenees", SNOW=None), 42.5, 0.5) is not None or snow.settings(dict(TREE_BIOME="pyrenees", SNOW=dict(line=900)), 42.5, 0.5) != (900.0, 1500.0):
+        fail("snow: SNOW = None is off and a missing key comes from the biome")
+    for bad in (dict(TREE_BIOME="spain_dehesa", SNOW=dict(line=900)), dict(SNOW=dict(line=900, full=800)), dict(SNOW=dict(altura=1)), dict(SNOW="si")):
+        try:
+            snow.settings(dict(TREE_BIOME="pyrenees", **bad) if "TREE_BIOME" not in bad else bad, 42.5, 0.5)
+        except SystemExit:
+            continue
+        fail(f"snow: {bad} must be an error")
+    xs, ys = np.meshgrid(np.arange(0, 600, 3.0), np.arange(0, 600, 3.0))
+    share = [float(snow.amount(xs, ys, snow.cover(xs, ys, np.full_like(xs, z), 0 * xs, 1000, 1400)).mean()) for z in (900, 1100, 1250, 1500)]
+    if share[0] != 0 or share[-1] < 0.99 or not (0.05 < share[1] < share[2] < 0.95):
+        fail(f"snow: cover by altitude should rise from none to all white, got {share}")
     print(f"  1. {len(biomes.BIOMES)} biomes, {len(biomes.SPECIES)} species")
 
 

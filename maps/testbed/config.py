@@ -142,6 +142,11 @@ FIELDS = [
     (dict(landuse="vineyard", crop="grape"),        [(120, 1150), (288, 1150), (288, 1320), (120, 1320)], (2.7,), 70),
 ]
 CROPS = "auto"
+# two rows of deciduous trees beside the straight stretch of the T-1: to look at the leaves that fall on the road in autumn
+TREE_ROWS = [dict(road="T-1", frm=(500300, 4401150), to=(500300, 4401400), species="castano", every=9.0, offset=3.0,
+                  side_point=(500290, 4401200)),
+             dict(road="T-1", frm=(500300, 4401150), to=(500300, 4401400), species="haya", every=11.0, offset=3.0,
+                  side_point=(500310, 4401200))]
 FIELD_CROPS = "auto"
 CROP_ZONES = [dict(name="Almendral a mano", crop="almendro",      # not in OSM nor in the photo
                    poly=[(500120, 4401400), (500288, 4401400), (500288, 4401520), (500120, 4401520)]),
@@ -152,6 +157,8 @@ BUILDINGS_SOURCE = "osm"
 BUILDING_STYLE = "spain_castile"           # house style (tools/building_styles.py)
 TREE_VARIATION = dict()                 # per-tree variation (tones, views, overhead canopy, width, mirroring)
 TREE_SHADOW = dict(strength=0.35, size=0.8)   # tree shadows baked into the terrain texture
+# the testbed is low (560-640 m): the snow line is set to its own altitudes
+SNOW = dict(line=585, full=630)
 
 # cameras of tools/kn5_preview.py (Blender previews): pos/look UTM, h/lh m above the terrain, fov degrees
 PREVIEW_VIEWS = {

@@ -24,6 +24,7 @@ import numpy as np
 
 import crops
 import osm_areas
+import seasons
 
 # atlas rows (row 0 is the base grass: green, takes the colour of the ground) and size of the plants
 CATALOG = {
@@ -192,11 +193,13 @@ class Fields:
 # -------------------------------------------------------------------------------------------------------- atlas
 def atlas(season="autumn", seed=1):
     """(ROWS x COLS) cells of CELL_PX: row 0 base grass (pure green: GrassFX takes the colour of the ground), 1 cereal,
-    2-3 maize (one piece two cells tall), 4 sunflower, 5 lavender. RGBA uint8. Dry colours with SEASON != "summer". Strong colours, with plants in
+    2-3 maize (one piece two cells tall), 4 sunflower, 5 lavender. RGBA uint8. Dry colours in autumn and winter, green cereal and no lavender flowers in spring, no flowers in winter. Strong colours, with plants in
     shadow behind the lit ones and dark feet: the light of the game and the mips wash out anything softer."""
     from PIL import Image, ImageDraw, ImageFilter
     C = CELL_PX
-    dry = season != "summer"
+    dry = season in ("autumn", "winter")
+    spring = season == "spring"
+    cer = ((120, 170, 55), (105, 160, 50), (150, 205, 85)) if spring else ((225, 165, 50), (215, 145, 35), (255, 210, 95))  # cereal: green shoots in spring
     rng = np.random.default_rng(seed)
     im = Image.new("RGBA", (C * COLS, C * ROWS), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
     tone = lambda c, g: (*(int(min(255, v * g)) for v in c), 255)
@@ -211,9 +214,9 @@ def atlas(season="autumn", seed=1):
         for g in [0.45] * 7 + [0.75] * 5 + [1.0] * 8:                    # cereal: golden stem and ear, the ones in shadow behind
             x, top, l = x0 + rng.uniform(14, 114), C + rng.uniform(8, 40), rng.uniform(-8, 8)
             g *= rng.uniform(0.9, 1.05)
-            d.line([(x, 2 * C - 1), (x + l, top)], fill=tone((225, 165, 50), g), width=3)
-            d.ellipse([x + l - 5, top - 6, x + l + 5, top + 22], fill=tone((215, 145, 35), g))
-            d.ellipse([x + l - 4, top - 5, x + l + 1, top + 18], fill=tone((255, 210, 95), g))                     # its lit side
+            d.line([(x, 2 * C - 1), (x + l, top)], fill=tone(cer[0], g), width=3)
+            d.ellipse([x + l - 5, top - 6, x + l + 5, top + 22], fill=tone(cer[1], g))
+            d.ellipse([x + l - 4, top - 5, x + l + 1, top + 18], fill=tone(cer[2], g))                     # its lit side
         base, x = 4 * C - 1, x0 + C / 2                                  # maize
         for g in (0.5, 1.0):                                              # leaves in shadow, then the lit ones
             if g == 1.0:
@@ -237,7 +240,9 @@ def atlas(season="autumn", seed=1):
             d.polygon([q(u - .28, 12), q(u - .12, r * .8), q(u, r), q(u + .12, r * .8), q(u + .28, 12)], fill=tone(petal, g))
         d.ellipse([x - 13, top - 11, x + 13, top + 15], fill=tone(heart, 1.0))
         d.ellipse([x - 7, top - 6, x + 5, top + 6], fill=tone(heart, 1.7))
-        bush, flower = (95, 125, 70), (140, 75, 225)                      # lavender: a low bush full of spikes, in flower in any season
+        # lavender: a low bush full of spikes; in flower in summer and autumn only (winter: dull grey-green, spring: fresh green)
+        bush, flower = ((95, 125, 70), (140, 75, 225)) if season in ("summer", "autumn") else \
+            ((105, 112, 85), (118, 118, 92)) if season == "winter" else ((100, 140, 72), (112, 150, 88))
         for g in [0.5] * 12 + [0.78] * 10 + [1.05] * 12:
             f = rng.uniform(-1, 1)
             foot, tip, top = x + f * 16, x + f * 54, 5 * C + 12 + 40 * f * f + rng.uniform(0, 22)
@@ -268,7 +273,7 @@ def extension(out_dir, terrain_mats):
     used = [c for c in CATALOG if mats[c]]
     if not used:
         return None
-    (out_dir / TEXTURE_FILE).write_bytes(dds.encode_bc(atlas(getattr(M.C, "SEASON", "autumn")), "DXT5"))
+    (out_dir / TEXTURE_FILE).write_bytes(dds.encode_bc(atlas(seasons.get(M.C)), "DXT5"))
     s = f"\n[EXTRA_FX]\nFORCE_GRASSFX_GBUFFER_PASS = 1\n"
     # kinds and texture groups numbered by the crops of this map, with no gaps: with only groups 0 and 3, CSP drew nothing of group 3
     for g, c in enumerate(used):

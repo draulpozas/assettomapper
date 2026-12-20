@@ -19,6 +19,7 @@ import inspect
 import numpy as np
 
 import riverside
+import seasons
 
 # ------------------------------------------------------------------------------------------- species
 # species -> model (folder of assets/sprites), tint (r, g, b) in autumn and in summer, saturation, mean height m of
@@ -110,7 +111,7 @@ FALLBACK = {"proc_pino_pinonero": "pine_tree_01", "proc_pino_resinero": "pine_tr
 PALMS = {"spain_southeast": dict(coast=0.35, inland=0.12), "spain_mediterranean": dict(coast=0.20),
          "sardinia_corsica": dict(coast=0.10), "italy_tuscan": dict(coast=0.10)}
 PALM_KINDS = {"palmera": 0.6, "palmera_canaria": 0.4}
-SEASONS = ("autumn", "summer")
+SEASONS = seasons.SEASONS
 
 
 # ------------------------------------------------------------------------------------- weight functions
@@ -457,8 +458,9 @@ def species_entry(sp: str, season: str = "autumn", over: dict | None = None) -> 
     """TREE_SPECIES tuple (model, tint, saturation, height) of a catalogue species for this season."""
     if sp not in SPECIES:
         raise SystemExit(f"tree species {sp!r} is not in tools/biomes.py SPECIES; add it to TREE_SPECIES in the config")
+    seasons.check(season)
     e = dict(SPECIES[sp], **(over or {}))
-    tint = e["summer"] if season == "summer" and e["summer"] else e["autumn"]
+    tint = e["summer"] if season in ("summer", "winter", "spring") and e["summer"] else e["autumn"]
     out = (e["model"], tuple(tint), e["sat"], e["h"])
     return out + (dict(variants=e["variants"]),) if e.get("variants") else out
 
@@ -476,7 +478,7 @@ def tree_species(cfg, bid: str | None = None) -> dict:
             raise SystemExit("the config defines tree_weights() but no TREE_SPECIES")
         return dict(own)
     b = BIOMES[bid or biome_id(cfg)]
-    season = _get(cfg, "SEASON", "autumn")
+    season = seasons.check(_get(cfg, "SEASON", "autumn"))
     out = {sp: species_entry(sp, season, b.get("over", {}).get(sp)) for sp in b["species"]}
     out.update(own or {})
     for zn in zones(cfg):

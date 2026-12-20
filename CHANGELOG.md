@@ -14,6 +14,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   water, the more of them (streams 2.5 times, rivers 1.5, lakes 1). They have the colour of the rest of the rock of the map; the
   large ones near the road have collision. `rocks = 0` turns them off, `2` doubles them; on in all maps, so rebuild from `terrain`
   to get them.
+- **The place of the window fills in the options that depend on it**: when you draw the window in the app (or run `new_map.py`),
+  the place of its centre sets `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the rest of Italy have
+  their own), `SIGN_STYLE_DEFAULT` and, in Álava and Navarre, `CATASTRO_SOURCE`. The log prints a `place:` line for each and the
+  app shows the first one under the window; they are written in the **Advanced config** tab, so check them. Places outside
+  Spain, Italy and Switzerland get no source: set `DEM_SOURCE` and `ORTHO` yourself. `BUILDINGS_SOURCE` stays `"osm"`.
 - **Field crops**: `FIELD_CROPS = "auto"` turns the farmland of OSM near the roads into cereal, maize or sunflower that CSP
   (GrassFX) draws around the car. A parcel that does not say its crop gets the commonest one of the map, or cereal. Any
   of them, and lavender, can also be drawn by hand (**Vegetation** → **New crop parcel**, `CROP_ZONES`). On in new maps; maps without the option do not change. The distance at which the plants appear is
