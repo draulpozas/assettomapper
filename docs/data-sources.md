@@ -22,6 +22,9 @@ source. The licence and attribution of each source are in [licensing.md](licensi
 - overhead power lines (`power=line`, `minor_line`) for the window + 1 km and the `tower`, `pole` and `portal` nodes on
   them, written to `power.json` (`fetch_osm.py --extras` downloads only this and `barriers.json`; `rebuild.ps1` does it
   for a map that does not have the files). Underground and submarine cables (`power=cable`) are not drawn;
+- speed cameras (`highway=speed_camera`) and the `type=enforcement` relations (average-speed sections) with their member
+  nodes, for the window + 200 m, written to `speed_cameras.json` (`SPEED_CAMERAS`; `--extras` downloads it, and the build
+  does too if it is missing);
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
 - the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window
   (in practice, a border crossing the window) or that contain the centre of the window (a temporary file

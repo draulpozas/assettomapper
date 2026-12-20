@@ -38,7 +38,7 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
    route takes the wrong way, add a point on the right road where it goes wrong. The app then checks the slopes and
    junctions: if it says **This network will not build**, fix that place now ([what it shows](gui.md#steps-in-the-road-checked-after-network)).
 6. **Photo**: the longest download (15–40 minutes for 10 × 10 km). It can be stopped and continued.
-7. **Start**: add at least one in the **Starts** tab, best inside a village. A → B maps get a timed one by themselves.
+7. **Start**: add at least one in the **Spawns & Layouts** tab, best inside a village. A → B maps get a timed one by themselves.
 8. **Options.** In **General**: the place, the season, the style of the houses, distant mountains, AI and traffic. In
    **Vegetation**: the biome, and **Preview species**. In **Fences and walls**, if you like, look at them and add or remove segments. In **Signs**, if you like, the important towns. Press **Save**.
    What each option changes, and which ones depend on the region: [Adapt the template to the
@@ -373,7 +373,7 @@ Other checks that do not need AC:
 
 Drive the map. For each problem, find its symptom in [troubleshooting.md](troubleshooting.md). Most fixes are one
 line of config followed by a rebuild. Changes that only affect the start points, the AI loop or the traffic do not need
-a build: in the app, press **Update starts in AC** in the **Starts** tab; as a command, run
+a build: in the app, press **Update starts in AC** in the **Spawns & Layouts** tab; as a command, run
 `tools\rebuild.ps1 <id> -From layouts`. It takes about 2 minutes.
 
 Covers: put a 16:9 screenshot per layout in `maps/<id>/covers/<layout>.jpg`. It is used for Content Manager and
@@ -390,7 +390,7 @@ downloads what is missing, so it needs internet if something is).
 | roads (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `TRANSITIONS`…) | `network.py`, `road_widths.py`, `terrain_tex.py`, `trees.py`, `vineyards.py`, build (`rebuild.ps1 <id> -Full`) |
 | widths, bumpiness (`SURFACE_OVERRIDES`), markings, structures, walls, signs, buildings | build only (`rebuild.ps1 <id> -From build`) |
 | tree species or weights | `trees.py` + build (`rebuild.ps1 <id>`) |
-| start points, AI loop, traffic | only the starts: **Update starts in AC** in the Starts tab, or `rebuild.ps1 <id> -From layouts` |
+| start points, AI loop, traffic | only the starts: **Update starts in AC** in the Spawns & Layouts tab, or `rebuild.ps1 <id> -From layouts` |
 
 ## Single-road maps (corridor mode)
 

@@ -12,8 +12,16 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   patches. Levels 5 and 6 have broken potholes and washed-out, peeling asphalt, with worn lines (5) or none (6); from level 4 on
   there are no cat's eyes. `SURFACE_OVERRIDES` sets the level of a stretch. In the app, the **Widths** tab is now **Widths and
   bumps**: it shows and corrects both, for one stretch or for everything inside a rectangle.
+- **`AssettoMapper-Setup.exe` updates an installation**: run it, from the new release, in your AssettoMapper folder. It reads
+  `VERSION` (`unknown` if there is none), tells you if GitHub has a newer release and asks whether to update, saying that the
+  tracks already installed in Assetto Corsa are not changed. It then downloads the code, libraries and sprites, and writes
+  `VERSION`. It never touches `maps\<id>`, `settings.json`, the assets or a git clone's code. `--silent --update` does it
+  without a window.
+- The setup program is in English and Spanish (the language of Windows, or `--lang en|es`; a box in the window changes it).
 
 ### Changed
+- Town entry and exit signs have larger letters (about twice the height) and the signs grow with them, for legibility. In Spain the
+  name is written in capitals. Pass signs are unchanged. Rebuild the signs step of a map to get them.
 - The default bumpiness of a road depends on its class and its width, no longer only on its class: many roads are a bit smoother
   after a rebuild, and main roads of 8 m or more are perfectly smooth. The potholes are in other places.
 
@@ -163,7 +171,7 @@ signs and the kerbs change, and the bends do not.
 - **Delete in area** and **Restore in area** in the Roads tab of the app: drag a rectangle to exclude every segment of the
   config that touches it, or to bring excluded segments back. A click on a segment keeps or adds it before applying, and only
   `WAY_EXCLUDE` is written.
-- Change the starts without building the map again: **Update starts in AC** in the Starts tab of the app, or
+- Change the starts without building the map again: **Update starts in AC** in the Spawns & Layouts tab of the app, or
   `rebuild.ps1 <id> -From layouts` (about 2 minutes). It adds, moves, reverses, renames and deletes starts, and updates the
   default one, the AI loop and the traffic; the world files are not touched. The app says when only the starts changed
   after the last build and chooses that step, and still asks for a build when anything else changed. It works with maps that

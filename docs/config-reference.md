@@ -184,6 +184,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `DIRECTION_TOWNS` | `None` | towns shown on direction signs besides the next town (choose with `direction_signs.py --candidates`) |
 | `PASSES` | `{}` | road → pass name (or `(name, (x, y))`), for the reference map; a pass listed here always gets a pass sign |
 | `PASS_SIGNS` | `dict()` (on) | `dict(climb=100, add=[dict(at=, name=, ele=)], remove=[(x, y)])` or `None` |
+| `SPEED_CAMERAS` | `dict()` (on) | warning signs before the speed cameras of OSM (`data/osm/speed_cameras.json`, downloaded by the build if missing): `dict(advance=1000, fixed=True, sections=True)` or `None`. `advance`: m before the camera, along the road, in each direction; `fixed`: S-991d with an R-301 of the OSM `maxspeed` (without it 90 on a primary road, 70 elsewhere) for each `highway=speed_camera`; `sections`: S-991a with an S-810 panel giving the length of the section, for each `enforcement=average_speed` relation, only in the direction from its `from` to its `to`. Only in Spain's sign style, outside towns, and only where the road has `advance` m behind the camera. The cameras themselves are not modelled |
 | `REGION_AUTO` | on unless `REGION_SIGNS` is set | automatic region signs at every country / region / province border crossing |
 | `REGION_MIN_RUN` | `400.0` | m the road must stay inside the new region for a sign |
 | `REGION_SIGNS_REMOVE` | `None` | `[(x, y)]`: remove automatic region signs within 150 m |

@@ -87,6 +87,8 @@ def extras() -> bool:
     wanted = []
     if getattr(M.C, "POWER_LINES", True) not in (None, False):
         wanted.append((M.OSM_POWER, osm.power))
+    if getattr(M.C, "SPEED_CAMERAS", {}) not in (None, False):
+        wanted.append((M.OSM_SPEEDCAMS, osm.speed_cameras))
     fences = barriers.options(M.C)
     if fences is not None and fences["osm"]:
         wanted.append((M.OSM_BARRIERS, osm.barriers))
