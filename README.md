@@ -46,7 +46,8 @@ press a button. It downloads the data, builds the track and installs it into Ass
 Download **[AssettoMapper-Setup.exe](https://github.com/draulpozas/assettomapper/releases/latest/download/AssettoMapper-Setup.exe)**
 and run it. That one file is all you need: it downloads the code of the latest release into the folder you choose,
 installs Python 3.13 if it is missing and its libraries, finds your Assetto Corsa folder, and downloads the CC0 textures
-and tree sprites (about 330 MB). You do not need git or a console. The `.exe` is not signed: if Windows SmartScreen
+and tree sprites (about 330 MB). You do not need git or a console. To update, run the setup of the new version in your AssettoMapper folder: it
+asks before it changes anything, and leaves your maps alone. The `.exe` is not signed: if Windows SmartScreen
 warns, choose **More info** → **Run anyway**.
 
 To install by hand (or with git):
