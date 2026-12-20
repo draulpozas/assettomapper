@@ -2195,7 +2195,6 @@ def write_layouts(strokes, terrain_mats, world=(f"{TRACK_ID}.kn5",), road_nodes=
     """A shared world KN5 + per layout: KN5 with the grid, models_*.ini, data/, ai/, map.png and ui/.
     road_nodes: 1ROAD meshes of the world (if not given, read from the written KN5) to fit the AI line."""
     import layouts as lay
-    import cover as cv
     nodes = {n["id"]: (n["x"], n["y"]) for n in NET["nodes"]}
     lp = lay.loop_path(strokes, nodes) if AI_LINE else None
     if lp is None:
@@ -2220,6 +2219,7 @@ def _fit_ai(lp, road_nodes, world, off_limits=None):
 
 
 def _write_layouts(strokes, terrain_mats, world, lp, nodes):
+    import cover as cv
     import layouts as lay
     traffic = lay.traffic_json(strokes, nodes, L) if TRAFFIC else None
     write_ext_config(terrain_mats)
