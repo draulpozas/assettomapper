@@ -49,6 +49,10 @@ P14_SHAPE = [(0.5745, 0.3780), (0.5788, 0.3769), (0.5818, 0.3797), (0.6136, 0.41
              (0.3384, 0.5739), (0.3562, 0.5498), (0.3758, 0.5384), (0.4091, 0.5378), (0.5333, 0.5850), (0.5354,
              0.4227), (0.5745, 0.3780)]
 
+# P-17 narrowing of the carriageway: the right bar of the black figure of the official drawing (Spain_traffic_signal_p17.svg,
+# Wikimedia Commons, public domain); the left one is its mirror
+P17_BAR = [(0.5839, 0.8546), (0.6563, 0.8546), (0.6563, 0.6269), (0.6079, 0.5221), (0.6079, 0.3901), (0.5358, 0.3901), (0.5358, 0.5541), (0.5839, 0.6587)]
+
 # P-13a (dangerous curve to the right) and P-1 (junction with priority): outline of the black figure of the
 # official drawings on Wikimedia Commons (Spain_traffic_signal_p13a.svg / _p1.svg, BOE 2025 revision, public domain)
 P13_SHAPE = [(0.3496, 0.8546), (0.3497, 0.7427), (0.3538, 0.6990), (0.3603, 0.6683), (0.3702, 0.6377), (0.3848,
@@ -275,6 +279,11 @@ def draw_common(A):
     im, d, W, H = _triangle()
     _shape(d, P1_SHAPE, W, H)
     A.add("cross", _done(im), (W_m, W_m * H / W), "tri")
+    # P-17 narrowing of the carriageway on both sides (narrow_signs.py)
+    im, d, W, H = _triangle()
+    _shape(d, P17_BAR, W, H)
+    _shape(d, P17_BAR, W, H, mirror=True)
+    A.add("narrow", _done(im), (W_m, W_m * H / W), "tri")
     # P-4 roundabout junction: three arrows in a circle (anticlockwise)
     im, d, W, H = _triangle()
     c = (W / 2, 0.665 * H); R = 0.15 * W

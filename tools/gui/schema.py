@@ -128,6 +128,9 @@ SCHEMA = [
     O("SPEED_CAMERAS", _G[7], "dict", {}, "Warning signs (S-991 with the limit, or with the length of an average-speed section) before the "
       "speed cameras of OpenStreetMap, advance m before each, outside towns, only in Spain. Off = none", nullable=True,
       fields=[F("advance", "num", 1000.0), F("fixed", "bool", True), F("sections", "bool", True)]),
+    O("NARROWING_SIGNS", _G[7], "dict", {}, "P-17 warning signs (narrowing of the carriageway) advance m before each place where the road gets "
+      "narrower by min_drop m or more, outside towns. Off = none", nullable=True,
+      fields=[F("advance", "num", 500.0), F("min_drop", "num", 0.3)]),
     O("REGION_MIN_RUN", _G[7], "num", 400.0, "m the road must stay inside the new region for a sign"),
     O("REGION_SIGNS_REMOVE", _G[7], "literal", None, "[(x, y)]: remove automatic region signs within 150 m"),
     O("REGION_PANELS", _G[7], "literal", {}, "The map's own panels"),
