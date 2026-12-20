@@ -122,6 +122,12 @@ def walls_and_structures(rocks, data):
     def area(p, t):
         return np.linalg.norm(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]), axis=1).sum() / 2
     p2, u2, rest = f.split(pos, pos[:, [0, 2]] / 1000, tris, lambda x, z: (x, -z), block=(0, 0), works=False)
+    # the same wall with triangles that reach the ditch (x < 694): none may be left over as a cut slope in front of the rock
+    from types import SimpleNamespace as NS
+    every = NS(face_at=lambda x, y: np.ones(np.shape(x)), rock_at=lambda x, y: np.ones(np.shape(x)))
+    g, pos3 = slopes.Faces([a], natural=lambda x, y: np.full(np.shape(x), -1e3), rock=every), pos - [8.0, 0, 0]
+    g.split(pos3, pos3[:, [0, 2]], tris, lambda x, z: (x, -z), block=(0, 0))
+    check(g.natural_parts and not g.parts, "no piece of the wall becomes a cut slope next to the road")
     taken, whole = sum(area(p, t) for p, t, _ in f.natural_parts), area(pos, tris)
     qt = np.vstack([p[t].mean(1) for p, t, _ in f.natural_parts])
     check(abs(taken + area(p2, rest) - whole) < 1e-3 * whole and taken > 0.5 * whole and np.allclose(u2, p2[:, [0, 2]] / 1000),

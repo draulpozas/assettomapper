@@ -90,8 +90,8 @@ class Faces:
 
     def split(self, pos, uv, tris, W, ngrid=None, block=(0, 0), works=True):
         """pos: KN5 vertices (X, Y height, Z south); returns what stays in the terrain (vertices, uv, triangles: the
-        outline of the rock adds vertices) and keeps the slope ones (with their own vertices and UV) in self.parts, and the natural walls in self.natural_parts. works=False:
-        only these ones."""
+        outline of the rock adds vertices) and keeps the slope ones (with their own vertices and UV) in self.parts, and
+        the natural walls in self.natural_parts. works=False: only these ones."""
         nskirt = len(pos)
         if self.rock is not None and len(tris):
             pos, uv, tris = self._split_rock(pos, uv, tris, W, ngrid)
@@ -195,13 +195,17 @@ class Faces:
         share = np.maximum(self.rock.face_at(x, y), self.rock.rock_at(x, y))
         v = v + 0.35 * (share - 0.5) * ((v > 0) & (v < 1)) - 0.45
         d, jv = self.tree.query(P[:, :2], distance_upper_bound=REACH)
-        no = d <= self.hw[np.minimum(jv, len(self.hw) - 1)] + 1.0
+        ditch = d <= self.hw[np.minimum(jv, len(self.hw) - 1)] + 1.0
+        # next to the road, whole triangles: what is left of a cut one would become a cut slope in front of the rock
+        whole = grid & ditch[tris].any(1)
+        no = np.zeros(len(pos), bool)
         if self.keep_out is not None:                    # no triangle that touches what is kept clear, not even a piece
             no |= self.keep_out(x, y)
             no[tris[grid][self.keep_out(*cen[grid, :2].T)]] = True
         v[tris[grid][no[tris[grid]].any(1)]] = -0.5
-        pos, uv, rock, rest = cut_by(pos, uv, tris[grid], v)
-        rest = np.vstack([rest, tris[~grid]])
+        own = own > 0
+        pos, uv, rock, rest = cut_by(pos, uv, tris[grid & ~whole], v)
+        rock, rest = np.vstack([rock, tris[whole & own]]), np.vstack([rest, tris[whole & ~own], tris[~grid]])
         if len(rock):
             used, inv = np.unique(rock.ravel(), return_inverse=True)
             self.natural_parts.append((pos[used], inv.reshape(-1, 3), None))
