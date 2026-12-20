@@ -45,7 +45,8 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   `ui/ui_track.json`. Without it CM may launch layout "", which has no spawns, and AC crashes with
   "CANNOT HAVE 0 CARS". `DEFAULT_LAYOUT` selects it.
 - Each other layout has `<layout>/data`, `<layout>/ai`, `models_<layout>.ini` and `ui/<layout>/`.
-- Covers go in `ui/<layout>/preview.png` (16:9, 1280 × 720).
+- Covers go in `ui/<layout>/preview.png` (16:9, 1280 × 720). Source: `covers/<layout>.jpg`, else `covers/cover.jpg` (`tools/cover.py`;
+  any aspect is cropped to 16:9 around the centre).
 - **The CSP loading screen ignores `preview.png`.** It uses `extension/backgrounds/<track>_9NN.jpg` and
   `<track>__<layout>_9NN.jpg`. If there are none, it shows the player's own screenshots of that track. `install()`
   copies the covers there at 1920 × 1080 on every `--install`.
