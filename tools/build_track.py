@@ -32,6 +32,7 @@ import roundabouts
 import structures as SX
 import surface
 import widthmap
+import asphalt as asph
 from meshutil import orient_up, strip_tris, tex_grass, tile_noise
 
 import mapcfg as M
@@ -1855,16 +1856,22 @@ def block_uv(x, y, bx, by):
     return np.column_stack([np.clip((x - bx * 1000) / 1000, 0, 1), np.clip((by * 1000 + 1000 - y) / 1000, 0, 1)])
 
 
-def tex_road(width, edge_line, center, rng, cls="secondary", lines=True, worn=False):
-    from PIL import Image
-    h, w = 1024, 512
-    tone, patchy = ROAD_TONE.get(cls, (0.31, 0.2))
-    base = asphalt_base()
-    reps_u = max(1, int(round(width / 2.0))); reps_v = int(round(DASH / 2.0))
-    tile = np.asarray(Image.fromarray((np.clip(base / 2, 0, 1) * 255).astype(np.uint8)).resize(
-        (w // reps_u + 1, h // reps_v + 1), Image.LANCZOS)).astype(np.float32) / 255 * 2
-    grainv = np.tile(tile, (reps_v + 1, reps_u + 1))[:h, :w]
-    g = tone * (0.5 + 0.5 * grainv) * (1 + 0.06 * tile_noise((h, w), [30, 8], rng))
+def road_roughness():
+    return max(0.0, float(getattr(M.C, "ROAD_ROUGHNESS", 1.0)))
+
+
+def road_layers(plain=False):
+    """Layers of the asphalt grain (asphalt.py): the carriageway texture (12.5 m long) or the square one of the junctions (6 m)."""
+    return asph.layers(7001 if plain else 7000, (1024, 1024) if plain else (asph.H, asph.W))
+
+
+def tex_road(width, edge_line, center, rng, cls="secondary", lines=True, worn=False, age=0.5, plain=False):
+    L = asph.half(road_layers(plain))
+    col0 = asph.colour(L, width, age, road_roughness(), tracks=not plain)
+    h, w = col0.shape[:2]
+    _, patchy = ROAD_TONE.get(cls, (0.31, 0.2))
+    z = h / 1024.0                                         # the noise scales below were made for 1024 rows
+    g = col0[..., 0] * (1 + 0.05 * tile_noise((h, w), [30 * z, 8 * z], rng))
     px = w / width; py = h / DASH
     u = (np.arange(w) + 0.5) / px - width / 2
     # sealing patches (darker) and worn edges (lighter)
@@ -1876,8 +1883,8 @@ def tex_road(width, edge_line, center, rng, cls="secondary", lines=True, worn=Fa
             rows = np.arange(pv0, pv0 + ph) % h
             g[np.ix_(rows, m)] *= rng.uniform(0.78, 0.9)
     edge = np.clip((np.abs(u) - (width / 2 - 0.35)) / 0.35, 0, 1)
-    g = g * (1 + 0.12 * edge[None, :] * (0.5 + tile_noise((h, w), [3], rng)))
-    col = np.dstack([g, g * 0.99, g * 0.965])
+    g = g * (1 + 0.12 * edge[None, :] * (0.5 + tile_noise((h, w), [3 * z], rng)))
+    col = np.dstack([g, col0[..., 1] / col0[..., 0] * g, col0[..., 2] / col0[..., 0] * g])
     if lines:
         paint = np.zeros((h, w), bool)
         if edge_line:
@@ -1885,7 +1892,7 @@ def tex_road(width, edge_line, center, rng, cls="secondary", lines=True, worn=Fa
         if center == "dashed":
             dash = np.zeros(h, bool); dash[: int(3.5 * py)] = True
             paint[np.ix_(dash, np.abs(u) < 0.05)] = True
-        wear = np.clip(0.75 + 0.3 * tile_noise((h, w), [6, 1.2], rng), 0.3, 1)[..., None]
+        wear = np.clip(0.75 + 0.3 * tile_noise((h, w), [6 * z, 1.2 * z], rng), 0.3, 1)[..., None]
         if worn:
             from markings import worn_paint
             wear *= 0.8 * worn_paint((h, w), rng, py)[..., None]
@@ -1922,14 +1929,27 @@ def tex_concrete(rng):
     return np.dstack([np.clip(img, 0, 1) * 255, np.full((256, 256), 255)]).astype(np.uint8)
 
 
-def material(name, tex, amb=0.45, dif=0.45, spec=0.05, exp=15):
-    m = kn5.Material(name).prop("ksAmbient", amb).prop("ksDiffuse", dif).prop("ksSpecular", spec) \
-        .prop("ksSpecularEXP", exp).prop("ksEmissive").prop("ksAlphaRef")
-    m.textures = [("txDiffuse", 0, tex)]
+def material(name, tex, amb=0.45, dif=0.45, spec=0.05, exp=15, nm=None):
+    m = kn5.Material(name, shader="ksPerPixelNM" if nm else "ksPerPixel").prop("ksAmbient", amb).prop("ksDiffuse", dif) \
+        .prop("ksSpecular", spec).prop("ksSpecularEXP", exp).prop("ksEmissive").prop("ksAlphaRef")
+    m.textures = [("txDiffuse", 0, tex)] + ([("txNormal", 1, nm)] if nm else [])
     return m
 
 
 # ------------------------------------------------------------------------------ track data
+# Fine roughness of the carriageway as the car feels it (the macro bumps are geometry, surface.py): a tiny sinusoidal
+# displacement of the contact patch and a light vibration, both scaled by ROAD_ROUGHNESS (0 = glass, 1 = default).
+ROAD_FEEL = dict(SIN_HEIGHT=0.0006, SIN_LENGTH=0.18, VIBRATION_GAIN=0.05, VIBRATION_LENGTH=0.45)
+
+
+def surfaces_ini():
+    r = road_roughness()
+    out = SURFACES
+    for k, v in ROAD_FEEL.items():
+        out = out.replace(f"@{k}@", f"{v * r if k in ('SIN_HEIGHT', 'VIBRATION_GAIN') else v:.4g}")
+    return out
+
+
 # No WALL surface: as in Kunos' tracks, the 1WALL_* must not be a drivable surface (if they are,
 # the bodywork goes through them); this way AC treats them as walls.
 SURFACES = """[SURFACE_0]
@@ -1942,11 +1962,11 @@ FF_EFFECT=NULL
 DIRT_ADDITIVE=0
 IS_VALID_TRACK=1
 BLACK_FLAG_TIME=0
-SIN_HEIGHT=0
-SIN_LENGTH=0
+SIN_HEIGHT=@SIN_HEIGHT@
+SIN_LENGTH=@SIN_LENGTH@
 IS_PITLANE=0
-VIBRATION_GAIN=0
-VIBRATION_LENGTH=0
+VIBRATION_GAIN=@VIBRATION_GAIN@
+VIBRATION_LENGTH=@VIBRATION_LENGTH@
 
 [SURFACE_1]
 KEY=GRASS
@@ -2239,7 +2259,7 @@ def _write_layouts(strokes, terrain_mats, world, lp, nodes):
             (ld / "data" / "traffic.json").write_text(json.dumps(traffic, separators=(",", ":")), encoding="utf-8")
         else:
             (ld / "data" / "traffic.json").unlink(missing_ok=True)      # from an earlier build with traffic (relayout.py)
-        (ld / "data" / "surfaces.ini").write_text(SURFACES, encoding="ascii")
+        (ld / "data" / "surfaces.ini").write_text(surfaces_ini(), encoding="ascii")
         (ld / "data" / "lighting.ini").write_text("[LIGHTING]\nSUN_PITCH_ANGLE=45\nSUN_HEADING_ANGLE=0\n", encoding="ascii")
         (ld / "data" / "map.ini").write_text(
             f"[PARAMETERS]\nWIDTH={wpx}\nHEIGHT={hpx}\nX_OFFSET={OX}\nZ_OFFSET={OY}\nMARGIN=0\nSCALE_FACTOR={scale}\nDRAWING_SIZE=10\n",
@@ -2484,6 +2504,7 @@ def main():
     vp = viewpoints.Pads(strokes)
     log(vp.summary())
     surface.prepare(strokes, {n["id"]: (n["x"], n["y"]) for n in NET["nodes"]}, log)
+    surface.set_ages(strokes, log)
     for st in strokes:
         surface.superelevation(st)
     log("superelevation: max " + ", ".join(f"{st.ref} {np.abs(st.e).max() * 100:.1f} %" for st in strokes))
@@ -2500,28 +2521,40 @@ def main():
     def add_tex(name, data):
         k.textures.append(kn5.Texture(name, data))
     import markings as mk
+    # one colour texture per class and age (the ones in use); the normal map of the aggregate is shared by all of them
+    bins_by_cls = {}
+    for st in strokes:
+        bins_by_cls.setdefault(st.cls, set()).update(np.unique(st.age_bin).tolist())
+    worn_cls = sorted({st.cls for st in strokes if (surface.paint(st, st.s) == surface.WORN).any()})    # level 5: worn lines
     for cls, sec in SECTIONS.items():
-        for ek in ("e", "n"):            # with / without edge lines; the centre line is a separate mesh (markings.py)
-            add_tex(f"svz_road_{cls}_{ek}.dds", dds.encode_bc(tex_road(2 * sec["hw"], sec["edge_line"] if ek == "e" else None,
-                                                                         None, rng, cls), "DXT1"))
-    # worn edge lines (bumpiness level 5), only for the classes that have them
-    worn_cls = sorted({st.cls for st in strokes if (surface.paint(st, st.s) == surface.WORN).any()})
-    for cls in worn_cls:
-        sec = SECTIONS[cls]
-        add_tex(f"svz_road_{cls}_w.dds", dds.encode_bc(tex_road(2 * sec["hw"], sec["edge_line"], None, np.random.default_rng(29), cls,
-                                                                 worn=True), "DXT1"))
-    add_tex("svz_asphalt_plain.dds", dds.encode_bc(tex_road(6.0, None, None, rng, "secondary", lines=False), "DXT1"))
+        for b in sorted(bins_by_cls.get(cls, ())):
+            age = surface.AGE_BIN_AGES[b]
+            for ek in ("e", "n"):        # with / without edge lines; the centre line is a separate mesh (markings.py)
+                add_tex(f"svz_road_{cls}_{ek}_a{b}.dds", dds.encode_bc(tex_road(2 * sec["hw"], sec["edge_line"] if ek == "e" else None,
+                                                                                  None, rng, cls, age=age), "DXT1"))
+            if cls in worn_cls:
+                add_tex(f"svz_road_{cls}_w_a{b}.dds", dds.encode_bc(tex_road(2 * sec["hw"], sec["edge_line"], None,
+                                                                              np.random.default_rng(29), cls, worn=True, age=age), "DXT1"))
+    # normal maps are stored uncompressed: DXT1 cannot hold a 2-D noise and draws 4 x 4 squares
+    rgba = lambda n: np.dstack([n, np.full(n.shape[:2], 255, np.uint8)])
+    add_tex("svz_road_nm.dds", dds.encode(rgba(asph.normal_map(road_layers(), road_roughness()))))
+    add_tex("svz_asphalt_plain.dds", dds.encode_bc(tex_road(6.0, None, None, rng, "secondary", lines=False, plain=True), "DXT1"))
+    add_tex("svz_asphalt_plain_nm.dds", dds.encode(rgba(asph.normal_map(road_layers(True), road_roughness()))))
     add_tex("svz_concrete.dds", dds.encode_bc(tex_concrete(rng)[..., :3], "DXT1"))
     for key in "RGBA":
         add_tex(f"svz_detail_{key}.dds", (TEX / f"detail_{key}.dds").read_bytes())
     add_tex("svz_flat_nm.dds", (TEX / "flat_nm.dds").read_bytes())
     mats = {"concrete": material("svz_concrete", "svz_concrete.dds", amb=0.25, dif=0.25, spec=0.05, exp=10),
-            "plain": material("svz_asphalt_plain", "svz_asphalt_plain.dds", amb=0.25, dif=0.25, spec=0.08, exp=25)}
+            "plain": material("svz_asphalt_plain", "svz_asphalt_plain.dds", amb=0.25, dif=0.25, spec=0.08, exp=25,
+                              nm="svz_asphalt_plain_nm.dds")}
     for cls in SECTIONS:
-        for ek in ("e", "n", "w") if cls in worn_cls else ("e", "n"):
-            mats[f"{cls}_{ek}"] = material(f"svz_road_{cls}_{ek}", f"svz_road_{cls}_{ek}.dds", amb=0.25, dif=0.25, spec=0.08, exp=25)
-            # inside the tunnels: almost no ambient light (there is no sky); the CSP luminaires provide it
-            mats[f"{cls}_{ek}_t"] = material(f"svz_road_{cls}_{ek}_tun", f"svz_road_{cls}_{ek}.dds", amb=0.06, dif=0.25, spec=0.08, exp=25)
+        for b in sorted(bins_by_cls.get(cls, ())):
+            for ek in ("e", "n", "w") if cls in worn_cls else ("e", "n"):
+                tx = f"svz_road_{cls}_{ek}_a{b}"
+                mats[f"{cls}_{ek}_a{b}"] = material(tx, tx + ".dds", amb=0.25, dif=0.25, spec=0.08, exp=25, nm="svz_road_nm.dds")
+                # inside the tunnels: almost no ambient light (there is no sky); the CSP luminaires provide it
+                mats[f"{cls}_{ek}_a{b}_t"] = material(tx + "_tun", tx + ".dds", amb=0.06, dif=0.25, spec=0.08, exp=25,
+                                                      nm="svz_road_nm.dds")
     names = list(mats)
     k.materials = [mats[n] for n in names]
     mid = {n: i for i, n in enumerate(names)}
@@ -2563,10 +2596,14 @@ def main():
             if not (rows & st.keep).any():
                 continue
             for state, stag, line in ((surface.PAINTED, "", "e"), (surface.WORN, "WORN_", "w"), (surface.BARE, "BARE_", "n")):
-                for pi, (p, u, t) in enumerate(road_mesh(st, rows & surface.paint_rows(st, state))):
-                    s_mid = float(np.mean(u[:, 1])) * DASH          # v = s / DASH: the edge lines may go by stretches
-                    ek = line if bool(mk.edges_at(st, s_mid)) and tag != "SPLIT_" else "n"
-                    roads.children.append(kn5.make_mesh(f"1ROAD_{tag}{stag}{st.ref}_{st.id}_{pi}", p, u, t, mid[f"{st.cls}_{ek}{suf}"]))
+                pi = 0
+                for ab in sorted(bins_by_cls[st.cls]):          # one piece per stretch of each age of asphalt
+                    for p, u, t in road_mesh(st, rows & surface.paint_rows(st, state) & surface.age_rows(st, ab)):
+                        s_mid = float(np.mean(u[:, 1])) * DASH          # v = s / DASH: the edge lines may go by stretches
+                        ek = line if bool(mk.edges_at(st, s_mid)) and tag != "SPLIT_" else "n"
+                        roads.children.append(kn5.make_mesh(f"1ROAD_{tag}{stag}{st.ref}_{st.id}_{pi}", p, u, t,
+                                                            mid[f"{st.cls}_{ek}_a{ab}{suf}"]))
+                        pi += 1
         for side in (1, -1):
             for pi, (p, u, t) in enumerate(verge_mesh(st, side)):
                 pending_verges.append((f"1GRASS_verge_{st.id}_{'L' if side > 0 else 'R'}{pi}", p, t))

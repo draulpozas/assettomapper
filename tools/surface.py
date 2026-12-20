@@ -129,6 +129,67 @@ def set_levels(strokes, log=None):
                 log(f"   WARNING: SURFACE_OVERRIDES {o.get('road', '?')} {o['frm']} -> {o['to']}: on no road, ignored")
 
 
+# ------------------------------------------------------------------------------ age of the asphalt
+# 0 = new (dark, fine), 1 = old (light, coarse aggregate). Each road gets a random age that does not change along it (the
+# same road always gets the same one); ROAD_AGE fixes it for all, AGE_OVERRIDES sets stretches. There are three textures per
+# class: new, middle and old (AGE_BIN_AGES), changing where the age crosses AGE_EDGES.
+AGE_BIN_AGES = (0.15, 0.50, 0.85)
+AGE_EDGES = (1 / 3, 2 / 3)
+BAD_MIN_AGE = 0.40                 # a random age is raised to this where the level is 4 or more: bad asphalt is not new
+
+
+def check_age(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1:
+        raise ValueError(f"age={v!r}: a number from 0 (new) to 1 (old)")
+    return float(v)
+
+
+def random_age(key):
+    """Stable age in [0, 1) of a road: from its name and the id of the map, so a rebuild, a larger window or another order of
+    the roads keep it. It changes only if the road changes its ref (e.g. two roads merged): fix it then with AGE_OVERRIDES."""
+    import zlib
+    import mapcfg as M
+    return (zlib.crc32(f"{M.MAP_ID}:{key}".encode()) % 100000) / 100000
+
+
+def set_ages(strokes, log=None):
+    """st.age (per row) and st.age_bin (0, 1, 2): after set_levels (it needs st.surf_lv)."""
+    import mapcfg as M
+    fixed = getattr(M.C, "ROAD_AGE", None)
+    over = list(getattr(M.C, "AGE_OVERRIDES", None) or [])
+    for o in over:
+        check_age(o.get("age"))
+    for st in strokes:
+        n = len(st.s)
+        if fixed is not None:
+            st.age = np.full(n, check_age(fixed))
+        else:
+            a = random_age(st.ref or f"id{st.id}")
+            st.age = np.where(st.surf_lv >= BROKEN - 0.5, max(a, BAD_MIN_AGE), a)
+    spans = override_spans([st.xy for st in strokes], over, np.array([M.WIN["x0"], M.WIN["y0"]], float))
+    for o, sp in zip(over, spans):
+        if sp is None:
+            if log:
+                log(f"   WARNING: AGE_OVERRIDES {o.get('road', '?')} {o['frm']} -> {o['to']}: on no road, ignored")
+            continue
+        k, i, j = sp
+        strokes[k].age[i:j + 1] = float(o["age"])
+    km = np.zeros(len(AGE_BIN_AGES))
+    for st in strokes:
+        st.age_bin = np.digitize(st.age, AGE_EDGES)
+        np.add.at(km, st.age_bin, np.gradient(st.s) / 1000)
+    if log:
+        log("asphalt age: " + ", ".join(f"{n} {v:.1f} km" for n, v in zip(("new", "middle", "old"), km))
+            + (f"; ROAD_AGE = {fixed}" if fixed is not None else "")
+            + (f"; AGE_OVERRIDES: {sum(s is not None for s in spans)} of {len(over)} applied" if over else ""))
+
+
+def age_rows(st, b):
+    """Rows of the carriageway of age bin b, and the first row of the next stretch so the pieces meet without a gap."""
+    m = st.age_bin == b
+    return m | np.r_[False, m[:-1]]
+
+
 def param(st, s, name):
     """Value of LEVELS[...][name] along s, between two levels in the transitions."""
     lv = np.interp(s, st.s, st.surf_lv)

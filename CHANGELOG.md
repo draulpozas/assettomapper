@@ -8,6 +8,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Added
+- **Richer, rougher asphalt**: a procedural aggregate (stones, pits, wheel tracks) gives the road texture its colour and a
+  normal map (stored uncompressed: DXT1 draws squares on fine noise). `ROAD_ROUGHNESS` sets the relief; `ROAD` in `surfaces.ini`
+  now has a tiny bump and vibration that scale with it.
+- **Age of the asphalt**: each road gets a random age (new, middle or old texture) that stays the same on every rebuild;
+  `ROAD_AGE` fixes it, `AGE_OVERRIDES` sets stretches, and bad roads (level 4 or more) are never very new.
 - **Bumpiness levels**, from 0 (perfectly smooth) to 6 (barely drivable): undulation, ruts, sunken edges, potholes, cracks and
   patches. Levels 5 and 6 have broken potholes and washed-out, peeling asphalt, with worn lines (5) or none (6); from level 4 on
   there are no cat's eyes. `SURFACE_OVERRIDES` sets the level of a stretch. In the app, the **Widths** tab is now **Widths and
