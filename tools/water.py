@@ -22,7 +22,8 @@
 
 Data: data/osm/osm.json (lakes and rivers), data/osm/dams.json (dams, rivers and streams) and data/osm/water_areas.json (the
 relations); these two are downloaded if missing.
-Config (optional): WATER = dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500) or WATER = None.
+Config (optional): WATER = dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500, rocks=1.0) or WATER = None.
+rocks = how many round rocks along the banks (bank_rocks.py; 1 = normal, 0 = none).
 """
 from __future__ import annotations
 
@@ -48,6 +49,7 @@ STREAM_REACH = float(_W.get("stream_reach", 400.0))  # streams only closer than 
 WIDTH = {"river": 7.0, "stream": 2.5}
 # trees stand in a river or stream only this close to a bank (m): narrow ones keep them, the middle of a wide one is clear
 TREE_MARGIN = float(_W.get("tree_margin", 4.0))
+ROCKS = float(_W.get("rocks", 1.0) or 0) if ON else 0.0       # round rocks on the banks (bank_rocks.py)
 DEPTH = {"river": 0.9, "stream": 0.4}                # m of bed under the sheet
 ROAD_GAP = 7.0                                       # m free of water and bed on each side of a carriageway
 X0, Y0 = float(M.WIN["x0"]), float(M.WIN["y0"])
@@ -724,6 +726,40 @@ class Water:
         for p in self.beyond if len(k) else ():
             out[k] |= p.contains_points(P[k])
         return out
+
+    def banks(self):
+        """The banks, for the rocks of bank_rocks.py: [dict(P=points, N=unit normals towards the land, level=height of the
+        water at them or None where the ribbon lies on the bed, room=m of the water next to the bank where a rock fits,
+        kind)]. Points of the banks next to a road, and where a sheet covers the ribbon, are left out."""
+        out = []
+        for lk in self.lakes:
+            out.append(self._bank(lk["ring"], lk["path"].contains_points, np.full(len(lk["ring"]), float(lk["level"])), 6.0, "lake"))
+        for fl in self.flows:
+            out.append(self._bank(fl.ring, fl.inside, fl.height(fl.ring), 3.0, "river"))
+        for rv in self.rivers:
+            c, w = rv["c"], rv["w"]
+            t = np.gradient(c, axis=0); t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
+            lf = np.column_stack([-t[:, 1], t[:, 0]])
+            keep = ~self.near_road(c, 1.0, rv["low"]) & ~self.under_sheet(c)
+            for sgn in (1, -1):
+                out.append(dict(P=(c + sgn * lf * w / 2)[keep], N=(sgn * lf)[keep], level=None, room=min(w / 2, 2.5), kind=rv["kind"]))
+        return [b for b in out if b and len(b["P"])]
+
+    def _bank(self, ring, inside, level, room, kind):
+        """Bank of a closed outline: the points of its shore, with the normal that looks away from the water."""
+        ring = np.asarray(ring, float)
+        if len(ring) < 5:
+            return None
+        t = np.gradient(ring, axis=0)
+        n = np.column_stack([-t[:, 1], t[:, 0]])
+        n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-9
+        step = np.linalg.norm(np.diff(ring, axis=0), axis=1)
+        ok = np.r_[True, step < 4.0] & np.r_[step < 4.0, True]        # where two outlines meet, the normal is wrong
+        wet = inside(ring + n * 0.8)
+        n = np.where(wet[:, None], -n, n)
+        ok &= ~inside(ring + n * 0.8)
+        ok &= ~self.near_road(ring, 0.0)
+        return dict(P=ring[ok], N=n[ok], level=np.asarray(level, float)[ok], room=room, kind=kind)
 
     def drop(self, x, y, margin=2.5):
         """True inside a lake (or closer than margin m to its shore): no trees in the water (the photo of dark water

@@ -8,6 +8,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Added
+- **Round rocks on the banks of rivers, streams and lakes** (`tools/bank_rocks.py`, `WATER["rocks"]`, **Terrain** options in the app): pebbles,
+  cobbles and a few boulders (0.3 to 1.8 m), lumpy and flattened, half just inside the water and half on the land up to 4 m from
+  the bank, in groups, with stony and bare stretches. They have the colour of the rest of the rock of the map; the large ones near
+  the road have collision. `rocks = 0` turns them off; on in all maps, so rebuild from `terrain` to get them.
 - **Field crops**: `FIELD_CROPS = "auto"` turns the farmland of OSM near the roads into cereal, maize or sunflower that CSP
   (GrassFX) draws around the car. A parcel that does not say its crop gets the commonest one of the map, or cereal. Any
   of them, and lavender, can also be drawn by hand (**Vegetation** → **New crop parcel**, `CROP_ZONES`). On in new maps; maps without the option do not change. The distance at which the plants appear is

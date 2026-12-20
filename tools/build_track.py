@@ -3204,6 +3204,52 @@ def main():
         else:
             log("loose rocks: 0")
 
+    # round rocks on the banks of rivers, streams and lakes (bank_rocks.py)
+    if water.ROCKS > 0 and (wat.lakes or wat.flows or wat.rivers):
+        import barriers
+        import bank_rocks
+        import vineyards
+        import villages
+        t0 = time.time()
+        smask = rocks.load(log)                        # their colour: that of the rock of the map (None: grey)
+        no_ = [keep_rock, vineyards.in_vineyard(), villages.footprint_mask() if M.OSM_BUILDINGS.exists() else None,
+               ramps.drop(0.8) if any(st.splits for st in strokes) else None,
+               (lambda x, y: barriers.tree_mask(barrier_lines, x, y)) if barrier_lines else None]
+        no_ = [f_ for f_ in no_ if f_ is not None]
+        hw_ = np.concatenate([st.hwv[st.keep] for st in strokes])
+        bq = bank_rocks.place(wat.banks(), terrain_sampler(tiles, holes), amount=water.ROCKS,
+                              drop=lambda x, y: np.logical_or.reduce([f_(x, y) for f_ in no_]),
+                              road=(wat.all_roads, hw_))
+        if len(bq["x"]):
+            if rock_cen is None:
+                rock_cen = rocks.tints(smask.tint_at(bq["x"], bq["y"]))[0] if smask is not None else np.array([[0.55, 0.53, 0.50]])
+                rock_materials(rock_cen)
+            rtree_ = cKDTree(rock_cen)
+            tint_ = (lambda x, y: rtree_.query(smask.tint_at(x, y))[1]) if smask is not None else (lambda x, y: np.zeros(len(x), int))
+            drawn, solid = bank_rocks.meshes(bq, tint_)
+            bnode = kn5.Node("BANKROCKS"); root.children.append(bnode)
+            nvb = 0
+            for ((i_, j_), c_), parts in drawn.items():
+                for n_, (P_, N_, uv_, T_) in enumerate(parts):
+                    node = kn5.make_mesh(f"BANKROCKS_{i_}_{j_}_{c_}_{n_}", np.column_stack([*L(P_[:, 0], P_[:, 1]), P_[:, 2]])[:, [0, 2, 1]],
+                                         uv_, T_, mid[f"rock_{c_}"], normals=np.column_stack([N_[:, 0], N_[:, 2], -N_[:, 1]]))
+                    node.lod_out = 300.0
+                    node.cast_shadows = False
+                    bnode.children.append(node); nvb += len(P_)
+            for i, (p, u, t) in enumerate(rp.merge([(np.column_stack([*L(P_[:, 0], P_[:, 1]), P_[:, 2]])[:, [0, 2, 1]],
+                                                     np.zeros((len(P_), 2)), T_) for P_, T_ in solid], 20000, tile=250.0)):
+                node = kn5.make_mesh(f"1WALL_bankrocks_{i}", p, u, t, mid["concrete"])
+                node.visible = True; node.renderable = False; node.cast_shadows = False      # physics only, as guardrails
+                bnode.children.append(node)
+            bank_drop = bank_rocks.drop_trees(bq)
+            if bank_drop is not None:
+                prev_ = stone_drop
+                stone_drop = bank_drop if prev_ is None else (lambda x, y, a_=prev_, b_=bank_drop: a_(x, y) | b_(x, y))
+            log(f"bank rocks: {len(bq['x'])} ({int(bq['wet'].sum())} in the water), {len(solid)} of them with collision, "
+                f"{nvb / 1e6:.2f} M vertices ({time.time() - t0:.1f} s)")
+        else:
+            log("bank rocks: 0")
+
     # trees: crossed planes with the atlas rendered in Blender
     atlas = M.BUILD / "trees" / "atlas.dds"
     if atlas.exists() and (M.BUILD / "trees" / "instances.npz").exists():
