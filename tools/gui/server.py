@@ -39,6 +39,7 @@ import netinputs  # noqa: E402
 import previews  # noqa: E402
 import progress  # noqa: E402
 import relief  # noqa: E402
+import riverside  # noqa: E402
 import shape  # noqa: E402
 import barriers_view  # noqa: E402
 import signs_view  # noqa: E402
@@ -1003,7 +1004,8 @@ def veg_info(ns: dict, stmts: dict, d: Path) -> dict:
     cur_b = ns.get("TREE_BIOME")
     return dict(custom=biomes.is_custom(ns), biome=cur_b, effective=cur_b if cur_b in biomes.BIOMES else prop,
                 proposed=prop, why=why, median_z=None if med is None else round(med), season=ns.get("SEASON", "autumn"),
-                biomes=[dict(id=k, name=b["name"], source=b["source"], species=b["species"], suggest=b.get("suggest", {}))
+                biomes=[dict(id=k, name=b["name"], source=b["source"], species=b["species"], suggest=b.get("suggest", {}),
+                             riverside=riverside.names(k) if riverside.settings(ns.get("TREE_RIVERS", {})) else [])
                         for k, b in biomes.BIOMES.items()],
                 species=list(dict.fromkeys(list(own) + list(biomes.SPECIES))), zones=zones, zones_error=err,
                 zones_editable=_plain(ns, stmts, "TREE_ZONES"), crops=[*crops.NAMES, crops.NONE],

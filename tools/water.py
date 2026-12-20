@@ -31,12 +31,13 @@ from collections import defaultdict
 
 import numpy as np
 from matplotlib.path import Path as MPath
-from scipy.ndimage import binary_dilation, gaussian_filter1d, label, median_filter
+from scipy.ndimage import binary_dilation, gaussian_filter1d, label, median_filter, minimum_filter1d
 from scipy.spatial import cKDTree
 
 import corridor
 import mapcfg as M
 import osm_areas
+import riverside
 import structures as SX
 
 _W = getattr(M.C, "WATER", {})
@@ -139,6 +140,85 @@ def mid_river(x, y):
             k = np.flatnonzero(out & np.all((P >= h.min(0)) & (P <= h.max(0)), axis=1))
             out[k] = ~MPath(h).contains_points(P[k])
     return out
+
+
+def _fresh(sample):
+    """Fresh water with riverside trees, also with WATER = None: the lines, kind -> [(points every 2 m, half width, height of
+    the water)], and the outlines, [dict(kind, path, lo, hi, ring=points of the shore, z=height of the water at them)]."""
+    lines, areas = [], []
+    rel = _areas()[0]
+    drawn = {w for a in rel for w in a["ways"]}
+    for e, t, g in _ways(json.loads(M.OSM.read_text(encoding="utf-8"))):
+        if t.get("natural") == "water":
+            if len(g) > 3 and np.linalg.norm(g[0] - g[-1]) < 1 and e["id"] not in drawn:
+                areas.append((g, [], t))
+        elif len(g) > 1 and (kind := riverside.kind_of(t)):
+            c = _along(g, 2.0)
+            z = sample(c[:, 0], c[:, 1])                # downstream the water never goes up, whatever the DEM says
+            z = np.minimum.accumulate(z) if z[0] >= z[-1] else np.minimum.accumulate(z[::-1])[::-1]
+            lines.append((kind, c, _width(t, "river" if kind == "river" else "stream") / 2, z))
+    areas += [(a["g"], a["holes"], a["tags"]) for a in rel]
+    out = []
+    for g, holes, t in areas:
+        kind = riverside.kind_of(t, _area(g))
+        ring = np.vstack([_along(r, 2.0) for r in (g, *holes)])
+        o = dict(kind=kind, path=_Wet(g, holes), lo=g.min(0), hi=g.max(0), ring=ring)
+        if kind in ("lake", "reservoir"):               # the flat part of the DEM: the lowest
+            step = max(5.0, float(np.sqrt(_area(g))) / 40)
+            P = _grid(o["lo"], o["hi"], step)
+            P = P[o["path"].contains_points(P)]
+            P = P if len(P) else ring
+            o["z"] = np.full(len(ring), np.percentile(sample(P[:, 0], P[:, 1]), 10))
+        elif kind:                                      # a river: the lowest point of its shore, 50 m up and down
+            zr = sample(ring[:, 0], ring[:, 1])
+            o["z"] = minimum_filter1d(zr, 51, mode="wrap" if not holes else "nearest")
+        out.append(o)
+    # inside an outline the line is not a shore (a river goes on through its reservoir)
+    lo = np.array([o["lo"] for o in out]).reshape(-1, 2); hi = np.array([o["hi"] for o in out]).reshape(-1, 2)
+    by = defaultdict(list)
+    for kind, c, w, z in lines:
+        keep = np.ones(len(c), bool)
+        for i in np.flatnonzero((lo <= c.max(0)).all(1) & (hi >= c.min(0)).all(1)):
+            keep &= ~out[i]["path"].contains_points(c)
+        if keep.any():
+            by[kind, w].append((c[keep], z[keep]))
+    return ({k: (np.vstack([c for c, _ in v]), np.concatenate([z for _, z in v])) for k, v in by.items()},
+            [o for o in out if o["kind"]])
+
+
+def shore(x, y, sample, reach=1.0):
+    """The fresh water whose shore counts most at each local point (riverside.BANDS, stretched by reach), for the species of
+    the trees. Returns (distance m to the shore, 0 in the water; kind, "" = none within its band; height of the water there,
+    m; strength 0..1). sample: heights of the DEM at local points."""
+    x, y = np.ravel(x), np.ravel(y)
+    P = np.column_stack([x, y])
+    n = len(P)
+    dist, kind, level, best = np.full(n, np.inf), np.full(n, "", object), np.full(n, np.nan), np.zeros(n)
+    if not n or not M.OSM.exists():
+        return dist, kind, level, best
+    lines, areas = _fresh(sample)
+
+    def use(k, name, d, z):
+        f = riverside.strength(name, d, reach)
+        m = f > best[k]
+        k = k[m]
+        dist[k], kind[k], level[k], best[k] = d[m], name, z[m], f[m]
+    for (name, half), (c, z) in lines.items():
+        d, i = cKDTree(c).query(P, distance_upper_bound=riverside.BANDS[name][0] * reach + half)
+        k = np.flatnonzero(np.isfinite(d))
+        use(k, name, np.maximum(d[k] - half, 0.0), z[i[k]])
+    order = np.argsort(x, kind="stable"); xs = x[order]
+    for o in areas:
+        band = riverside.BANDS[o["kind"]][0] * reach
+        k = order[np.searchsorted(xs, o["lo"][0] - band):np.searchsorted(xs, o["hi"][0] + band)]
+        k = k[(y[k] > o["lo"][1] - band) & (y[k] < o["hi"][1] + band)]
+        if not len(k):
+            continue
+        d, i = cKDTree(o["ring"]).query(P[k])
+        d = np.where(o["path"].contains_points(P[k]), 0.0, d)
+        m = d < band
+        use(k[m], o["kind"], d[m], o["z"][i[m]])
+    return dist, kind, level, best
 
 
 def _terrain_ext(margin=30.0):

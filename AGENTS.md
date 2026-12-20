@@ -102,6 +102,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
+- For changes to `riverside.py` or `water.shore`, run `tools\selftest_riverside.py` (an invented valley, under a minute; `--trees` also
+  runs `trees.py`).
 - For changes to `trunks.py` or the collision prisms of `tree_mesh.py`, run `tools\selftest_collision.py` (invented
   sprites and trees, no build); with `--map <id>` it checks the KN5 of a built map.
 - For changes to `tree_grow.py` or `proc_trees.py`, run `tools\selftest_trees.py` (grows every form; also checks the
@@ -174,6 +176,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
 | `powerlines.py` | Overhead power lines of OSM (`POWER_LINES`): style of each support, placement, lattice towers, poles, cables, collision, and where no tree may stand. |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `tree_grow.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models (catalogue, textures and sprites; `tree_grow.py` grows the crowns by masses, in several forms, and the palms and the clumps of shrubs of the edge of a wood); sprite renders in Blender. |
+| `riverside.py` | Riverside species by biome and their bands beside rivers, streams and lakes (`TREE_RIVERS`); `water.shore` gives the distance, kind and height of the water, and `trees.py` does the mixing. |
 | `trunks.py` | The trunk of each tree sprite (from its JSON, or measured on the image) and the bushes without one, for the collision prisms of `tree_mesh.py`. |
 | `villages.py`, `building_styles.py`, `building_regions.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles by region; fences and estate gates; vineyards detected in the photo. |
 | `barriers.py`, `houses.py` | Fences and walls (`BARRIERS`, `FENCES`, `BARRIERS_REMOVE`): OSM lines, the fill next to houses, plan picture and what the build trims; the meshes are in `roadside.py`. Drawn houses and first facade along each road. |

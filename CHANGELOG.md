@@ -24,6 +24,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   river was only a narrow ribbon, and a reservoir was missing). The log says how many are cut. Outlines that fit inside stay
   the same, and the ones that OSM stores as a relation are still left out if they go out of the map. Build the map again from
   **build** to get them.
+- **Riverside trees** (`TREE_RIVERS`, on by default): next to rivers, streams and lakes the trees are willows, alders, poplars and
+  ashes (tamarisks and reeds by the Mediterranean, birches in the mountains), up to 30 m from the shore and less than 4 m above
+  the water. The biomes no longer put poplars in all the low ground. Maps with their own `tree_weights()` also get the riverside
+  species and keep their poplars. `None` turns it off; `tools\selftest_riverside.py`. Build the map again from **trees** to get it.
 - **`AssettoMapper-Setup.exe` updates an installation**: run it, from the new release, in your AssettoMapper folder. It reads
   `VERSION` (`unknown` if there is none), tells you if GitHub has a newer release and asks whether to update, saying that the
   tracks already installed in Assetto Corsa are not changed. It then downloads the code, libraries and sprites, and writes

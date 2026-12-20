@@ -161,6 +161,10 @@ SCHEMA = [
       "(0 = none). Off = the edges as before",
       nullable=True, fields=[F("edge", "num", 1.0), F("over", "num", 5.0), F("density", "num", 1.0),
                              F("roof", "num", 1.0)]),
+    O("TREE_RIVERS", _G[8], "dict", dict(reach=1.0),
+      "Riverside species (willow, alder, poplar, ash, tamarisk…) next to rivers, streams and lakes: 'reach' stretches the "
+      "bands (1 = 30 m beside a river, 12 m beside a stream). Off = the species of the biome everywhere", nullable=True,
+      fields=[F("reach", "num", 1.0)]),
     O("TREE_HEIGHTS", _G[8], "dict", dict(),
       "Tree heights measured by the IGN (Spain only; downloaded once into data/canopy). Elsewhere, or off, the heights "
       "of the tree sizes", nullable=True, fields=[]),
