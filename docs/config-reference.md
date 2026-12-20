@@ -124,11 +124,39 @@ See [data-sources.md](data-sources.md).
 |---|---|---|
 | `ROAD_WIDTHS` | `True` | use `widths.json` (measured by `road_widths.py`); `False` = width of the road class |
 | `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
+| `SURFACE_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), level=0 to 6, or None for the default)]`: bumpiness of a stretch between two UTM points of one road. The levels, and the default of each road, are [below](#bumpiness-levels) |
 | `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
 | `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
 | `CENTER_MIN_WIDTH` | `6.0` | m: roads not listed in `MARKINGS` / `CENTER_RANGES` get a centre line where the carriageway is at least this wide; narrower stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise |
 | `SIDE_FOLLOW` | `True` | terrain beside the road keeps the natural slope: only the height difference between the road and the natural ground at the end of the verge fades out (14–50 m). `False` = old behaviour, a blend with the horizontal plane of the road level (flat ledge on hillsides) |
 | `CENTER_RANGES` | `{}` | ref → `[((x, y), (x, y))]`: centre line only between those points |
+
+### Bumpiness levels
+
+| Level | Road | Undulation (RMS) | Ruts | Sunken edge | Potholes per km |
+|---|---|---|---|---|---|
+| 0 | perfectly smooth | 0 | 0 | 0 | 0 |
+| 1 | good | 4 mm | 4 mm | 0 | 0.4 |
+| 2 | normal | 7 mm | 7 mm | 12 mm | 2.5 |
+| 3 | worn | 10 mm | 5 mm | 25 mm | 7 |
+| 4 | bad | 15 mm | 9 mm | 35 mm | 14 |
+| 5 | very bad | 24 mm | 16 mm | 50 mm | 40 |
+| 6 | barely drivable | 34 mm | 24 mm | 80 mm | 130 |
+
+From level 4 on there is also a chop of short waves (3–6 m). Cracks, patches and crack sealing follow the level. On levels
+5 and 6 the potholes are larger and deeper (up to 6.5 and 9.5 cm), with broken rims and gravel, and the asphalt is washed out
+and peeling, also over the road markings. The edge and centre lines are worn on level 5 and missing on level 6, whatever
+`MARKINGS` says; STOP and give-way markings stay. There are no cat's eyes from level 4 on.
+
+A road without an override gets its level from its class and the width of its carriageway (also a width of `WIDTH_OVERRIDES`):
+
+| Class | < 5.5 m | 5.5–6.5 m | 6.5–8 m | ≥ 8 m |
+|---|---|---|---|---|
+| primary (also motorway and trunk) | 2 | 1 | 1 | 0 |
+| secondary | 3 | 2 | 2 | 1 |
+| tertiary (also unclassified) | 3 | 3 | 2 | 2 |
+
+The level changes over 30 m, and the irregularities fade out from 75 to 45 m before a junction or a map end, whatever the level.
 
 ## Structures, slopes and water (on by default)
 

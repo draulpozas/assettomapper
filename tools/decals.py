@@ -1,9 +1,11 @@
 """Road surface decals: broken potholes, repair patches, alligator cracking, edge cracks and crack sealing.
+On very bad roads (surface.BROKEN), also craters, washed-out asphalt and areas where its top layer has come off.
 
 They match the physical irregularities (surface.py): each physical pothole gets its decal; the patches and the
 alligator cracking go where the surface is worse (env) and the edge cracks where the edge is sunken (e1).
 The mesh of each decal is made of the exact vertices of the carriageway (build_track.road_grid) raised 4 mm, so it
-follows every deformation without sinking or floating. Visual only (no physics), visible up to 150 m.
+follows every deformation without sinking or floating. Visual only (no physics), visible up to 150 m. Those of the very bad
+roads have soft edges (a blended texture, draw_worn_atlas) and lie over the road markings, which they dirty and break.
 """
 from __future__ import annotations
 
@@ -20,12 +22,10 @@ import mapcfg as _M
 ROOT = Path(__file__).resolve().parents[1]
 ATLAS = 2048
 LIFT = 0.004
-# densities per km (besides one decal per physical pothole)
-DENS = {
-    "primary":   dict(patch=5, gator=3, edge=0, tar=12),
-    "secondary": dict(patch=14, gator=10, edge=15, tar=8),
-    "tertiary":  dict(patch=24, gator=18, edge=30, tar=2),
-}
+LIFT_WORN = 0.006                # over the markings (5 mm)
+LIFT_CRATER = 0.0065
+CRATER = 1.9                     # half side of the cell of a crater, in radii of the pothole: cracks and gravel around it
+# densities per km: surface.LEVELS (besides one decal per physical pothole)
 
 
 # ------------------------------------------------------------------------------ textures
@@ -150,9 +150,74 @@ def draw_atlas(seed=4):
     return A
 
 
+def draw_worn_atlas(seed=11):
+    """Blended cells for the very bad roads: wear and scab (3.2 x 8 m areas) and crater. Same axes as draw_atlas."""
+    rng = np.random.default_rng(seed)
+    A = Atlas()
+    norm = lambda a: a / (a.std() + 1e-6)                                                           # noqa: E731
+    noise = lambda h, w, sig: norm(gaussian_filter(rng.standard_normal((h, w)), sig, mode="wrap"))  # noqa: E731
+    step = lambda x, a, b: surface._smooth01((x - a) / (b - a))                                     # noqa: E731
+    over = lambda rgb, al, col, a: (rgb * (1 - a[..., None]) + np.asarray(col) * a[..., None], np.maximum(al, a))  # noqa: E731
+    DUST, BASE, SEAL = (0.41, 0.375, 0.325), (0.20, 0.18, 0.155), (0.24, 0.25, 0.265)
+    h, w = 1024, 504
+    yy, xx = np.mgrid[0:h, 0:w]
+    border = np.minimum(np.minimum(xx, w - 1 - xx) / (w * 0.22), np.minimum(yy, h - 1 - yy) / (h * 0.14))
+    for kind, n in (("wear", 2), ("scab", 2)):
+        for _ in range(n):
+            soft = step(border + 0.22 * noise(h, w, 22), 0.15, 0.9)          # ragged soft outline
+            m1, m2 = noise(h, w, (60, 26)), noise(h, w, (16, 9))
+            g = np.tile(_grain((252, 256)), (4, 2))[:h, :w, None]
+            # washed out: dust in the pores, with stains and smears of old sealing
+            rgb = np.ones((h, w, 3)) * DUST; al = np.clip(0.42 + 0.16 * m1 + 0.10 * m2, 0.05, 0.75)
+            rgb, al = over(rgb, al, SEAL, 0.75 * step(noise(h, w, (48, 20)), 1.0, 1.5))
+            rgb, al = over(rgb, al, BASE, 0.65 * step(0.7 * noise(h, w, (14, 10)) + 0.5 * m1, 1.0, 1.5))
+            if kind == "scab":                                              # the top layer gone: sharp edge, dark on one side
+                f = 0.8 * noise(h, w, (20, 15)) + 0.35 * noise(h, w, 5)
+                gone = step(f, 0.86, 0.94)
+                rgb, al = over(rgb, al, BASE, 0.88 * gone)
+                lip = gone * (1 - step(f, 0.98, 1.22))
+                rgb, al = over(rgb, al, (0.085, 0.08, 0.07), 0.8 * lip)
+                rgb, al = over(rgb, al, (0.50, 0.47, 0.42), 0.5 * step(f, 0.70, 0.84) * (1 - gone))
+            stones = gaussian_filter((rng.random((h, w)) < 0.012).astype(float), 0.8) * 5
+            rgb, al = over(rgb, al, (0.56, 0.53, 0.47), np.clip(stones, 0, 1) * 0.6)
+            A.put(kind, np.dstack([np.clip(rgb * g ** 0.8, 0, 1), al * soft]).astype(np.float32))
+    h = w = 496
+    yy, xx = np.mgrid[0:h, 0:w]
+    dx, dy = (xx - w / 2) / (w / 2) * CRATER, (yy - h / 2) / (h / 2) * CRATER       # in radii of the pothole
+    ang, dist = np.arctan2(dy, dx), np.hypot(dx, dy)
+    for _ in range(8):
+        edge = 0.90 + sum(0.20 / k ** 0.8 * np.cos(k * ang + rng.uniform(0, 6.3)) for k in range(2, 10))
+        q = dist / np.maximum(edge, 0.4) + 0.035 * noise(h, w, 5)                    # 1 = the broken rim
+        g = _grain((w, h))[..., None]
+        out = 1 - step(dist, 1.35, 1.8)
+        rgb = np.ones((h, w, 3)) * DUST; al = 0.55 * (1 - step(q, 1.0, 1.45 + 0.1 * noise(h, w, 18)))      # worn ring
+        cr = _cracks(h, w, rng, 60, 2.4).astype(float)
+        rgb, al = over(rgb, al, (0.07, 0.07, 0.065), 0.9 * gaussian_filter(cr, 0.6) * (1 - step(q + 0.12 * noise(h, w, 25), 1.2, 1.6)) * out)
+        rgb, al = over(rgb, al, (0.52, 0.49, 0.44), 0.7 * (1 - step(np.abs(q - 1.06), 0.02, 0.07)))        # chipped rim
+        ins = 1 - step(q, 0.97, 1.01)
+        floor = 1.1 * np.asarray(BASE) * (1 + 0.16 * noise(h, w, 12))[..., None]
+        dark = 0.5 + 0.5 * np.cos(ang - rng.uniform(0, 6.3))                        # in shadow under the rim, more on one side
+        shade = 1 - (0.25 + 0.4 * dark) * step(q, 0.70, 0.98)
+        rgb = rgb * (1 - ins[..., None]) + floor * shade[..., None] * ins[..., None]; al = np.maximum(al, ins)
+        # loose gravel: inside and thrown around
+        st_ = np.zeros((h, w))
+        for _k in range(150):
+            a, d = rng.uniform(0, 2 * np.pi), 1.35 * np.sqrt(rng.uniform(0, 1))
+            x, y = w / 2 * (1 + d * np.cos(a) / CRATER), h / 2 * (1 + d * np.sin(a) / CRATER); rr = rng.uniform(1.0, 3.0)
+            if 6 < x < w - 6 and 6 < y < h - 6:
+                i0, j0 = int(y), int(x); sl = np.s_[i0 - 5:i0 + 6, j0 - 5:j0 + 6]
+                st_[sl] = np.maximum(st_[sl], (np.hypot(yy[sl] - y, xx[sl] - x) < rr) * rng.uniform(0.5, 1))
+        rgb, al = over(rgb, al, (0.50, 0.47, 0.42), st_ * 0.65 * out)
+        A.put("crater", np.dstack([np.clip(rgb * g ** 1.2, 0, 1), al * out]).astype(np.float32))
+    a = A.img[..., 3:4]
+    A.img[..., :3] = np.where(a > 0, A.img[..., :3], DUST)
+    return A
+
+
 # ------------------------------------------------------------------------------ placement and mesh
-def _rect(grid, s_lo, s_hi, o_lo, o_hi, cell, flip_u=False):
-    """Decal on the carriageway vertices that cover [s_lo, s_hi] x [o_lo, o_hi] (snapped to the grid)."""
+def _rect(grid, s_lo, s_hi, o_lo, o_hi, cell, flip_u=False, exact=False, lift=LIFT):
+    """Decal on the carriageway vertices that cover [s_lo, s_hi] x [o_lo, o_hi] (snapped to the grid, or with exact=True at
+    its true size and place: for cells with a transparent border)."""
     sf, offs, P, fade = grid
     if s_lo < sf[0] or s_hi > sf[-1]:
         return None
@@ -160,12 +225,16 @@ def _rect(grid, s_lo, s_hi, o_lo, o_hi, cell, flip_u=False):
     ja = max(int(np.searchsorted(offs, o_lo, "right")) - 1, 0); jb = min(int(np.searchsorted(offs, o_hi, "left")), len(offs) - 1)
     if ib - ia < 1 or jb - ja < 1 or fade[ia:ib + 1].min() < 0.3:
         return None
-    Q = P[ia:ib + 1, ja:jb + 1].copy(); Q[..., 1] += LIFT
+    Q = P[ia:ib + 1, ja:jb + 1].copy(); Q[..., 1] += lift
     u0, v0, u1, v1 = cell
-    uo = (offs[ja:jb + 1] - offs[ja]) / (offs[jb] - offs[ja])
+    if exact:
+        a0, a1, b0, b1 = o_lo, o_hi, s_lo, s_hi
+    else:
+        a0, a1, b0, b1 = offs[ja], offs[jb], sf[ia], sf[ib]
+    uo = np.clip((offs[ja:jb + 1] - a0) / (a1 - a0), 0, 1)
     if flip_u:
         uo = 1 - uo
-    vs = (sf[ia:ib + 1] - sf[ia]) / (sf[ib] - sf[ia])
+    vs = np.clip((sf[ia:ib + 1] - b0) / (b1 - b0), 0, 1)
     UV = np.zeros(Q.shape[:2] + (2,))
     UV[..., 0] = u0 + uo[None, :] * (u1 - u0)
     UV[..., 1] = v0 + vs[:, None] * (v1 - v0)
@@ -174,11 +243,22 @@ def _rect(grid, s_lo, s_hi, o_lo, o_hi, cell, flip_u=False):
     return pos, UV.reshape(-1, 2), orient_up(pos, strip_tris(Q.shape[0], Q.shape[1]))
 
 
-def place(st, grids, A, rng):
-    """Decals of a stroke. grids: output of build_track.road_grid(st)."""
-    D = DENS[st.cls]
+def place(st, grids, A, rng, worn=None):
+    """Decals of a stroke. grids: output of build_track.road_grid(st). With worn (draw_worn_atlas), returns also the blended
+    ones: (decals, blended decals, counts)."""
     hw = st.hw; lane_c = hw / 2
-    out, counts = [], {}
+    out, soft, counts = [], [], {}
+    def add_soft(kind, s0, half_len, oc, half_w, lift):
+        cells = worn.cells[kind]
+        cell = cells[rng.integers(len(cells))]
+        if rng.random() < 0.5:
+            cell = (cell[0], cell[3], cell[2], cell[1])
+        for g in grids:
+            if g[0][0] <= s0 - half_len and s0 + half_len <= g[0][-1]:
+                r = _rect(g, s0 - half_len, s0 + half_len, oc - half_w, oc + half_w, cell, rng.random() < 0.5, True, lift)
+                if r is not None:
+                    soft.append(r); counts[kind] = counts.get(kind, 0) + 1
+                return
     def add(kind, s0, half_len, o_lo, o_hi, **kw):
         cells = A.cells[kind]
         cell = cells[rng.integers(len(cells))]
@@ -188,16 +268,34 @@ def place(st, grids, A, rng):
                 if r is not None:
                     out.append(r); counts[kind] = counts.get(kind, 0) + 1
                 return
+    Ltot = st.s[-1]
+    def spots(kind, per):
+        """Candidate places: per times the density of the level of each place (surface.LEVELS)."""
+        top = max(p[kind] for p in surface.LEVELS)
+        cand = rng.uniform(0, Ltot, int(top * Ltot / 1000 * per))
+        return cand[rng.uniform(0, top, len(cand)) < surface.param(st, cand, kind)]
+    if worn is not None:                                  # first: the craters are drawn over them
+        for kind in ("wear", "scab"):
+            # evenly spread and on alternate sides: at random, clean gaps were left in the worst roads
+            top = max(p[kind] for p in surface.LEVELS)
+            n = int(top * Ltot / 1000)
+            cand = (np.arange(n) + rng.uniform(0, 1, n)) / max(n, 1) * Ltot
+            keep = rng.uniform(0, top, n) < surface.param(st, cand, kind)
+            for i in np.flatnonzero(keep):
+                half_w = rng.uniform(1.2, 2.0)
+                oc = (1 if i % 2 else -1) * rng.uniform(0.15, 1) * max(hw - 0.6 * half_w, 0)
+                add_soft(kind, cand[i], rng.uniform(2.5, 5.0), oc, half_w, LIFT_WORN)
     # one decal per physical pothole (30 % as sunken patching)
     for s0, o0, r, dep in st.surf_holes:
-        if rng.random() < 0.3:
+        if worn is not None and surface.broken(st, s0):
+            add_soft("crater", s0, CRATER * r, o0, CRATER * r, LIFT_CRATER)
+        elif rng.random() < 0.3:
             add("patch", s0, r + rng.uniform(0.4, 1.2), o0 - r - 0.5, o0 + r + 0.5)
         else:
             add("hole", s0, r + 0.15, o0 - r - 0.15, o0 + r + 0.15)
-    Ltot = st.s[-1]
     # patches and alligator cracking where the surface is worse
-    for kind, n_km, lim in (("patch", D["patch"], 1.0), ("gator", D["gator"], 0.85)):
-        cand = rng.uniform(0, Ltot, int(n_km * Ltot / 1000 * 2.5))
+    for kind, lim in (("patch", 1.0), ("gator", 0.85)):
+        cand = spots(kind, 2.5)
         env, _ = surface.condition(st, cand)
         for s0 in cand[(env > lim) & (rng.random(len(cand)) < 0.45)]:
             side = rng.choice([-1, 1])
@@ -209,16 +307,14 @@ def place(st, grids, A, rng):
                 oc = side * (lane_c + rng.choice([-1, 1]) * surface.WHEEL)
                 add("gator", s0, rng.uniform(1.0, 2.2), oc - 0.5, oc + 0.5)
     # edge cracks where the edge is sunken
-    if D["edge"]:
-        cand = rng.uniform(0, Ltot, int(D["edge"] * Ltot / 1000 * 2))
-        _, e1 = surface.condition(st, cand)
-        for s0 in cand[(e1 > 1.0) & (rng.random(len(cand)) < 0.5)]:
-            side = rng.choice([-1, 1])
-            oc = side * (hw - rng.uniform(0.25, 0.6))
-            add("edge", s0, 4.0, oc - 0.25, oc + 0.25)
+    cand = spots("edge_crack", 2)
+    _, e1 = surface.condition(st, cand)
+    for s0 in cand[(e1 > 1.0) & (rng.random(len(cand)) < 0.5)]:
+        side = rng.choice([-1, 1])
+        oc = side * (hw - rng.uniform(0.25, 0.6))
+        add("edge", s0, 4.0, oc - 0.25, oc + 0.25)
     # tar sealing: on the centreline or in the lane
-    cand = rng.uniform(0, Ltot, int(D["tar"] * Ltot / 1000))
-    for s0 in cand:
+    for s0 in spots("tar", 1):
         oc = rng.choice([0.0, -lane_c, lane_c]) + rng.normal(0, 0.3)
         add("tar", s0, 4.0, oc - 0.25, oc + 0.25)
-    return out, counts
+    return out, soft, counts

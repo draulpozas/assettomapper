@@ -7,6 +7,16 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- **Bumpiness levels**, from 0 (perfectly smooth) to 6 (barely drivable): undulation, ruts, sunken edges, potholes, cracks and
+  patches. Levels 5 and 6 have broken potholes and washed-out, peeling asphalt, with worn lines (5) or none (6); from level 4 on
+  there are no cat's eyes. `SURFACE_OVERRIDES` sets the level of a stretch. In the app, the **Widths** tab is now **Widths and
+  bumps**: it shows and corrects both, for one stretch or for everything inside a rectangle.
+
+### Changed
+- The default bumpiness of a road depends on its class and its width, no longer only on its class: many roads are a bit smoother
+  after a rebuild, and main roads of 8 m or more are perfectly smooth. The potholes are in other places.
+
 ## [0.3.3] - 2026-12-19
 
 Road markings and terrain beside mountain roads, bridges over rivers, faster downloads, and the version in the map description. Configs work as before.

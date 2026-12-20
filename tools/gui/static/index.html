@@ -215,14 +215,23 @@
     </div>
     <div class="panel" data-tab="widths" hidden>
       <div id="widthbar" hidden>
-        <div class="row"><label><input type="checkbox" id="wwOn"> show the widths on the map (click a stretch to correct it)</label></div>
+        <div class="row"><label><input type="checkbox" id="wwOn"> show the roads by <select id="wwView"><option value="width">width</option><option value="level">bumpiness</option></select> (click a stretch to correct it)</label></div>
         <button id="wwMeasure" class="run" title="road_widths.py: measure the widths on the orthophoto again (rewrites widths.json)">Measure widths</button>
         <div id="wwTools" hidden>
-          <div class="row"><span class="lg" style="border-color:#d7263d">&lt; 5 m</span><span class="lg" style="border-color:#f08a24">5–6</span><span class="lg" style="border-color:#e6c229">6–7</span><span class="lg" style="border-color:#2a9d4b">7–8.5</span><span class="lg" style="border-color:#2456c8">≥ 8.5 m</span></div>
-          <div class="dim">dashed = not measured; black outline = corrected by hand</div>
-          <h4>Corrections (<code>WIDTH_OVERRIDES</code>)</h4>
+          <div class="row" id="wwLegend"><span class="lg" style="border-color:#d7263d">&lt; 5 m</span><span class="lg" style="border-color:#f08a24">5–6</span><span class="lg" style="border-color:#e6c229">6–7</span><span class="lg" style="border-color:#2a9d4b">7–8.5</span><span class="lg" style="border-color:#2456c8">≥ 8.5 m</span></div>
+          <div class="row" id="wwLevels" hidden></div>
+          <div class="dim" id="wwKey"></div>
+          <h4>Correct several stretches</h4>
+          <div class="row"><button id="wwPick" title="a stretch of one road, between two clicks">Pick two points</button>
+            <button id="wwArea" title="drag a rectangle: the stretches of every road inside it; click one to leave it out, or another one to add it">Select in area</button>
+            <button id="wwNone" disabled>Clear</button></div>
+          <div class="dim" id="wwSelInfo"></div>
+          <div class="row">width <input id="wwWidth" size="4" placeholder="class"> m <button id="wwAdd" disabled>Set width</button></div>
+          <div class="row">bumpiness <select id="wwLevel"></select> <button id="wwLevelSet" disabled>Set bumpiness</button></div>
+          <h4>Width corrections (<code>WIDTH_OVERRIDES</code>)</h4>
           <div class="row"><span id="wwList"></span></div>
-          <div class="row">New: <button id="wwPick">Pick two points</button> width <input id="wwWidth" size="4" placeholder="class"> m <button id="wwAdd" disabled>Add</button></div>
+          <h4>Bumpiness corrections (<code>SURFACE_OVERRIDES</code>)</h4>
+          <div class="row"><span id="wwBumps"></span></div>
         </div>
         <div id="wwInfo" class="dim"></div>
       </div>

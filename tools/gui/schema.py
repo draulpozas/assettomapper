@@ -92,6 +92,7 @@ SCHEMA = [
     # carriageway
     O("ROAD_WIDTHS", _G[5], "bool", True, "Use widths.json measured on the orthophoto"),
     O("WIDTH_OVERRIDES", _G[5], "literal", [], "[dict(road=, frm=(x, y), to=(x, y), width=m or None)]"),
+    O("SURFACE_OVERRIDES", _G[5], "literal", [], "[dict(road=, frm=(x, y), to=(x, y), level=0 (smooth) to 6 (barely drivable))]: bumpiness of a stretch; tab Widths and bumps"),
     O("WIDTH_CLAMP", _G[5], "literal", None, "(min, max) factor of the class width, e.g. (0.75, 1.15)"),
     O("MARKINGS", _G[5], "literal", {}, "road -> (edge lines, centre line); roads not listed: (True, True)"),
     O("EDGE_RANGES", _G[5], "literal", {}, "ref -> [(s_from, s_to)]: edge lines only there"),

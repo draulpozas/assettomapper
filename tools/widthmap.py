@@ -27,13 +27,19 @@ def halfwidths(ref, xy_local, default_hw):
     widths.json, with a transition of TAPER m at the changes; default_hw if the road has no measurements."""
     import mapcfg as M
     xy = np.asarray(xy_local, float)
-    out, _ = resolve(xy, default_hw, _load().get(ref), getattr(M.C, "WIDTH_OVERRIDES", []), (M.WIN["x0"], M.WIN["y0"]),
-                     getattr(M.C, "WIDTH_CLAMP", None))
+    out = raw(ref, xy, default_hw)
     if len(xy) > 2 and (_load().get(ref) or getattr(M.C, "WIDTH_OVERRIDES", [])):
         from scipy.ndimage import uniform_filter1d
         step = float(np.median(np.linalg.norm(np.diff(xy, axis=0), axis=1))) or 2.0
         out = uniform_filter1d(out, max(1, int(TAPER / step)), mode="nearest")
     return out
+
+
+def raw(ref, xy_local, default_hw):
+    """halfwidths() before the transitions."""
+    import mapcfg as M
+    return resolve(xy_local, default_hw, _load().get(ref), getattr(M.C, "WIDTH_OVERRIDES", []), (M.WIN["x0"], M.WIN["y0"]),
+                   getattr(M.C, "WIDTH_CLAMP", None))[0]
 
 
 def resolve(xy, default_hw, pts, overrides, origin, clamp=None):

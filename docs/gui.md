@@ -38,7 +38,7 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
   the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,
   `trees_preview`…).
 - **On the map**: the box at the top right switches the shaded relief and the real shape, with the legend of its colours.
-- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Fences and walls**, **Widths**, **Signs**,
+- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Fences and walls**, **Widths and bumps**, **Signs**,
   **Previews**, **Rebuild** and **Advanced config** (the rest of the options of `config.py` as a form; a dot on the tab =
   unsaved changes).
   Opening a tab with map tools brings the map back. A map tool that is still active is named under the map, with
@@ -229,16 +229,25 @@ The tab only writes `config.py`: the next build uses it. A `FENCES` or `BARRIERS
 comments inside is drawn but read-only. `BARRIERS` (on or off, and its distances) is in **General**. On a map downloaded
 before this option, **Download OSM** gets the fences of OpenStreetMap.
 
-## Road widths
+## Road widths and bumpiness
 
-Tab **Widths**. **Show the widths on the map** colours every road of `network.json` by the width the build will use:
-measured (`widths.json`), the width of the road class (dashed) or a correction of yours (black outline).
+Tab **Widths and bumps**. **Show the roads by** colours every road of `network.json` by one of two things:
 
-- Click a stretch: the popup says its width and where it comes from. Type a width and **Correct this stretch**.
-- A stretch of your own: **Pick two points** on one road, type the width (empty = the width of the class) and **Add**.
-- A correction is listed in the tab; × deletes it.
+- **width**: the one the build will use: measured (`widths.json`), the width of the road class (dashed) or a correction of
+  yours (black outline);
+- **bumpiness**: a level from 0 (perfectly smooth) to 6 (barely drivable), which comes from the class and the width of the
+  road or is set by you (black outline). See [the levels](config-reference.md#bumpiness-levels).
 
-Corrections are written to `WIDTH_OVERRIDES` in `config.py`, never to `widths.json`, so measuring again keeps them. They
+Both are corrected in the same way:
+
+- Click a stretch: the popup says its value and where it comes from. Type a width and **Correct this stretch**, or choose a
+  level and **Set bumpiness**.
+- A stretch of your own: **Pick two points** on one road. Several at once: **Select in area** and drag a rectangle, which
+  takes the part of every road inside it; click a selected stretch to leave it out, or another one to add it. Then type the
+  width (empty = the width of the class) and **Set width**, or choose the level and **Set bumpiness**.
+- Bumpiness **default** takes the correction away. Corrections are listed in the tab; × deletes one.
+
+Bumpiness is written to `SURFACE_OVERRIDES` and takes effect from the build step (`-From build`). Width corrections are written to `WIDTH_OVERRIDES` in `config.py`, never to `widths.json`, so measuring again keeps them. They
 take effect from the terrain step (`-From terrain`). When `WIDTH_OVERRIDES` is code or has comments inside it is read-only
 here. **Measure widths** runs `road_widths.py`, which rewrites `widths.json` (it asks first; the previous file is kept as
 `widths.json.bak`).

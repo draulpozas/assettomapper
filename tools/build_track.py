@@ -197,6 +197,7 @@ class Stroke:
         # half-width per point: measured on the orthophoto (widths.json, tools/road_widths.py) or the class's.
         # hw = the road's maximum (clearances); the carriageway is generated with hw and scaled row by row by q = hwv / hw
         self.hwv = widthmap.halfwidths(self.ref, self.xy, sec["hw"])
+        self.hw_raw = widthmap.raw(self.ref, self.xy, sec["hw"])       # without the transitions: it decides the bumpiness level
         self.hw = float(self.hwv.max())
         self.q = self.hwv / self.hw
         self.z = None
@@ -1170,7 +1171,7 @@ def _cusp_cols(st, r, i0, f, Z, offs):
 
 
 def road_mesh(st, rows=None):
-    """Carriageway: rows every 1 m (the 2 m samples interpolated) and columns at the edges and wheel tracks, with the
+    """Carriageway: rows of surface.mesh_rows (every 1 m, the 2 m samples interpolated) and columns at the edges and wheel tracks, with the
     theoretical section (camber or the main road's plane at junctions) plus the surface irregularities (surface.py)."""
     base = np.array([-st.hw, -st.hw / 2, 0, st.hw / 2, st.hw])
     offs = surface.columns(st.hw)
@@ -1184,7 +1185,7 @@ def road_mesh(st, rows=None):
         if st.zover is not None:
             Zb = np.where(np.isnan(st.zover[r]), Zb, st.zover[r])
         n = len(r)
-        uu = np.arange(0, n - 1 + 1e-9, 0.5)
+        uu = surface.mesh_rows(st, st.s[r])
         i0 = np.minimum(np.floor(uu).astype(int), n - 2); f = (uu - i0)[:, None]
         lerp = lambda A: A[i0] * (1 - f) + A[i0 + 1] * f
         xy = lerp(st.xy[r]); left = lerp(st.left[r]); left /= np.linalg.norm(left, axis=1, keepdims=True)
@@ -1221,7 +1222,7 @@ def road_grid(st):
         if st.zover is not None:
             Zb = np.where(np.isnan(st.zover[r]), Zb, st.zover[r])
         n = len(r)
-        uu = np.arange(0, n - 1 + 1e-9, 0.5)
+        uu = surface.mesh_rows(st, st.s[r])
         i0 = np.minimum(np.floor(uu).astype(int), n - 2); f = (uu - i0)[:, None]
         lerp = lambda A: A[i0] * (1 - f) + A[i0 + 1] * f
         xy = lerp(st.xy[r]); left = lerp(st.left[r]); left /= np.linalg.norm(left, axis=1, keepdims=True)
@@ -1854,7 +1855,7 @@ def block_uv(x, y, bx, by):
     return np.column_stack([np.clip((x - bx * 1000) / 1000, 0, 1), np.clip((by * 1000 + 1000 - y) / 1000, 0, 1)])
 
 
-def tex_road(width, edge_line, center, rng, cls="secondary", lines=True):
+def tex_road(width, edge_line, center, rng, cls="secondary", lines=True, worn=False):
     from PIL import Image
     h, w = 1024, 512
     tone, patchy = ROAD_TONE.get(cls, (0.31, 0.2))
@@ -1885,6 +1886,9 @@ def tex_road(width, edge_line, center, rng, cls="secondary", lines=True):
             dash = np.zeros(h, bool); dash[: int(3.5 * py)] = True
             paint[np.ix_(dash, np.abs(u) < 0.05)] = True
         wear = np.clip(0.75 + 0.3 * tile_noise((h, w), [6, 1.2], rng), 0.3, 1)[..., None]
+        if worn:
+            from markings import worn_paint
+            wear *= 0.8 * worn_paint((h, w), rng, py)[..., None]
         col = np.where(paint[..., None], 0.82 * wear + col * (1 - wear), col)
     return (np.clip(col, 0, 1) * 255).astype(np.uint8)
 
@@ -2479,7 +2483,7 @@ def main():
     import viewpoints
     vp = viewpoints.Pads(strokes)
     log(vp.summary())
-    surface.prepare(strokes, {n["id"]: (n["x"], n["y"]) for n in NET["nodes"]})
+    surface.prepare(strokes, {n["id"]: (n["x"], n["y"]) for n in NET["nodes"]}, log)
     for st in strokes:
         surface.superelevation(st)
     log("superelevation: max " + ", ".join(f"{st.ref} {np.abs(st.e).max() * 100:.1f} %" for st in strokes))
@@ -2500,6 +2504,12 @@ def main():
         for ek in ("e", "n"):            # with / without edge lines; the centre line is a separate mesh (markings.py)
             add_tex(f"svz_road_{cls}_{ek}.dds", dds.encode_bc(tex_road(2 * sec["hw"], sec["edge_line"] if ek == "e" else None,
                                                                          None, rng, cls), "DXT1"))
+    # worn edge lines (bumpiness level 5), only for the classes that have them
+    worn_cls = sorted({st.cls for st in strokes if (surface.paint(st, st.s) == surface.WORN).any()})
+    for cls in worn_cls:
+        sec = SECTIONS[cls]
+        add_tex(f"svz_road_{cls}_w.dds", dds.encode_bc(tex_road(2 * sec["hw"], sec["edge_line"], None, np.random.default_rng(29), cls,
+                                                                 worn=True), "DXT1"))
     add_tex("svz_asphalt_plain.dds", dds.encode_bc(tex_road(6.0, None, None, rng, "secondary", lines=False), "DXT1"))
     add_tex("svz_concrete.dds", dds.encode_bc(tex_concrete(rng)[..., :3], "DXT1"))
     for key in "RGBA":
@@ -2508,7 +2518,7 @@ def main():
     mats = {"concrete": material("svz_concrete", "svz_concrete.dds", amb=0.25, dif=0.25, spec=0.05, exp=10),
             "plain": material("svz_asphalt_plain", "svz_asphalt_plain.dds", amb=0.25, dif=0.25, spec=0.08, exp=25)}
     for cls in SECTIONS:
-        for ek in ("e", "n"):
+        for ek in ("e", "n", "w") if cls in worn_cls else ("e", "n"):
             mats[f"{cls}_{ek}"] = material(f"svz_road_{cls}_{ek}", f"svz_road_{cls}_{ek}.dds", amb=0.25, dif=0.25, spec=0.08, exp=25)
             # inside the tunnels: almost no ambient light (there is no sky); the CSP luminaires provide it
             mats[f"{cls}_{ek}_t"] = material(f"svz_road_{cls}_{ek}_tun", f"svz_road_{cls}_{ek}.dds", amb=0.06, dif=0.25, spec=0.08, exp=25)
@@ -2552,10 +2562,11 @@ def main():
         for rows, tag, suf in ((~tun & ~spl, "", ""), (spl_x, "SPLIT_", ""), (tun_x, "TUN_", "_t")):
             if not (rows & st.keep).any():
                 continue
-            for pi, (p, u, t) in enumerate(road_mesh(st, rows)):
-                s_mid = float(np.mean(u[:, 1])) * DASH          # v = s / DASH: the edge lines may go by stretches
-                ek = "e" if bool(mk.edges_at(st, s_mid)) and tag != "SPLIT_" else "n"
-                roads.children.append(kn5.make_mesh(f"1ROAD_{tag}{st.ref}_{st.id}_{pi}", p, u, t, mid[f"{st.cls}_{ek}{suf}"]))
+            for state, stag, line in ((surface.PAINTED, "", "e"), (surface.WORN, "WORN_", "w"), (surface.BARE, "BARE_", "n")):
+                for pi, (p, u, t) in enumerate(road_mesh(st, rows & surface.paint_rows(st, state))):
+                    s_mid = float(np.mean(u[:, 1])) * DASH          # v = s / DASH: the edge lines may go by stretches
+                    ek = line if bool(mk.edges_at(st, s_mid)) and tag != "SPLIT_" else "n"
+                    roads.children.append(kn5.make_mesh(f"1ROAD_{tag}{stag}{st.ref}_{st.id}_{pi}", p, u, t, mid[f"{st.cls}_{ek}{suf}"]))
         for side in (1, -1):
             for pi, (p, u, t) in enumerate(verge_mesh(st, side)):
                 pending_verges.append((f"1GRASS_verge_{st.id}_{'L' if side > 0 else 'R'}{pi}", p, t))
@@ -2591,17 +2602,28 @@ def main():
         mdc.prop(pn, val)
     mdc.textures = [("txDiffuse", 0, "svz_decals.dds")]
     k.materials.append(mdc); mid["decals"] = len(k.materials) - 1
+    # those of the very bad roads, with soft edges: only in the maps that have them
+    worn = dc.draw_worn_atlas() if any(st.surf_lv.max() > surface.BROKEN for st in strokes) else None
+    if worn is not None:
+        add_tex("svz_worn.dds", dds.encode_bc((np.clip(worn.img, 0, 1) * 255).astype(np.uint8), "DXT5"))
+        mwo = material("svz_worn", "svz_worn.dds", amb=0.25, dif=0.25, spec=0.03, exp=15)
+        mwo.blend = 1; mwo.depth_mode = 1                # no depth writing: they overlap
+        k.materials.append(mwo); mid["worn"] = len(k.materials) - 1
     dnode = kn5.Node("ROAD_DECALS"); root.children.append(dnode)
     drng = np.random.default_rng(17)
-    dparts, dcount = [], {}
+    dparts, wparts, dcount = [], [], {}
     for st in strokes:
-        out_, cnt_ = dc.place(st, road_grid(st), atl, drng)
-        dparts += out_
+        out_, soft_, cnt_ = dc.place(st, road_grid(st), atl, drng, worn)
+        dparts += out_; wparts += soft_
         for k_, v_ in cnt_.items():
             dcount[k_] = dcount.get(k_, 0) + v_
     for i, (p, u, t) in enumerate(rp0.merge(dparts, 30000, tile=250.0)):
         nd = kn5.make_mesh(f"DECALS_{i}", p, u, t, mid["decals"])
         nd.lod_out = 150.0; nd.cast_shadows = False
+        dnode.children.append(nd)
+    for i, (p, u, t) in enumerate(rp0.merge(wparts, 30000, tile=250.0)):
+        nd = kn5.make_mesh(f"WORN_{i}", p, u, t, mid["worn"])
+        nd.lod_out = 400.0; nd.cast_shadows = False; nd.transparent = True
         dnode.children.append(nd)
     log("surface decals: " + ", ".join(f"{k_} {v_}" for k_, v_ in sorted(dcount.items())))
 
@@ -2753,7 +2775,11 @@ def main():
     marr, mcells = mk.marks_atlas(mrng)
     add_tex("svz_marks.dds", dds.encode_bc((np.clip(marr, 0, 1) * 255).astype(np.uint8), "DXT5"))
     add_tex("svz_studs.dds", dds.encode_bc(np.full((16, 16, 3), 235, np.uint8), "DXT1"))
-    for nm_, tex_ in (("svz_center", "svz_center.dds"), ("svz_marks", "svz_marks.dds")):
+    line_mats = [("svz_center", "svz_center.dds"), ("svz_marks", "svz_marks.dds")]
+    if worn_cls:
+        add_tex("svz_center_worn.dds", dds.encode_bc((np.clip(mk.center_atlas(np.random.default_rng(31), True), 0, 1) * 255).astype(np.uint8), "DXT5"))
+        line_mats.append(("svz_center_worn", "svz_center_worn.dds"))
+    for nm_, tex_ in line_mats:
         m_ = kn5.Material(nm_, alpha_tested=True)
         for pn, val in (("ksAmbient", 0.27), ("ksDiffuse", 0.27), ("ksSpecular", 0.1), ("ksSpecularEXP", 30.0),
                         ("ksEmissive", 0.0), ("ksAlphaRef", 0.5)):
@@ -2763,7 +2789,7 @@ def main():
     k.materials.append(material("svz_studs", "svz_studs.dds", amb=0.3, dif=0.3, spec=0.6, exp=60)); mid["svz_studs"] = len(k.materials) - 1
     node_pts = [np.array((n["x"], n["y"])) for n in NET["nodes"]
                 if any(n["id"] in [e for e in st_.ends if isinstance(e, int)] for st_ in strokes)]
-    strips, marks_p, stud_p = [], [], []
+    strips, worn_strips, marks_p, stud_p = [], [], [], []
     stats = []
     for st in strokes:
         grids = road_grid(st)
@@ -2771,6 +2797,8 @@ def main():
             types = mk.line_types(st, mk.no_passing(st, tz_, None), node_pts)
             for Q, UV in mk.center_meshes(st, grids, types, None):
                 strips.append(mk.grid_mesh(Q, UV))
+            for Q, UV in mk.center_meshes(st, grids, types, None, surface.WORN):
+                worn_strips.append(mk.grid_mesh(Q, UV))
             for Q, UV in mk.return_arrows(st, grids, types, mcells):
                 marks_p.append(mk.grid_mesh(Q, UV))
             cont = np.mean((types[1] == mk.CONT) | (types[-1] == mk.CONT))
@@ -2786,7 +2814,8 @@ def main():
             strips += [mk.grid_mesh(Q, UV) for Q, UV in ramps.paint(st, SECTIONS[st.cls]["edge_line"] if mk.edges(st) else None, L)]
             marks_p += [mk.grid_mesh(Q, UV) for Q, UV in ramps.give_way(st, mk.rect_world, mcells["yield"], L)]
     mnode = kn5.Node("ROAD_MARKINGS"); root.children.append(mnode)
-    for nm_, parts_, mat_, lod_ in (("MARK_CENTER", strips, "svz_center", 450.0), ("MARK_SYMBOLS", marks_p, "svz_marks", 200.0),
+    for nm_, parts_, mat_, lod_ in (("MARK_CENTER", strips, "svz_center", 450.0), ("MARK_CENTER_WORN", worn_strips, "svz_center_worn", 450.0),
+                                    ("MARK_SYMBOLS", marks_p, "svz_marks", 200.0),
                                     ("MARK_STUDS", stud_p, "svz_studs", 350.0)):
         for i, (p, u, t) in enumerate(rp0.merge(parts_, 30000, tile=250.0)):
             nd = kn5.make_mesh(f"{nm_}_{i}", p, u, t, mid[mat_])

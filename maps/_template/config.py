@@ -40,6 +40,9 @@ SEGMENT = {}
 # hand-set widths over those measured by tools/road_widths.py (widths.json): fixed width (m) between two UTM points of a
 # road; width=None = the class's. E.g. dict(road="M-501", frm=(x, y), to=(x, y), width=7.0)
 WIDTH_OVERRIDES = []
+# bumpiness of a stretch, from 0 (perfectly smooth) to 6 (barely drivable), over the default of its class and width.
+# E.g. dict(road="M-501", frm=(x, y), to=(x, y), level=4)
+SURFACE_OVERRIDES = []
 TURN_PAD = 6.0         # m the turning pad at the ends sticks out of the carriageway (the AI turns round on it)
 
 # ------------------------------------------------------------------------------ road network (network.py)

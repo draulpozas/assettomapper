@@ -73,7 +73,7 @@ def material(i, d):
             except Exception:
                 pass
             try:
-                m.surface_render_method = "DITHERED"
+                m.surface_render_method = "BLENDED" if d.get("blend") else "DITHERED"
             except Exception:
                 pass
     else:
@@ -106,6 +106,8 @@ for i, d in man["materials"].items():
     # mirror: the winding is kept (they used to be flipped and the terrain, seen from below, did not show)
     me.materials.append(material(i, d))
     ob = bpy.data.objects.new(f"ob{i}", me)
+    if d.get("blend"):                          # overlapping decals: they would cast shadows on each other
+        ob.visible_shadow = False
     scene.collection.objects.link(ob)
     objs.append(ob)
 

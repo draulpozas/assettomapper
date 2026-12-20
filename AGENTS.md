@@ -91,6 +91,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   in `tools/gui/schema.py`.
 - For changes to `gradeline.py` or `design_profile`, run `tools\selftest_profiles.py` (invented roads, no map).
 - For changes to `curves.py` or `network.smooth_strokes`, run `tools\selftest_curves.py` (invented roads, no map).
+- For changes to `surface.py` (bumpiness levels) run `tools\selftest_surface.py` (invented roads, no build) and
+  `tools\gui\selftest_surface.py` (the tab of the app, on a copy of testbed).
 - For changes to the junctions of the route (`ROUTE["exact"]` in `network.py`) or to `signs.roads`, run `tools\selftest_route.py`
   (an invented map, no build, about 1.5 minutes).
 - For changes to `ramps.py` or to the accesses of the large roundabouts, run `tools\selftest_islands.py` (an invented map, no build, about

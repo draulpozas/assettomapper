@@ -388,7 +388,7 @@ downloads what is missing, so it needs internet if something is).
 |---|---|
 | `WINDOW` | everything, from `fetch_osm.py` (delete `data/`) |
 | roads (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `TRANSITIONS`…) | `network.py`, `road_widths.py`, `terrain_tex.py`, `trees.py`, `vineyards.py`, build (`rebuild.ps1 <id> -Full`) |
-| widths, markings, structures, walls, signs, buildings | build only (`rebuild.ps1 <id> -From build`) |
+| widths, bumpiness (`SURFACE_OVERRIDES`), markings, structures, walls, signs, buildings | build only (`rebuild.ps1 <id> -From build`) |
 | tree species or weights | `trees.py` + build (`rebuild.ps1 <id>`) |
 | start points, AI loop, traffic | only the starts: **Update starts in AC** in the Starts tab, or `rebuild.ps1 <id> -From layouts` |
 

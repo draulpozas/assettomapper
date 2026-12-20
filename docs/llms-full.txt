@@ -237,6 +237,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   in `tools/gui/schema.py`.
 - For changes to `gradeline.py` or `design_profile`, run `tools\selftest_profiles.py` (invented roads, no map).
 - For changes to `curves.py` or `network.smooth_strokes`, run `tools\selftest_curves.py` (invented roads, no map).
+- For changes to `surface.py` (bumpiness levels) run `tools\selftest_surface.py` (invented roads, no build) and
+  `tools\gui\selftest_surface.py` (the tab of the app, on a copy of testbed).
 - For changes to the junctions of the route (`ROUTE["exact"]` in `network.py`) or to `signs.roads`, run `tools\selftest_route.py`
   (an invented map, no build, about 1.5 minutes).
 - For changes to `ramps.py` or to the accesses of the large roundabouts, run `tools\selftest_islands.py` (an invented map, no build, about
@@ -976,7 +978,7 @@ downloads what is missing, so it needs internet if something is).
 |---|---|
 | `WINDOW` | everything, from `fetch_osm.py` (delete `data/`) |
 | roads (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `TRANSITIONS`…) | `network.py`, `road_widths.py`, `terrain_tex.py`, `trees.py`, `vineyards.py`, build (`rebuild.ps1 <id> -Full`) |
-| widths, markings, structures, walls, signs, buildings | build only (`rebuild.ps1 <id> -From build`) |
+| widths, bumpiness (`SURFACE_OVERRIDES`), markings, structures, walls, signs, buildings | build only (`rebuild.ps1 <id> -From build`) |
 | tree species or weights | `trees.py` + build (`rebuild.ps1 <id>`) |
 | start points, AI loop, traffic | only the starts: **Update starts in AC** in the Starts tab, or `rebuild.ps1 <id> -From layouts` |
 
@@ -1093,7 +1095,7 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
   the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,
   `trees_preview`…).
 - **On the map**: the box at the top right switches the shaded relief and the real shape, with the legend of its colours.
-- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Fences and walls**, **Widths**, **Signs**,
+- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Fences and walls**, **Widths and bumps**, **Signs**,
   **Previews**, **Rebuild** and **Advanced config** (the rest of the options of `config.py` as a form; a dot on the tab =
   unsaved changes).
   Opening a tab with map tools brings the map back. A map tool that is still active is named under the map, with
@@ -1284,16 +1286,25 @@ The tab only writes `config.py`: the next build uses it. A `FENCES` or `BARRIERS
 comments inside is drawn but read-only. `BARRIERS` (on or off, and its distances) is in **General**. On a map downloaded
 before this option, **Download OSM** gets the fences of OpenStreetMap.
 
-## Road widths
+## Road widths and bumpiness
 
-Tab **Widths**. **Show the widths on the map** colours every road of `network.json` by the width the build will use:
-measured (`widths.json`), the width of the road class (dashed) or a correction of yours (black outline).
+Tab **Widths and bumps**. **Show the roads by** colours every road of `network.json` by one of two things:
 
-- Click a stretch: the popup says its width and where it comes from. Type a width and **Correct this stretch**.
-- A stretch of your own: **Pick two points** on one road, type the width (empty = the width of the class) and **Add**.
-- A correction is listed in the tab; × deletes it.
+- **width**: the one the build will use: measured (`widths.json`), the width of the road class (dashed) or a correction of
+  yours (black outline);
+- **bumpiness**: a level from 0 (perfectly smooth) to 6 (barely drivable), which comes from the class and the width of the
+  road or is set by you (black outline). See [the levels](config-reference.md#bumpiness-levels).
 
-Corrections are written to `WIDTH_OVERRIDES` in `config.py`, never to `widths.json`, so measuring again keeps them. They
+Both are corrected in the same way:
+
+- Click a stretch: the popup says its value and where it comes from. Type a width and **Correct this stretch**, or choose a
+  level and **Set bumpiness**.
+- A stretch of your own: **Pick two points** on one road. Several at once: **Select in area** and drag a rectangle, which
+  takes the part of every road inside it; click a selected stretch to leave it out, or another one to add it. Then type the
+  width (empty = the width of the class) and **Set width**, or choose the level and **Set bumpiness**.
+- Bumpiness **default** takes the correction away. Corrections are listed in the tab; × deletes one.
+
+Bumpiness is written to `SURFACE_OVERRIDES` and takes effect from the build step (`-From build`). Width corrections are written to `WIDTH_OVERRIDES` in `config.py`, never to `widths.json`, so measuring again keeps them. They
 take effect from the terrain step (`-From terrain`). When `WIDTH_OVERRIDES` is code or has comments inside it is read-only
 here. **Measure widths** runs `road_widths.py`, which rewrites `widths.json` (it asks first; the previous file is kept as
 `widths.json.bak`).
@@ -1581,11 +1592,39 @@ See [data-sources.md](data-sources.md).
 |---|---|---|
 | `ROAD_WIDTHS` | `True` | use `widths.json` (measured by `road_widths.py`); `False` = width of the road class |
 | `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
+| `SURFACE_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), level=0 to 6, or None for the default)]`: bumpiness of a stretch between two UTM points of one road. The levels, and the default of each road, are [below](#bumpiness-levels) |
 | `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
 | `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
 | `CENTER_MIN_WIDTH` | `6.0` | m: roads not listed in `MARKINGS` / `CENTER_RANGES` get a centre line where the carriageway is at least this wide; narrower stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise |
 | `SIDE_FOLLOW` | `True` | terrain beside the road keeps the natural slope: only the height difference between the road and the natural ground at the end of the verge fades out (14–50 m). `False` = old behaviour, a blend with the horizontal plane of the road level (flat ledge on hillsides) |
 | `CENTER_RANGES` | `{}` | ref → `[((x, y), (x, y))]`: centre line only between those points |
+
+### Bumpiness levels
+
+| Level | Road | Undulation (RMS) | Ruts | Sunken edge | Potholes per km |
+|---|---|---|---|---|---|
+| 0 | perfectly smooth | 0 | 0 | 0 | 0 |
+| 1 | good | 4 mm | 4 mm | 0 | 0.4 |
+| 2 | normal | 7 mm | 7 mm | 12 mm | 2.5 |
+| 3 | worn | 10 mm | 5 mm | 25 mm | 7 |
+| 4 | bad | 15 mm | 9 mm | 35 mm | 14 |
+| 5 | very bad | 24 mm | 16 mm | 50 mm | 40 |
+| 6 | barely drivable | 34 mm | 24 mm | 80 mm | 130 |
+
+From level 4 on there is also a chop of short waves (3–6 m). Cracks, patches and crack sealing follow the level. On levels
+5 and 6 the potholes are larger and deeper (up to 6.5 and 9.5 cm), with broken rims and gravel, and the asphalt is washed out
+and peeling, also over the road markings. The edge and centre lines are worn on level 5 and missing on level 6, whatever
+`MARKINGS` says; STOP and give-way markings stay. There are no cat's eyes from level 4 on.
+
+A road without an override gets its level from its class and the width of its carriageway (also a width of `WIDTH_OVERRIDES`):
+
+| Class | < 5.5 m | 5.5–6.5 m | 6.5–8 m | ≥ 8 m |
+|---|---|---|---|---|
+| primary (also motorway and trunk) | 2 | 1 | 1 | 0 |
+| secondary | 3 | 2 | 2 | 1 |
+| tertiary (also unclassified) | 3 | 3 | 2 | 2 |
+
+The level changes over 30 m, and the irregularities fade out from 75 to 45 m before a junction or a map end, whatever the level.
 
 ## Structures, slopes and water (on by default)
 
@@ -1928,7 +1967,8 @@ disk.
 2. **Junctions**: the minor road takes the main road's surface plane (`zover`) and is trimmed inside it. Corner
    fillets and elbow discs fill the gaps.
 3. **Verges**: trimmed to the free width.
-4. **Surface**: bumps, ruts, edge sag, potholes and superelevation.
+4. **Surface**: bumps, ruts, edge sag and potholes by bumpiness level (the `bumpiness:` line of the log gives the km of each
+   level and the overrides applied), and superelevation.
 5. **Meshes**: 1 m rows across the road, split into chunks of about 300 m.
 6. **Decals**: cracks and patches.
 7. **Terrain**: 250 m tiles; 2.5 m cells near junctions, then 5/10/20/40 m with distance. It is shaped to the road
@@ -2130,6 +2170,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); press **Update starts in AC** in the Starts tab (`rebuild.ps1 <id> -From layouts`) with the current code, or set `AI_LINE = False` first |
 | The loading screen shows an old screenshot | CSP uses the player's own screenshots of that track when the track has no backgrounds | add `maps/<id>/covers/<layout>.jpg` and reinstall |
 | The road is too wide or too narrow on a stretch | the width measured on the orthophoto is wrong (shoulders, tracks or shadows) | `WIDTH_OVERRIDES` for that stretch, or `WIDTH_CLAMP = (0.75, 1.15)` for the whole map |
+| The road is too bumpy, or too smooth, on a stretch | its bumpiness level comes from its class and width, not from the real road | set the level in the **Widths and bumps** tab (`SURFACE_OVERRIDES`) and rebuild from `build` |
 | Lines on a road that has none (or the opposite) | edge lines are always drawn; the centre line only where the road is ≥ `CENTER_MIN_WIDTH` (6 m) wide or OSM has `lane_markings=yes` | set `MARKINGS[road] = (edges, centre)` from the orthophoto |
 | Hills almost bare of trees, though the photo shows olive groves, cork oaks or scrub | a summer photo where the trees look brown, not green: the default tree test needs green | `CANOPY = "dry"` in the config, re-run `trees.py` and look at `out/trees_map.png` |
 | Trees on the road or in a lake | the road or water was added after `trees.py` ran | re-run `trees.py` (and `terrain_tex.py`) after network changes, then build |

@@ -50,6 +50,7 @@ function setTool(t) {
   $("znAdd").style.fontWeight = tool === "znadd" && znKind === "zone" ? "bold" : "";
   $("czAdd").style.fontWeight = tool === "znadd" && znKind === "crop" ? "bold" : "";
   $("wwPick").style.fontWeight = tool === "wwadd" ? "bold" : "";
+  $("wwArea").style.fontWeight = tool === "wwarea" ? "bold" : "";
   $("fencePick").style.fontWeight = tool === "fenceadd" ? "bold" : "";
   $("loopAdd").style.fontWeight = tool === "loopadd" ? "bold" : "";
   if (typeof drawLinks === "function" && cur) { drawLinks(); refreshLayoutUI(); }
@@ -531,7 +532,7 @@ new ResizeObserver(() => { if ($("map").clientHeight) map.invalidateSize(); }).o
 
 // ------------------------------------------------------------------------------------- right panel: tabs
 const SIDE = [["general", "General", null], ["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Starts", "layoutbar"], ["veg", "Vegetation", "vegbar"], ["fences", "Fences and walls", "fencebar"],
-  ["widths", "Widths", "widthbar"], ["signs", "Signs", "signbar"], ["previews", "Previews", "pvbar"], ["rebuild", "Rebuild", "buildbar"], ["config", "Advanced config", null]];
+  ["widths", "Widths and bumps", "widthbar"], ["signs", "Signs", "signbar"], ["previews", "Previews", "pvbar"], ["rebuild", "Rebuild", "buildbar"], ["config", "Advanced config", null]];
 const MAP_TABS = ["route", "roads", "starts", "veg", "fences", "widths", "signs"];     // their tools work on the map
 function renderSide() {
   const has = (box) => !box || !$(box).hidden;                  // a box is hidden when the map has no use for it
@@ -981,7 +982,7 @@ let candLayer = [], cand = null, lkLayer = [], lkPts = [], shapeLayer = [], shap
 // candidates live in their own pane above the vector layers (window, network, links): otherwise one of those takes the click
 map.createPane("cand"); map.getPane("cand").style.zIndex = 450;
 const canvas = L.canvas({ padding: 0.3, pane: "cand" });
-const TOOL_NAMES = { segdel: "Delete in area", segres: "Restore in area", wwadd: "Pick two points (widths)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", loopadd: "AI loop points", fenceadd: "Pick start, end and side (fences)", znadd: "New zone / New crop parcel" };
+const TOOL_NAMES = { segdel: "Delete in area", segres: "Restore in area", wwadd: "Pick two points (widths and bumps)", wwarea: "Select in area (widths and bumps)", rect: "Rectangle", route: "A → B", rtadd: "Add point", lystart: "pick start", lyfinish: "pick finish", linkadd: "New link", loopadd: "AI loop points", fenceadd: "Pick start, end and side (fences)", znadd: "New zone / New crop parcel" };
 
 function confirmLoss() {
   const dirty = formDirty() || rtDirty;
