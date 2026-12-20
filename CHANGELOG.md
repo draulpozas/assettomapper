@@ -8,6 +8,17 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Added
+- **Spring, winter with snow and autumn leaves on the road** (`tools/seasons.py`, `tools/snow.py`; `SEASON` now takes `"spring"`,
+  `"summer"`, `"autumn"` or `"winter"`, and any other value is an error). Autumn paints each deciduous species with its own palette
+  (also in the crowns of the orthophoto). Spring has light yellowish greens, almond and fruit trees in blossom (a mix of white or pink
+  and leaf), flowering bushes, fresh grass, shoots on the vines and green cereal. Winter leaves the deciduous trees bare, with dull
+  grass and darker soil, and adds snow: `SNOW = "auto"` takes the altitudes of the biome (none in the warm ones), `dict(line=, full=)`
+  sets them, `None` turns it off; patches on the ground and on the evergreen crowns that grow with the altitude, lower on shady slopes.
+  Lavender is in flower only in summer and autumn. Changing the season needs **Trees**, **Terrain textures** and **Vineyards** again.
+- **Fallen leaves on the road in autumn** (`ROAD_LEAVES`, in the **Vegetation** group of the app): red, orange, yellow and brown
+  patches under the deciduous trees within `reach` m of the asphalt, along the edges and the centre line and not where the wheels pass.
+  Visual only (own small atlas, alpha-tested, no shadows, no physics, drawn up to 120 m). `"auto"` is on with autumn; `None` turns it
+  off; `dict(density=1.0, reach=12.0)`.
 - **Round rocks on the banks of rivers, streams and lakes** (`tools/bank_rocks.py`, `WATER["rocks"]`, in **Structures, slopes and
   water** in the app): pebbles, cobbles and a few boulders (0.3 to 1.8 m), lumpy and flattened, half just inside the water (raised so
   that they stick out) and half on the land up to 4 m from the bank, in groups, with stony and bare stretches. The narrower the
@@ -57,6 +68,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   after a rebuild, and main roads of 8 m or more are perfectly smooth. The potholes are in other places.
 
 ### Fixed
+- Terrain textures: a crown could get black holes when the species picked there had weight 0; it now never picks one. Maps in autumn need **Terrain textures** again to lose them.
 - Orthophoto: the IGN WMS fails for some blocks at one exact size (256 px, "Failed to draw layer pnoa30n") and always works at the
   neighbouring ones. `providers/ortho.py` now asks again for n + 1, n - 1 and 2 n px and scales the answer to n.
 
