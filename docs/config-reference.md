@@ -276,12 +276,12 @@ Cereal, maize, sunflower and lavender as GrassFX grass (the CSP grass that grows
 (`svz_terrain_<block>_<crop>`) with the same textures, so the ground looks the same, and `ext_config.ini` gives that material its plants.
 A change of `FIELD_CROPS` needs a new build of the terrain, not only of the layouts.
 
-| Crop | GrassFX kind | OSM tags (`landuse=farmland`) |
-|---|---|---|
-| `cereal` | A | `crop=wheat`, `barley`, `oat`, `rye`, `triticale`, `cereal`… |
-| `maiz` | B | `crop=maize`, `corn` |
-| `girasol` | C | `crop=sunflower` |
-| `lavanda` | D | `crop=lavender`, `lavandin`; OSM seldom has it: draw it by hand |
+| Crop | OSM tags (`landuse=farmland`) |
+|---|---|
+| `cereal` | `crop=wheat`, `barley`, `oat`, `rye`, `triticale`, `cereal`… |
+| `maiz` | `crop=maize`, `corn` |
+| `girasol` | `crop=sunflower` |
+| `lavanda` | `crop=lavender`, `lavandin`; OSM seldom has it: draw it by hand |
 
 - GrassFX draws grass only around the camera (about 128 m with the usual quality settings; each player's CSP settings decide), so
   only the part of a parcel within 140 m of the roads (and farther than 8 m from their axis) is used. Its border follows the triangles

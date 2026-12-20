@@ -94,8 +94,9 @@ def main():
         assert F.extension(Path(t), ["svz_terrain_0_0"]) is None
         head, s = F.extension(Path(t), ["svz_terrain_0_0", "svz_terrain_0_0_cereal", "svz_terrain_0_1_cereal", "svz_terrain_0_0_girasol"])
         assert (Path(t) / F.TEXTURE_FILE).exists()
-    assert "MATERIALS = svz_terrain_0_0_cereal, svz_terrain_0_1_cereal\nMAP = A\n" in s and "MATERIALS = svz_terrain_0_0_girasol\nMAP = C\n" in s
-    assert "CENTER" not in s and s.count("[GRASS_FX_ADJUSTMENT_...]") == 2 and "CONFIGURATION_B" not in s
+    assert "MATERIALS = svz_terrain_0_0_cereal, svz_terrain_0_1_cereal\nMAP = A\n" in s and "MATERIALS = svz_terrain_0_0_girasol\nMAP = B\n" in s
+    assert "CENTER" not in s and s.count("[GRASS_FX_ADJUSTMENT_...]") == 2 
+    assert "CONFIGURATION_B" in s and "CONFIGURATION_C" not in s and "GROUP_1_CHANCE" in s and "GROUP_2" not in s     # no gaps
     print("field crops: OK")
 
 

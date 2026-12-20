@@ -6,8 +6,8 @@ Config (maps/<id>/config.py):
       unknown = what a parcel that names none is: one of CATALOG; None = the commonest named one of the map (not lavender), or cereal;
       "none" = left alone. Where such a parcel overlaps vines, orchards, woods, meadows, houses or water, those win.
   CROP_ZONES (crops.py): the parcels drawn by hand with a crop of CATALOG count with any FIELD_CROPS, and all the zones win over OSM.
-Only near the roads (GrassFX draws grass around the camera, 128 m at most). One kind of GrassFX grass per crop: A cereal,
-B maize, C sunflower, D lavender (a track has five kinds in all, with the base: no more crops fit). The terrain triangles of a parcel get a material of their own
+Only near the roads (GrassFX draws grass around the camera, 128 m at most). One kind of GrassFX grass per crop of
+the map: A, B, C and D in the order of CATALOG (a track has five kinds in all, with the base: no more crops fit). The terrain triangles of a parcel get a material of their own
 (svz_terrain_<bx>_<by>_<crop>, the same textures as the rest of the block), and a GrassFX adjustment gives that material its
 kind of grass. Not the rectangles GrassFX also has (CENTER, SIZE): on a 13 km map they never showed, and by material the same crop did.
 build_track.py calls split() on the terrain meshes and write_ext_config() calls extension(). The atlas of the plants is drawn here,
@@ -25,12 +25,12 @@ import numpy as np
 import crops
 import osm_areas
 
-# config of GrassFX, atlas rows (row 0 is the base grass: green, takes the colour of the ground) and size of the plants
+# atlas rows (row 0 is the base grass: green, takes the colour of the ground) and size of the plants
 CATALOG = {
-    "cereal":  dict(cfg="A", group=0, row=1, rows=1, size=4.0, tidy=0.6),
-    "maiz":    dict(cfg="B", group=1, row=2, rows=2, size=9.0, tidy=0.8),
-    "girasol": dict(cfg="C", group=2, row=4, rows=1, size=7.0, tidy=0.8),
-    "lavanda": dict(cfg="D", group=3, row=5, rows=1, size=3.5, tidy=0.8),
+    "cereal":  dict(row=1, rows=1, size=4.0, tidy=0.6),
+    "maiz":    dict(row=2, rows=2, size=9.0, tidy=0.8),
+    "girasol": dict(row=4, rows=1, size=7.0, tidy=0.8),
+    "lavanda": dict(row=5, rows=1, size=3.5, tidy=0.8),
 }
 NONE = "none"
 REACH = 140.0                     # m from the roads: farther than that no grass is drawn
@@ -270,14 +270,15 @@ def extension(out_dir, terrain_mats):
         return None
     (out_dir / TEXTURE_FILE).write_bytes(dds.encode_bc(atlas(getattr(M.C, "SEASON", "autumn")), "DXT5"))
     s = f"\n[EXTRA_FX]\nFORCE_GRASSFX_GBUFFER_PASS = 1\n"
-    for c in used:
+    # kinds and texture groups numbered by the crops of this map, with no gaps: with only groups 0 and 3, CSP drew nothing of group 3
+    for g, c in enumerate(used):
         k = CATALOG[c]
-        s += f"\n[GRASS_FX_TEXTURE_GROUP_{k['group']}]\n" + "".join(f"PIECE_{i} = {i + 1}, {k['row']}, 1, {k['rows']}\n" for i in range(COLS))
-    for c in used:
+        s += f"\n[GRASS_FX_TEXTURE_GROUP_{g}]\n" + "".join(f"PIECE_{i} = {i + 1}, {k['row']}, 1, {k['rows']}\n" for i in range(COLS))
+    for g, c in enumerate(used):
         k = CATALOG[c]
-        s += (f"\n[GRASS_FX_CONFIGURATION_{k['cfg']}]\nMASK_MAIN_THRESHOLD = -1\nMASK_RED_THRESHOLD = 0\nMASK_MIN_LUMINANCE = -1\n"
+        s += (f"\n[GRASS_FX_CONFIGURATION_{'ABCD'[g]}]\nMASK_MAIN_THRESHOLD = -1\nMASK_RED_THRESHOLD = 0\nMASK_MIN_LUMINANCE = -1\n"
               f"MASK_MAX_LUMINANCE = 1\nSHAPE_SIZE = {k['size']:g}\nSHAPE_TIDY = {k['tidy']:g}\nSHAPE_CUT = 0\nTEXTURE_BASE_CHANCE = 0.02\n"
-              f"TEXTURE_GROUP_{k['group']}_CHANCE = 1\n")
-    for c in used:
-        s += f"\n[GRASS_FX_ADJUSTMENT_...]\nMATERIALS = {', '.join(mats[c])}\nMAP = {CATALOG[c]['cfg']}\n"
+              f"TEXTURE_GROUP_{g}_CHANCE = 1\n")
+    for g, c in enumerate(used):
+        s += f"\n[GRASS_FX_ADJUSTMENT_...]\nMATERIALS = {', '.join(mats[c])}\nMAP = {'ABCD'[g]}\n"
     return f"TEXTURE = {TEXTURE_FILE}\nTEXTURE_GRID = {COLS}, {ROWS}\n", s
