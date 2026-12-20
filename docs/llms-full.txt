@@ -2016,7 +2016,8 @@ disk.
    shoulders and blended between nearby roads, with height ceilings under every road, fillet and turning pad.
 8. **Structures, slopes, walls, water and viewpoints.** The lakes and wide rivers that OSM stores as a relation come from
    `data/osm/water_areas.json` (downloaded here if it is missing). Their islands keep the ground and the trees, and so does
-   the part of a reservoir's outline that is dry in the elevation model.
+   the part of a reservoir's outline that is dry in the elevation model. An outline that goes out of the map is cut 30 m
+   before the end of the terrain, with the heights of the part inside (not those of a relation, which are left out whole).
 9. **Guardrails**: solid collision prisms.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
 11. **Power lines** (`powerlines.py`), then **trees, vineyards and villages.** The supports near a road (towers within 3 km,
@@ -2040,6 +2041,7 @@ disk.
 | `AI line on the physical carriageway: … 0 without asphalt` | only with `AI_LINE`; otherwise the build stops |
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
 | `wide river …: N outline(s), A -> B m (falls …)`, `wide rivers: N jumps > 0.3 m between outlines that touch` | the fall is the one of the real river; 0 jumps (the ones at a dam are counted apart). Each one that is left has its line `jump of … m in the water at UTM …  <-- check` |
+| `water: … N outlines cut at the edge of the terrain; outlines rejected: … (leaves the terrain)` | the cut ones are rivers and reservoirs that go out of the map; the rejected ones have nothing useful inside, or are relations |
 | `barriers: …`, `barriers by style: …`, `barriers left out: …` | km of fences and walls by source and style, and what the build removed and why |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
@@ -2223,7 +2225,9 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | The car falls through a wall or guardrail | a surface named `WALL` in `surfaces.ini` (only in a hand-edited track) | do not define `KEY=WALL` in surfaces.ini (see [ac-csp-notes.md](ac-csp-notes.md)) |
 | A step in a wide river, or a strip of ground across it under a bridge | the map was built before 0.2.1: each outline of OSM was a flat sheet, and the bridges kept the water away | build the map again |
 | `jump of X m in the water at UTM … <-- check` in the build log | a river touches a lake whose level is more than 3 m from the elevation model of the river there, and OSM has no dam between them | look at that point: usually a dam or weir that is missing in OSM, and then the jump is right |
-| A wide river is only a narrow ribbon, or ends before the edge of the map | its outline leaves the terrain (the log says `outlines rejected: … (leaves the terrain)`) | nothing to change in the config |
+| A wide river is only a narrow ribbon, or a reservoir is missing, and they go out of the map | the map was built before 0.4.0, which left out any outline with a point outside the terrain. Now it is cut there (the log says `N outlines cut at the edge of the terrain`) | build the map again from **build** (`rebuild.ps1 <id> -From build`) |
+| `outlines rejected: … (leaves the terrain)` | nothing useful of that outline is inside the terrain (less than `min_lake` m², or only sea); or it is a relation in OSM (the big ones and those with islands), which is still left out whole if it goes out of the map | nothing to change in the config |
+| A wide river or a lake ends in a straight line about 30 m before the end of the terrain | it is cut there, because the elevation model ends and there are no real heights beyond | nothing: it is about 1 km outside the window |
 | A big lake or reservoir, or a stretch of a wide river, is missing: grass over the photo of the water | the map was built before 0.2.1, which did not read the ones that OSM stores as a relation (the big ones and those with islands); or the log says `WARNING: the lakes, reservoirs and wide rivers that OSM stores as a relation are left out` (no connection) | build the map again from **build** (`rebuild.ps1 <id> -From build`), with internet the first time: it downloads `data/osm/water_areas.json` |
 | `outlines rejected: … (its outline does not close in OSM)` | pieces of that relation are missing or do not meet in OSM | fix it in OSM, delete `data/osm/water_areas.json` and build again |
 | A reservoir does not reach its outline of the OSM map | OSM draws it full; the water is at the height of the elevation model, which is usually that of the photo, and the rest of the outline is dry ground | nothing: it is what the photo shows |
@@ -2714,6 +2718,9 @@ map and need no config:
   OSM splits them into several outlines: the ones that touch share one profile, from the DEM along the `waterway`
   centreline inside them (or along the outline if there is none), so there is no step at the joints. The bed, the shore and
   the sheet use the same height for each point. Only a dam leaves a jump. The narrow ribbon of the centreline is not drawn there.
+- Water that leaves the terrain is cut at a line 30 m before its end. That line is not a shore: the ground is not raised and
+  the bed does not rise there. The sheet goes on 5 m (10 m in corridor mode: one terrain cell) while it sinks under the
+  natural ground, so the step from the bed to the ground is never seen.
 - Water stays 7 m away from the carriageways and the abutments, because an embankment fills that space. Under the deck of a
   bridge there is no embankment, so the water goes on; where it would be less than 0.5 m below the deck, it stays away.
 - Sea (see [data-sources.md](data-sources.md#the-sea)): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.

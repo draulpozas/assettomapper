@@ -131,7 +131,8 @@ disk.
    shoulders and blended between nearby roads, with height ceilings under every road, fillet and turning pad.
 8. **Structures, slopes, walls, water and viewpoints.** The lakes and wide rivers that OSM stores as a relation come from
    `data/osm/water_areas.json` (downloaded here if it is missing). Their islands keep the ground and the trees, and so does
-   the part of a reservoir's outline that is dry in the elevation model.
+   the part of a reservoir's outline that is dry in the elevation model. An outline that goes out of the map is cut 30 m
+   before the end of the terrain, with the heights of the part inside (not those of a relation, which are left out whole).
 9. **Guardrails**: solid collision prisms.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
 11. **Power lines** (`powerlines.py`), then **trees, vineyards and villages.** The supports near a road (towers within 3 km,
@@ -155,6 +156,7 @@ disk.
 | `AI line on the physical carriageway: … 0 without asphalt` | only with `AI_LINE`; otherwise the build stops |
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
 | `wide river …: N outline(s), A -> B m (falls …)`, `wide rivers: N jumps > 0.3 m between outlines that touch` | the fall is the one of the real river; 0 jumps (the ones at a dam are counted apart). Each one that is left has its line `jump of … m in the water at UTM …  <-- check` |
+| `water: … N outlines cut at the edge of the terrain; outlines rejected: … (leaves the terrain)` | the cut ones are rivers and reservoirs that go out of the map; the rejected ones have nothing useful inside, or are relations |
 | `barriers: …`, `barriers by style: …`, `barriers left out: …` | km of fences and walls by source and style, and what the build removed and why |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |

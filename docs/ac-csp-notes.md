@@ -164,6 +164,9 @@ map and need no config:
   OSM splits them into several outlines: the ones that touch share one profile, from the DEM along the `waterway`
   centreline inside them (or along the outline if there is none), so there is no step at the joints. The bed, the shore and
   the sheet use the same height for each point. Only a dam leaves a jump. The narrow ribbon of the centreline is not drawn there.
+- Water that leaves the terrain is cut at a line 30 m before its end. That line is not a shore: the ground is not raised and
+  the bed does not rise there. The sheet goes on 5 m (10 m in corridor mode: one terrain cell) while it sinks under the
+  natural ground, so the step from the bed to the ground is never seen.
 - Water stays 7 m away from the carriageways and the abutments, because an embankment fills that space. Under the deck of a
   bridge there is no embankment, so the water goes on; where it would be less than 0.5 m below the deck, it stays away.
 - Sea (see [data-sources.md](data-sources.md#the-sea)): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.
