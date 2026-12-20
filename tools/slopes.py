@@ -32,6 +32,7 @@ TEX_ROCK = _T.get("rock_tex", "Rock058")
 TILE = 4.0                                # m per texture repetition
 ABOVE_WALL = 25.0                         # m above a retaining wall that are still hillside (not a rock face)
 ROCK_TAN = 0.9                            # natural rock: from 42 degrees it goes to its own mesh
+ROCK_REACH = 80.0                         # m from the road; further away the photo, with the grain of rock, looks better
 ROCK_STEEP, ROCK_PATCH = 1.1, 40.0        # a patch needs this many m2 steeper than that
 WALL_GROW = 5                             # rows (10 m) that this hillside extends beyond each end of the wall
 
@@ -145,8 +146,8 @@ class Faces:
         ids = ids[np.maximum(self.rock.face_at(q[:, 0], q[:, 1]), self.rock.rock_at(q[:, 0], q[:, 1])) > 0.5]
         if len(ids):
             q = cen[ids]
-            d, j = self.tree.query(q[:, :2], distance_upper_bound=REACH)
-            ok = ~(d <= self.hw[np.minimum(j, len(self.hw) - 1)] + 1.0)        # not the ditch
+            d, j = self.tree.query(q[:, :2], distance_upper_bound=ROCK_REACH)
+            ok = np.isfinite(d) & ~(d <= self.hw[np.minimum(j, len(self.hw) - 1)] + 1.0)        # not the ditch
             if self.keep_out is not None:
                 ok &= ~self.keep_out(q[:, 0], q[:, 1])
             ids = ids[ok]

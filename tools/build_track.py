@@ -2741,11 +2741,12 @@ def main():
         faces.natural_parts += [(np.column_stack([*L(P_[:, 0], P_[:, 1]), P_[:, 2]])[:, [0, 2, 1]], T_, U_)
                                 for P_, T_, U_ in slopes.rock_faces(strokes, terrain_sampler(tiles))]
         if faces.natural_parts:
+            import terrain_tex
             alb, nrm_ = rocks.saved_texture()
             add_tex("svz_rock_nm.dds", dds.encode_bc(nrm_, "DXT1"))
             cen, groups_ = faces.natural_meshes(W)
             for c_, rgb_ in enumerate(cen):
-                img_ = np.clip(alb[..., None] * rgb_ * rocks.FACE_LIGHT, 0, 1)
+                img_ = np.clip(alb[..., None] * rgb_ * terrain_tex.WARM * rocks.FACE_LIGHT, 0, 1)
                 add_tex(f"svz_rock_{c_}.dds", dds.encode_bc((img_ * 255).astype(np.uint8), "DXT1"))
                 k.materials.append(material(f"svz_rock_{c_}", f"svz_rock_{c_}.dds", amb=0.23, dif=0.24, spec=0.02, exp=8,
                                             nm="svz_rock_nm.dds"))

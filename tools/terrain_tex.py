@@ -42,6 +42,7 @@ DETAILS = {"R": ("Grass004", 2.0, 0.30), "G": ("Ground109", 3.0, 0.30),
            "B": ("Rock058", 4.0, 0.30), "A": ("ScatteredLeaves008", 2.5, 0.35)}
 # with ROCKS (rocks.py), B is its broken rock, rocks.GRAIN_M m per repetition
 GRAIN_MEAN = 0.82
+WARM = np.array([1.04, 1.0, 0.94])    # last touch of colour of the ground (also of the rock walls, in build_track.py)
 SEASON = getattr(_M.C, "SEASON", "autumn")
 
 
@@ -243,7 +244,7 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
         S = S * (1 + 0.30 * BA)
         V = V * (1 - 0.25 * BA)
     col = hsv_to_rgb(np.clip(H, 0, 1), np.clip(S, 0, 1), np.clip(V, 0, 1))
-    col = np.clip(col * np.array([1.04, 1.0, 0.94]), 0, 1)
+    col = np.clip(col * WARM, 0, 1)
 
     # 4) grain mask (512 px)
     Wt = np.stack([np.clip(1 - treem - soil - rock, 0, 1), np.clip(soil + 0.5 * vine, 0, 1), rock, treem], -1)
