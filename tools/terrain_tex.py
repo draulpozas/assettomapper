@@ -24,6 +24,7 @@ from scipy.spatial import cKDTree
 import corridor
 import dds
 import ramps
+import relief
 import rocks
 import widthmap
 
@@ -49,16 +50,8 @@ SEASON = getattr(_M.C, "SEASON", "autumn")
 SMOOTH = OUT / "dem_smooth.npy"     # smoothed DEM that the worker processes share, only while they run
 
 
-def smooth_dem():
-    return gaussian_filter(np.load(_M.DEM_NPY), 1.2)
-
-
 def dem_sampler(h):
-    meta = json.loads(_M.DEM_META.read_text(encoding="utf-8"))
-    def sample(lx, ly):
-        x = np.asarray(lx) + WIN["x0"]; y = np.asarray(ly) + WIN["y0"]
-        return map_coordinates(h, [(y - meta["y0"]) / meta["res"], (x - meta["x0"]) / meta["res"]], order=1, mode="nearest")
-    return sample
+    return relief.sampler(h)
 
 
 def road_tree(sample=None):
@@ -305,7 +298,7 @@ def grain(a, chroma):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    h = smooth_dem()
+    h = relief.smoothed()
     tree, rad = road_tree(dem_sampler(h))
     np.save(SMOOTH, h)
     del h

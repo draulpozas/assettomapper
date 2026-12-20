@@ -102,7 +102,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
-- For changes to `rocks.py`, run `tools\selftest_rocks.py` (an invented map, a few seconds), and look at the plan of a real map with
+- For changes to `rocks.py`, `relief.py`, `stones.py` or the natural walls of `slopes.py`, run `tools\selftest_rocks.py` (an invented map, a few seconds), and look at the plan of a real map with
   `rocks.py --map <id> --out <folder>`, which does not write to the map.
 - For changes to `trunks.py` or the collision prisms of `tree_mesh.py`, run `tools\selftest_collision.py` (invented
   sprites and trees, no build); with `--map <id>` it checks the KN5 of a built map.
@@ -168,6 +168,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `gradeline.py` | The bounded least squares of each grade line (`build_track.design_profile`), with banded solves. |
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
 | `rocks.py` | Where the ground is bare rock (`build/rock.npz`, plan `out/rock.png`): slope of the raw DEM for the walls, the photo for rocky ground, OSM rock areas and cliffs (`ROCKS`). Also the procedural rock texture and where no natural wall may go (`KeepOut`). Used by `terrain_tex.py` (ground) and `slopes.py` (walls). |
+| `relief.py`, `stones.py` | Reads the DEM for every script (smoothed) and makes the rugged hillsides away from the roads; loose rocks and outcrops with their collision (`ROCKS["relief"]`, `ROCKS["stones"]`). |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
 | `ramps.py` | Large roundabouts with the entry and the exit of each access apart and an island between them (`ROUNDABOUT_ISLANDS`): ramps, fills, kerb, paint, signs and the way of the AI and the traffic. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |

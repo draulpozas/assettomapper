@@ -11,12 +11,14 @@ takes out fields, towns, water, roads, tracks, buildings, car parks and viewpoin
 (flat areas of the viewpoints, houses, bridges, tunnels) is kept clear again with its real outline: KeepOut.
 
 Used by terrain_tex.py (large rock grain on the rocky ground), slopes.py (natural walls with their own texture, seen from
-the side, in the colour of the lit rock around; rock instead of a masonry wall next to the road) and build_track.py.
-Config: ROCKS = dict(ground=True, faces=True, kind=None); kind = "limestone" (None: this one), "schist" or "granite": the
+the side, in the colour of the lit rock around; rock instead of a masonry wall next to the road) and build_track.py;
+relief.py (rugged hillsides) and stones.py (loose rocks) too.
+Config: ROCKS = dict(ground=True, faces=True, relief=True, stones=1.0, kind=None); stones = how many loose rocks; kind = "limestone" (None: this one), "schist" or "granite": the
 shape of the cracks. ROCKS = None: everything as before.
 
 Usage:  .venv\\Scripts\\python.exe tools\\rocks.py [--map <id>] [--out <folder>]
 Output: maps/<id>/build/rock.npz    rock, face (uint8, 0-255; row 0 = south), res (m), x0, y0 (local, SW corner),
+                                    stone (chance of loose rocks),
                                     tint (colour of the lit rock around, RGB, TINT_RES m per cell)
         maps/<id>/out/rock.png      plan: the photo with the rock in red (walls) and orange (rocky ground)
 --out writes both files there instead, to look at a map without touching its folder.
@@ -43,6 +45,7 @@ ON = _C is not None
 _C = _C or {}
 GROUND, FACES = ON and bool(_C.get("ground", True)), ON and bool(_C.get("faces", True))
 KIND = _C.get("kind") or "limestone"
+RELIEF, STONES = ON and bool(_C.get("relief", True)), float(_C.get("stones", 1.0) or 0) if ON else 0.0
 GRAIN_M = 24.0                   # m per repetition of the rock texture
 TINT_RES = 25.0                  # m per cell of the colour of the rock
 FACE_LIGHT = 0.95                # brightness of the walls against the rock of the photo
@@ -64,6 +67,7 @@ AROUND, AROUND_R = (0.06, 0.22), 15.0   # share of clear rock around (gaussian o
 AROUND_MAX = 0.8
 ROAD_GAP = 1.0                   # m of the asphalt edge where nothing is rock
 ROAD_PHOTO = 3.0                 # m of the asphalt edge where the photo does not count (light verges)
+STONE_FOOT, STONE_SCRUB, STONE_DEG = 6.0, 20.0, (34.0, 42.0)      # m, m, degrees: where there are loose rocks
 CLIFF_HALF = 7.5                 # m to each side of a cliff line of OSM
 # light paved or dirt ways that the photo takes for rock: half-width (m)
 WAYS = dict(track=2.5, service=3.0, residential=4.0, unclassified=4.0, living_street=4.0, tertiary=5.0, secondary=5.5,
@@ -223,17 +227,21 @@ class Builder:
         ground = np.maximum(ground, area * (1 - 0.7 * green))
         face = np.maximum(face, gaussian_filter(self.cliff.draw(bx, by, CLIFF_HALF).astype(np.float32), 0.8))
         face = face * ~(no | (ways & (deg < CLIFF_DEG[0]))) * (edge > ROAD_GAP)
+        # loose rocks: on the rock, at the foot of the walls, and a few in the scrub around; not where they would fall
+        foot = 2 * gaussian_filter(face, STONE_FOOT / RES)
+        scrub = 0.35 * gaussian_filter(np.maximum(ground, area), STONE_SCRUB / RES) * (rough > ROUGH_M[0])
+        stone = np.clip(np.maximum.reduce([ground, foot, scrub]), 0, 1) * free * (1 - ramp(deg, STONE_DEG))
         k = int(TINT_RES / RES)                          # colour of the clear rock: not in the shade, not the weathered one
         w = (bare * np.maximum(gate, face) * free + 1e-6)[..., None]
         cells = lambda a: a.reshape(N // k, k, N // k, k, -1).sum((1, 3))
-        return np.maximum(ground * (edge > ROAD_GAP), face), face, rgb, cells(rgb * w), cells(w)
+        return np.maximum(ground * (edge > ROAD_GAP), face), face, rgb, cells(rgb * w), cells(w), stone
 
 
 def build(log=print):
     """dict(rock, face, res, x0, y0) of the whole window, and the plan (RGB, 5 m per pixel, north up)."""
     b = Builder()
     nx, ny = int(-(-M.WIN["w"] // 1000)), int(-(-M.WIN["h"] // 1000))
-    rock, face = (np.zeros((ny * N, nx * N), np.uint8) for _ in range(2))
+    rock, face, stone = (np.zeros((ny * N, nx * N), np.uint8) for _ in range(3))
     nt = int(1000 / TINT_RES)
     tc, tw = np.zeros((ny * nt, nx * nt, 3)), np.zeros((ny * nt, nx * nt, 1))
     plan = np.zeros((ny * N // 2, nx * N // 2, 3), np.uint8)
@@ -243,11 +251,12 @@ def build(log=print):
         out = b.block(bx, by)
         if out is None:
             return
-        r, f, rgb, c_, w_ = out
+        r, f, rgb, c_, w_, s_ = out
         tc[by * nt:(by + 1) * nt, bx * nt:(bx + 1) * nt] = c_
         tw[by * nt:(by + 1) * nt, bx * nt:(bx + 1) * nt] = w_
         sl = np.s_[by * N:(by + 1) * N, bx * N:(bx + 1) * N]
         rock[sl], face[sl] = (r * 255).astype(np.uint8), (f * 255).astype(np.uint8)
+        stone[sl] = (s_ * 255).astype(np.uint8)
         ground = np.clip(r - f, 0, 1)[..., None]
         img = rgb * (1 - 0.65 * r[..., None]) + 0.65 * (ground * [1.0, 0.6, 0.0] + (r[..., None] - ground) * [0.9, 0.0, 0.1])
         half = img.reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3))
@@ -270,7 +279,7 @@ def build(log=print):
     dr = ImageDraw.Draw(pl)
     for s in M.network()["strokes"]:
         dr.line([(p[0] / (2 * RES), plan.shape[0] - p[1] / (2 * RES)) for p in s["pts"]], fill=(255, 255, 0), width=1)
-    return dict(rock=rock, face=face, res=RES, x0=0.0, y0=0.0, tint=spread_tint(tc, tw)), pl
+    return dict(rock=rock, face=face, stone=stone, res=RES, x0=0.0, y0=0.0, tint=spread_tint(tc, tw)), pl
 
 
 def spread_tint(tc, tw):
@@ -290,7 +299,7 @@ class Mask:
     """The saved mask, to read at local coordinates (0 outside the window)."""
 
     def __init__(self, data):
-        self.rock, self.face, self.tint = data["rock"], data["face"], data["tint"]
+        self.rock, self.face, self.stone, self.tint = data["rock"], data["face"], data["stone"], data["tint"]
 
     def _at(self, a, x, y, res):
         i, j = np.floor(np.asarray(y) / res).astype(int), np.floor(np.asarray(x) / res).astype(int)
@@ -304,6 +313,10 @@ class Mask:
 
     def face_at(self, x, y):
         v, ok = self._at(self.face, x, y, RES)
+        return np.where(ok, v / 255.0, 0.0)
+
+    def stone_at(self, x, y):
+        v, ok = self._at(self.stone, x, y, RES)
         return np.where(ok, v / 255.0, 0.0)
 
     def tint_at(self, x, y):

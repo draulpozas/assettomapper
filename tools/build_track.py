@@ -40,6 +40,7 @@ import netinputs
 import relayout
 import providers
 import ramps
+import relief
 
 ROOT = M.ROOT
 TRACK_ID = M.C.TRACK_ID
@@ -75,18 +76,8 @@ def log(*a):
 
 # ------------------------------------------------------------------------------ base terrain
 def load_dem():
-    meta = json.loads(M.DEM_META.read_text(encoding="utf-8"))
-    h = gaussian_filter(np.load(M.DEM_NPY), 1.2)
-    def sample(lx, ly):  # local coordinates of the window
-        x = np.asarray(lx) + WIN["x0"]; y = np.asarray(ly) + WIN["y0"]
-        return map_coordinates(h, [(y - meta["y0"]) / meta["res"], (x - meta["x0"]) / meta["res"]], order=1, mode="nearest")
-    # extent covered by the DEM: the pixel edges (meta x0/y0 are centres), not the centres; otherwise the
-    # 250 m tiles (ceil/floor) stopped 750 m outside the window instead of 1 km (gap with the horizon)
-    r2 = meta["res"] / 2
-    ext = (meta["x0"] - WIN["x0"] - r2, meta["y0"] - WIN["y0"] - r2,
-           meta["x0"] - WIN["x0"] + (meta["shape"][1] - 1) * meta["res"] + r2,
-           meta["y0"] - WIN["y0"] + (meta["shape"][0] - 1) * meta["res"] + r2)
-    return sample, ext
+    """(smoothed heights: function of the local coordinates, extent of the DEM)."""
+    return relief.sampler(relief.smoothed()), relief.extent()
 
 
 # ------------------------------------------------------------------------------ grade lines
@@ -1437,8 +1428,9 @@ def terrain_sampler(tiles, holes=None):
     return f
 
 
-def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=()):
-    """250 m tiles with resolution by distance to the roads, adapted to the grade lines."""
+def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=None):
+    """250 m tiles with resolution by distance to the roads, adapted to the grade lines. rock: rocks.Mask, for the rugged
+    hillsides away from the roads (relief.py); None = the smoothed DEM everywhere."""
     import slopes
     strokes = [*strokes, *ramps.all_lanes(strokes)]          # the ramps of the split accesses count as roads
     def eff_z(st):
@@ -1543,7 +1535,10 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=()):
     x0, y0, x1, y1 = ext
     x0, y0 = np.ceil(x0 / 250) * 250, np.ceil(y0 / 250) * 250
     x1, y1 = np.floor(x1 / 250) * 250, np.floor(y1 / 250) * 250
-    tiles = []
+    nat = sample
+    if rock is not None:
+        nat = relief.Rugged(sample, xy_all, np.concatenate([st.hwv for st in strokes])[keep], rock, shore)
+    plan = []
     for ty in np.arange(y0, y1, 250):
         for tx in np.arange(x0, x1, 250):
             cx, cy = tx + 125, ty + 125
@@ -1559,160 +1554,170 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=()):
                 res = 2.5                                    # walls: fine grid so the step stays behind them
             if corridor.ON and res == 20.0 and d > corridor.MID:
                 res = 40.0                                   # corridor mode: cheap background far from the stretch
-            n = int(250 / res) + 1
-            gx = np.linspace(tx, tx + 250, n); gy = np.linspace(ty, ty + 250, n)
-            X, Y = np.meshgrid(gx, gy)
-            H = sample(X, Y)
-            Hnat = H
-            if d < 60 + 177 + 60:
-                # points whose nearest neighbour is a bridge or tunnel row (own rules, at the end)
-                fp = np.zeros(X.size, bool)
-                if has_free:
-                    da, ia = tree_all.query(np.column_stack([X.ravel(), Y.ravel()]), distance_upper_bound=SHOULDER_REACH)
-                    okf = np.isfinite(da); ia = np.minimum(ia, len(fr_all) - 1)
-                    u_ = ((np.column_stack([X.ravel(), Y.ravel()]) - xy_all[ia]) * t_all[ia]).sum(1)
-                    out_ = ((end_all[ia] == -1) & (u_ < 0)) | ((end_all[ia] == 1) & (u_ > 0))
-                    fp = okf & (fr_all[ia] > 0) & ~out_
-                fpg = fp.reshape(X.shape)
-                dd, ii = tree.query(np.column_stack([X.ravel(), Y.ravel()]), distance_upper_bound=SHOULDER_REACH)
-                dd = dd.reshape(X.shape); ii = ii.reshape(X.shape)
-                nr = np.isfinite(dd)
-                iic = np.minimum(ii, len(zr) - 1)
-                z_r = np.where(nr, zr[iic], 0); h_w = np.where(nr, hw[iic], 3)
-                rel = dd - h_w
-                lat = ((X - xy[iic, 0]) * lf[iic, 0] + (Y - xy[iic, 1]) * lf[iic, 1])
-                e_r = np.where(nr, ee[iic], 0.0)
-                z_c = zc[iic]
-                band = shoulder_z(z_r, h_w, rel, e_r, lat, z_c)
-                # transition to the natural terrain: longer the bigger the height difference, so that the slope
-                # does not exceed ~MAX_SIDE_SLOPE where possible (on the flat a gentle, drivable ditch is left)
-                foot = cols_z(z_c, h_w, np.where(lat >= 0, 1.0, -1.0) * h_w) - TERRAIN_DROP(VERGE_W)
-                if SIDE_FOLLOW:
-                    # offset of the road against the natural ground where the verge ends (same normal), which then fades out
-                    sd_ = np.where(lat >= 0, 1.0, -1.0) * (h_w + VERGE_W)
-                    Hv = sample(xy[iic, 0] + sd_ * lf[iic, 0], xy[iic, 1] + sd_ * lf[iic, 1])
-                    off_ = np.where(nr, foot - Hv, 0.0)
-                    D = np.clip(1.5 * np.abs(off_) / MAX_SIDE_SLOPE, 14.0, SHOULDER_REACH - 10.0)
-                else:
-                    D = np.clip(1.5 * np.abs(H - foot) / MAX_SIDE_SLOPE, 14.0, SHOULDER_REACH - 10.0)
-                # under a deck, the abutment's earth cone at 3:2 (not a gentle embankment filling the span)
-                D = np.where(fpg, np.clip(1.5 * np.abs(H - foot), 4.0, 40.0), D)
-                bl = 1 - np.clip((np.where(nr, rel, 999) - VERGE_W) / D, 0, 1)
-                bl = bl * bl * (3 - 2 * bl)
-                Hs = np.where(rel <= VERGE_W, band, H + bl * off_ if SIDE_FOLLOW else bl * foot + (1 - bl) * H)
+            plan.append((tx, ty, res, d))
+    if rock is not None:
+        n0 = sum((int(250 / p[2]) + 1) ** 2 for p in plan)
+        fine = nat.fine([p[:3] for p in plan])
+        plan = [(tx, ty, relief.FINE_RES if (tx, ty) in fine else res, d) for tx, ty, res, d in plan]
+        n1 = sum((int(250 / p[2]) + 1) ** 2 for p in plan)
+        log(f"relief: {len(fine)} tiles of rock with a {relief.FINE_RES:.0f} m mesh; terrain vertices {n0 / 1e6:.2f} -> "
+            f"{n1 / 1e6:.2f} M")
+    tiles = []
+    for tx, ty, res, d in plan:
+        n = int(250 / res) + 1
+        gx = np.linspace(tx, tx + 250, n); gy = np.linspace(ty, ty + 250, n)
+        X, Y = np.meshgrid(gx, gy)
+        H = nat(X, Y)
+        Hnat = H
+        if d < 60 + 177 + 60:
+            # points whose nearest neighbour is a bridge or tunnel row (own rules, at the end)
+            fp = np.zeros(X.size, bool)
+            if has_free:
+                da, ia = tree_all.query(np.column_stack([X.ravel(), Y.ravel()]), distance_upper_bound=SHOULDER_REACH)
+                okf = np.isfinite(da); ia = np.minimum(ia, len(fr_all) - 1)
+                u_ = ((np.column_stack([X.ravel(), Y.ravel()]) - xy_all[ia]) * t_all[ia]).sum(1)
+                out_ = ((end_all[ia] == -1) & (u_ < 0)) | ((end_all[ia] == 1) & (u_ > 0))
+                fp = okf & (fr_all[ia] > 0) & ~out_
+            fpg = fp.reshape(X.shape)
+            dd, ii = tree.query(np.column_stack([X.ravel(), Y.ravel()]), distance_upper_bound=SHOULDER_REACH)
+            dd = dd.reshape(X.shape); ii = ii.reshape(X.shape)
+            nr = np.isfinite(dd)
+            iic = np.minimum(ii, len(zr) - 1)
+            z_r = np.where(nr, zr[iic], 0); h_w = np.where(nr, hw[iic], 3)
+            rel = dd - h_w
+            lat = ((X - xy[iic, 0]) * lf[iic, 0] + (Y - xy[iic, 1]) * lf[iic, 1])
+            e_r = np.where(nr, ee[iic], 0.0)
+            z_c = zc[iic]
+            band = shoulder_z(z_r, h_w, rel, e_r, lat, z_c)
+            # transition to the natural terrain: longer the bigger the height difference, so that the slope
+            # does not exceed ~MAX_SIDE_SLOPE where possible (on the flat a gentle, drivable ditch is left)
+            foot = cols_z(z_c, h_w, np.where(lat >= 0, 1.0, -1.0) * h_w) - TERRAIN_DROP(VERGE_W)
+            if SIDE_FOLLOW:
+                # offset of the road against the natural ground where the verge ends (same normal), which then fades out
+                sd_ = np.where(lat >= 0, 1.0, -1.0) * (h_w + VERGE_W)
+                Hv = sample(xy[iic, 0] + sd_ * lf[iic, 0], xy[iic, 1] + sd_ * lf[iic, 1])
+                off_ = np.where(nr, foot - Hv, 0.0)
+                D = np.clip(1.5 * np.abs(off_) / MAX_SIDE_SLOPE, 14.0, SHOULDER_REACH - 10.0)
+            else:
+                D = np.clip(1.5 * np.abs(H - foot) / MAX_SIDE_SLOPE, 14.0, SHOULDER_REACH - 10.0)
+            # under a deck, the abutment's earth cone at 3:2 (not a gentle embankment filling the span)
+            D = np.where(fpg, np.clip(1.5 * np.abs(H - foot), 4.0, 40.0), D)
+            bl = 1 - np.clip((np.where(nr, rel, 999) - VERGE_W) / D, 0, 1)
+            bl = bl * bl * (3 - 2 * bl)
+            Hs = np.where(rel <= VERGE_W, band, H + bl * off_ if SIDE_FOLLOW else bl * foot + (1 - bl) * H)
+            if has_wall:
+                # wall: platform (verge and ditch) up to the change and, behind it, the natural terrain without a slope
+                # (retaining: above the toe; supporting: below). The step of one cell stays
+                # behind the face of the wall (retaining) or under its coping (supporting).
+                wo = np.where(lat >= 0, woL[iic], woR[iic]); wu = np.where(lat >= 0, wuL[iic], wuR[iic])
+                wpt = nr & np.isfinite(wo)
+                if wpt.any():
+                    sw = np.nan_to_num(wo) + np.where(wu, res, 0.0)
+                    # retaining: behind, a 1:1 slope rises from the top of the wall to the natural terrain
+                    wh = np.where(lat >= 0, whL[iic], whR[iic])
+                    ztop = foot + TERRAIN_DROP(VERGE_W) + wh
+                    behind = np.minimum(np.maximum(H, ztop - 0.3), ztop + np.maximum(rel - sw, 0.0))
+                    # natural rock (slopes.rock_faces covers the step): the hillside as it is, lower at the ends
+                    wk = np.where(lat >= 0, wkL[iic], wkR[iic])
+                    k_end = np.clip((wh - slopes.W_HMIN) / max(slopes.W_HMAX - slopes.W_HMIN, 0.1), 0, 1)
+                    behind = np.where(wk, np.minimum(np.maximum(H, foot),
+                                                     ztop + np.maximum(rel - sw, 0.0) * (1 + 40 * k_end ** 2)), behind)
+                    Hw = np.where(rel <= sw, np.where(rel <= VERGE_W, band, foot),
+                                  np.where(wu, behind, np.minimum(H, foot - 0.5)))
+                    Hs = np.where(wpt, Hw, Hs)
+            H = np.where(nr, Hs, H)
+            # several roads nearby (junctions, forks): inside the verge bands the profiles of all of them
+            # are mixed by distance (continuous slope from one edge to another, no cliffs), and under the asphalt of
+            # each one the terrain always stays below it
+            PP = np.column_stack([X.ravel(), Y.ravel()])
+            num = np.zeros(len(PP)); den = np.zeros(len(PP)); ceilu = np.full(len(PP), np.inf)
+            cands = []; minrel = np.full(len(PP), np.inf)          # candidate ceilings (nearest edge)
+            for (sx0, sy0, sx1, sy1), trs, base_i, n_s in stroke_trees:
+                if sx0 - 20 > gx[-1] or sx1 + 20 < gx[0] or sy0 - 20 > gy[-1] or sy1 + 20 < gy[0]:
+                    continue
+                ds, js = trs.query(PP, distance_upper_bound=12.0)
+                ok = np.isfinite(ds)
+                if not ok.any():
+                    continue
+                jj = base_i + np.minimum(js, n_s - 1)
+                rel_s = ds - hw[jj]
+                lat_s = ((PP - xy[jj]) * lf[jj]).sum(1)
+                z_s = shoulder_z(zr[jj], hw[jj], rel_s, ee[jj], lat_s, zc[jj])
                 if has_wall:
-                    # wall: platform (verge and ditch) up to the change and, behind it, the natural terrain without a slope
-                    # (retaining: above the toe; supporting: below). The step of one cell stays
-                    # behind the face of the wall (retaining) or under its coping (supporting).
-                    wo = np.where(lat >= 0, woL[iic], woR[iic]); wu = np.where(lat >= 0, wuL[iic], wuR[iic])
-                    wpt = nr & np.isfinite(wo)
-                    if wpt.any():
-                        sw = np.nan_to_num(wo) + np.where(wu, res, 0.0)
-                        # retaining: behind, a 1:1 slope rises from the top of the wall to the natural terrain
-                        wh = np.where(lat >= 0, whL[iic], whR[iic])
-                        ztop = foot + TERRAIN_DROP(VERGE_W) + wh
-                        behind = np.minimum(np.maximum(H, ztop - 0.3), ztop + np.maximum(rel - sw, 0.0))
-                        # natural rock (slopes.rock_faces covers the step): the hillside as it is, lower at the ends
-                        wk = np.where(lat >= 0, wkL[iic], wkR[iic])
-                        k_end = np.clip((wh - slopes.W_HMIN) / max(slopes.W_HMAX - slopes.W_HMIN, 0.1), 0, 1)
-                        behind = np.where(wk, np.minimum(np.maximum(H, foot),
-                                                         ztop + np.maximum(rel - sw, 0.0) * (1 + 40 * k_end ** 2)), behind)
-                        Hw = np.where(rel <= sw, np.where(rel <= VERGE_W, band, foot),
-                                      np.where(wu, behind, np.minimum(H, foot - 0.5)))
-                        Hs = np.where(wpt, Hw, Hs)
-                H = np.where(nr, Hs, H)
-                # several roads nearby (junctions, forks): inside the verge bands the profiles of all of them
-                # are mixed by distance (continuous slope from one edge to another, no cliffs), and under the asphalt of
-                # each one the terrain always stays below it
-                PP = np.column_stack([X.ravel(), Y.ravel()])
-                num = np.zeros(len(PP)); den = np.zeros(len(PP)); ceilu = np.full(len(PP), np.inf)
-                cands = []; minrel = np.full(len(PP), np.inf)          # candidate ceilings (nearest edge)
-                for (sx0, sy0, sx1, sy1), trs, base_i, n_s in stroke_trees:
-                    if sx0 - 20 > gx[-1] or sx1 + 20 < gx[0] or sy0 - 20 > gy[-1] or sy1 + 20 < gy[0]:
-                        continue
-                    ds, js = trs.query(PP, distance_upper_bound=12.0)
-                    ok = np.isfinite(ds)
-                    if not ok.any():
-                        continue
-                    jj = base_i + np.minimum(js, n_s - 1)
-                    rel_s = ds - hw[jj]
-                    lat_s = ((PP - xy[jj]) * lf[jj]).sum(1)
-                    z_s = shoulder_z(zr[jj], hw[jj], rel_s, ee[jj], lat_s, zc[jj])
-                    if has_wall:
-                        wo_s = np.where(lat_s >= 0, woL[jj], woR[jj]); wu_s = np.where(lat_s >= 0, wuL[jj], wuR[jj])
-                        sw_s = np.where(np.isfinite(wo_s), np.nan_to_num(wo_s) + np.where(wu_s, res, 0.0), np.inf)
-                    else:
-                        sw_s = np.inf
-                    inb = ok & (rel_s <= np.minimum(VERGE_W, sw_s))
-                    w = np.where(inb, 1.0 / (np.maximum(rel_s, 0) + 0.3) ** 2, 0.0)
-                    num += np.where(inb, w * z_s, 0.0); den += w
-                    # ceiling up to one grid cell from the edge: the terrain triangles crossing the edge
-                    # cannot stick out above the carriageway even if the outer vertex faces another road
-                    # (up to the cell's diagonal, res·√2: a triangle joins a vertex under the asphalt with another up to
-                    # 7 m away in the 5 m grid; in a cutting, with the hillside 6 m above the road, it stuck out at the edge)
-                    cm = ok & (rel_s < np.minimum(res * 1.42 + 0.5, sw_s))
-                    cands.append((cm, rel_s, z_s)); minrel = np.where(ok, np.minimum(minrel, np.maximum(rel_s, 0)), minrel)
-                near_f = [(f, _MP(f["poly"])) for f in fillets
-                          if max(abs(f["center"][0] - (tx + 125)), abs(f["center"][1] - (ty + 125))) < 160 + f.get("reach", 0)]
-                near_a = [a_ for a_ in aprons
-                          if abs(a_["center"][0] - (tx + 125)) < 170 and abs(a_["center"][1] - (ty + 125)) < 170]
-                if (near_f or near_a) and fe_tree is not None:
-                    ds, js = fe_tree.query(PP, distance_upper_bound=VERGE_W + 1)
-                    ok = np.isfinite(ds)
-                    if ok.any():
-                        outside = ok.copy()
-                        for f, pth in near_f:
-                            outside[ok] &= ~pth.contains_points(PP[ok])
-                        for a_ in near_a:                       # junction asphalt patch (apron_edges)
-                            mx0, my0, Am_ = a_["mask"]
-                            ii = np.round((PP[:, 1] - my0) / APRON_H).astype(int); jj_ = np.round((PP[:, 0] - mx0) / APRON_H).astype(int)
-                            inb_ = (ii >= 0) & (ii < Am_.shape[0]) & (jj_ >= 0) & (jj_ < Am_.shape[1])
-                            hit_ = np.zeros(len(PP), bool); hit_[inb_] = Am_[ii[inb_], jj_[inb_]]
-                            outside &= ~hit_
-                        js = np.minimum(js, len(fe_z) - 1)
-                        z_s = fe_z[js] - TERRAIN_DROP(ds)
-                        inb = outside & (ds <= VERGE_W)
-                        w = np.where(inb, 1.0 / (ds + 0.3) ** 2, 0.0)
-                        num += np.where(inb, w * z_s, 0.0); den += w
-                        cm = outside & (ds < res * 1.42 + 0.5)
-                        cands.append((cm, ds, z_s)); minrel = np.where(outside, np.minimum(minrel, ds), minrel)
-                # ceiling: only that of the nearest edge (± 0.75 m). With that of all edges within one cell,
-                # between two roads at different heights (corner of a junction on a hillside) the lower one's slope flattened the
-                # terrain next to the higher one: a step of up to 1.2 m on leaving the corner fill
-                for cm, rel_s, z_s in cands:
-                    cm = cm & (np.maximum(rel_s, 0) <= minrel + 0.75)
-                    ceilu = np.where(cm, np.minimum(ceilu, z_s), ceilu)
-                Hf = H.ravel()
-                Hf = np.where((den > 0) & ~fp, num / np.maximum(den, 1e-12), Hf)
-                ceilu = np.where(fp, np.inf, ceilu)
-                H = np.minimum(Hf, ceilu).reshape(X.shape)
-                if fp.any():
-                    Hf = H.ravel().copy(); Hn = Hnat.ravel()
-                    j_ = ia[fp]; lat_ok = da[fp] <= wf_all[j_]
-                    deck = fr_all[j_] == 1
-                    # deck: what was computed (abutment cone or natural), below the bottom of the deck
-                    hb = np.where(lat_ok, np.minimum(Hf[fp], zb_all[j_] - SX.UNDER_CLEAR), Hf[fp])
-                    # tunnel: natural terrain, and at least T_COVER over the crown above the tube
-                    ht = np.where(da[fp] <= wf_all[j_] + 1.5, np.maximum(Hn[fp], zb_all[j_] + SX.T_COVER), Hn[fp])
-                    Hf[fp] = np.where(deck, hb, ht)
-                    H = Hf.reshape(X.shape)
-                for c_, R_, p_, t_, z0_, g_ in pads:
-                    dpad = np.hypot(X - c_[0], Y - c_[1])
-                    if dpad.min() < R_ + 2:
-                        zpad = z0_ + g_ * ((X - p_[0]) * t_[0] + (Y - p_[1]) * t_[1]) - 0.02
-                        H = np.where(dpad < R_ + res + 0.5, np.minimum(H, zpad - 0.25), H)
-                # junction corner fills: inside, the terrain 0.25 m below their surface
-                if near_f:
-                    Hf2 = H.ravel().copy()
+                    wo_s = np.where(lat_s >= 0, woL[jj], woR[jj]); wu_s = np.where(lat_s >= 0, wuL[jj], wuR[jj])
+                    sw_s = np.where(np.isfinite(wo_s), np.nan_to_num(wo_s) + np.where(wu_s, res, 0.0), np.inf)
+                else:
+                    sw_s = np.inf
+                inb = ok & (rel_s <= np.minimum(VERGE_W, sw_s))
+                w = np.where(inb, 1.0 / (np.maximum(rel_s, 0) + 0.3) ** 2, 0.0)
+                num += np.where(inb, w * z_s, 0.0); den += w
+                # ceiling up to one grid cell from the edge: the terrain triangles crossing the edge
+                # cannot stick out above the carriageway even if the outer vertex faces another road
+                # (up to the cell's diagonal, res·√2: a triangle joins a vertex under the asphalt with another up to
+                # 7 m away in the 5 m grid; in a cutting, with the hillside 6 m above the road, it stuck out at the edge)
+                cm = ok & (rel_s < np.minimum(res * 1.42 + 0.5, sw_s))
+                cands.append((cm, rel_s, z_s)); minrel = np.where(ok, np.minimum(minrel, np.maximum(rel_s, 0)), minrel)
+            near_f = [(f, _MP(f["poly"])) for f in fillets
+                      if max(abs(f["center"][0] - (tx + 125)), abs(f["center"][1] - (ty + 125))) < 160 + f.get("reach", 0)]
+            near_a = [a_ for a_ in aprons
+                      if abs(a_["center"][0] - (tx + 125)) < 170 and abs(a_["center"][1] - (ty + 125)) < 170]
+            if (near_f or near_a) and fe_tree is not None:
+                ds, js = fe_tree.query(PP, distance_upper_bound=VERGE_W + 1)
+                ok = np.isfinite(ds)
+                if ok.any():
+                    outside = ok.copy()
                     for f, pth in near_f:
-                        inside = pth.contains_points(PP)
-                        if inside.any():
-                            mp_, mz_, _ = f["mesh"]
-                            dk, jk = cKDTree(mp_).query(PP[inside], k=3)
-                            wk = 1 / (dk + 0.05) ** 2
-                            Hf2[inside] = np.minimum(Hf2[inside], (wk * mz_[jk]).sum(1) / wk.sum(1) + FILL_SINK - 0.25)
-                    H = Hf2.reshape(X.shape)
-            tiles.append((tx, ty, res, X, Y, H))
+                        outside[ok] &= ~pth.contains_points(PP[ok])
+                    for a_ in near_a:                       # junction asphalt patch (apron_edges)
+                        mx0, my0, Am_ = a_["mask"]
+                        ii = np.round((PP[:, 1] - my0) / APRON_H).astype(int); jj_ = np.round((PP[:, 0] - mx0) / APRON_H).astype(int)
+                        inb_ = (ii >= 0) & (ii < Am_.shape[0]) & (jj_ >= 0) & (jj_ < Am_.shape[1])
+                        hit_ = np.zeros(len(PP), bool); hit_[inb_] = Am_[ii[inb_], jj_[inb_]]
+                        outside &= ~hit_
+                    js = np.minimum(js, len(fe_z) - 1)
+                    z_s = fe_z[js] - TERRAIN_DROP(ds)
+                    inb = outside & (ds <= VERGE_W)
+                    w = np.where(inb, 1.0 / (ds + 0.3) ** 2, 0.0)
+                    num += np.where(inb, w * z_s, 0.0); den += w
+                    cm = outside & (ds < res * 1.42 + 0.5)
+                    cands.append((cm, ds, z_s)); minrel = np.where(outside, np.minimum(minrel, ds), minrel)
+            # ceiling: only that of the nearest edge (± 0.75 m). With that of all edges within one cell,
+            # between two roads at different heights (corner of a junction on a hillside) the lower one's slope flattened the
+            # terrain next to the higher one: a step of up to 1.2 m on leaving the corner fill
+            for cm, rel_s, z_s in cands:
+                cm = cm & (np.maximum(rel_s, 0) <= minrel + 0.75)
+                ceilu = np.where(cm, np.minimum(ceilu, z_s), ceilu)
+            Hf = H.ravel()
+            Hf = np.where((den > 0) & ~fp, num / np.maximum(den, 1e-12), Hf)
+            ceilu = np.where(fp, np.inf, ceilu)
+            H = np.minimum(Hf, ceilu).reshape(X.shape)
+            if fp.any():
+                Hf = H.ravel().copy(); Hn = Hnat.ravel()
+                j_ = ia[fp]; lat_ok = da[fp] <= wf_all[j_]
+                deck = fr_all[j_] == 1
+                # deck: what was computed (abutment cone or natural), below the bottom of the deck
+                hb = np.where(lat_ok, np.minimum(Hf[fp], zb_all[j_] - SX.UNDER_CLEAR), Hf[fp])
+                # tunnel: natural terrain, and at least T_COVER over the crown above the tube
+                ht = np.where(da[fp] <= wf_all[j_] + 1.5, np.maximum(Hn[fp], zb_all[j_] + SX.T_COVER), Hn[fp])
+                Hf[fp] = np.where(deck, hb, ht)
+                H = Hf.reshape(X.shape)
+            for c_, R_, p_, t_, z0_, g_ in pads:
+                dpad = np.hypot(X - c_[0], Y - c_[1])
+                if dpad.min() < R_ + 2:
+                    zpad = z0_ + g_ * ((X - p_[0]) * t_[0] + (Y - p_[1]) * t_[1]) - 0.02
+                    H = np.where(dpad < R_ + res + 0.5, np.minimum(H, zpad - 0.25), H)
+            # junction corner fills: inside, the terrain 0.25 m below their surface
+            if near_f:
+                Hf2 = H.ravel().copy()
+                for f, pth in near_f:
+                    inside = pth.contains_points(PP)
+                    if inside.any():
+                        mp_, mz_, _ = f["mesh"]
+                        dk, jk = cKDTree(mp_).query(PP[inside], k=3)
+                        wk = 1 / (dk + 0.05) ** 2
+                        Hf2[inside] = np.minimum(Hf2[inside], (wk * mz_[jk]).sum(1) / wk.sum(1) + FILL_SINK - 0.25)
+                H = Hf2.reshape(X.shape)
+        tiles.append((tx, ty, res, X, Y, H))
     return tiles
 
 
@@ -2667,7 +2672,8 @@ def main():
 
     import water
     wat = water.Water(sample, strokes)
-    tiles = build_terrain(sample, ext, strokes, fillets, shore=wat.shore(), aprons=aprons)
+    tiles = build_terrain(sample, ext, strokes, fillets, shore=wat.shore(), aprons=aprons,
+                          rock=rocks.load(log) if rocks.RELIEF else None)
     if water.ON:
         log(wat.summary() + f"; terrain sunk under the water: {wat.carve(tiles)} vertices")
         for ln in wat.report():
@@ -2700,7 +2706,8 @@ def main():
     if rmask is not None:
         import villages
         houses = villages.footprint_mask(margin=rocks.KeepOut.HOUSE)
-    faces = slopes.Faces(strokes, natural=sample, rock=rmask, keep_out=rocks.KeepOut(strokes, vp.pads, houses))
+    keep_rock = rocks.KeepOut(strokes, vp.pads, houses)
+    faces = slopes.Faces(strokes, natural=sample, rock=rmask, keep_out=keep_rock)
     for (bx, by), lst in sorted(blocks.items()):
         acc_p, acc_u, acc_t, cnt, part = [], [], [], 0, 0
         def flush():
@@ -2718,9 +2725,9 @@ def main():
             if last_q is not None and q_ != last_q:
                 flush()
             last_q = q_
-            p, u, t = tile_mesh(X, Y, H, skirt=2.0 if res <= 10 else 6.0, bx=bx, by=by, hole=hole)
+            p, u, t = tile_mesh(X, Y, H, skirt=2.0 if res <= 10 and not rocks.RELIEF else 6.0, bx=bx, by=by, hole=hole)
             # slope faces next to the roads and natural walls: their own mesh (slopes.py)
-            t = faces.split(p, t, W, ngrid=X.shape[0] ** 2, block=(bx, by), works=res <= 5.0)
+            p, u, t = faces.split(p, u, t, W, ngrid=X.shape[0] ** 2, block=(bx, by), works=res <= 5.0)
             if cnt + len(p) > 65000:
                 flush()
             acc_t.append(t + cnt); acc_p.append(p); acc_u.append(u); cnt += len(p)
@@ -2737,20 +2744,24 @@ def main():
             for i, (p, u, t) in enumerate(rp0.merge(parts, 60000, tile=500.0)):
                 terr.children.append(kn5.make_mesh(f"1GRASS_{key_}_{i}", p, u, t, mid[key_]))
         log(faces.summary())
+
+    def rock_materials(cen):
+        import terrain_tex
+        alb, nrm_ = rocks.saved_texture()
+        add_tex("svz_rock_nm.dds", dds.encode_bc(nrm_, "DXT1"))
+        for c_, rgb_ in enumerate(cen):
+            img_ = np.clip(alb[..., None] * rgb_ * terrain_tex.WARM * rocks.FACE_LIGHT, 0, 1)
+            add_tex(f"svz_rock_{c_}.dds", dds.encode_bc((img_ * 255).astype(np.uint8), "DXT1"))
+            k.materials.append(material(f"svz_rock_{c_}", f"svz_rock_{c_}.dds", amb=0.23, dif=0.24, spec=0.02, exp=8,
+                                        nm="svz_rock_nm.dds"))
+            mid[f"rock_{c_}"] = len(k.materials) - 1
+    rock_cen = None                                   # colours of the rock: materials rock_0, rock_1...
     if rmask is not None:
         faces.natural_parts += [(np.column_stack([*L(P_[:, 0], P_[:, 1]), P_[:, 2]])[:, [0, 2, 1]], T_, U_)
                                 for P_, T_, U_ in slopes.rock_faces(strokes, terrain_sampler(tiles))]
         if faces.natural_parts:
-            import terrain_tex
-            alb, nrm_ = rocks.saved_texture()
-            add_tex("svz_rock_nm.dds", dds.encode_bc(nrm_, "DXT1"))
-            cen, groups_ = faces.natural_meshes(W)
-            for c_, rgb_ in enumerate(cen):
-                img_ = np.clip(alb[..., None] * rgb_ * terrain_tex.WARM * rocks.FACE_LIGHT, 0, 1)
-                add_tex(f"svz_rock_{c_}.dds", dds.encode_bc((img_ * 255).astype(np.uint8), "DXT1"))
-                k.materials.append(material(f"svz_rock_{c_}", f"svz_rock_{c_}.dds", amb=0.23, dif=0.24, spec=0.02, exp=8,
-                                            nm="svz_rock_nm.dds"))
-                mid[f"rock_{c_}"] = len(k.materials) - 1
+            rock_cen, groups_ = faces.natural_meshes(W)
+            rock_materials(rock_cen)
             for (c_, wall_), parts in sorted(groups_.items()):
                 for i, (p, u, t) in enumerate(rp0.merge(parts, 60000, tile=500.0)):
                     terr.children.append(kn5.make_mesh(f"{'1WALL' if wall_ else '1GRASS'}_rock_{c_}_{i}", p, u, t, mid[f"rock_{c_}"]))
@@ -3120,6 +3131,54 @@ def main():
     dpre, darr = ds_.place(strokes, sg_.place.town_of, clear, log)
     sgl += dpre
 
+    # loose rocks and outcrops (stones.py)
+    stone_drop = None
+    if rocks.STONES > 0:
+        import barriers
+        import lush
+        import stones
+        import villages
+        import vineyards
+        t0 = time.time()
+        smask = rocks.load(log)
+        no_ = [keep_rock, vineyards.in_vineyard(), villages.footprint_mask() if M.OSM_BUILDINGS.exists() else None,
+               ramps.drop(stones.EDGE_BIG) if any(st.splits for st in strokes) else None,
+               wat.drop if wat.lakes or wat.flows else None,
+               (lambda x, y: barriers.tree_mask(barrier_lines, x, y)) if barrier_lines else None]
+        no_ = [f_ for f_ in no_ if f_ is not None]
+        seen = [(x["p"], x["face"]) for x in list(sgl) + list(chev) + list(rsl) if "p" in x and "face" in x]
+        seen = tuple(np.array([np.asarray(e_[i_], float)[:2] for e_ in seen]).reshape(-1, 2) for i_ in (0, 1))
+        sq = stones.place(smask, strokes, terrain_sampler(tiles, holes), amount=rocks.STONES,
+                          drop=lambda x, y: np.logical_or.reduce([f_(x, y) for f_ in no_]),
+                          sight=lambda x, y: lush.sign_free(seen, x, y))
+        if len(sq["x"]):
+            if rock_cen is None:
+                rock_cen, _ = rocks.tints(smask.tint_at(sq["x"], sq["y"]))
+                rock_materials(rock_cen)
+            drawn, solid = stones.meshes(sq, lambda x, y: cKDTree(rock_cen).query(smask.tint_at(x, y))[1])
+            snode = kn5.Node("ROCKS"); root.children.append(snode)
+
+            def to_kn5(P_):
+                return np.column_stack([*L(P_[:, 0], P_[:, 1]), P_[:, 2]])[:, [0, 2, 1]]
+            nvs = 0
+            for ((i_, j_), large, c_), parts in drawn.items():
+                for n_, (P_, N_, uv_, T_) in enumerate(parts):
+                    node = kn5.make_mesh(f"ROCKS_{'L' if large else 'S'}_{i_}_{j_}_{c_}_{n_}", to_kn5(P_), uv_, T_,
+                                         mid[f"rock_{c_}"], normals=np.column_stack([N_[:, 0], N_[:, 2], -N_[:, 1]]))
+                    node.lod_out = 600.0 if large else 150.0
+                    node.cast_shadows = large
+                    snode.children.append(node); nvs += len(P_)
+            for i, (p, u, t) in enumerate(rp.merge([(to_kn5(P_), np.zeros((len(P_), 2)), T_) for P_, T_ in solid], 20000,
+                                                   tile=250.0)):
+                node = kn5.make_mesh(f"1WALL_rocks_{i}", p, u, t, mid["concrete"])
+                node.visible = True; node.renderable = False; node.cast_shadows = False      # physics only, as guardrails
+                snode.children.append(node)
+            stone_drop = stones.drop_trees(sq)
+            log(f"loose rocks: {len(sq['x'])}, {len(solid)} of them with collision, {nvs / 1e6:.2f} M vertices "
+                f"({time.time() - t0:.1f} s)")
+        else:
+            log("loose rocks: 0")
+
     # trees: crossed planes with the atlas rendered in Blender
     atlas = M.BUILD / "trees" / "atlas.dds"
     if atlas.exists() and (M.BUILD / "trees" / "instances.npz").exists():
@@ -3148,6 +3207,10 @@ def main():
             drops.append(vp.drop)
         if any(st.splits for st in strokes):           # nor on the ramps of the split accesses
             drops.append(ramps.drop(0.5))
+        if stone_drop is not None:                     # nor on the rocks
+            drops.append(stone_drop)
+        if rmask is not None:                          # nor through the rock next to the road
+            drops.append(slopes.rock_foot(strokes))
         if wat.lakes or wat.flows:                     # nor in the lakes and wide rivers
             drops.append(wat.drop)
         if barrier_lines:                              # nor in the fences and walls

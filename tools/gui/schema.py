@@ -118,8 +118,10 @@ SCHEMA = [
       fields=[F("auto", "bool", True), F("rise", "num", 3.0), F("min_len", "num", 20.0),
               F("style", "choice", "stone", ["stone", "concrete"])]),
     O("ROCKS", _G[6], "dict", {}, "Bare rock found in the relief, the photo and OpenStreetMap. ground: large rock texture on rocky ground; "
-      "faces: natural walls, also instead of masonry next to the road; kind: limestone, schist or granite. Off = none. Build again from 'terrain'",
-      nullable=True, fields=[F("ground", "bool", True), F("faces", "bool", True),
+      "faces: natural walls, also instead of masonry next to the road; relief: rugged hillsides away from the road; "
+      "stones: how many loose rocks (0 = none); kind: limestone, schist or granite. Off = none. Build again from 'terrain'",
+      nullable=True, fields=[F("ground", "bool", True), F("faces", "bool", True), F("relief", "bool", True),
+                             F("stones", "num", 1.0),
                              F("kind", "choice", "limestone", ["limestone", "schist", "granite"])]),
     O("WATER", _G[6], "dict", {}, "Lakes, rivers, streams, dams from OSM. Off = none", nullable=True,
       fields=[F("lakes", "bool", True), F("rivers", "bool", True), F("stream_reach", "num", 400.0), F("min_lake", "num", 1500.0)]),

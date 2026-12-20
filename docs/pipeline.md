@@ -158,7 +158,7 @@ disk.
 | `wide river …: N outline(s), A -> B m (falls …)`, `wide rivers: N jumps > 0.3 m between outlines that touch` | the fall is the one of the real river; 0 jumps (the ones at a dam are counted apart). Each one that is left has its line `jump of … m in the water at UTM …  <-- check` |
 | `water: … N outlines cut at the edge of the terrain; outlines rejected: … (leaves the terrain)` | the cut ones are rivers and reservoirs that go out of the map; the rejected ones have nothing useful inside, or are relations |
 | `barriers: …`, `barriers by style: …`, `barriers left out: …` | km of fences and walls by source and style, and what the build removed and why |
-| `rock:`, `natural rock walls:` | share of rock near the roads, and area of the natural walls; check `out/rock.png` if it is not what the place looks like |
+| `rock:`, `natural rock walls:`, `relief:`, `loose rocks:` | share of rock near the roads, area of the natural walls, growth of the terrain mesh, and number of rocks; check `out/rock.png` if it is not what the place looks like |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
 | `speed cameras: N fixed + M sections in OSM -> A + B signs, …` | the cameras of OSM and the signs they got; the rest say why not (not on a road of the map, without 1000 m of road before them, in a town, on a junction, repeated) |

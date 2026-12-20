@@ -384,12 +384,8 @@ def build_atlas():
 def load_dem():
     if not _M.DEM_NPY.exists() or not _M.DEM_META.exists():
         raise SystemExit(f"no DEM in {_M.DEM}: run tools/fetch_dem.py --map {_M.MAP_ID} (GUI: Download DEM)")
-    meta = json.loads(_M.DEM_META.read_text(encoding="utf-8"))
-    h = gaussian_filter(np.load(_M.DEM_NPY), 1.2)
-    def sample(lx, ly):
-        x = np.asarray(lx) + WIN["x0"]; y = np.asarray(ly) + WIN["y0"]
-        return map_coordinates(h, [(y - meta["y0"]) / meta["res"], (x - meta["x0"]) / meta["res"]], order=1, mode="nearest")
-    return sample
+    import relief
+    return relief.sampler(relief.smoothed())
 
 
 def canopy(bx, by, m=500, fast=False):

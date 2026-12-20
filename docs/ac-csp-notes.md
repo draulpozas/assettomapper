@@ -171,6 +171,16 @@ map and need no config:
   bridge there is no embankment, so the water goes on; where it would be less than 0.5 m below the deck, it stays away.
 - Sea (see [data-sources.md](data-sources.md#the-sea)): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.
 
+## Rock
+
+- The terrain material projects its textures from above, so a steep face shows them stretched. Within 80 m of a road, steep
+  rock leaves the terrain and gets its own mesh, projected from the side. Farther away the photo with the rock grain
+  looks better than one repeated texture. The outline of that mesh cuts the triangles: choosing whole triangles left saw teeth.
+- Next to the road the rock takes the place of a masonry wall with the same platform and the same step, so the road profile
+  is the same with `ROCKS` and with `None`. Its bumps go away from the road.
+- Rugged heights start 12 m from the asphalt and 6 m from a shore. Everything that decides the road reads the smoothed DEM.
+- Loose rocks: the collision of each one is a closed convex volume of about 50 triangles, not the drawn mesh.
+
 ## Logs and screenshots
 
 - `Documents/Assetto Corsa/logs/`: `log.txt`, `custom_shaders_patch.log`, and `crash_*.report` (a zip with both,

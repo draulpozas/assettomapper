@@ -249,7 +249,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
-- For changes to `rocks.py`, run `tools\selftest_rocks.py` (an invented map, a few seconds), and look at the plan of a real map with
+- For changes to `rocks.py`, `relief.py`, `stones.py` or the natural walls of `slopes.py`, run `tools\selftest_rocks.py` (an invented map, a few seconds), and look at the plan of a real map with
   `rocks.py --map <id> --out <folder>`, which does not write to the map.
 - For changes to `trunks.py` or the collision prisms of `tree_mesh.py`, run `tools\selftest_collision.py` (invented
   sprites and trees, no build); with `--map <id>` it checks the KN5 of a built map.
@@ -315,6 +315,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `gradeline.py` | The bounded least squares of each grade line (`build_track.design_profile`), with banded solves. |
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
 | `rocks.py` | Where the ground is bare rock (`build/rock.npz`, plan `out/rock.png`): slope of the raw DEM for the walls, the photo for rocky ground, OSM rock areas and cliffs (`ROCKS`). Also the procedural rock texture and where no natural wall may go (`KeepOut`). Used by `terrain_tex.py` (ground) and `slopes.py` (walls). |
+| `relief.py`, `stones.py` | Reads the DEM for every script (smoothed) and makes the rugged hillsides away from the roads; loose rocks and outcrops with their collision (`ROCKS["relief"]`, `ROCKS["stones"]`). |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
 | `ramps.py` | Large roundabouts with the entry and the exit of each access apart and an island between them (`ROUNDABOUT_ISLANDS`): ramps, fills, kerb, paint, signs and the way of the AI and the traffic. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
@@ -754,7 +755,7 @@ these for your region and write it in the config. Each option is described in
 | Real buildings | `BUILDINGS_SOURCE = "catastro"`, `BUILDINGS_MAX_DIST` | real footprints near the roads (Spain only; adds 30–60 min of download) instead of OSM | OSM |
 | Bridges and tunnels | `STRUCTURES` | from OSM tags; entries add, remove or force one | on |
 | Cuts and retaining walls | `SLOPES`, `WALLS` | rock and earth faces where the slope is near vertical | on |
-| Bare rock | `ROCKS` | rock texture on rocky ground, and natural rock walls above and below the road. Look at `out/rock.png` (orange: ground; red: walls) | on |
+| Bare rock | `ROCKS` | rock texture on rocky ground, natural rock walls above and below the road, rugged hillsides and loose rocks. Look at `out/rock.png` (orange: ground; red: walls) | on |
 | Water | `WATER` | lakes, rivers, streams, dams | on |
 | Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall, on the car parks by the road: up to `max_area` (2500 m²) in built-up areas, up to `max_area_open` (5000 m²) outside them or by a viewpoint | on |
 | Lighthouses | — | OSM `man_made=lighthouse` becomes an invented tower with a lantern, next to a 1-storey keeper's house; minor harbour lights without a `height` are a 5 m beacon on its own. Set `height` and `colour` in OpenStreetMap if the real one differs much from 15 m and white | on |
@@ -1677,7 +1678,7 @@ The level changes over 30 m, and the irregularities fade out from 75 to 45 m bef
 | `BRIDGE_STYLE` | `"concrete"` | `"concrete"` or `"stone"` |
 | `SLOPES` | `{}` (on) | cut and fill faces with their own texture: `dict(slope=1.1, rock=1.6, reach=40, moved=1.0, earth="Ground109", rock_tex="Rock058")` or `None`. Old name: `TALUD` |
 | `WALLS` | `{}` (on) | retaining and supporting walls where the DEM is near-vertical by the road: `dict(auto=True, rise=3.0, min_len=20, style="stone", add=[dict(start=, end=, side="up"\|"down")], remove=[(x, y)])` or `None` |
-| `ROCKS` | `{}` (on) | bare rock, found in the relief, the photo and OSM (`natural=bare_rock`, `scree`, `cliff`); plan in `out/rock.png`. `dict(ground=True, faces=True, kind="limestone")` or `None`. `ground`: large rock texture, in the colour of the photo, on rocky ground. `faces`: steep natural rock with its own texture seen from the side; next to the road it takes the place of an automatic wall of `WALLS` (those of `add` stay masonry). `kind`: shape of the cracks, `"limestone"`, `"schist"` or `"granite"`. Nothing changes on viewpoints, car parks, houses, bridges and tunnels. After a change, rebuild from `terrain` |
+| `ROCKS` | `{}` (on) | bare rock, found in the relief, the photo and OSM (`natural=bare_rock`, `scree`, `cliff`); plan in `out/rock.png`. `dict(ground=True, faces=True, relief=True, stones=1.0, kind="limestone")` or `None`. `ground`: large rock texture, in the colour of the photo, on rocky ground. `faces`: steep natural rock with its own texture seen from the side; next to the road it takes the place of an automatic wall of `WALLS` (those of `add` stay masonry). `relief`: from 12 m of the asphalt on, steep hillsides get the heights of the DEM without smoothing and the rock gets bumps, with a 5 m mesh near the road (at most 15 % more terrain vertices); the road does not change. `stones`: how many loose rocks, in groups, up to 300 m from a road (`1` = normal, `0` = none); those over 0.5 m less than 15 m from the asphalt have collision. `kind`: shape of the cracks and of the loose rocks, `"limestone"`, `"schist"` or `"granite"`. Nothing is put on viewpoints, car parks, houses, bridges and tunnels. After a change, rebuild from `terrain` |
 | `WATER` | `{}` (on) | lakes, wide rivers (drawn as an area), rivers, streams and dams from OSM: `dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500, tree_margin=4)` or `None`. `tree_margin`: trees stay in a river or stream only this close to a bank (m), so the middle of a wide river is clear (`trees.py`). `lakes` and `min_lake` (m²) also apply to wide rivers |
 | `POWER_LINES` | `dict(wood=0.4)` (on) | overhead power lines from OSM (`data/osm/power.json`): lattice towers by voltage, concrete, wood and steel poles, cables. `wood`: share (0-1) of the pole lines without `material` in OSM that are wooden; the rest are concrete (lines of 45 kV or more are always concrete). `None` = none |
 | `BARRIERS` | `dict()` (on) | fences, low walls and walls beside the roads: `dict(osm=True, fill=True, house_dist=40.0, offset=3.0, reach=50.0)`. `osm`: the `barrier` lines of OpenStreetMap (`data/osm/barriers.json`) up to `reach` m from the road. `fill`: invented ones next to the houses whose front is 10 to `house_dist` m from the road, about `offset` m (±1) from the asphalt, with a gap in front of each house. `None` = neither; `FENCES` are still drawn. See [Fences and walls](#fences-and-walls) |
@@ -2048,7 +2049,7 @@ disk.
 | `wide river …: N outline(s), A -> B m (falls …)`, `wide rivers: N jumps > 0.3 m between outlines that touch` | the fall is the one of the real river; 0 jumps (the ones at a dam are counted apart). Each one that is left has its line `jump of … m in the water at UTM …  <-- check` |
 | `water: … N outlines cut at the edge of the terrain; outlines rejected: … (leaves the terrain)` | the cut ones are rivers and reservoirs that go out of the map; the rejected ones have nothing useful inside, or are relations |
 | `barriers: …`, `barriers by style: …`, `barriers left out: …` | km of fences and walls by source and style, and what the build removed and why |
-| `rock:`, `natural rock walls:` | share of rock near the roads, and area of the natural walls; check `out/rock.png` if it is not what the place looks like |
+| `rock:`, `natural rock walls:`, `relief:`, `loose rocks:` | share of rock near the roads, area of the natural walls, growth of the terrain mesh, and number of rocks; check `out/rock.png` if it is not what the place looks like |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
 | `speed cameras: N fixed + M sections in OSM -> A + B signs, …` | the cameras of OSM and the signs they got; the rest say why not (not on a road of the map, without 1000 m of road before them, in a town, on a junction, repeated) |
@@ -2730,6 +2731,16 @@ map and need no config:
 - Water stays 7 m away from the carriageways and the abutments, because an embankment fills that space. Under the deck of a
   bridge there is no embankment, so the water goes on; where it would be less than 0.5 m below the deck, it stays away.
 - Sea (see [data-sources.md](data-sources.md#the-sea)): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.
+
+## Rock
+
+- The terrain material projects its textures from above, so a steep face shows them stretched. Within 80 m of a road, steep
+  rock leaves the terrain and gets its own mesh, projected from the side. Farther away the photo with the rock grain
+  looks better than one repeated texture. The outline of that mesh cuts the triangles: choosing whole triangles left saw teeth.
+- Next to the road the rock takes the place of a masonry wall with the same platform and the same step, so the road profile
+  is the same with `ROCKS` and with `None`. Its bumps go away from the road.
+- Rugged heights start 12 m from the asphalt and 6 m from a shore. Everything that decides the road reads the smoothed DEM.
+- Loose rocks: the collision of each one is a closed convex volume of about 50 triangles, not the drawn mesh.
 
 ## Logs and screenshots
 

@@ -119,14 +119,75 @@ def walls_and_structures(rocks, data):
     pos = np.column_stack([gx.ravel(), 1.7 * gx.ravel(), -gy.ravel()])
     i = (np.arange(m - 1)[:, None] * n + np.arange(n - 1)).ravel()
     tris = np.vstack([np.column_stack([i, i + 1, i + n]), np.column_stack([i + 1, i + n + 1, i + n])])
-    rest = f.split(pos, tris, lambda x, z: (x, -z), block=(0, 0), works=False)
-    taken = sum(len(t) for _, t, _ in f.natural_parts)
+    def area(p, t):
+        return np.linalg.norm(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]), axis=1).sum() / 2
+    p2, u2, rest = f.split(pos, pos[:, [0, 2]] / 1000, tris, lambda x, z: (x, -z), block=(0, 0), works=False)
+    taken, whole = sum(area(p, t) for p, t, _ in f.natural_parts), area(pos, tris)
     qt = np.vstack([p[t].mean(1) for p, t, _ in f.natural_parts])
-    check(taken + len(rest) == len(tris) and taken > 0.5 * len(tris), f"the wall leaves the terrain: {taken} of {len(tris)} triangles, none lost")
+    check(abs(taken + area(p2, rest) - whole) < 1e-3 * whole and taken > 0.5 * whole and np.allclose(u2, p2[:, [0, 2]] / 1000),
+          f"the wall leaves the terrain: {100 * taken / whole:.0f} % of its area, none lost")
     check(not keep(qt[:, 0], -qt[:, 2]).any(), "no natural wall where the build has put something")
+    loose_rocks(a, keep, mask)
     g, nrm = rocks.texture(n=512)
     check(abs(float(g.mean()) - 1) < 0.01 and nrm.shape == (512, 512, 3) and np.abs(g[0] - g[-1]).mean() < 2 * np.abs(np.diff(g[:40], axis=0)).mean() + 0.02,
           "rock texture: mean 1 and no seam")
+
+
+def loose_rocks(road, keep, mask):
+    """Rugged hillsides and loose rocks next to the same road (x = 690)."""
+    import relief
+    import stones
+    from scipy.spatial import cKDTree
+    from types import SimpleNamespace as NS
+    h = np.add.outer(np.arange(201) * 0.0, np.interp(np.arange(201) * 5.0, [0, 700, 740, 1000], [100, 100, 168, 168]))
+    m = dict(x0=X0, y0=Y0, res=5.0, shape=[201, 201])
+    smooth = relief.sampler(relief.gaussian_filter(h, relief.SMOOTH), m)
+    all_rock = NS(rock_at=lambda x, y: np.ones(np.shape(x)), face_at=lambda x, y: np.ones(np.shape(x)))
+    nat = relief.Rugged(smooth, road.xy, road.hwv, all_rock, None, h, m)
+    x, y = (a.ravel() for a in np.meshgrid(np.arange(600.0, 800, 2.5), np.arange(500.0, 800, 2.5)))
+    diff, rel = np.abs(nat(x, y) - smooth(x, y)), np.abs(x - 690) - 3
+    check(diff[rel <= relief.NEAR - 0.2].max() == 0, "relief: exactly the same ground up to 12 m from the asphalt")
+    check(0.4 < diff[rel > relief.FAR].mean() and diff.max() < 6, f"relief: rugged from 30 m on ({diff[rel > relief.FAR].mean():.1f} m on average)")
+    nat.mask = NS(rock_at=lambda x, y: np.zeros(np.shape(x)), face_at=lambda x, y: np.zeros(np.shape(x)))
+    flat = (x < 660) & (rel > 30)
+    check(np.abs(nat(x, y) - smooth(x, y))[flat].max() < 1e-6, "relief: flat ground that is not rock does not change")
+    tiles = [(tx, ty, 10.0) for tx in range(0, 1000, 250) for ty in range(0, 1000, 250)] + [(0, 0, 20.0)] * 400
+    nat.mask = all_rock
+    fine = nat.fine(tiles)
+    grown = sum(51 ** 2 - 26 ** 2 for t in fine) / sum((int(250 / r) + 1) ** 2 for _, _, r in tiles)
+    check(0 < grown <= relief.FINE_MAX, f"relief: the mesh grows {100 * grown:.0f} %, 15 % at most")
+    # rocks everywhere, on ground that rises to the east
+    full = NS(stone=np.full((400, 400), 255, np.uint8), stone_at=lambda x, y: np.ones(np.shape(x)))
+    road.wall = {1: np.full(len(road.xy), np.nan), -1: np.full(len(road.xy), np.nan)}
+    tz = lambda x, y: 100 + 0.3 * np.clip(np.asarray(x, float) - 700, 0, None)
+    q = stones.place(full, [road], tz, drop=keep, amount=3.0)
+    n, s, half = len(q["x"]), q["size"], 0.5 * q["size"]
+    check(n > 500 and np.median(s) < 0.7 and s.max() > 2.5 and s.max() <= 4.0, f"{n} rocks, most of them small (median {np.median(s):.2f} m)")
+    check((q["rel"] - half)[s < 0.5].min() >= 1.5 and (q["rel"] - half)[s >= 0.5].min() >= 3.0, "rocks: 1.5 and 3 m clear of the asphalt")
+    check(not keep(q["x"], q["y"]).any(), "rocks: none on viewpoints, houses or bridges")
+    again = stones.place(full, [road], tz, drop=keep, amount=3.0)
+    check(all(np.array_equal(q[k], again[k]) for k in q), "rocks: the same ones every time")
+    drawn, solid = stones.meshes(q, lambda x, y: np.zeros(len(x), int))
+    good, nt = True, 0
+    for P, T in solid:
+        e = np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
+        vol = (P[T[:, 0]] * np.cross(P[T[:, 1]], P[T[:, 2]])).sum() / 6
+        good &= vol > 0 and set(map(tuple, e)) == set(map(tuple, e[:, ::-1])) and len(np.unique(e, axis=0)) == len(e)
+        nt += len(T)
+    check(good and len(solid) == int(((s > 0.5) & (q["rel"] < 15)).sum()), f"rocks: {len(solid)} closed collision volumes ({nt / len(solid):.0f} triangles)")
+    ok, tri = True, []
+    one = {k: v[:400] for k, v in q.items()}
+    sh, R = stones.shapes(), stones._frames(one)
+    for k in range(len(one["x"])):
+        S = sh[one["shape"][k]][0]
+        P = stones._put(S[0], (S[0][:, 2].min(), S[0][:, 2].max()), one, k, R)
+        over = P[:, 2] - tz(P[:, 0], P[:, 1])
+        ok &= over.max() > 0.2 * one["size"][k] * 0.5 and over.min() < -0.05 * one["size"][k]
+        tri.append(len(S[3]))
+    check(ok and max(tri) <= 400, "rocks: none floats nor is buried whole; 320 triangles at most")
+    face = [np.mean((np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * N[T].mean(1)).sum(1) > 0) for lst in drawn.values()
+            for P, N, _, T in lst]
+    check(min(face) > 0.98, "rocks: seen from outside")
 
 
 def main():

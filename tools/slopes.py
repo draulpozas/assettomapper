@@ -37,6 +37,30 @@ ROCK_STEEP, ROCK_PATCH = 1.1, 40.0        # a patch needs this many m2 steeper t
 WALL_GROW = 5                             # rows (10 m) that this hillside extends beyond each end of the wall
 
 
+def cut_by(pos, uv, tris, v):
+    """Cuts the triangles along the line v = 0 (one value per vertex): (vertices, uv, triangles with v > 0, the others).
+    The new vertices are on the edges, in the same place for the two triangles of each edge: no gaps."""
+    s = v > 0
+    k = s[tris].sum(1)
+    inn, out = [tris[k == 3]], [tris[k == 0]]
+    for want, a, b in ((1, inn, out), (2, out, inn)):      # one vertex apart from the other two
+        t = tris[k == want]
+        if not len(t):
+            continue
+        lone = (s[t] if want == 1 else ~s[t]).argmax(1)
+        t = np.take_along_axis(t, (lone[:, None] + np.arange(3)) % 3, 1)
+        new = []
+        for e in (1, 2):
+            p, q = np.minimum(t[:, 0], t[:, e]), np.maximum(t[:, 0], t[:, e])
+            f = np.clip(v[p] / (v[p] - v[q]), 0.02, 0.98)[:, None]
+            new.append(np.arange(len(t)) + len(pos))
+            pos, uv = np.vstack([pos, pos[p] * (1 - f) + pos[q] * f]), np.vstack([uv, uv[p] * (1 - f) + uv[q] * f])
+        m, n = new
+        a.append(np.column_stack([t[:, 0], m, n]))
+        b += [np.column_stack([m, t[:, 1], t[:, 2]]), np.column_stack([m, t[:, 2], n])]
+    return pos, uv, np.vstack(inn), np.vstack(out)
+
+
 class Faces:
     def __init__(self, strokes, natural=None, rock=None, keep_out=None):
         """rock: rocks.Mask (None: no natural walls); keep_out(x, y): True where there can be none (rocks.KeepOut)."""
@@ -64,14 +88,15 @@ class Faces:
         self.parts = {}                           # (kind, block) -> pieces
         self.area = {"earth": 0.0, "rock": 0.0}
 
-    def split(self, pos, tris, W, ngrid=None, block=(0, 0), works=True):
-        """pos: KN5 vertices (X, Y height, Z south); returns the triangles that stay in the terrain and keeps the slope
-        ones (with their own vertices and UV) in self.parts, and the natural walls in self.natural_parts. works=False:
+    def split(self, pos, uv, tris, W, ngrid=None, block=(0, 0), works=True):
+        """pos: KN5 vertices (X, Y height, Z south); returns what stays in the terrain (vertices, uv, triangles: the
+        outline of the rock adds vertices) and keeps the slope ones (with their own vertices and UV) in self.parts, and the natural walls in self.natural_parts. works=False:
         only these ones."""
+        nskirt = len(pos)
         if self.rock is not None and len(tris):
-            tris = self._split_rock(pos, tris, W, ngrid)
+            pos, uv, tris = self._split_rock(pos, uv, tris, W, ngrid)
         if not ON or not works or not len(tris):
-            return tris
+            return pos, uv, tris
         x, y = W(pos[:, 0], pos[:, 2])
         P = np.column_stack([x, y, pos[:, 1]])
         a, b, c = P[tris[:, 0]], P[tris[:, 1]], P[tris[:, 2]]
@@ -88,12 +113,12 @@ class Faces:
         behind_wall = np.where(lat >= 0, self.wup[1][j], self.wup[-1][j]) & (d - self.hw[j] < W_UP + ABOVE_WALL)
         sel &= ~behind_wall
         if ngrid is not None:                      # not the skirts of the tile
-            sel &= tris.max(1) < ngrid
+            sel &= ~((tris >= ngrid) & (tris < nskirt)).any(1)
         if self.natural is not None and sel.any():  # only where the road has moved earth
             moved = np.abs(cen[:, 2] - self.natural(cen[:, 0], cen[:, 1])) > MOVED
             sel &= moved
         if not sel.any():
-            return tris
+            return pos, uv, tris
         # only patches next to the carriageway: connected components (by shared vertices) that touch the strip next
         # to the edge; loose ones stay in the terrain
         from scipy.sparse import coo_matrix
@@ -108,7 +133,7 @@ class Faces:
             good = np.zeros(ncomp, bool); good[np.unique(lab[seed])] = True
             sel = np.zeros(len(tris), bool); sel[ids[good[lab]]] = True
         if not sel.any():
-            return tris
+            return pos, uv, tris
         # a single stroke for the three vertices (continuous UV)
         dv, jv = self.tree.query(P[:, :2])
         jv = np.minimum(jv, len(self.xy) - 1)
@@ -122,12 +147,12 @@ class Faces:
                 continue
             tk = tris[m]
             used, inv = np.unique(tk.ravel(), return_inverse=True)
-            uv = np.column_stack([sv[used] / TILE, -pos[used, 1] / TILE])
-            self.parts.setdefault((kind, block), []).append((pos[used], uv, inv.reshape(-1, 3)))
+            uv_ = np.column_stack([sv[used] / TILE, -pos[used, 1] / TILE])
+            self.parts.setdefault((kind, block), []).append((pos[used], uv_, inv.reshape(-1, 3)))
             self.area[kind] += float(0.5 * np.linalg.norm(n[m], axis=1).sum())
-        return tris[~sel]
+        return pos, uv, tris[~sel]
 
-    def _split_rock(self, pos, tris, W, ngrid):
+    def _split_rock(self, pos, uv, tris, W, ngrid):
         """Takes out of the terrain the steep triangles that are natural rock."""
         x, y = W(pos[:, 0], pos[:, 2])
         P = np.column_stack([x, y, pos[:, 1]])
@@ -141,7 +166,7 @@ class Faces:
             sel &= tris.max(1) < ngrid
         ids = np.flatnonzero(sel)
         if not len(ids):
-            return tris
+            return pos, uv, tris
         q = cen[ids]
         ids = ids[np.maximum(self.rock.face_at(q[:, 0], q[:, 1]), self.rock.rock_at(q[:, 0], q[:, 1])) > 0.5]
         if len(ids):
@@ -152,7 +177,7 @@ class Faces:
                 ok &= ~self.keep_out(q[:, 0], q[:, 1])
             ids = ids[ok]
         if not len(ids):
-            return tris
+            return pos, uv, tris
         # no loose triangles: patches of ROCK_PATCH m2 or more
         from scipy.sparse import coo_matrix
         from scipy.sparse.csgraph import connected_components
@@ -162,12 +187,27 @@ class Faces:
         # and with a part that is really steep
         ids = ids[np.bincount(lab, ln[ids] / 2 * (tan[ids] > ROCK_STEEP))[lab] >= ROCK_PATCH]
         if not len(ids):
-            return tris
-        used, inv = np.unique(tris[ids].ravel(), return_inverse=True)
-        self.natural_parts.append((pos[used], inv.reshape(-1, 3), None))
-        self.natural_area[0] += float(ln[ids].sum() / 2)
-        rest = np.ones(len(tris), bool); rest[ids] = False
-        return tris[rest]
+            return pos, uv, tris
+        # the outline of the rock follows the photo, not the triangles: those at its edge are cut
+        grid = tris.max(1) < ngrid if ngrid is not None else np.ones(len(tris), bool)
+        own = np.zeros(len(tris)); own[ids] = 1
+        v = np.bincount(tris[grid].ravel(), np.repeat(own[grid], 3), len(pos)) / np.maximum(np.bincount(tris[grid].ravel(), None, len(pos)), 1)
+        share = np.maximum(self.rock.face_at(x, y), self.rock.rock_at(x, y))
+        v = v + 0.35 * (share - 0.5) * ((v > 0) & (v < 1)) - 0.45
+        d, jv = self.tree.query(P[:, :2], distance_upper_bound=REACH)
+        no = d <= self.hw[np.minimum(jv, len(self.hw) - 1)] + 1.0
+        if self.keep_out is not None:                    # no triangle that touches what is kept clear, not even a piece
+            no |= self.keep_out(x, y)
+            no[tris[grid][self.keep_out(*cen[grid, :2].T)]] = True
+        v[tris[grid][no[tris[grid]].any(1)]] = -0.5
+        pos, uv, rock, rest = cut_by(pos, uv, tris[grid], v)
+        rest = np.vstack([rest, tris[~grid]])
+        if len(rock):
+            used, inv = np.unique(rock.ravel(), return_inverse=True)
+            self.natural_parts.append((pos[used], inv.reshape(-1, 3), None))
+            q = pos[rock]
+            self.natural_area[0] += float(np.linalg.norm(np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]), axis=1).sum() / 2)
+        return pos, uv, rest
 
     def natural_meshes(self, W):
         """(colours, {(colour, is it a collision wall): [(KN5 vertices, uv, triangles)]}). The rock is projected from the
@@ -412,6 +452,25 @@ def detect_walls(strokes, sample, log=print):
 
 SHEET_OUT = 1.3     # m that the rock can recede from the road, at most, from its smooth shape
 SHEET_ROW = 1.6     # m of height between rows of points of the rock
+
+
+def rock_foot(strokes, clear=8.0):
+    """Function (x, y) -> True next to a road on the side of the rock of rock_faces: a tree there would come through it."""
+    from scipy.spatial import cKDTree
+    pts = [(st.xy[m], st.hwv[m], side * st.left[m]) for st in strokes if hasattr(st, "wall_rock") for side in (1, -1)
+           for m in [st.wall_rock[side] & np.isfinite(st.wall[side])] if m.any()]
+    if not pts:
+        return lambda x, y: np.zeros(np.shape(x), bool)
+    xy, hw, out = (np.concatenate([p[i] for p in pts]) for i in range(3))
+    tree = cKDTree(xy)
+
+    def f(x, y):
+        P = np.column_stack([np.ravel(x), np.ravel(y)])
+        d, j = tree.query(P, k=2, distance_upper_bound=clear + float(hw.max()))      # 2: one row can have rock on both sides
+        j = np.minimum(j, len(hw) - 1)
+        hit = np.isfinite(d) & (d < hw[j] + clear) & (((P[:, None] - xy[j]) * out[j]).sum(2) > 0)
+        return hit.any(1).reshape(np.shape(x))
+    return f
 
 
 def rock_faces(strokes, tz, res=2.5):

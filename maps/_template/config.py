@@ -140,9 +140,9 @@ POWER_LINES = dict(wood=0.4)
 
 # ------------------------------------------------------------------------------ bare rock (rocks.py)
 # Found in the relief, the photo and OpenStreetMap (plan: out/rock.png). ground: large rock texture on rocky ground; faces:
-# natural walls above and below the road, also instead of the masonry walls of WALLS where the ground is rock; kind: shape
-# of the cracks, "limestone", "schist" or "granite". None = no rock. After a change, rebuild from "terrain".
-ROCKS = dict(ground=True, faces=True, kind="limestone")
+# natural walls above and below the road, also instead of the masonry walls of WALLS where the ground is rock; relief: rugged
+# hillsides from 12 m of the asphalt on; stones: how many loose rocks (1 = normal, 0 = none); kind: shape of the rock, "limestone", "schist" or "granite". None = no rock. After a change, rebuild from "terrain".
+ROCKS = dict(ground=True, faces=True, relief=True, stones=1.0, kind="limestone")
 
 # ------------------------------------------------------------------------------ fences and walls (barriers.py)
 # Those of OpenStreetMap (osm) and invented ones next to the houses 10 to house_dist m from the road (fill), about

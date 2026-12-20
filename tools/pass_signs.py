@@ -186,7 +186,8 @@ if __name__ == "__main__":                       # quick check without a build: 
     from scipy.spatial import cKDTree
 
     meta = json.loads(_M.DEM_META.read_text(encoding="utf-8"))
-    h = gaussian_filter(np.load(_M.DEM_NPY), 1.2)
+    import relief
+    h = relief.smoothed()
     W = _M.WIN
 
     class S:
