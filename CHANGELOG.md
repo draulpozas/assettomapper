@@ -20,6 +20,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - **P-17 narrowing warning**: a sign 500 m before each place where the road gets 30 cm or more narrower (widths measured on the
   orthophoto, or `WIDTH_OVERRIDES`), on the right and in the direction in which it narrows, outside towns.
   `NARROWING_SIGNS = dict(advance=500, min_drop=0.3)` or `None`; `tools\selftest_narrow.py`.
+- **Wide rivers and reservoirs that go out of the map**: they are cut at the edge of the terrain instead of being left out (a
+  river was only a narrow ribbon, and a reservoir was missing). The log says how many are cut. Outlines that fit inside stay
+  the same, and the ones that OSM stores as a relation are still left out if they go out of the map. Build the map again from
+  **build** to get them.
 - **`AssettoMapper-Setup.exe` updates an installation**: run it, from the new release, in your AssettoMapper folder. It reads
   `VERSION` (`unknown` if there is none), tells you if GitHub has a newer release and asks whether to update, saying that the
   tracks already installed in Assetto Corsa are not changed. It then downloads the code, libraries and sprites, and writes
