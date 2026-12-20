@@ -530,7 +530,7 @@ function renderTabs() {
 new ResizeObserver(() => { if ($("map").clientHeight) map.invalidateSize(); }).observe($("map"));
 
 // ------------------------------------------------------------------------------------- right panel: tabs
-const SIDE = [["general", "General", null], ["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Starts", "layoutbar"], ["veg", "Vegetation", "vegbar"], ["fences", "Fences and walls", "fencebar"],
+const SIDE = [["general", "General", null], ["route", "Route", "routebar"], ["roads", "Roads", "roadbar"], ["starts", "Spawns & Layouts", "layoutbar"], ["veg", "Vegetation", "vegbar"], ["fences", "Fences and walls", "fencebar"],
   ["widths", "Widths", "widthbar"], ["signs", "Signs", "signbar"], ["previews", "Previews", "pvbar"], ["rebuild", "Rebuild", "buildbar"], ["config", "Advanced config", null]];
 const MAP_TABS = ["route", "roads", "starts", "veg", "fences", "widths", "signs"];     // their tools work on the map
 function renderSide() {
@@ -571,7 +571,7 @@ const outdated = () => (cur && cur.built ? cur.outdated || [] : []);
 // only LAYOUTS, the AI loop or the traffic changed: the step «layouts» is enough
 const startsOnly = () => outdated().length > 0 && !!cur.starts_only;
 // a new network needs the whole chain: the default one keeps the terrain and widths of the old roads
-const outdatedNote = () => startsOnly() ? "Only the starts changed (or the AI loop or traffic): press «Update starts in AC» in the Starts tab; no need to build the map again."
+const outdatedNote = () => startsOnly() ? "Only the starts changed (or the AI loop or traffic): press «Update starts in AC» in the Spawns & Layouts tab; no need to build the map again."
   : `${outdated().join(", ")} changed after the last build: generate again` +
   (outdated().includes("network.json") ? " with «full» (ticked below the map)." : ".");
 let autoFull = false;
@@ -614,7 +614,7 @@ function stepList() {
   add("network", "Network", net, has("has_network") && cur.stale ? "The roads changed: make the network again." : "Turn the chosen roads into the network (network.py).",
     again("network"), has("has_network") && !!cur.stale, true);
   add("fetch_ortho", "Photo", ok("fetch_ortho", has("has_ortho")), "Download the aerial photo.", again("fetch_ortho"), false, true);
-  add("start", "Start", !!cur && cur.layouts.items.length > 0, "Add at least one start (Starts tab).", tabTo("starts"));
+  add("start", "Spawns & Layouts", !!cur && cur.layouts.items.length > 0, "Add at least one start (Spawns & Layouts tab).", tabTo("starts"));
   const ready = s.every((x) => x.done), out = outdated();
   add("generate", "Build", ok("generate", has("built") && ready && !out.length), out.length ? outdatedNote() : "Generate the track (the Rebuild tab says what it will do).",
     async () => { if (ready && !has("built")) await runAction("generate"); else setSide("rebuild"); }, has("built") && (!ready || out.length > 0), !has("built"));

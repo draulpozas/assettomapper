@@ -38,7 +38,7 @@ reads it and writes it back, so you can mix GUI edits and hand edits.
   the log under it; **Generate…** switches to it. The other buttons are pictures and reports (`network`,
   `trees_preview`…).
 - **On the map**: the box at the top right switches the shaded relief and the real shape, with the legend of its colours.
-- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Starts**, **Vegetation**, **Fences and walls**, **Widths**, **Signs**,
+- **Right**: the tabs **General** (the basic settings, see below), **Route** (maps with `ROUTE`), **Roads**, **Spawns & Layouts**, **Vegetation**, **Fences and walls**, **Widths**, **Signs**,
   **Previews**, **Rebuild** and **Advanced config** (the rest of the options of `config.py` as a form; a dot on the tab =
   unsaved changes).
   Opening a tab with map tools brings the map back. A map tool that is still active is named under the map, with
@@ -97,9 +97,9 @@ run **View route** again.
 come to it ([what it does](config-reference.md#the-exact-line-of-a-route)). It is ticked in new corridor maps and in a route drawn in a map that had
 none. A route that is already saved keeps its value: tick the box, **Save route**, and build from **network** to change it.
 
-## Starts (LAYOUTS)
+## Spawns & Layouts (LAYOUTS)
 
-The tab **Starts** lists the starts of the open map (★ = `DEFAULT_LAYOUT`; green dot = start, red = finish on the
+The tab **Spawns & Layouts** lists the starts of the open map (★ = `DEFAULT_LAYOUT`; green dot = start, red = finish on the
 map). The build stops without at least one.
 
 - **Automatic**: in a corridor map, when `network.py` finishes from **View route** and `LAYOUTS` is empty, the GUI adds
@@ -374,7 +374,7 @@ priority, and show their output. One command at a time; **Stop** kills it.
 | Photo | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs the network first (the block resolution depends on the roads) |
 | build_track.py --check | profiles and junction report only, no mesh |
 | rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
-| Update starts in AC (Starts tab) | `rebuild.ps1 <id> -From layouts`: only the starts, the AI line and the traffic, installed in AC. Asks first; ~2 min |
+| Update starts in AC (Spawns & Layouts tab) | `rebuild.ps1 <id> -From layouts`: only the starts, the AI line and the traffic, installed in AC. Asks first; ~2 min |
 | Generate… | `rebuild.ps1 <id> [-From …] [-Full] [-NoInstall]`: the real build, installed in AC unless «don't install». Asks first; 10–30 min |
 
 Commands read `config.py` from disk: save before running.

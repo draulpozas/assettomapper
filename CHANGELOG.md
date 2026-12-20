@@ -11,6 +11,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - Town entry and exit signs have larger letters (about twice the height) and the signs grow with them, for legibility. In Spain the
   name is written in capitals. Pass signs are unchanged. Rebuild the signs step of a map to get them.
 
+### Added
+- **`AssettoMapper-Setup.exe` updates an installation**: run it, from the new release, in your AssettoMapper folder. It reads
+  `VERSION` (`unknown` if there is none), tells you if GitHub has a newer release and asks whether to update, saying that the
+  tracks already installed in Assetto Corsa are not changed. It then downloads the code, libraries and sprites, and writes
+  `VERSION`. It never touches `maps\<id>`, `settings.json`, the assets or a git clone's code. `--silent --update` does it
+  without a window.
+- The setup program is in English and Spanish (the language of Windows, or `--lang en|es`; a box in the window changes it).
+
 ## [0.3.3] - 2026-12-19
 
 Road markings and terrain beside mountain roads, bridges over rivers, faster downloads, and the version in the map description. Configs work as before.
@@ -157,7 +165,7 @@ signs and the kerbs change, and the bends do not.
 - **Delete in area** and **Restore in area** in the Roads tab of the app: drag a rectangle to exclude every segment of the
   config that touches it, or to bring excluded segments back. A click on a segment keeps or adds it before applying, and only
   `WAY_EXCLUDE` is written.
-- Change the starts without building the map again: **Update starts in AC** in the Starts tab of the app, or
+- Change the starts without building the map again: **Update starts in AC** in the Spawns & Layouts tab of the app, or
   `rebuild.ps1 <id> -From layouts` (about 2 minutes). It adds, moves, reverses, renames and deletes starts, and updates the
   default one, the AI loop and the traffic; the world files are not touched. The app says when only the starts changed
   after the last build and chooses that step, and still asks for a build when anything else changed. It works with maps that
