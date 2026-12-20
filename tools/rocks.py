@@ -44,6 +44,8 @@ MIXED_DEG, MIXED_M = (5.0, 10.0), (0.4, 0.8)
 MOSAIC, MOSAIC_R = (0.3, 0.5), 30.0
 STEEP_DEG = (17.0, 24.0)
 ROUGH_R = 20.0
+AROUND, AROUND_R = (0.06, 0.22), 15.0   # share of clear rock around (gaussian of AROUND_R m) that makes the dull ground rock
+AROUND_MAX = 0.8
 ROAD_GAP = 1.0                   # m of the asphalt edge where nothing is rock
 ROAD_PHOTO = 3.0                 # m of the asphalt edge where the photo does not count (light verges)
 CLIFF_HALF = 7.5                 # m to each side of a cliff line of OSM
@@ -63,14 +65,16 @@ def ramp(x, lo_hi):
 
 
 def photo_rock(rgb):
-    """(light bare ground 0-1, green 0-1) of an RGB photo (0-1)."""
+    """(light bare ground 0-1, green 0-1, dull ground 0-1) of an RGB photo (0-1). Dull: darker or browner than clear rock, but
+    not green: weathered rock with lichen and low scrub. It only counts near clear rock."""
     r, g = rgb[..., 0], rgb[..., 1]
     mx, mn = rgb.max(-1), rgb.min(-1)
     s = (mx - mn) / (mx + 1e-6)
     green = smoothstep((g - r + 0.005) / 0.035) * smoothstep((s - 0.08) / 0.1)
     # beige schist has a saturation of about 0.2 and limestone less; dry grass and ploughed earth, 0.3 or more
     bare = smoothstep((mx - 0.45) / 0.2) * smoothstep((0.32 - s) / 0.12) * (1 - green)
-    return bare, np.maximum(green, smoothstep((0.36 - mx) / 0.12) * smoothstep((g - r + 0.03) / 0.04))
+    dull = smoothstep((mx - 0.24) / 0.14) * smoothstep((0.42 - s) / 0.12) * (1 - green)
+    return bare, np.maximum(green, smoothstep((0.36 - mx) / 0.12) * smoothstep((g - r + 0.03) / 0.04)), dull
 
 
 # ------------------------------------------------------------------------------ data of the map
@@ -182,7 +186,7 @@ class Builder:
         rgb = np.asarray(im.convert("RGB").resize((N, N), Image.BOX)).astype(np.float32)[::-1] / 255
         c = (np.arange(N) + 0.5) * RES
         X, Y = np.meshgrid(bx * 1000 + c, by * 1000 + c)
-        bare, green = photo_rock(rgb)
+        bare, green, dull = photo_rock(rgb)
         bare, green = gaussian_filter(bare, 0.6), gaussian_filter(green, 1.0)
         deg = self.sample(self.slope, X, Y)
         face = np.maximum(ramp(deg, CLIFF_DEG), ramp(deg, FACE_DEG) * (1 - 0.8 * green))
@@ -193,7 +197,11 @@ class Builder:
         no, ways = self.no.draw(bx, by), self.ways.draw(bx, by)
         d, j = self.tree.query(np.column_stack([X.ravel(), Y.ravel()]), distance_upper_bound=40.0)
         edge = np.where(np.isfinite(d), d - self.hw[np.minimum(j, len(self.hw) - 1)], 99.0).reshape(X.shape)
-        ground = bare * gate * ~(no | ways | (edge < ROAD_PHOTO))
+        free = ~(no | ways | (edge < ROAD_PHOTO))
+        ground = bare * gate * free
+        # rocky scrub: around clear rock the rest of the ground is rock too, with bushes on it (less under the green ones)
+        near = ramp(gaussian_filter(ground, AROUND_R / RES), AROUND) * ramp(rough, ROUGH_M)
+        ground = np.maximum(ground, near * np.maximum(dull, 0.35 * (1 - green)) * AROUND_MAX * free)
         area = self.rock.draw(bx, by) & ~self.holes.draw(bx, by)
         ground = np.maximum(ground, area * (1 - 0.7 * green))
         face = np.maximum(face, gaussian_filter(self.cliff.draw(bx, by, CLIFF_HALF).astype(np.float32), 0.8))
