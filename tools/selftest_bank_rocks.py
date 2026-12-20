@@ -81,7 +81,7 @@ def main():
     check(q["size"].min() >= B.SIZE[0] - 1e-9 and q["size"].max() <= B.SIZE[1] + 1e-9 and 0 < big < n * 0.2,
           f"sizes {q['size'].min():.2f}-{q['size'].max():.2f} m, {big} over 0.8 m, median {np.median(q['size']):.2f}")
     lk = q["x"] > 700
-    check(lk.any() and (q["z"][lk & q["wet"]] < 5.0).all(), "in the lake: on the bed, under the water")
+    check(lk.any() and (lk & q["wet"]).any() and (q["z"][lk & q["wet"]] < 5.0).all(), "in the lake: base under the water")
     check(((q["z"][lk & ~q["wet"]]) >= 5.0 - 0.05).all(), "on the land of the lake: over the water")
     # a bank without the road and with the road close to it: nothing near the asphalt
     d = B.place(banks, tz, drop=lambda x, y: np.abs(np.asarray(x) - 300) < 50)

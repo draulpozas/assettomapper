@@ -12,8 +12,9 @@ from __future__ import annotations
 import numpy as np
 from scipy.spatial import ConvexHull, cKDTree
 
-PER_M = 0.22                    # groups per m of bank
-INSIDE = 0.42                   # share of the rocks that stand in the water
+PER_M = 0.40                    # groups per m of bank, times DENSITY of its kind
+DENSITY = dict(stream=2.5, river=1.5, lake=1.0)       # the narrower the water, the more it is seen: a stream is full of them
+INSIDE = 0.5                    # share of the rocks that stand in the water
 OUT_SCALE, OUT_MAX = 0.9, 4.0   # m from the bank: how far they go out on the land (exponential), and the most
 SIZE = (0.3, 1.8)               # m across: smallest and largest
 TAIL = 0.65                     # the larger, the more big ones
@@ -21,6 +22,10 @@ GROUP = (1, 6)                  # rocks in a group: from, up to (not included)
 CELL = 30.0                     # m: the size of a stony or bare stretch of bank
 BURIED = (0.28, 0.45)           # share of the height under the ground
 MAX_TAN = 0.7                   # steepest ground where a rock stays
+MAX_TAN_WET = 1.3               # ...in the water: the banks of a river are steep
+WET_RAISE = 0.12                # its base is at least this far (times its size) under the surface: hidden by the water
+WET_DEEP = 0.6                  # a rock in a lake or wide river is left out where the bed is deeper than this (times its size)
+WET_BURY = (0.12, 0.28)         # share of its height under the bed in the water: they stand out more
 MAX_ROCKS = 30000
 ROAD_CLEAR = 2.0                # m between the asphalt and a rock, besides its size
 COLL_SIZE, COLL_REACH = 0.5, 15.0      # collision: larger than, and nearer to the asphalt than
@@ -131,7 +136,7 @@ def place(banks, tz, drop=None, road=None, amount=1.0, seed=23):
         ds = np.r_[np.linalg.norm(np.diff(P, axis=0), axis=1), 1.0]
         ds = np.clip(ds, 0.2, 4.0)
         patch = _noise(P[:, 0], P[:, 1], seed) ** 1.6 * 2.2 + 0.05                  # stony stretches, bare ones
-        n = rng.poisson(PER_M * amount * ds * patch)
+        n = rng.poisson(PER_M * amount * ds * patch * DENSITY.get(b["kind"], 1.0))
         i = np.repeat(np.arange(len(P)), n)
         if not len(i):
             continue
@@ -155,15 +160,19 @@ def place(banks, tz, drop=None, road=None, amount=1.0, seed=23):
     y = P[gi][:, 1] + N[gi][:, 1] * out + t[:, 1] * spread * 0.5
     level = lvl[gi]
     yaw = rng.uniform(0, 2 * np.pi, n)
-    shape, bury = rng.integers(0, SHAPES, n), rng.uniform(*BURIED, n)
+    shape = rng.integers(0, SHAPES, n)
+    bury = np.where(wet, rng.uniform(*WET_BURY, n), rng.uniform(*BURIED, n))
     ok = np.ones(n, bool)
     z = np.asarray(tz(x, y), float)
     e = np.maximum(0.5 * size, 0.4)
     gx, gy = (np.asarray(tz(x + e, y)) - np.asarray(tz(x - e, y))) / (2 * e), (np.asarray(tz(x, y + e)) - np.asarray(tz(x, y - e))) / (2 * e)
     with np.errstate(invalid="ignore"):
-        ok &= np.isfinite(z + gx + gy) & (np.hypot(gx, gy) < MAX_TAN)
-        # in a lake or a wide river its top has to show; on the land of a lake it has to be over the water
-        ok &= ~(np.isfinite(level) & wet & ((level - z) > 0.55 * size * 0.7))
+        ok &= np.isfinite(z + gx + gy) & (np.hypot(gx, gy) < np.where(wet, MAX_TAN_WET, MAX_TAN))
+        # in a lake or a wide river it is raised until it shows (the part under the water is not seen); where the bed is
+        # too deep it is left out. On the land of a lake it has to be over the water
+        sea = np.isfinite(level) & wet
+        ok &= ~(sea & ((level - z) > WET_DEEP * size))
+        z = np.where(sea, np.maximum(z, level - WET_RAISE * size), z)
         ok &= ~(np.isfinite(level) & ~wet & (z < level - 0.05))
     rel = np.full(n, np.inf)
     if road is not None:
@@ -175,7 +184,8 @@ def place(banks, tz, drop=None, road=None, amount=1.0, seed=23):
     if drop is not None:
         for a, f in [(0.0, 0.0)] + [(a, 1.0) for a in np.arange(0, 2 * np.pi, np.pi / 2)]:
             ok &= ~np.asarray(drop(x + f * 0.5 * size * np.cos(a), y + f * 0.5 * size * np.sin(a)), bool)
-    nrm = np.column_stack([-gx, -gy, np.ones(n)])
+    f_ = np.where(wet, 0.35, 1.0)                        # in the water the bed is steep: they stay almost level
+    nrm = np.column_stack([-gx * f_, -gy * f_, np.ones(n)])
     nrm /= np.linalg.norm(nrm, axis=1)[:, None]
     q = dict(x=x, y=y, z=z, size=size, yaw=yaw, shape=shape, bury=bury, normal=nrm, rel=rel, wet=wet)
     q = {k_: v[ok] for k_, v in q.items()}
