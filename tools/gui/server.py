@@ -116,6 +116,10 @@ def propose_window(body: dict) -> dict:
     poly = [list(reversed(inv.transform(x, y))) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
     km2 = (x1 - x0) * (y1 - y0) / 1e6
     note = f"{(x1 - x0) / 1000:.0f} x {(y1 - y0) / 1000:.0f} km ({km2:.0f} km²), {crs}"
+    import locale_defaults
+    lon_c, lat_c = inv.transform((x0 + x1) / 2, (y0 + y1) / 2)
+    place = locale_defaults.propose(lat_c, lon_c)
+    note += ". " + "; ".join(place["notes"][:1])
     if km2 > 600:
         note += ". Very large: the build will take hours and needs a lot of RAM"
     if body["mode"] == "route" and km2 > 600:

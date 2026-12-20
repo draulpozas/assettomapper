@@ -732,6 +732,13 @@ sources reproject to the map's CRS.
 
 ### Adapt the template to the region
 
+When you draw the window (in the app) or run `new_map.py`, the place of its centre fills in what depends on it
+(`tools/locale_defaults.py`): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the rest of Italy have
+their own), `SIGN_STYLE_DEFAULT` and, in Álava and Navarre, `CATASTRO_SOURCE`. The log prints a `place:` line for each; the
+app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Places it does not know
+(outside Spain, Italy and Switzerland) get no source: set `DEM_SOURCE` and `ORTHO` yourself
+([data-sources.md](data-sources.md)). `BUILDINGS_SOURCE` stays `"osm"`: the cadastre is a long download, so you choose it.
+
 The template is made for inland Spain (Castilian houses); its trees come from the biome proposed for the place. Before the first build, decide each of
 these for your region and write it in the config. Each option is described in
 [config-reference.md](config-reference.md); `None` turns an optional feature off.

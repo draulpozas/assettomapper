@@ -94,9 +94,13 @@ def main():
         x0, y0 = float(round((x - w / 2) / 1000) * 1000), float(round((y - h / 2) / 1000) * 1000)
     name = (arg("--name", 1) or [mid.replace("_", " ").title()])[0]
     import biomes
+    import locale_defaults
     biome = (arg("--biome", 1) or [None])[0]
+    lon_c, lat_c = Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform(x0 + w / 2, y0 + h / 2)
+    place = locale_defaults.propose(lat_c, lon_c)
+    for note in place["notes"]:
+        print(f"place: {note}")
     if biome is None:
-        lon_c, lat_c = Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform(x0 + w / 2, y0 + h / 2)
         biome, why = biomes.propose(lat_c, lon_c)
         print(f"vegetation: biome {biome} ({why}); change TREE_BIOME in config.py (list: tools\\biomes.py)")
     elif biome not in biomes.BIOMES:
@@ -104,8 +108,14 @@ def main():
     t = (ROOT / "maps" / "_template" / "config.py").read_text(encoding="utf-8")
     for k, v in {"ID": mid, "NAME": name, "CRS": crs, "X0": f"{x0:.1f}", "Y0": f"{y0:.1f}",
                  "W": f"{w:.1f}", "H": f"{h:.1f}", "BIOME": biome,
-                 "CORRIDOR": "dict(detail=500.0, mid=1500.0, far_px=256, wall=None)" if route is not None else "None"}.items():
+                 "CORRIDOR": "dict(detail=500.0, mid=1500.0, far_px=256, wall=None)" if route is not None else "None",
+                 "COUNTRY": place["country"],
+                 "TAGS": repr(["freeroam", "mountain", "open world"] + ([place["tag"]] if place["tag"] else []) + ["traffic"])}.items():
         t = t.replace("{{" + k + "}}", v)
+    if place["options"]:         # sources of the place, right after the window; plain values, editable from the app
+        line = next(l for l in t.splitlines() if l.startswith("WINDOW = "))
+        t = t.replace(line, line + "\n# sources and style proposed from the place (tools/locale_defaults.py); check them\n"
+                      + locale_defaults.render(place["options"]), 1)
     for sub in ("covers", "data", "build", "out"):
         (d / sub).mkdir(parents=True, exist_ok=True)
     (d / "config.py").write_text(t, encoding="utf-8")

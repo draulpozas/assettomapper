@@ -9,9 +9,9 @@ Small, complete example: maps/testbed/config.py.
 TRACK_ID = "{{ID}}"                     # folder in AC's content/tracks
 TRACK_NAME = "{{NAME}}"
 TRACK_NAME_SHORT = "{{NAME}}"
-COUNTRY = "Spain"
+COUNTRY = "{{COUNTRY}}"
 CITY = "{{NAME}}"
-TAGS = ["freeroam", "mountain", "open world", "spain", "traffic"]
+TAGS = {{TAGS}}
 # data credits in the track description and the reference map. None = built from the sources used
 # ("© OpenStreetMap contributors" + DEM_SOURCE + ORTHO + cadastre); a text replaces them (keep the OSM credit)
 DATA_CREDITS = None
