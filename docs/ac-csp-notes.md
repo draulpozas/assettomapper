@@ -89,7 +89,9 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   tidiness, colour mask, share of each texture group), placed by `[GRASS_FX_ADJUSTMENT_...]` per material, per mesh, or over a
   rectangle with a mask texture whose RGBA are A–D. Own plants go in one atlas per track (`TEXTURE`, `TEXTURE_GRID`), in up to 4
   groups of 8 pieces, and appear from the third generation pass on (near the car there is still normal grass). The mapper
-  only uses the base. Source: [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-Grass-FX).
+  uses A–C for the field crops, by material (`tools/field_crops.py`). Rectangles (`CENTER`, `SIZE`) came and went on a 2 km map and
+  never showed on a 13 km one, with or without the height in `CENTER`, while the same crop by material did (CSP 0.2.7-preview1; the
+  cause was not found). Source: [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-Grass-FX).
 - Water: lakes and sea use one `[Material_Water]` section listing all water materials. Two sections override each
   other.
 

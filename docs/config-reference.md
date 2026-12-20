@@ -239,8 +239,9 @@ own option, `VINEYARDS`; there are no other crops in rows.
 ### Field crops
 
 Cereal, maize and sunflower as GrassFX grass (the CSP grass that grows around the camera), over the farmland parcels of OSM that
-name their crop (`FIELD_CROPS`). The catalogue is in `tools/field_crops.py`. It is only drawn in `ext_config.ini`: no mesh, no
-terrain texture, and the photo of the ground is not touched.
+name their crop (`FIELD_CROPS`). The catalogue is in `tools/field_crops.py`. The terrain of those parcels gets a material of its own
+(`svz_terrain_<block>_<crop>`) with the same textures, so the ground looks the same, and `ext_config.ini` gives that material its plants.
+A change of `FIELD_CROPS` needs a new build of the terrain, not only of the layouts.
 
 | Crop | GrassFX kind | OSM tags (`landuse=farmland`) |
 |---|---|---|
@@ -249,9 +250,8 @@ terrain texture, and the photo of the ground is not touched.
 | `girasol` | C | `crop=sunflower` |
 
 - GrassFX draws grass only around the camera (about 128 m with the usual quality settings; each player's CSP settings decide), so
-  only the part of a parcel within 140 m of the roads (and farther than 8 m from them) is used. Each parcel gets up to 3 large
-  axis-aligned rectangles (GrassFX adjustments) that lie entirely inside it, 600 m² or more; the shape of the parcel behind them is
-  not followed. At most the 40 biggest of the map: CSP's own tracks have 19 adjustments at most, and 400 small ones did not show.
+  only the part of a parcel within 140 m of the roads (and farther than 8 m from their axis) is used. Its border follows the triangles
+  of the terrain.
 - Plants of the crop only appear from the third generation pass of GrassFX: next to the car there is also some normal grass between them.
 - It switches on `FORCE_GRASSFX_GBUFFER_PASS`, which makes the grass cost more. Kind D is free; a track has five kinds in all.
 - A farmland parcel with trees, with several crops or with another crop (vegetables, rape…) is left alone, and so is a parcel

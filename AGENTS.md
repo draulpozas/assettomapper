@@ -97,6 +97,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   1 minute).
 - For changes to `building_regions.py` (names and regions of the building styles), run `tools\selftest_regions.py` (no map,
   a few seconds).
+- For changes to `field_crops.py`, run `tools\selftest_fields.py` (an invented field, no build, a few seconds).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
 - For changes to `trunks.py` or the collision prisms of `tree_mesh.py`, run `tools\selftest_collision.py` (invented
   sprites and trees, no build); with `--map <id>` it checks the KN5 of a built map.

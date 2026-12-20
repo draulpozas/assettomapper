@@ -10,6 +10,7 @@ KN5 coordinates: X = east, Y = height, Z = south; origin at the centre of the wi
 """
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import sys
@@ -2024,8 +2025,8 @@ SHAPE_CUT = 0.0
 SHAPE_WIDTH = 1.0
 """
     import field_crops
-    fx = field_crops.extension(BUILD / "extension", log) if field_crops.settings(M.C) else None
-    if fx:                                                  # field crops: atlas, kinds of grass and where each one goes
+    fx = field_crops.extension(BUILD / "extension", terrain_mats)
+    if fx:                                                  # field crops: atlas, kinds of grass and their materials
         cfg += fx[0]
     if has_sea() or WATER_MATS:
         # sea surface with CSP's water material (Material_Water template from materials_track.ini, like
@@ -2054,7 +2055,6 @@ SECTOR_W = 9000.0     # m of width of each world KN5 (east-west strips)
 def write_sectors(k):
     """Splits the world into several KN5 by X strips (centroid of each mesh): smaller files, each with
     only its materials and textures. AC loads them all from models*.ini. Returns the file names."""
-    import copy
     n_sec = max(1, int(np.ceil(WIN["w"] / SECTOR_W)))
     edges = -OX + SECTOR_W * np.arange(1, n_sec)
 
@@ -2527,6 +2527,17 @@ def main():
         mid[key] = len(k.materials) - 1
         terrain_mats.append(m.name)
         return mid[key]
+
+    def crop_mat(bx, by, crop):
+        """The material of the block again, under the name by which GrassFX gives it the plants of the crop (field_crops.py)."""
+        key = f"blk_{bx}_{by}_{crop}"
+        if key not in mid:
+            m = copy.copy(k.materials[block_mat(bx, by)])
+            m.name += f"_{crop}"
+            k.materials.append(m)
+            mid[key] = len(k.materials) - 1
+            terrain_mats.append(m.name)
+        return mid[key]
     root = k.root; root.name = TRACK_ID
     roads = kn5.Node("ROADS"); verges = kn5.Node("VERGES"); terr = kn5.Node("TERRAIN"); misc = kn5.Node("MISC")
     root.children += [roads, verges, terr, misc]
@@ -2624,13 +2635,19 @@ def main():
             ((int(tx // 500), int(ty // 500)), res, X, Y, H, holes.get((int(round(tx)), int(round(ty))))))
     nverts = 0
     faces = slopes.Faces(strokes, natural=sample)
+    import field_crops
+    fields = field_crops.Fields()
     for (bx, by), lst in sorted(blocks.items()):
         acc_p, acc_u, acc_t, cnt, part = [], [], [], 0, 0
         def flush():
             nonlocal acc_p, acc_u, acc_t, cnt, part
             if acc_p:
-                terr.children.append(kn5.make_mesh(f"1GRASS_terrain_{bx}_{by}_{part}", np.vstack(acc_p), np.vstack(acc_u),
-                                                   np.vstack(acc_t), block_mat(bx, by)))
+                whole = kn5.make_mesh(f"1GRASS_terrain_{bx}_{by}_{part}", np.vstack(acc_p), np.vstack(acc_u), np.vstack(acc_t),
+                                      block_mat(bx, by))
+                for crop, mesh in fields.split(whole, W):
+                    if crop:
+                        mesh.material = crop_mat(bx, by, crop)
+                    terr.children.append(mesh)
                 part += 1
             acc_p, acc_u, acc_t, cnt = [], [], [], 0
         # meshes of 500 m at most: in high mountains a 1 km block with 800 m of height difference exceeds the bounding
@@ -2650,6 +2667,8 @@ def main():
             nverts += len(p)
         flush()
     log(f"terrain: {len(tiles)} tiles, {nverts / 1e6:.2f} M vertices, {len(terr.children)} meshes")
+    if fields.parcels:
+        log(fields.summary())
     if faces.parts:
         # one material per type and 1 km block: grey with the brightness of that block's orthophoto
         for (kind, (bx_, by_)), parts in sorted(faces.parts.items()):
