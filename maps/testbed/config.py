@@ -43,7 +43,17 @@ SURFACE_OVERRIDES = [
 TURN_PAD = 6.0
 
 # ------------------------------------------------------------------------------ road network
-INCLUDE = {r: r for r in ("T-1", "T-2", "T-3", "RO-1", "RO-2", "P-1", "G-1", "H-1", "Q-1")}
+INCLUDE = {
+    "T-1": "T-1",
+    "T-2": "T-2",
+    "T-3": "T-3",
+    "RO-1": "RO-1",
+    "RO-2": "RO-2",
+    "P-1": "P-1",
+    "G-1": "G-1",
+    "H-1": "H-1",
+    "Q-1": "Q-1",
+}
 WAY_INCLUDE = {}
 WAY_EXCLUDE = set()
 X_CUT = {}
