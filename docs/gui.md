@@ -173,7 +173,7 @@ With **real shape** on (the box at the top right of the map), the map draws what
 
 - corridor map: the 1 km blocks of the window and of the 1 km ring around it, by the quality that `CORRIDOR` gives them:
   green = full detail (`detail` m from the roads, 2048 px/km, trees and houses), yellow = medium (`mid`, 1024 px/km, 20 m
-  terrain), grey = background (`far_px`); the corridor wall (`wall`) in red; the `HORIZON` ring, faint and dashed. The window
+  terrain), grey = background (`far_px`), no colour = left to the distant mountains (with `HORIZON`, beyond `cut`); the corridor wall (`wall`) in red; the `HORIZON` ring, faint and dashed. The window
   rectangle stays as a thin dashed line (it is still the limit of the roads);
 - area map: the window and the 1 km of terrain around it.
 

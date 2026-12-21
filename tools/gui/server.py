@@ -52,7 +52,7 @@ TOKEN = secrets.token_urlsafe(16)
 ID_RE = re.compile(r"[a-z0-9_]+$")
 IMAGES = ["network.png", "structures.png", "junctions.png", "vines_map.png", "trees_preview.png", "trees_map.png",
           "widths.png", "reference_map.png"]
-FROM_STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "extras", "trees", "vines", "build", "layouts", "refmap"]
+FROM_STEPS = ["osm", "dem", "network", "horizon", "ortho", "buildings", "widths", "profiles", "terrain", "extras", "trees", "vines", "build", "layouts", "refmap"]
 PY_ACTIONS = {                  # action -> script and fixed arguments
     "fetch_osm": ["tools/fetch_osm.py"],
     "fetch_dem": ["tools/fetch_dem.py"],
@@ -940,11 +940,22 @@ def _has_ortho(d: Path) -> bool:
     if not p.is_dir():
         return False
     try:
-        w = configio.load(d / "config.py")[1]["WINDOW"]
+        ns = configio.load(d / "config.py")[1]
+        w = ns["WINDOW"]
         nbx, nby = math.ceil(w["w"] / 1000), math.ceil(w["h"] / 1000)
     except Exception:           # noqa: BLE001  (a config without a plain WINDOW: any block counts)
         return any(p.glob("blk_*.jpg"))
     names = {f.name for f in p.glob("blk_*.jpg")}
+    cut = shape.config_cut(ns)
+    if cut is not None:                          # corridor with the horizon ring: only the blocks near the roads
+        try:
+            net = json.loads((d / "network.json").read_text(encoding="utf-8"))
+            off = [net["window"]["x0"] - w["x0"], net["window"]["y0"] - w["y0"]]
+            xy = [[x + off[0], y + off[1]] for s in net["strokes"] for x, y in s["pts"]]
+            return bool(xy) and all(f"blk_{bx}_{by}.jpg" in names
+                                    for bx, by, _, _ in shape.blocks(xy, w["w"], w["h"], shape.corridor_cfg(ns["CORRIDOR"]), cut))
+        except (OSError, KeyError, ValueError):
+            pass
     return all(f"blk_{bx}_{by}.jpg" in names for bx in range(-1, nbx + 1) for by in range(-1, nby + 1))
 
 
@@ -1179,7 +1190,8 @@ def map_shape(mid: str, body: dict) -> dict:
             pts = [tuple(p) for p in (ns.get("ROUTE") or {}).get("points", [])]
         if len(pts) > 1:
             xy = shape.sample_route(np.array(pts, float) - [ox, oy])
-    r = shape.compute(xy, W, H, corridor if isinstance(corridor, dict) else None, horizon if isinstance(horizon, dict) else None)
+    r = shape.compute(xy, W, H, corridor if isinstance(corridor, dict) else None, horizon if isinstance(horizon, dict) else None,
+                      shape.config_cut(ns, corridor, horizon))
 
     def ll(q):
         lon, lat = inv.transform(np.asarray(q)[..., 0] + ox, np.asarray(q)[..., 1] + oy)
@@ -1200,6 +1212,7 @@ def map_shape(mid: str, body: dict) -> dict:
     if r["corridor"]:
         c = r["counts"]
         out["note"] = (f"{c.get('detail', 0)} km² full detail, {c.get('mid', 0)} km² medium, {c.get('far', 0)} km² background (blocks of 1 km)"
+                       + (f"; {c['cut']} km² of the window left to the distant mountains" if c.get("cut") else "")
                        + (" — approximate: straight line between ROUTE points, run network.py for the real one" if out["approx"] else "")
                        + ("" if len(xy) else " — no roads yet"))
     else:

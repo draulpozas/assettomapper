@@ -4,7 +4,8 @@ Usage:  .venv\\Scripts\\python.exe tools\\fetch_ortho.py [--map <id>]   (old nam
 Output: maps/<id>/data/pnoa/blk_<bx>_<by>.jpg   (bx, by in local km from the SW corner of the window)
 Inside the window: 2048 px (0.49 m/px). Outer ring: 512 px (1.95 m/px).
 Corridor mode (CORRIDOR in the config, see corridor.py): the resolution of each block depends on the distance to the
-roads of network.json (2048 / 1024 / CORRIDOR["far_px"]), so network.py has to be run first.
+roads of network.json (2048 / 1024 / CORRIDOR["far_px"]), so network.py has to be run first. The blocks beyond the cut of
+the corridor (with HORIZON) are not downloaded.
 Source: ORTHO in the config (default: IGN PNOA); the sources are in tools/providers/ortho.py.
 """
 import time
@@ -52,7 +53,9 @@ def fetch(bx, by):
 def main():
     from concurrent.futures import ThreadPoolExecutor
     OUT.mkdir(parents=True, exist_ok=True)
-    todo = [(bx, by) for by in range(-1, NBY + 1) for bx in range(-1, NBX + 1)]
+    todo = [(bx, by) for by in range(-1, NBY + 1) for bx in range(-1, NBX + 1) if corridor.kept(bx, by)]
+    if corridor.CUT is not None:
+        print(f"corridor cut at {corridor.CUT:.0f} m: {len(todo)} blocks of {(NBX + 2) * (NBY + 2)}")
     if _P.needs_match():
         _P.colour_match()
     res = {}

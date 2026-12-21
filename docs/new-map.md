@@ -416,7 +416,8 @@ The window is the rectangle around the points plus the margin, and the config co
 
 - full detail up to `detail` m from the roads;
 - medium quality up to `mid` m;
-- beyond that, a cheap background: low-resolution photo, 40 m terrain, no houses;
+- beyond that, a cheap background: low-resolution photo, 40 m terrain, no houses. With `HORIZON`, the distant mountains
+  take its place: nothing is downloaded or built there (`cut` in `CORRIDOR` moves the limit);
 - with `wall`, an invisible wall at that distance.
 
 Differences from an area map:
@@ -433,7 +434,7 @@ Differences from an area map:
 - With `ROUTE`, the road gets the name of its `ref` in OSM, or the `ref` in `prefer`; a stretch without a `ref` is
   called `ruta`. Run `network.py` to see the names it printed (`0 ruta … ends=[…]`) and use them in `LAYOUTS` and
   `LOOP`.
-- Run `network.py` **before** `fetch_ortho.py`: the photo resolution depends on the distance to the roads.
+- Run `network.py` **before** `fetch_ortho.py` and `horizon.py`: they depend on the distance to the roads.
 - If the road climbs a pass, add a background: `CORRIDOR["mid"]` large,
   `HORIZON = dict(km=15, res=50, px=128)` (then run `tools\horizon.py`) and
   `TREES_FAR = dict(dist=2000, dens=1/1000)`.

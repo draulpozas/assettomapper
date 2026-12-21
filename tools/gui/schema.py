@@ -73,7 +73,7 @@ SCHEMA = [
     O("GRADE_SEP_REMOVE", _G[2], "literal", [], "[(x, y)]: cancel an automatic grade separation"),
     # corridor and background
     O("CORRIDOR", _G[3], "dict", None, "Single-road map: full detail near the roads, cheap background beyond. Off = area map",
-      nullable=True, fields=[F("detail", "num", 500.0), F("mid", "num", 1500.0), F("far_px", "int", 256), F("wall", "lit", None)]),
+      nullable=True, fields=[F("detail", "num", 500.0), F("mid", "num", 1500.0), F("far_px", "int", 256), F("wall", "lit", None), F("cut", "lit", None)]),
     O("HORIZON", _G[3], "dict", None, "Ring of low-resolution relief and photo around the terrain (run tools/horizon.py)",
       nullable=True, fields=[F("km", "num", 15.0), F("res", "num", 50.0), F("px", "int", 128)]),
     O("TREES_FAR", _G[3], "dict", None, "Sparse trees on far canopy",

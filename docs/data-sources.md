@@ -91,7 +91,7 @@ and buildings), road profiles are noisier: you need a source of your own, see be
 
 The orthophoto is downloaded in 1 km blocks (`data/pnoa/blk_<bx>_<by>.jpg`). Blocks inside the window are 2048 px
 (about 0.5 m/px); the ring outside it is 512 px. In corridor mode the resolution drops with the distance to the
-roads.
+roads, and with `HORIZON` the blocks beyond the `cut` are not downloaded.
 
 ```python
 # default: IGN PNOA (Spain)
