@@ -43,7 +43,17 @@ SURFACE_OVERRIDES = [
 TURN_PAD = 6.0
 
 # ------------------------------------------------------------------------------ road network
-INCLUDE = {r: r for r in ("T-1", "T-2", "T-3", "RO-1", "RO-2", "P-1", "G-1", "H-1", "Q-1")}
+INCLUDE = {
+    "T-1": "T-1",
+    "T-2": "T-2",
+    "T-3": "T-3",
+    "RO-1": "RO-1",
+    "RO-2": "RO-2",
+    "P-1": "P-1",
+    "G-1": "G-1",
+    "H-1": "H-1",
+    "Q-1": "Q-1",
+}
 WAY_INCLUDE = {}
 WAY_EXCLUDE = set()
 X_CUT = {}
@@ -59,6 +69,8 @@ MARKINGS = {"T-3": (False, True)}
 EDGE_RANGES = {}
 CENTER_RANGES = {}
 
+# the sierra is not steep enough for the defaults: some stone guardrails on the hairpins of the P-1
+STONE_GUARDRAILS = dict(drop=20, reach=100)
 WATER = {}
 VIEWPOINTS = dict(add=[[(500270, 4401440), (500294, 4401440), (500294, 4401490), (500270, 4401490)]])   # on bare rock
 

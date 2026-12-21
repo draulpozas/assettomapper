@@ -222,6 +222,19 @@ The user may have the same map open in the GUI while you work on it.
 - When you explain something to a user of the GUI, name the tab or button as well as the option
   ([docs/new-map.md](docs/new-map.md#in-the-app), [docs/gui.md](docs/gui.md)).
 
+## Workflow for code changes
+
+Every task that changes the code of this repository follows these steps, in order. They do not apply to tasks that are
+not work on the code: research, answering questions, or publishing a release to GitHub.
+
+1. **Own branch and worktree.** Create your own branch and worktree. The branch is cut from the version branch being
+   worked on at that moment (for example `0.4.0`), never from `master` or from another feature branch.
+2. **Ask, then wait.** If you have doubts, ask them, and do not start until the user says OK.
+3. **Test on test maps** (`testbed`, `test_cruces`, `test_fields`…), unless the user says otherwise. Never on a real map
+   (see "Checking a change").
+4. **Merge after approval.** When the user gives the go-ahead, update the changelog and merge your branch into the
+   version branch.
+
 ## Checking a change
 
 A full build of a real map takes 10–30 minutes and loads the whole PC.
@@ -244,6 +257,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   (an invented map, no build, about 1.5 minutes).
 - For changes to `ramps.py` or to the accesses of the large roundabouts, run `tools\selftest_islands.py` (an invented map, no build, about
   1 minute).
+- For changes to `corridor.py`, or to `join_rivers` and `write_sectors` of `build_track.py`, run `tools\selftest_corridor.py` (an invented
+  road, no build, a few seconds).
 - For changes to `building_regions.py` (names and regions of the building styles), run `tools\selftest_regions.py` (no map,
   a few seconds).
 - For changes to `dirt.py`, run `tools\selftest_dirt.py` (invented terrain, no build, a few seconds).
@@ -263,6 +278,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
 - For changes to `speed_cameras.py` or `sign_radar.py`, run `tools\selftest_speedcams.py` (an invented road, a few seconds).
+- For changes to `stone_rails.py`, run `tools\selftest_stone_rails.py` (invented roads, a few seconds).
 - For changes to `narrow_signs.py`, run `tools\selftest_narrow.py` (invented roads, a few seconds).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
@@ -311,7 +327,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `fetch_osm.py`, `fetch_dem.py`, `fetch_ortho.py`, `fetch_buildings.py` | Download the data of the window through `providers/` (osm, dem, ortho, buildings). The old names `fetch_mdt05.py`, `fetch_pnoa.py` and `fetch_catastro.py` are thin wrappers kept for one version. |
 | `fetch_assets.py` | Shared assets from `assets.json` (CC0 textures, sprite pack, optional models), checked by SHA-256 and resumable. `--quick` only says what a build needs and is missing; `rebuild.ps1` runs it first. |
 | `netsetup.py` | Adds the roots of `certifi` to Windows' for every `urllib` download (imported by `mapcfg`, `fetch_assets`, `canopy`); verification stays on. |
-| `horizon.py`, `corridor.py` | Horizon ring (`HORIZON`). Corridor mode (`CORRIDOR`): resolution by distance to the roads, corridor wall. |
+| `horizon.py`, `corridor.py` | Horizon ring (`HORIZON`). Corridor mode (`CORRIDOR`): resolution by distance to the roads, corridor wall, and the cut: with `HORIZON`, the terrain ends at `cut` m and the ring starts there. |
 | `network.py` | OSM → strokes and junctions (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `ROUTE`, `LINKS`, cuts, clean-ups). Also the A→B transitions (stub or merged curve), the roundabout rings and the route that junctions do not move (`ROUTE["exact"]`). |
 | `curves.py` | Centreline of each road from its OSM points: the curve with the least change of curvature within a tolerance of them (`network.smooth_strokes`). |
 | `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Invented data for `testbed`. |
@@ -322,6 +338,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `rocks.py` | Where the ground is bare rock (`build/rock.npz`, plan `out/rock.png`): slope of the raw DEM for the walls, the photo for rocky ground, OSM rock areas and cliffs (`ROCKS`). Also the procedural rock texture and where no natural wall may go (`KeepOut`). Used by `terrain_tex.py` (ground) and `slopes.py` (walls). |
 | `relief.py`, `stones.py` | Reads the DEM for every script (smoothed) and makes the rugged hillsides away from the roads; loose rocks and outcrops with their collision (`ROCKS["relief"]`, `ROCKS["stones"]`). |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
+| `stone_rails.py` | Granite blocks instead of the metal guardrail (`STONE_GUARDRAILS`) on narrow, worn roads above a large drop: where, meshes, collision and texture. |
 | `ramps.py` | Large roundabouts with the entry and the exit of each access apart and an island between them (`ROUNDABOUT_ISLANDS`): ramps, fills, kerb, paint, signs and the way of the AI and the traffic. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
 | `speed_cameras.py`, `sign_radar.py` | Warning signs 1 km before the speed cameras and average-speed sections of OSM (`SPEED_CAMERAS`), outside towns, Spain only; the S-991 / R-301 / S-810 panels drawn from the official outlines. |
@@ -776,6 +793,7 @@ these for your region and write it in the config. Each option is described in
 | Relief shadows | `DESHADOW` | removes shading baked into the orthophoto (dark north slopes) | off |
 | Roundabouts | `ROUNDABOUT_MIN_R` | island with a mountable kerb, shrubs and signs on OSM roundabouts of at least this radius (m) | 18 |
 | Roundabout islands | `ROUNDABOUT_ISLANDS` | entry and exit apart, with an island between them, at the large roundabouts (needs `KEEP_ROUNDABOUTS`) | on |
+| Stone guardrails | `STONE_GUARDRAILS` | granite blocks instead of the metal guardrail on narrow, worn roads above a steep, large drop | on |
 | Fences and walls | `BARRIERS` | fences and walls of OpenStreetMap, and invented ones next to houses set back from the road | on |
 | Fences and estates | `FENCES`, `GATES`, `TREE_ROWS` | fences placed by hand, estate gates, rows of trees | off |
 | Own region panels | `REGION_PANELS`, `REGION_SIGNS` | entry signs of country, region and province are automatic; set these only for panels of your own | automatic |
@@ -1043,7 +1061,8 @@ The window is the rectangle around the points plus the margin, and the config co
 
 - full detail up to `detail` m from the roads;
 - medium quality up to `mid` m;
-- beyond that, a cheap background: low-resolution photo, 40 m terrain, no houses;
+- beyond that, a cheap background: low-resolution photo, 40 m terrain, no houses. With `HORIZON`, the distant mountains
+  take its place: nothing is downloaded or built there (`cut` in `CORRIDOR` moves the limit);
 - with `wall`, an invisible wall at that distance.
 
 Differences from an area map:
@@ -1060,7 +1079,7 @@ Differences from an area map:
 - With `ROUTE`, the road gets the name of its `ref` in OSM, or the `ref` in `prefer`; a stretch without a `ref` is
   called `ruta`. Run `network.py` to see the names it printed (`0 ruta … ends=[…]`) and use them in `LAYOUTS` and
   `LOOP`.
-- Run `network.py` **before** `fetch_ortho.py`: the photo resolution depends on the distance to the roads.
+- Run `network.py` **before** `fetch_ortho.py` and `horizon.py`: they depend on the distance to the roads.
 - If the road climbs a pass, add a background: `CORRIDOR["mid"]` large,
   `HORIZON = dict(km=15, res=50, px=128)` (then run `tools\horizon.py`) and
   `TREES_FAR = dict(dist=2000, dens=1/1000)`.
@@ -1278,7 +1297,7 @@ With **real shape** on (the box at the top right of the map), the map draws what
 
 - corridor map: the 1 km blocks of the window and of the 1 km ring around it, by the quality that `CORRIDOR` gives them:
   green = full detail (`detail` m from the roads, 2048 px/km, trees and houses), yellow = medium (`mid`, 1024 px/km, 20 m
-  terrain), grey = background (`far_px`); the corridor wall (`wall`) in red; the `HORIZON` ring, faint and dashed. The window
+  terrain), grey = background (`far_px`), no colour = left to the distant mountains (with `HORIZON`, beyond `cut`); the corridor wall (`wall`) in red; the `HORIZON` ring, faint and dashed. The window
   rectangle stays as a thin dashed line (it is still the limit of the roads);
 - area map: the window and the 1 km of terrain around it.
 
@@ -1618,8 +1637,8 @@ it. It is off by default, so a map that is already made does not change. Corrido
 
 | Option | Default | What |
 |---|---|---|
-| `CORRIDOR` | `None` (area map) | `dict(detail=500, mid=1500, far_px=256, wall=None)`: full detail up to `detail` m from the roads, medium up to `mid` m, cheap background beyond (photo at `far_px` px/km, 40 m terrain, no trees or houses); `wall` = m of an invisible wall |
-| `HORIZON` | `None` | `dict(km=15, res=50.0, px=128)`: a ring of low-resolution relief and photo around the terrain, for views from passes. Run `tools\horizon.py` after `fetch_dem.py` |
+| `CORRIDOR` | `None` (area map) | `dict(detail=500, mid=1500, far_px=256, wall=None, cut=None)`: full detail up to `detail` m from the roads, medium up to `mid` m, cheap background beyond (photo at `far_px` px/km, 40 m terrain, no trees or houses); `wall` = m of an invisible wall. With `HORIZON` on, the terrain ends at `cut` m from the roads (`None` = at `mid`; `False` = keep the whole window): the photo beyond is not downloaded and the horizon ring starts there, with no water, power lines or ground to drive on. The cut is never closer than 700 m, `detail`, `wall`, `BUILDINGS_MAX_DIST` or the `dist` of `TREES_FAR` |
+| `HORIZON` | `None` | `dict(km=15, res=50.0, px=128)`: a ring of low-resolution relief and photo around the terrain, for views from passes. It also fills the window beyond the `cut` of `CORRIDOR`. Run `tools\horizon.py` after `network.py` |
 | `TREES_FAR` | `None` | `dict(dist=2000, dens=1/1000)`: sparse trees on far canopy up to `dist` m (otherwise trees stop ~650 m from the roads) |
 
 ## Data sources
@@ -1695,6 +1714,7 @@ The level changes over 30 m, and the irregularities fade out from 75 to 45 m bef
 | `ROCKS` | `{}` (on) | bare rock, found in the relief, the photo and OSM (`natural=bare_rock`, `scree`, `cliff`); plan in `out/rock.png`. `dict(ground=True, faces=True, relief=True, stones=1.0, kind="limestone")` or `None`. `ground`: large rock texture, in the colour of the photo, on rocky ground. `faces`: steep natural rock with its own texture seen from the side; next to the road it takes the place of an automatic wall of `WALLS` (those of `add` stay masonry). `relief`: from 12 m of the asphalt on, steep hillsides get the heights of the DEM without smoothing and the rock gets bumps, with a 5 m mesh near the road (at most 15 % more terrain vertices); the road does not change. `stones`: how many loose rocks (`1` = normal, `2` = twice as many, `0` = none), from 0.4 to 6 m, in groups around a large one, up to 300 m from a road (all of them in the first 80 m, then fewer; the small ones end at 120 m); those over 0.5 m less than 15 m from the asphalt have collision. `kind`: shape of the cracks and of the loose rocks, `"limestone"`, `"schist"` or `"granite"`. Nothing is put on viewpoints, car parks, houses, bridges and tunnels. After a change, rebuild from `terrain` |
 | `WATER` | `{}` (on) | lakes, wide rivers (drawn as an area), rivers, streams and dams from OSM: `dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500, tree_margin=4, rocks=1.0)` or `None`. `tree_margin`: trees stay in a river or stream only this close to a bank (m), so the middle of a wide river is clear (`trees.py`). `lakes` and `min_lake` (m²) also apply to wide rivers. `rocks`: how many round rocks (`tools/bank_rocks.py`) lie on the banks of rivers, streams, wide rivers and lakes (`1` = normal, `2` = twice as many, `0` = none): pebbles, cobbles and a few boulders from 0.3 to 1.8 m, lumpy and flattened, half of them just inside the water (raised so that they stick out) and half on the land up to 4 m from the bank, in groups, more of them the narrower the water (streams 2.5 times, rivers 1.5 times, lakes 1), with stony and bare stretches. Their colour is that of the rock of the map (`ROCKS`: the tint of the photo, the same material as the cliffs and the loose rocks), grey if `ROCKS = None`; those over 0.5 m less than 15 m from the asphalt have collision. Nothing is put near roads, bridges, houses, vineyards and viewpoints. After a change, rebuild from `terrain` |
 | `POWER_LINES` | `dict(wood=0.4)` (on) | overhead power lines from OSM (`data/osm/power.json`): lattice towers by voltage, concrete, wood and steel poles, cables. `wood`: share (0-1) of the pole lines without `material` in OSM that are wooden; the rest are concrete (lines of 45 kV or more are always concrete). `None` = none |
+| `STONE_GUARDRAILS` | `dict()` (on) | rows of old granite blocks instead of the metal guardrail, on narrow, worn roads above a large drop (mountain passes): `dict(width=6.5, level=2, drop=30, reach=60, min_len=200)` or `None` (metal everywhere). They only stand where there would be a guardrail, on each side by itself, where the carriageway is narrower than `width` m, its [bumpiness level](#bumpiness-levels) is `level` or more, and the natural terrain gets more than `drop` m below the edge of the road within `reach` m of it (30 m in 60 m: a hillside of 50 % on average), on stretches of `min_len` m or longer (gaps of up to 60 m are joined). The age of the asphalt does not count. To change one stretch, use `WIDTH_OVERRIDES` or `SURFACE_OVERRIDES`. No edge posts next to them |
 | `BARRIERS` | `dict()` (on) | fences, low walls and walls beside the roads: `dict(osm=True, fill=True, house_dist=40.0, offset=3.0, reach=50.0)`. `osm`: the `barrier` lines of OpenStreetMap (`data/osm/barriers.json`) up to `reach` m from the road. `fill`: invented ones next to the houses whose front is 10 to `house_dist` m from the road, about `offset` m (±1) from the asphalt, with a gap in front of each house. `None` = neither; `FENCES` are still drawn. See [Fences and walls](#fences-and-walls) |
 | `VIEWPOINTS` | `{}` (on) | drivable lay-bys on OSM car parks by the road (between two arms of a hairpin at different heights, in two levels with a wall): `dict(max_dist=25, min_area=30, max_area=2500, max_area_open=5000, add=[[(x, y)…]], remove=[(x, y)])` or `None`. Car parks of `min_area` to `max_area` m² everywhere; up to `max_area_open` m² outside built-up areas (not in `landuse=residential`, not near a place node, fewer than 8 buildings within 100 m) or with a `tourism=viewpoint` within 150 m |
 
@@ -1959,9 +1979,9 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 0 | `new_map.py <id> --center lat lon --size w_km h_km` (or `--route …`) | `config.py` from `maps/_template/` | s | new map |
 | 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m), `water_areas.json` and `power.json` (+1 km), `barriers.json` (+200 m) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
 | 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
-| 2b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change |
 | 3 | `network.py` *(needs 1 and 2)* | `network.json`, `out/network.png` | s | roads or window |
-| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 5 more rounds) | 15–40 min | window change; corridor maps: after `network.py` |
+| 3b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change; corridor maps: network change |
+| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 5 more rounds) | 15–40 min | window change; corridor maps: after `network.py`, and when the network changes |
 | 4b | `fetch_buildings.py` *(only with `BUILDINGS_SOURCE = "catastro"`)* | `data/catastro/buildings.json` | ~30 min | window change |
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
 | 5b | `build_track.py --profiles` | nothing: it stops the chain (exit code 3) if the road has a step | 3 s for 40 km, 13 s for 135 km | network, widths, elevation |
@@ -1984,7 +2004,7 @@ For the first build of a map, once `config.py` has its roads (`INCLUDE`, or `ROU
 powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 <id> -From osm
 ```
 
-It runs, in order: `fetch_osm.py` → `fetch_dem.py` → `horizon.py` (only with `HORIZON`) → `network.py` →
+It runs, in order: `fetch_osm.py` → `fetch_dem.py` → `network.py` → `horizon.py` (only with `HORIZON`) →
 `fetch_ortho.py` → `fetch_buildings.py` (only with the cadastre) → `road_widths.py` → `build_track.py --profiles` → `terrain_tex.py` → `trees.py` →
 `vineyards.py` (only with `VINEYARDS`) → `build_track.py --install` → `reference_map.py`. It stops at the first failure;
 resume with `-From <step>` (the downloads that were done are kept, and the ones that failed only fetch what is missing).
@@ -1994,7 +2014,8 @@ For an area map you normally run the first steps by hand and choose the roads in
 
 **Time of a corridor map**, measured once: 24 km of road in a window of 18 × 14 km took about 2 hours from `-From osm`
 to the reference map, almost all of it `fetch_ortho.py`. As a rule of thumb, count ~0.5 min per km² of window for the
-downloads and textures of a corridor map, plus the build (about as many minutes as km of road, with 10 as the minimum).
+downloads and textures of a corridor map (with `HORIZON`, only the km² around the roads count: see `cut` in
+[config-reference.md](config-reference.md#corridor-mode-and-background)), plus the build (about as many minutes as km of road, with 10 as the minimum).
 Area maps take longer per km², because all the window is at full resolution: the table above has their times.
 
 ### Running a long chain
@@ -2007,9 +2028,9 @@ starts at `terrain` if the config has `TREE_SHADOW`.
   disk, so only what is new is asked for: cadastre cells along new roads, sharper photo blocks in a corridor map,
   `boundaries.json` in an old map. It needs internet when something is missing, and a download that fails (a 403 from
   the cadastre, say) stops the chain; go on with `-From <step>`, or with `-Full` again if it stopped at `network`
-  (`-From network` skips the downloads of the photo and the cadastre). A map with invented data (`synth_map.py`, such as
+  (`-From network` skips the downloads of the photo and the cadastre, except the photo of a corridor that is cut). A map with invented data (`synth_map.py`, such as
   `testbed`) starts at `network` and downloads nothing. With `-From`, `-From` says where the chain starts.
-- `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `profiles`, `terrain`,
+- `-From <step>`: start at `osm`, `dem`, `network`, `horizon`, `ortho`, `buildings`, `widths`, `profiles`, `terrain`,
   `trees`, `vines`, `build`, `layouts` or `refmap`. With `osm` or `dem` the elevation is downloaded again. With `osm`, `dem` or
   `horizon` the chain includes the orthophoto (and the cadastre with `BUILDINGS_SOURCE = "catastro"`); `horizon` and
   `vines` only run if the config uses them.
@@ -2070,7 +2091,8 @@ disk.
    `data/osm/water_areas.json` (downloaded here if it is missing). Their islands keep the ground and the trees, and so does
    the part of a reservoir's outline that is dry in the elevation model. An outline that goes out of the map is cut 30 m
    before the end of the terrain, with the heights of the part inside (not those of a relation, which are left out whole).
-9. **Guardrails**: solid collision prisms.
+9. **Guardrails**: solid collision prisms. On narrow, worn roads above a large drop they are of granite blocks
+   (`stone_rails.py`, `STONE_GUARDRAILS`); the `guardrails:` line of the log gives the km of each.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
 11. **Power lines** (`powerlines.py`), then **trees, vineyards and villages.** The supports near a road (towers within 3 km,
     poles within 800 m) with their cables; `trees.py` keeps clear of them. Near the road the trees get a collision prism
@@ -2078,7 +2100,7 @@ disk.
 12. **Signs, fences and walls** (`barriers.py`), **and street lights.** The signs and the fences are placed before the trees,
     which keep the view of the signs free and are removed from the fences; both are drawn after the trees.
 13. **Validation.**
-14. **Output**: KN5 files per sector, then layouts. The AI line is fitted to the asphalt, followed by spawns,
+14. **Output**: KN5 files per sector, and one more with the meshes of the atlases that several sectors share, then layouts. The AI line is fitted to the asphalt, followed by spawns,
     `traffic.json`, maps, ui and covers.
 
 ## Build log lines to read every time
@@ -2256,6 +2278,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `region signs: no sign for lack of a coat of arms …` | the panel's image is missing | put the image in `maps/<id>/signs/` (only with a licence that allows it) |
 | `WARNING: atlas of 4096 x H: too many species/variants/tones` (trees) | too many species × variants for one atlas | fewer species, or `TREE_VARIATION = dict(tints=2, max_variants=3)` |
 | `HORIZON in the config but no orthophoto of the ring: run tools/horizon.py` | `HORIZON` set, but `horizon.py` has not been run | run `tools\horizon.py`, then `terrain_tex.py` |
+| `N orthophoto blocks of the corridor are missing` | the roads, `CORRIDOR` or `HORIZON` changed, and the photo was only downloaded around the old ones | `rebuild.ps1 <id> -From horizon` |
 
 ## In the game
 
@@ -2394,7 +2417,7 @@ and buildings), road profiles are noisier: you need a source of your own, see be
 
 The orthophoto is downloaded in 1 km blocks (`data/pnoa/blk_<bx>_<by>.jpg`). Blocks inside the window are 2048 px
 (about 0.5 m/px); the ring outside it is 512 px. In corridor mode the resolution drops with the distance to the
-roads.
+roads, and with `HORIZON` the blocks beyond the `cut` are not downloaded.
 
 ```python
 # default: IGN PNOA (Spain)
@@ -2628,7 +2651,8 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   with degenerate triangles. Back faces get their own vertices, `make_mesh` drops degenerate triangles, and the
   build validates the vertex data before writing.
 - The origin is at the centre of the window, for float precision. ±15 km is fine.
-- Big worlds are split into several KN5 files by X bands. Each file has only its own materials and textures, and all
+- Big worlds are split into several KN5 files by X bands. Each file has only its own materials and textures
+  (the meshes that use a texture of 4 MB or more in several bands, such as the trees, go together to one more file, so that it is not copied), and all
   of them are listed in `models*.ini`.
 
 ## Physics

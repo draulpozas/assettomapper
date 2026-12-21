@@ -149,6 +149,7 @@ these for your region and write it in the config. Each option is described in
 | Relief shadows | `DESHADOW` | removes shading baked into the orthophoto (dark north slopes) | off |
 | Roundabouts | `ROUNDABOUT_MIN_R` | island with a mountable kerb, shrubs and signs on OSM roundabouts of at least this radius (m) | 18 |
 | Roundabout islands | `ROUNDABOUT_ISLANDS` | entry and exit apart, with an island between them, at the large roundabouts (needs `KEEP_ROUNDABOUTS`) | on |
+| Stone guardrails | `STONE_GUARDRAILS` | granite blocks instead of the metal guardrail on narrow, worn roads above a steep, large drop | on |
 | Fences and walls | `BARRIERS` | fences and walls of OpenStreetMap, and invented ones next to houses set back from the road | on |
 | Fences and estates | `FENCES`, `GATES`, `TREE_ROWS` | fences placed by hand, estate gates, rows of trees | off |
 | Own region panels | `REGION_PANELS`, `REGION_SIGNS` | entry signs of country, region and province are automatic; set these only for panels of your own | automatic |
@@ -416,7 +417,8 @@ The window is the rectangle around the points plus the margin, and the config co
 
 - full detail up to `detail` m from the roads;
 - medium quality up to `mid` m;
-- beyond that, a cheap background: low-resolution photo, 40 m terrain, no houses;
+- beyond that, a cheap background: low-resolution photo, 40 m terrain, no houses. With `HORIZON`, the distant mountains
+  take its place: nothing is downloaded or built there (`cut` in `CORRIDOR` moves the limit);
 - with `wall`, an invisible wall at that distance.
 
 Differences from an area map:
@@ -433,7 +435,7 @@ Differences from an area map:
 - With `ROUTE`, the road gets the name of its `ref` in OSM, or the `ref` in `prefer`; a stretch without a `ref` is
   called `ruta`. Run `network.py` to see the names it printed (`0 ruta … ends=[…]`) and use them in `LAYOUTS` and
   `LOOP`.
-- Run `network.py` **before** `fetch_ortho.py`: the photo resolution depends on the distance to the roads.
+- Run `network.py` **before** `fetch_ortho.py` and `horizon.py`: they depend on the distance to the roads.
 - If the road climbs a pass, add a background: `CORRIDOR["mid"]` large,
   `HORIZON = dict(km=15, res=50, px=128)` (then run `tools\horizon.py`) and
   `TREES_FAR = dict(dist=2000, dens=1/1000)`.

@@ -9,6 +9,7 @@ Defaults: maps/testbed of this repo (or of the workspace) and the first map of t
 """
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import shutil
@@ -30,8 +31,8 @@ def fail(msg):
 
 
 def lines_changed(a: str, b: str) -> int:
-    x, y = a.splitlines(), b.splitlines()
-    return abs(len(x) - len(y)) + sum(1 for p, q in zip(x, y) if p != q)
+    ops = difflib.SequenceMatcher(None, a.splitlines(), b.splitlines(), autojunk=False).get_opcodes()
+    return sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in ops if tag != "equal")
 
 
 def find_maps():
@@ -55,6 +56,13 @@ def stage(td: Path, src: Path, mid: str) -> None:
         shutil.copy(src / "data/osm/osm.json", d / "data/osm/osm.json")
 
 
+def synth_osm(td: Path) -> None:
+    """The osm.json of the copy of testbed, from its config: the one in data/ is not in git and may be of an older testbed."""
+    code = "import sys; sys.path.insert(0, sys.argv.pop()); import synth_map as s; s.make_osm(*s.buildings())"
+    subprocess.run([sys.executable, "-c", code, str(TOOLS)], check=True, cwd=TOOLS.parent,
+                   env=dict(os.environ, ASSETTOMAPPER_MAP="tb", ASSETTOMAPPER_WORKSPACE=str(td), PYTHONIOENCODING="utf-8"))
+
+
 def main():
     tb, big = find_maps()
     if not tb:
@@ -63,6 +71,7 @@ def main():
         td = Path(td_)
         os.environ["ASSETTOMAPPER_WORKSPACE"] = str(td)
         stage(td, tb, "tb")
+        synth_osm(td)
         if big:
             stage(td, big, "big")
         import configio
@@ -197,6 +206,20 @@ def main():
                 fail(f"{mid}: shape.py and corridor.block_px differ on {len(diff)} of {len(ref_px)} blocks, e.g. {diff[:3]}")
             else:
                 print(f"  shape: {mid}: {len(ref_px)} blocks identical to corridor.block_px")
+            # with HORIZON the corridor is cut: the same blocks in both, and only those
+            for cut in (None, 900.0, False):
+                configio.save(td / "maps" / mid / "config.py", {"CORRIDOR": dict(dd, cut=cut), "HORIZON": dict(km=15, res=50.0, px=128)})
+                nsc = configio.load(td / "maps" / mid / "config.py")[1]
+                r = subprocess.run([sys.executable, "-c", code.replace("for bx in range(-1, nbx + 1)]", "for bx in range(-1, nbx + 1) if corridor.kept(bx, by)]")],
+                                   capture_output=True, text=True, cwd=TOOLS.parent,
+                                   env=dict(os.environ, ASSETTOMAPPER_MAP=mid, ASSETTOMAPPER_WORKSPACE=str(td), PYTHONIOENCODING="utf-8"))
+                kept = {(b, y): p for b, y, p in json.loads(r.stdout.strip().splitlines()[-1])} if not r.returncode else r.stderr[-300:]
+                mine = {(bx, by): px for bx, by, px, _ in shape.blocks(xy, nsx["WINDOW"]["w"], nsx["WINDOW"]["h"], shape.corridor_cfg(nsc["CORRIDOR"]),
+                                                                       shape.config_cut(nsc))}
+                if kept != mine:
+                    fail(f"{mid}, cut={cut}: shape.py and corridor.py do not keep the same blocks")
+                else:
+                    print(f"  shape: {mid}, cut={cut}: {len(mine)} of {len(ref_px)} blocks kept in both")
             sh = S.map_shape(mid, {})
             if not sh["runs"] or sh["approx"]:
                 fail(f"{mid}: map_shape returned no runs")

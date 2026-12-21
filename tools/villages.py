@@ -44,7 +44,19 @@ STYLE = None if AUTO else building_styles.style(_CFG)
 
 
 # ------------------------------------------------------------------------------ data
+_LOADED = None
+
+
 def load_buildings():
+    """([(local ring, tags)], places of worship). Read once per process: a big cadastre takes 12 s and the build needs it
+    several times. The lists are the caller's; the rings and the tags are shared, and nobody changes them."""
+    global _LOADED
+    if _LOADED is None:
+        _LOADED = _read_buildings()
+    return list(_LOADED[0]), _LOADED[1].copy()
+
+
+def _read_buildings():
     tr = _M.to_utm()
     def loc(geom):
         x, y = tr.transform([g["lon"] for g in geom], [g["lat"] for g in geom])

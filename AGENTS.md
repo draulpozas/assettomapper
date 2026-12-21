@@ -75,6 +75,19 @@ The user may have the same map open in the GUI while you work on it.
 - When you explain something to a user of the GUI, name the tab or button as well as the option
   ([docs/new-map.md](docs/new-map.md#in-the-app), [docs/gui.md](docs/gui.md)).
 
+## Workflow for code changes
+
+Every task that changes the code of this repository follows these steps, in order. They do not apply to tasks that are
+not work on the code: research, answering questions, or publishing a release to GitHub.
+
+1. **Own branch and worktree.** Create your own branch and worktree. The branch is cut from the version branch being
+   worked on at that moment (for example `0.4.0`), never from `master` or from another feature branch.
+2. **Ask, then wait.** If you have doubts, ask them, and do not start until the user says OK.
+3. **Test on test maps** (`testbed`, `test_cruces`, `test_fields`…), unless the user says otherwise. Never on a real map
+   (see "Checking a change").
+4. **Merge after approval.** When the user gives the go-ahead, update the changelog and merge your branch into the
+   version branch.
+
 ## Checking a change
 
 A full build of a real map takes 10–30 minutes and loads the whole PC.
@@ -97,6 +110,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   (an invented map, no build, about 1.5 minutes).
 - For changes to `ramps.py` or to the accesses of the large roundabouts, run `tools\selftest_islands.py` (an invented map, no build, about
   1 minute).
+- For changes to `corridor.py`, or to `join_rivers` and `write_sectors` of `build_track.py`, run `tools\selftest_corridor.py` (an invented
+  road, no build, a few seconds).
 - For changes to `building_regions.py` (names and regions of the building styles), run `tools\selftest_regions.py` (no map,
   a few seconds).
 - For changes to `dirt.py`, run `tools\selftest_dirt.py` (invented terrain, no build, a few seconds).
@@ -116,6 +131,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
 - For changes to `speed_cameras.py` or `sign_radar.py`, run `tools\selftest_speedcams.py` (an invented road, a few seconds).
+- For changes to `stone_rails.py`, run `tools\selftest_stone_rails.py` (invented roads, a few seconds).
 - For changes to `narrow_signs.py`, run `tools\selftest_narrow.py` (invented roads, a few seconds).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
@@ -164,7 +180,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `fetch_osm.py`, `fetch_dem.py`, `fetch_ortho.py`, `fetch_buildings.py` | Download the data of the window through `providers/` (osm, dem, ortho, buildings). The old names `fetch_mdt05.py`, `fetch_pnoa.py` and `fetch_catastro.py` are thin wrappers kept for one version. |
 | `fetch_assets.py` | Shared assets from `assets.json` (CC0 textures, sprite pack, optional models), checked by SHA-256 and resumable. `--quick` only says what a build needs and is missing; `rebuild.ps1` runs it first. |
 | `netsetup.py` | Adds the roots of `certifi` to Windows' for every `urllib` download (imported by `mapcfg`, `fetch_assets`, `canopy`); verification stays on. |
-| `horizon.py`, `corridor.py` | Horizon ring (`HORIZON`). Corridor mode (`CORRIDOR`): resolution by distance to the roads, corridor wall. |
+| `horizon.py`, `corridor.py` | Horizon ring (`HORIZON`). Corridor mode (`CORRIDOR`): resolution by distance to the roads, corridor wall, and the cut: with `HORIZON`, the terrain ends at `cut` m and the ring starts there. |
 | `network.py` | OSM → strokes and junctions (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `ROUTE`, `LINKS`, cuts, clean-ups). Also the A→B transitions (stub or merged curve), the roundabout rings and the route that junctions do not move (`ROUTE["exact"]`). |
 | `curves.py` | Centreline of each road from its OSM points: the curve with the least change of curvature within a tolerance of them (`network.smooth_strokes`). |
 | `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Invented data for `testbed`. |
@@ -175,6 +191,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `rocks.py` | Where the ground is bare rock (`build/rock.npz`, plan `out/rock.png`): slope of the raw DEM for the walls, the photo for rocky ground, OSM rock areas and cliffs (`ROCKS`). Also the procedural rock texture and where no natural wall may go (`KeepOut`). Used by `terrain_tex.py` (ground) and `slopes.py` (walls). |
 | `relief.py`, `stones.py` | Reads the DEM for every script (smoothed) and makes the rugged hillsides away from the roads; loose rocks and outcrops with their collision (`ROCKS["relief"]`, `ROCKS["stones"]`). |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
+| `stone_rails.py` | Granite blocks instead of the metal guardrail (`STONE_GUARDRAILS`) on narrow, worn roads above a large drop: where, meshes, collision and texture. |
 | `ramps.py` | Large roundabouts with the entry and the exit of each access apart and an island between them (`ROUNDABOUT_ISLANDS`): ramps, fills, kerb, paint, signs and the way of the AI and the traffic. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
 | `speed_cameras.py`, `sign_radar.py` | Warning signs 1 km before the speed cameras and average-speed sections of OSM (`SPEED_CAMERAS`), outside towns, Spain only; the S-991 / R-301 / S-810 panels drawn from the official outlines. |

@@ -1,6 +1,7 @@
 """Horizon: low-resolution relief ring around the map terrain (background mountains).
 
-The normal terrain ends 1 km outside the window; from a pass you would see the edge and the void behind it. With
+The normal terrain ends 1 km outside the window (in corridor mode, where corridor.py cuts it: then network.py has to be
+run first); from a pass you would see the edge and the void behind it. With
 HORIZON in the config a ring of HORIZON["km"] km further out is added, visual only (no physics or trees):
     relief    IGN MDT25 (WCS Elevacion<EPSG>_25), meshes at HORIZON["res"] m, skirts going down
     colour    orthophoto (the same source as fetch_ortho) at HORIZON["px"] px/km in 4 km pieces, with the same
@@ -22,6 +23,7 @@ import urllib.request
 
 import numpy as np
 
+import corridor
 import mapcfg as M
 
 CFG = getattr(M.C, "HORIZON", None) or None
@@ -35,14 +37,14 @@ DEM_META = M.DEM / "horizon_meta.json"
 PNOA = M.PNOA / "horizon"
 WIN = M.WIN
 NBX, NBY = int(-(-WIN["w"] // 1000)), int(-(-WIN["h"] // 1000))
-# 1 km blocks (local indices) already covered by the normal terrain: the window + 1 km
+# 1 km blocks (local indices) of the window + 1 km: the normal terrain, except what a corridor cuts (inner)
 INNER = (-1, -1, NBX, NBY)                  # bx0, by0, bx1, by1 (inclusive)
 B0X, B0Y = -1 - KM, -1 - KM                 # SW corner of the ring (blocks)
 B1X, B1Y = NBX + KM, NBY + KM               # NE corner (inclusive)
 
 
 def inner(bx, by):
-    return INNER[0] <= bx <= INNER[2] and INNER[1] <= by <= INNER[3]
+    return INNER[0] <= bx <= INNER[2] and INNER[1] <= by <= INNER[3] and corridor.kept(bx, by)
 
 
 def chunks():

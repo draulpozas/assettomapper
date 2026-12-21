@@ -73,7 +73,7 @@ SCHEMA = [
     O("GRADE_SEP_REMOVE", _G[2], "literal", [], "[(x, y)]: cancel an automatic grade separation"),
     # corridor and background
     O("CORRIDOR", _G[3], "dict", None, "Single-road map: full detail near the roads, cheap background beyond. Off = area map",
-      nullable=True, fields=[F("detail", "num", 500.0), F("mid", "num", 1500.0), F("far_px", "int", 256), F("wall", "lit", None)]),
+      nullable=True, fields=[F("detail", "num", 500.0), F("mid", "num", 1500.0), F("far_px", "int", 256), F("wall", "lit", None), F("cut", "lit", None)]),
     O("HORIZON", _G[3], "dict", None, "Ring of low-resolution relief and photo around the terrain (run tools/horizon.py)",
       nullable=True, fields=[F("km", "num", 15.0), F("res", "num", 50.0), F("px", "int", 128)]),
     O("TREES_FAR", _G[3], "dict", None, "Sparse trees on far canopy",
@@ -112,6 +112,11 @@ SCHEMA = [
       "10 to house_dist m from the road, about offset m from the asphalt. reach: how far an OSM line is still drawn. Off = only FENCES",
       nullable=True, fields=[F("osm", "bool", True), F("fill", "bool", True), F("house_dist", "num", 40.0), F("offset", "num", 3.0),
                              F("reach", "num", 50.0)]),
+    O("STONE_GUARDRAILS", _G[6], "dict", {}, "Old granite blocks instead of the metal guardrail on narrow, worn roads above a steep, large drop "
+      "(mountain passes). width: narrower than this (m); level: bumpiness level from which it counts as worn; drop: m the ground "
+      "falls within reach m of the road; min_len: shortest stretch (m). Off = metal everywhere", nullable=True,
+      fields=[F("width", "num", 6.5), F("level", "num", 2.0), F("drop", "num", 30.0), F("reach", "num", 60.0),
+              F("min_len", "num", 200.0)]),
     O("BRIDGE_STYLE", _G[6], "choice", "concrete", "Bridge style", choices=["concrete", "stone"]),
     O("SLOPES", _G[6], "dict", {}, "Cut and fill faces. Off = none", nullable=True,
       fields=[F("slope", "num", 1.1), F("rock", "num", 1.6), F("reach", "num", 40.0), F("moved", "num", 1.0),

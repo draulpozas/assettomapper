@@ -11,7 +11,7 @@ import numpy as np
 
 import shape
 
-STEPS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "extras", "trees", "vines", "build", "layouts", "refmap"]
+STEPS = ["osm", "dem", "network", "horizon", "ortho", "buildings", "widths", "profiles", "terrain", "extras", "trees", "vines", "build", "layouts", "refmap"]
 # typical minutes of each step (docs/pipeline.md), only to weigh the overall progress
 WEIGHT = dict(osm=2, dem=1, horizon=8, network=0.5, ortho=25, buildings=30, widths=1.5, profiles=0.5, terrain=10, extras=0.5, trees=5, vines=10,
               build=15, layouts=2, refmap=1)
@@ -323,7 +323,7 @@ def scene(d: Path, ns: dict, want: list[str]) -> dict:
     if cor:
         cfg = shape.corridor_cfg(cor)
         out["blocks"] = [[bx, by, "detail" if px >= 2048 else "mid" if px >= 1024 else "far"]
-                         for bx, by, px, _ in shape.blocks(xy, W, H, cfg)] if len(xy) else []
+                         for bx, by, px, _ in shape.blocks(xy, W, H, cfg, shape.config_cut(ns))] if len(xy) else []
     else:
         out["blocks"] = [[bx, by, "detail"] for by in range(int(np.ceil(H / 1000))) for bx in range(int(np.ceil(W / 1000)))]
     inside = lambda a: a[(a[:, 0] > -1000) & (a[:, 0] < W + 1000) & (a[:, 1] > -1000) & (a[:, 1] < H + 1000)]   # noqa: E731

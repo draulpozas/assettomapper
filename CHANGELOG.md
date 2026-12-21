@@ -8,6 +8,19 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Changed
+- **Corridor maps with `HORIZON` only have terrain around the road.** From `cut` m of the roads on (new key of `CORRIDOR`; by default
+  `mid`) the photo is not downloaded and no terrain is built: the horizon ring starts there instead of at the edge of the window.
+  Beyond the cut there is no water, power lines or ground to drive on. `cut=False` keeps the whole window. Without `HORIZON`
+  nothing changes. `rebuild.ps1` runs `horizon` after `network` now, and `-From network` also gets the photo that a changed route
+  needs. An existing map needs `rebuild.ps1 <id> -From horizon`.
+- **Lighter KN5 files on wide maps**: the atlases of trees, bushes, signs and decals were copied into the KN5 of every 9 km strip;
+  now their meshes go together to one more file.
+- **Fewer draw calls**: houses are grouped by 500 m instead of 250 m, and the ribbons of rivers and streams by 500 m.
+- The resolution of the photo goes by the real distance from each block to the road (it was counted up to 200 m short), so a
+  few blocks go down to the resolution of their distance.
+- **Faster builds**: the distances of `trees.py` are computed in up to 6 threads (as many as cores), and the buildings are read once per step.
+- The checks of the app (`selftest_starts.py`, `selftest_roads.py`) work with the larger `testbed`; its `INCLUDE` is plain data, so the
+  app can edit it.
 - **`testbed` has something of everything the mapper makes** (`tools/synth_map.py`, `maps/testbed/config.py`). It grows from
   2 × 2 to 2 × 3 km, with a sierra on the new northern kilometre, and the south stays as it was. New: a pass at 715 m with two
   hairpins, a pass sign and a viewpoint from a car park; cut slopes, retaining walls and rock; a river in a gorge, with a bridge on
@@ -20,6 +33,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   is enough) to get it.
 
 ### Added
+- **Stone guardrails** (`tools/stone_rails.py`, `STONE_GUARDRAILS`, on by default): rows of old granite blocks, loose and out of
+  line, instead of the metal guardrail on the narrow, worn roads of mountain passes. They stand where the road is narrower than
+  6.5 m, its bumpiness level is 2 or more and the ground gets more than 30 m below it within 60 m, on stretches of 200 m or longer:
+  `dict(width=6.5, level=2, drop=30, reach=60, min_len=200)`, or `None` for metal everywhere. The collision has no openings, and
+  there are no edge posts next to them. The build log says how many km are of stone; `tools\selftest_stone_rails.py`. Build the
+  map again from **build** to get them.
 - **Spring, winter with snow and autumn leaves on the road** (`tools/seasons.py`, `tools/snow.py`; `SEASON` now takes `"spring"`,
   `"summer"`, `"autumn"` or `"winter"`, and any other value is an error). Autumn paints each deciduous species with its own palette
   (also in the crowns of the orthophoto). Spring has light yellowish greens, almond and fruit trees in blossom (a mix of white or pink

@@ -1797,6 +1797,8 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=
     for ty in np.arange(y0, y1, 250):
         for tx in np.arange(x0, x1, 250):
             cx, cy = tx + 125, ty + 125
+            if not corridor.kept(tx // 1000, ty // 1000):
+                continue                                         # beyond the cut of the corridor: the horizon ring
             d, _ = tree_all.query([cx, cy])
             d -= 177
             inside = -50 < cx < WIN["w"] + 50 and -50 < cy < WIN["h"] + 50
@@ -2377,19 +2379,55 @@ UseNormalMapTwice = 1
 
 
 SECTOR_W = 9000.0     # m of width of each world KN5 (east-west strips)
+SHARED_TEX = 4e6      # bytes: a texture from this size on (the atlases) is not copied into several KN5
+HOUSE_CELL = 500.0    # m: the houses of a cell are one mesh per material (each mesh is a draw call)
+RIVER_CELL = 500.0    # m: the same for the ribbons of rivers and streams
+
+
+def join_rivers(parts):
+    """The ribbons of rivers and streams (pieces of 240 m) of water.meshes joined by cells of RIVER_CELL m; the rest as is."""
+    import road_props
+    out, cells = [], {}
+    for nm, P, U, T in parts:
+        if nm.startswith("WATER_river_"):
+            c = np.floor((P[:, :2].min(0) + P[:, :2].max(0)) / 2 / RIVER_CELL).astype(int)
+            cells.setdefault(tuple(c.tolist()), []).append((P, U, np.asarray(T)))
+        else:
+            out.append((nm, P, U, T))
+    for (cx, cy), lst in sorted(cells.items()):
+        for i, (P, U, T) in enumerate(road_props.merge(lst, 60000, tile=1e9)):
+            out.append((f"WATER_river_{cx}_{cy}_{i}", P, U, T))
+    return out
 
 
 def write_sectors(k):
     """Splits the world into several KN5 by X strips (centroid of each mesh): smaller files, each with
-    only its materials and textures. AC loads them all from models*.ini. Returns the file names."""
+    only its materials and textures. The meshes of a material with a big texture (the atlases of trees and signs) that
+    several strips would carry go together to one more KN5, so that AC loads that texture once.
+    AC loads them all from models*.ini. Returns the file names."""
     n_sec = max(1, int(np.ceil(WIN["w"] / SECTOR_W)))
     edges = -OX + SECTOR_W * np.arange(1, n_sec)
 
     def sector(nd):
+        return n_sec if nd.material in shared else strip(nd)
+
+    def strip(nd):
         return int(np.searchsorted(edges, float(nd.vertices["pos"][:, 0].mean())))
 
+    big = {t.name for t in k.textures if len(t.data) >= SHARED_TEX}
+    where = {}                                           # big texture -> strips that would have it
+    for nd in k.root.walk():
+        if nd.cls == 2:
+            for t in {t for (_, _, t) in k.materials[nd.material].textures} & big:
+                where.setdefault(t, set()).add(strip(nd))
+    many = {t for t, s in where.items() if len(s) > 1}
+    shared = {i for i, m in enumerate(k.materials) if many & {t for (_, _, t) in m.textures}}
+    if shared:
+        size = {t.name: len(t.data) for t in k.textures}
+        log(f"textures in one KN5 instead of several: {', '.join(sorted(many))} "
+            f"({sum(size[t] * (len(where[t]) - 1) for t in many) / 1e6:.0f} MB less)")
     files = []
-    for si in range(n_sec):
+    for si in range(n_sec + bool(shared)):
         used = {}
 
         def copy_tree(node):
@@ -3298,12 +3336,9 @@ def main():
             mnode.children.append(nd)
     log(f"road markings: solid centre line (some direction) {', '.join(stats)}; symbols {len(marks_p)}; cat's eyes {len(stud_p)}")
 
-    # invisible perimeter wall at the terrain edge
-    x0, y0, x1, y1 = ext
-    corners = [(x0 + 20, y0 + 20), (x1 - 20, y0 + 20), (x1 - 20, y1 - 20), (x0 + 20, y1 - 20)]
+    # invisible perimeter wall at the terrain edge (of the cut, in a corridor that is cut)
     wp, wt = [], []
-    for i in range(4):
-        a, b = corners[i], corners[(i + 1) % 4]
+    for a, b in corridor.outline(ext, 20.0):
         base = len(wp)
         for q in (a, b):
             for z in (0.0, 1800.0):
@@ -3362,12 +3397,17 @@ def main():
     import road_props as rp
     sparts, slamps = SX.meshes(strokes, wat.ground)           # the piers in the water reach the bed
     sparts += slopes.wall_parts(strokes, terrain_sampler(tiles))
-    sparts += wat.dam_parts()
+    sparts += [q_ for q_ in wat.dam_parts() if corridor.on_ground(q_[2][:, 0], q_[2][:, 1]).all()]
     sparts += vp_walls
     for i_, (P_, U_, T_, surf_) in enumerate(vp_pads):          # drivable parking areas of the viewpoints
         X_, Z_ = L(P_[:, 0], P_[:, 1])
         roads.children.append(kn5.make_mesh(f"1ROAD_PAD_{i_}", np.column_stack([X_, P_[:, 2], Z_]), U_, T_, mid["plain"]))
-    wmeshes = wat.meshes(terrain_sampler(tiles, holes))
+    wmeshes = []
+    for nm_, *m_ in wat.meshes(terrain_sampler(tiles, holes)):
+        m_ = corridor.trim(*m_)                             # beyond the cut of a corridor there is no bed for the water
+        if m_ is not None:
+            wmeshes.append((nm_, *m_))
+    wmeshes = join_rivers(wmeshes)
     if wmeshes:
         add_tex("svz_water.dds", dds.encode_bc(np.full((64, 64, 3), (30, 66, 72), np.uint8), "DXT1"))
         mw = kn5.Material("svz_water", shader="ksPerPixel")
@@ -3421,20 +3461,32 @@ def main():
         k.materials.append(m); mid[nm] = len(k.materials) - 1
     propn = kn5.Node("PROPS"); root.children.append(propn)
     beams_all, posts_all, walls_all, delis, rail_sides = [], [], [], [], []
-    gr_len = 0.0
+    gr_len = stone_len = 0.0
+    import stone_rails                                   # granite blocks on the narrow, worn roads above a large drop
+    stone_opt, stones_all = stone_rails.options(), []
     tz = terrain_sampler(tiles)
     space = rp.RoadSpace(strokes, fillets)
     for st in strokes:
         sides = rp.guardrail_sides(st, tz, sample, space)
         rail_sides.append(sides)
-        b_, p_, w_ = rp.guardrail_meshes(st, sides, L)
+        stone = stone_rails.choose(st, sides, sample, stone_opt)
+        b_, p_, w_ = rp.guardrail_meshes(st, stone_rails.metal(sides, stone), L)
         beams_all += b_; posts_all += p_; walls_all += w_
+        b_, w_ = stone_rails.meshes(st, stone, L)
+        stones_all += b_; walls_all += w_
+        stone_len += sum(m.sum() for m in stone.values()) * STEP
         gr_len += sum(m.sum() for m in sides.values()) * STEP
-        delis += rp.delineators(st, L, space=space)
+        delis += rp.delineators(st, L, space=space, skip=stone)
     for i, (p, u, t) in enumerate(rp.merge(beams_all, 20000)):
         propn.children.append(kn5.make_mesh(f"GUARDRAIL_{i}", p, u, t, mid["guardrail"]))
     for i, (p, u, t) in enumerate(rp.merge(posts_all, 20000)):
         propn.children.append(kn5.make_mesh(f"GUARDRAIL_POSTS_{i}", p, u, t, mid["guardrail"]))
+    if stones_all:
+        add_tex("svz_stone_rail.dds", dds.encode_bc(stone_rails.texture(), "DXT1"))
+        k.materials.append(material("svz_stone_rail", "svz_stone_rail.dds", amb=0.3, dif=0.3, spec=0.03, exp=8))
+        mid["stone_rail"] = len(k.materials) - 1
+    for i, (p, u, t) in enumerate(rp.merge(stones_all, 20000)):
+        propn.children.append(kn5.make_mesh(f"GUARDRAIL_STONE_{i}", p, u, t, mid["stone_rail"]))
     for i, (p, u, t) in enumerate(rp.merge(walls_all, 20000)):
         wnode = kn5.make_mesh(f"1WALL_guardrail_{i}", p, u, t, mid["concrete"])
         wnode.visible = True; wnode.renderable = False; wnode.cast_shadows = False   # Kunos convention: physics yes, drawing no
@@ -3443,7 +3495,7 @@ def main():
         dn = kn5.make_mesh(f"DELINEATORS_{i}", p, u, t, mid["delineator"])
         dn.lod_out = 600.0
         propn.children.append(dn)
-    log(f"guardrails: {gr_len / 1000:.1f} km; edge posts: {len(delis) // 2}")
+    log(f"guardrails: {gr_len / 1000:.1f} km ({stone_len / 1000:.1f} km of stone); edge posts: {len(delis) // 2}")
 
     # fences and housing estate gates (config FENCES / GATES)
     import roadside
@@ -3754,7 +3806,7 @@ def main():
         groups = {}
         for mat, P, uv, t in parts:
             c = P.mean(0)
-            groups.setdefault((mat, int(np.floor(c[0] / 250)), int(np.floor(c[1] / 250))), []).append((P, uv, t))
+            groups.setdefault((mat, int(np.floor(c[0] / HOUSE_CELL)), int(np.floor(c[1] / HOUSE_CELL))), []).append((P, uv, t))
         bn = kn5.Node("VILLAGES"); root.children.append(bn)
         for (mat, gx, gy), lst in sorted(groups.items()):
             chunks, cur, cnt = [], [], 0
@@ -3922,11 +3974,16 @@ def main():
     for nd in k.root.walk():
         if nd.cls != 2 or nd.name.startswith(("HORIZON_", "SEA_")):
             continue
+        cable = nd.name.startswith("POWER_pw_cable")        # it may cross a corner of the cut between two supports
         pc = nd.vertices["pos"]
         if not len(pc):
             continue
         x_, y_ = pc[:, 0] + OX, OY - pc[:, 2]
         over = max(tx0 - x_.min(), ty0 - y_.min(), x_.max() - tx1, y_.max() - ty1)
+        if over <= 1.0 and corridor.CUT is not None and not cable:      # the cut of a corridor: 30 m of room (edge of a house, of a sheet)
+            gone = [(x_ + a_, y_ + b_) for a_ in (-30, 0, 30) for b_ in (-30, 0, 30) if a_ or b_]
+            far_ = np.logical_and.reduce([~corridor.on_ground(p_, q_) for p_, q_ in gone])
+            over = 30.0 if far_.any() else over
         if over > 1.0:
             outside.append((over, nd.name))
     if outside:
