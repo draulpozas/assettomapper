@@ -75,6 +75,19 @@ The user may have the same map open in the GUI while you work on it.
 - When you explain something to a user of the GUI, name the tab or button as well as the option
   ([docs/new-map.md](docs/new-map.md#in-the-app), [docs/gui.md](docs/gui.md)).
 
+## Workflow for code changes
+
+Every task that changes the code of this repository follows these steps, in order. They do not apply to tasks that are
+not work on the code: research, answering questions, or publishing a release to GitHub.
+
+1. **Own branch and worktree.** Create your own branch and worktree. The branch is cut from the version branch being
+   worked on at that moment (for example `0.4.0`), never from `master` or from another feature branch.
+2. **Ask, then wait.** If you have doubts, ask them, and do not start until the user says OK.
+3. **Test on test maps** (`testbed`, `test_cruces`, `test_fields`…), unless the user says otherwise. Never on a real map
+   (see "Checking a change").
+4. **Merge after approval.** When the user gives the go-ahead, update the changelog and merge your branch into the
+   version branch.
+
 ## Checking a change
 
 A full build of a real map takes 10–30 minutes and loads the whole PC.
