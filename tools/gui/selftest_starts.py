@@ -38,13 +38,13 @@ def same(what, got, want):
 def fingerprints(netinputs, configio, src: str) -> None:
     both = lambda s: (netinputs.world_fingerprint(ns := configio.run_source(s)), netinputs.starts_fingerprint(ns))     # noqa: E731
     w, s = both(src)
-    values = dict(LAYOUTS="{}", DEFAULT_LAYOUT="'loma'", LOOP="[('T-1', (0, 0), (1, 1))]", AI_LINE="True", TRAFFIC="True",
+    values = dict(LAYOUTS="{}", DEFAULT_LAYOUT="'loma'", LOOP="[('T-1', (0, 0), (1, 1))]", AI_LINE="False", TRAFFIC="False",
                   LOOP_DESC="'x'", EXTRA_DESC="'x'")
     same("start options tested", sorted(values), sorted(netinputs.START_OPTIONS))
     for k, v in values.items():
         w2, s2 = both(f"{src}\n{k} = {v}\n")
         same(f"{k} changed (world same, starts same)", (w2 == w, s2 == s), (True, False))
-    for line in ("TURN_PAD = 7.0", "TRACK_NAME = 'x'", "MARKINGS = {}", "WATER = dict()", "HORIZON = None", "WAY_EXCLUDE = {5}",
+    for line in ("TURN_PAD = 7.0", "TRACK_NAME = 'x'", "MARKINGS = {}", "WATER = None", "HORIZON = None", "WAY_EXCLUDE = {5}",
                  "tree_weights = lambda *a: 1", "TAGS = ['test', 'freeroam']"):
         w2, s2 = both(f"{src}\n{line}\n")
         same(f"{line} (world same, starts same)", (w2 == w, s2 == s), (False, True))
@@ -110,7 +110,7 @@ def outdated(ws: Path, src: str) -> None:
         same(f"{mid}: starts updated", state(d), ok)
         server.save_cfg(cfg, {"TURN_PAD": 7.0})
         same(f"{mid}: another option changed", state(d), world)
-        server.save_cfg(cfg, {"TRAFFIC": True})
+        server.save_cfg(cfg, {"TRAFFIC": False})
         same(f"{mid}: both changed", state(d), world)
         update_starts(d)
         same(f"{mid}: both changed, starts updated", state(d), world)
@@ -123,7 +123,7 @@ def outdated(ws: Path, src: str) -> None:
         same(f"{mid}: new network and starts", state(d), (["network.json", "config.py"], False))
 
     # older build changed by hand (no save of the app before): nobody knows what changed, so it is a build
-    d = make_map(ws, "by_hand", src + "\nTRAFFIC = True\n", False)
+    d = make_map(ws, "by_hand", src + "\nTRAFFIC = False\n", False)
     os.utime(d / "config.py")
     same("by hand: changed", state(d), world)
     update_starts(d)
@@ -175,8 +175,9 @@ def deleting(ws: Path) -> None:
 
 
 def chains(ws: Path, src: str) -> None:
+    import configio
     import server
-    window = dict(x0=500000.0, y0=4400000.0, w=2000.0, h=2000.0)         # testbed's
+    window = configio.run_source(src)["WINDOW"]
     extras = '\nHORIZON = {}\nBUILDINGS_SOURCE = "catastro"\n'
 
     def case(mid, config, source, win=window, files=("data/dem/mdt05.npy",), **body):
@@ -255,15 +256,16 @@ def stopping(ws: Path, src: str) -> None:
         same(f"{mid}: the dry run goes on", (r["ok"], bool(r["steps"])), (True, True))
         return r["stop"].split(" ")[0]
 
-    ai = "AI_LINE = True"
+    off = "\nLOOP = []"                                                # testbed has a loop
+    ai = "AI_LINE = True" + off
     loop = ai + "\nLOOP = [('T-1', (0, 0), (1, 1))]"
     same("AI without loop", stop("noloop", ai), "AI_LINE")
     same("AI without loop, full", stop("noloop_full", ai, full=True), "AI_LINE")
     same("AI without loop, from build", stop("noloop_build", ai, **{"from": "build"}), "AI_LINE")
-    same("AI_LINE not set counts as on", stop("unset", "del AI_LINE"), "AI_LINE")
+    same("AI_LINE not set counts as on", stop("unset", "del AI_LINE" + off), "AI_LINE")
     same("AI without loop, reference map only", stop("noloop_ref", ai, **{"from": "refmap"}), "")
     same("AI with loop", stop("loop", loop), "")
-    same("no AI", stop("noai", "AI_LINE = False"), "")
+    same("no AI", stop("noai", "AI_LINE = False" + off), "")
     same("no starts", stop("nostarts", "LAYOUTS = {}"), "LAYOUTS")
     same("default start that is not one: builds today", stop("nodefault", "DEFAULT_LAYOUT = 'x'"), "")
 
