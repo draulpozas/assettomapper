@@ -8,7 +8,9 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_countries.py
   4. REGION_SIGNS_REMOVE, REGION_SIGNS, REGION_AUTO, REGION_PANELS and the panels of maps/<id>/signs/;
   5. signs.style_at on both sides of a border, with SIGN_STYLE, SIGN_STYLE_DEFAULT and neither;
   6. the signs of each country: legal speeds, kilometre posts, speed cameras, passes, town names, road codes;
-  7. every piece of the snapshot is drawn.
+  7. every piece of the snapshot is drawn;
+  8. where the panels and images are looked for (countries.py): countries/, maps/<id>/signs/ and the former
+     signs/regions/, with what the log says of it; and every image of countries/ is in an ATTRIBUTION.txt.
 
 Every sign as a picture, to prove that a change of the code does not change them:
   selftest_countries.py --snapshot <folder>   one PNG per sign and country and per panel of the catalogue, its back, and
@@ -19,6 +21,7 @@ The comparison is exact: only valid with the versions of Pillow, FreeType and Nu
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import platform
@@ -469,6 +472,120 @@ def piece_checks():
         check(equal == (c == "es"), f"{c}: town names {'in capitals' if equal else 'as written'}")
 
 
+# ------------------------------------------------------------------------------ the folders
+@contextlib.contextmanager
+def folders(**values):
+    """Other folders (or shipped files) for countries.py, for a while."""
+    old = {k: getattr(countries, k) for k in values}
+    for k, v in values.items():
+        setattr(countries, k, v)
+    try:
+        yield
+    finally:
+        for k, v in old.items():
+            setattr(countries, k, v)
+
+
+def put(path, what):
+    """A panel (dict: its title) or the text or bytes of a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(what, str) and not what.startswith("{"):
+        what = json.dumps(dict(style="eu", size=[1.5, 1.2], title=what))
+    path.write_bytes(what if isinstance(what, bytes) else what.encode())
+
+
+def stops(f, path):
+    try:
+        f()
+    except SystemExit as e:
+        return str(path) in str(e)
+    return False
+
+
+def folder_checks():
+    print("8. the folders of the panels")
+    listed = {d.name: (d / "ATTRIBUTION.txt").read_text(encoding="utf-8") if (d / "ATTRIBUTION.txt").exists() else ""
+              for d in (countries.COUNTRIES_DIR / c for c in countries.codes())}
+    loose = [f.name for f in countries.COUNTRIES_DIR.rglob("*") if f.suffix.lower() in (".png", ".jpg", ".jpeg")
+             and f.name not in listed.get(f.relative_to(countries.COUNTRIES_DIR).parts[0], "")]
+    check(not loose, f"every image of countries/ is in the ATTRIBUTION.txt of its country {loose}")
+    own = dict(here=dict(style="green", size=(2.6, 1.3), rows=[dict(shield="escudo_avila.png", top="A", bottom="B")]))
+    with options(REGION_PANELS=own):
+        found = countries.image("escudo_avila.png", None, M.DIR)
+        check(not rs.missing_shields("here") and found == countries.COUNTRIES_DIR / "ES" / "regions" / "escudo_avila.png",
+              f"a common coat of arms named by REGION_PANELS: {found}")
+
+    with tempfile.TemporaryDirectory(prefix="assettomapper_folders_") as td:
+        td = Path(td)
+        com, old, mine = td / "countries", td / "signs" / "regions", td / "map"
+        put(com / "ES" / "entry.json", "common")
+        put(com / "ES" / "regions" / "ES-AA.json", '{"row": {"top": "A", "bottom": "B"}}')
+        put(com / "ES" / "regions" / "a.png", b"of ES")
+        put(com / "FR" / "regions" / "a.png", b"of FR")
+        put(com / "FR" / "regions" / "f.png", b"f")
+        (com / "_base").mkdir()
+        shipped = {"ES.json": '{"title": "old", "size": [1, 1], "style": "eu"}', "s.png": b"shipped"}
+        hashes = {"ES.json": hashlib.sha256(json.dumps(json.loads(shipped["ES.json"]), sort_keys=True,
+                                                       ensure_ascii=False).encode()).hexdigest(),
+                  "s.png": hashlib.sha256(shipped["s.png"]).hexdigest()}
+        with folders(COUNTRIES_DIR=com, LEGACY_DIR=old, _SHIPPED=hashes):
+            check(countries.codes() == ["ES", "FR"] and countries.legacy_notes() == [], "without signs/regions/: nothing to say")
+            put(old / "ES.json", json.dumps(json.loads(shipped["ES.json"]), indent=4).replace("\n", "\r\n").encode("utf-8-sig"))
+            put(old / "s.png", shipped["s.png"])
+            put(old / "README.md", b"as shipped or not")
+            check(countries.legacy_notes() == [] and countries.panel("ES")["title"] == "common",
+                  f"signs/regions/ as shipped (another layout, CRLF, BOM): no notes {countries.legacy_notes()}")
+
+            put(old / "ES-ZZ.json", '{"row": {"shield": "z.png", "top": "A", "bottom": "Z"}}')
+            put(old / "GB.json", "added")
+            put(old / "z.png", b"z")
+            put(old / "loose.png", b"loose")
+            cat = countries.catalog()
+            check(cat["GB"]["title"] == "added" and cat["ES-ZZ"]["row"]["country"] == "ES"
+                  and countries.image("z.png", "ES") == old / "z.png", "a panel and a coat of arms added there are used")
+            notes = countries.legacy_notes()
+            want = ["ES-ZZ.json is still read, for now: move it to countries/ES/regions/ES-ZZ.json",
+                    "GB.json is still read, for now: move it to countries/GB/entry.json",
+                    "loose.png is still read, for now: move it to maps/<id>/signs/",
+                    "z.png is still read, for now: move it to countries/ES/regions/"]
+            check(sorted(notes) == sorted("signs/regions/" + w for w in want), f"and the notes say where to: {notes}")
+
+            for f in ("ES-ZZ.json", "GB.json", "z.png", "loose.png"):
+                (old / f).unlink()
+            put(old / "ES.json", "changed")
+            put(old / "ES-AA.json", "of the user")
+            put(old / "a.png", b"changed")
+            check(countries.panel("ES")["title"] == "common" and "row" in countries.panel("ES-AA")
+                  and countries.image("a.png", "ES") == com / "ES" / "regions" / "a.png",
+                  "changed there, or with a code or name of countries/: countries/ wins")
+            notes = countries.legacy_notes()
+            keep = " wins): to keep yours, put it in maps/<id>/signs/"
+            want = [f"{n} is no longer used (countries/ES/{w}{keep}" for n, w in
+                    (("ES-AA.json", "regions/ES-AA.json"), ("ES.json", "entry.json"), ("a.png", "regions/a.png"))]
+            check(sorted(notes) == sorted("signs/regions/" + w for w in want), f"and the notes say so: {notes}")
+            log = []
+            borders([(-900, 5001, "ES-MD", ""), (5001, 10900, "ES-RI", "")])
+            rs.place([straight(0, 5000, 10000, 5000)], log=log.append)
+            check([m for m in log if "signs/regions/" in m] == ["region signs: " + n for n in notes],
+                  "rs.place logs them once, not once per sign")
+
+            check(countries.image("a.png", "ES") == com / "ES" / "regions" / "a.png"
+                  and countries.image("a.png", "FR") == com / "FR" / "regions" / "a.png"
+                  and countries.image("f.png", "ES") == com / "FR" / "regions" / "f.png"
+                  and countries.image("s.png", "ES") == old / "s.png" and countries.image("no.png", "ES") is None,
+                  "image: the folder of its country, those of the others, signs/regions/")
+            put(mine / "signs" / "a.png", b"of the map")
+            put(mine / "signs" / "ES.json", "of the map")
+            check(countries.image("a.png", "ES", mine) == mine / "signs" / "a.png"
+                  and countries.panel("ES", mine)["title"] == "of the map", "maps/<id>/signs/ wins: images and panels")
+
+            for bad_file in (old / "ES.json", com / "ES" / "entry.json"):
+                text = bad_file.read_bytes()
+                bad_file.write_text("{ broken", encoding="utf-8")
+                check(stops(countries.legacy_notes, bad_file), f"a broken JSON stops with its name: {bad_file.relative_to(td)}")
+                bad_file.write_bytes(text)
+
+
 if __name__ == "__main__":
     mode = next((m for m in ("--snapshot", "--compare") if m in sys.argv), None)
     if mode and sys.argv.index(mode) + 1 >= len(sys.argv):
@@ -482,6 +599,7 @@ if __name__ == "__main__":
         make_map(Path(td), own)
         os.environ["ASSETTOMAPPER_WORKSPACE"] = td    # before mapcfg is imported
         sys.argv = [sys.argv[0], "--map", MAP]
+        import countries
         import mapcfg as M
         import pass_signs
         import region_signs as rs
@@ -497,5 +615,6 @@ if __name__ == "__main__":
             style_checks()
             country_checks()
             piece_checks()
+            folder_checks()
             print("FAILED" if bad else "all ok")
     sys.exit(1 if bad else 0)

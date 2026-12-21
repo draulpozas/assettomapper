@@ -8,6 +8,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Changed
+- **The region sign panels are in `countries/<ISO>/`** (`entry.json` and `regions/`) instead of `signs/regions/`; the signs
+  are the same. Panels and images of your own left in `signs/regions/` are still read for now, and the build log says where
+  to move them; a shipped file that you changed there is no longer used (keep it in `maps/<id>/signs/`).
 - **Corridor maps with `HORIZON` only have terrain around the road.** From `cut` m of the roads on (new key of `CORRIDOR`; by default
   `mid`) the photo is not downloaded and no terrain is built: the horizon ring starts there instead of at the edge of the window.
   Beyond the cut there is no water, power lines or ground to drive on. `cut=False` keeps the whole window. Without `HORIZON`

@@ -82,9 +82,10 @@ a change of the code has altered.
 
 ### The catalogue
 
-The panels are in `signs/regions/`, one `<code>.json` per ISO 3166 code: the `ISO3166-2` or `ISO3166-1` tag of the
-OSM boundary, for example `ES-AV` or `IT`. The format is described in
-[signs/regions/README.md](../signs/regions/README.md). Two kinds of panel:
+The panels are in `countries/`, a folder per country: `countries/<ISO>/entry.json` for the entry to the country and
+`countries/<ISO>/regions/<code>.json` for its regions and provinces. The code is the `ISO3166-2` tag of the OSM
+boundary, for example `ES-AV`; the country is its first two letters. The format is described in
+[countries/README.md](../countries/README.md). Two kinds of panel:
 
 - a green **row** with a coat of arms and two lines of text, stacked with the province row when both change;
 - a **complete panel** that stands alone: `style` is `red`, `brown`, `green`, `eu` (EU stars + country) or `ch`
@@ -92,21 +93,24 @@ OSM boundary, for example `ES-AV` or `IT`. The format is described in
 
 The catalogue comes with entries for Spain, several Spanish regions and provinces, and some European countries
 (AT, CH, DE, ES, FR, IT, PT, SI). Only two coats of arms are included, Ávila and Álava, because their licence allows
-redistribution (see `signs/regions/ATTRIBUTION.txt`).
+redistribution (see `countries/ES/ATTRIBUTION.txt`).
 
 ### Adding a region or a coat of arms
 
-1. Create `signs/regions/<code>.json`, or `maps/<id>/signs/<code>.json` for one map only. A file in the map's folder
-   wins over the common one with the same name.
+1. Create `countries/<ISO>/regions/<code>.json` (`countries/<ISO>/entry.json` for a country), or
+   `maps/<id>/signs/<code>.json` for one map only. A file in the map's folder wins over the common one.
 2. Put the image next to it: `shield` in the JSON, by default `<code>.png`. Use a PNG with transparency, a few
    hundred pixels high.
-3. Record the source and licence of the image in `ATTRIBUTION.txt`. Coats of arms are official insignia. Only add
+3. Record the source and licence of the image in the `ATTRIBUTION.txt` of the country. Coats of arms are official insignia. Only add
    images whose licence allows redistribution (public domain or a free licence), and remember that their use can be
    restricted by law even then.
 
 Without the image the sign is left out, and the log says `region signs: no sign for lack of a coat of arms …`. A
 crossing whose code has no JSON is listed as `region signs: no panel in the catalogue …`. No code change is needed
 in either case.
+
+Files of your own in the former `signs/regions/` are still read for now, and the build log says where to move them
+([countries/README.md](../countries/README.md#the-former-signsregions)).
 
 ### Removing or placing region signs by hand
 
