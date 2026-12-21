@@ -701,7 +701,7 @@ function renderWarns() {
   if (out) add(`${out} point(s) of the route outside the window (the dashed red box is how it would grow). Save offers to enlarge it.`);
 }
 
-const FROMS = ["osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "extras", "trees", "vines", "build", "layouts", "refmap"];
+const FROMS = ["osm", "dem", "network", "horizon", "ortho", "buildings", "widths", "profiles", "terrain", "extras", "trees", "vines", "build", "layouts", "refmap"];
 FROMS.forEach((f) => $("fromSel").append(el("option", { value: f, textContent: "from " + f })));
 
 // opts: options of the chain for this run only, instead of the ones chosen under the map
@@ -1335,7 +1335,7 @@ async function showShape() {
     row("background:#889;opacity:.45", "background only");
     row("border:1px dashed #888;background:#8881", "1 km beyond window");
     if (r.wall.length) row("border-top:2px solid #c22;height:0", "wall");
-    if (r.horizon) row("border:1px dotted #789", "horizon");
+    if (r.horizon) row("border:1px dotted #789", r.counts.cut ? "distant mountains (also the uncoloured part of the window)" : "horizon");
   }
   lg.hidden = !lg.childElementCount;
 }

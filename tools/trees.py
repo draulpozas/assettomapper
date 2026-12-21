@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import os
 import zlib
 from pathlib import Path
 
@@ -27,6 +28,7 @@ import biomes
 import crops
 import dds
 import lush
+import corridor
 import canopy as chm_                     # measured heights (trees.canopy() is the cover of the photo)
 import ramps
 import riverside
@@ -637,7 +639,7 @@ def place(sample, m=500):
         for bx in range(-1, nbx + 1):
             # blocks far from any road: nothing
             d0, _ = tree.query([bx * 1000 + 500, by * 1000 + 500])
-            if d0 > max(FAR + 150, FAR_EXT) + 720:
+            if d0 > max(FAR + 150, FAR_EXT) + 720 or not corridor.kept(bx, by):
                 continue
             cov = canopy(bx, by, m, fast=m != 500)
             n = cov.shape[0]
@@ -646,7 +648,9 @@ def place(sample, m=500):
             xs = bx * 1000 + (np.arange(n) + 0.5) * px
             ys = by * 1000 + 1000 - (np.arange(n) + 0.5) * px
             X, Y = np.meshgrid(xs, ys)
-            d, i = tree.query(np.column_stack([X.ravel(), Y.ravel()]), distance_upper_bound=max(FAR + 150, FAR_EXT))
+            # most of the time of this step: 250,000 points per block, in several threads (same result as in one)
+            d, i = tree.query(np.column_stack([X.ravel(), Y.ravel()]), distance_upper_bound=max(FAR + 150, FAR_EXT),
+                              workers=min(6, os.cpu_count() or 1))
             d = d.reshape(X.shape); i = np.minimum(i.reshape(X.shape), len(hw) - 1)
             clear = d - hw[i]
             band_near = clear < NEAR
@@ -699,7 +703,7 @@ def on_terrain(x, y):
     ey0 = np.ceil((meta["y0"] - r2 - WIN["y0"]) / 250) * 250
     ex1 = np.floor((meta["x0"] + (meta["shape"][1] - 1) * meta["res"] + r2 - WIN["x0"]) / 250) * 250
     ey1 = np.floor((meta["y0"] + (meta["shape"][0] - 1) * meta["res"] + r2 - WIN["y0"]) / 250) * 250
-    return (x > ex0 + 8) & (x < ex1 - 8) & (y > ey0 + 8) & (y < ey1 - 8)
+    return (x > ex0 + 8) & (x < ex1 - 8) & (y > ey0 + 8) & (y < ey1 - 8) & corridor.on_ground(x, y, 8.0)
 
 
 _NOISE = {}

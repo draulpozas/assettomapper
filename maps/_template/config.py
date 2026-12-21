@@ -32,7 +32,8 @@ WINDOW = dict(x0={{X0}}, y0={{Y0}}, w={{W}}, h={{H}})   # SW corner and size (m)
 # ------------------------------------------------------------------------------ corridor mode (linear map)
 # None = area map. Map of one particular road: detail up to 'detail' m from the roads, medium quality up to
 # 'mid' m, cheap background beyond (orthophoto at 'far_px' px/km, terrain at 40 m, no trees or houses) and, if 'wall',
-# an invisible wall at that distance. See tools/corridor.py.
+# an invisible wall at that distance. With HORIZON, the terrain ends at 'cut' m (absent = 'mid') and the horizon ring starts
+# there. See tools/corridor.py.
 CORRIDOR = {{CORRIDOR}}
 # stretch of a road between two points (the ends become map ends with a turning pad):
 # stroke name -> [(x, y) UTM start, (x, y) UTM end]

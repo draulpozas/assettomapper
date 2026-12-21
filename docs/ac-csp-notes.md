@@ -21,7 +21,8 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   with degenerate triangles. Back faces get their own vertices, `make_mesh` drops degenerate triangles, and the
   build validates the vertex data before writing.
 - The origin is at the centre of the window, for float precision. ±15 km is fine.
-- Big worlds are split into several KN5 files by X bands. Each file has only its own materials and textures, and all
+- Big worlds are split into several KN5 files by X bands. Each file has only its own materials and textures
+  (the meshes that use a texture of 4 MB or more in several bands, such as the trees, go together to one more file, so that it is not copied), and all
   of them are listed in `models*.ini`.
 
 ## Physics

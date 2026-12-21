@@ -113,6 +113,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `region signs: no sign for lack of a coat of arms …` | the panel's image is missing | put the image in `maps/<id>/signs/` (only with a licence that allows it) |
 | `WARNING: atlas of 4096 x H: too many species/variants/tones` (trees) | too many species × variants for one atlas | fewer species, or `TREE_VARIATION = dict(tints=2, max_variants=3)` |
 | `HORIZON in the config but no orthophoto of the ring: run tools/horizon.py` | `HORIZON` set, but `horizon.py` has not been run | run `tools\horizon.py`, then `terrain_tex.py` |
+| `N orthophoto blocks of the corridor are missing` | the roads, `CORRIDOR` or `HORIZON` changed, and the photo was only downloaded around the old ones | `rebuild.ps1 <id> -From horizon` |
 
 ## In the game
 
