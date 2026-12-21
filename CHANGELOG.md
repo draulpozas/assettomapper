@@ -20,6 +20,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   is enough) to get it.
 
 ### Added
+- `tools/selftest_countries.py` checks the region signs, the country of each point and the signs of each country on an invented map
+  (also in the CI). `--snapshot <folder>` saves every sign and panel of the catalogue, and `--compare <folder>` tells which ones a change
+  has altered.
 - **Spring, winter with snow and autumn leaves on the road** (`tools/seasons.py`, `tools/snow.py`; `SEASON` now takes `"spring"`,
   `"summer"`, `"autumn"` or `"winter"`, and any other value is an error). Autumn paints each deciduous species with its own palette
   (also in the crowns of the orthophoto). Spring has light yellowish greens, almond and fruit trees in blossom (a mix of white or pink

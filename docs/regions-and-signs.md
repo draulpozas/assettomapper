@@ -8,7 +8,7 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 
 | Style | Country | Look |
 |---|---|---|
-| `es` | Spain | town sign blue (S-500 white with black border for exits), curve chevrons, kilometre posts, direction signs in white/black with coloured road-code boxes |
+| `es` | Spain | white town signs with a black border (S-500; exits with a red stripe), blue curve panels with white chevrons, kilometre posts, direction signs in white/black with coloured road-code boxes |
 | `it` | Italy | black curve modules with white chevrons, "centro abitato" with rounded frame, blue direction signs |
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
 
@@ -76,6 +76,9 @@ road comes back.
 
 `python tools/region_signs.py` lists the automatic signs of a map over its `network.json`, without a build.
 `python tools/border_map.py` draws `out/border_signs.png` with every crossing.
+`tools\selftest_countries.py` checks the region signs and the signs of each country on an invented map, without a build. With
+`--snapshot <folder>` it saves every sign and panel as a picture with its size, and with `--compare <folder>` it says which ones
+a change of the code has altered.
 
 ### The catalogue
 

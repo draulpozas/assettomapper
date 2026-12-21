@@ -115,6 +115,9 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
 - For changes to `speed_cameras.py` or `sign_radar.py`, run `tools\selftest_speedcams.py` (an invented road, a few seconds).
+- For changes to `region_signs.py`, `signs.style_at`, `sign_art.py` or anything that depends on the country, run
+  `tools\selftest_countries.py` (an invented map, no build, under a minute). For a change that must not alter any sign, save them
+  before with `--snapshot <folder>` and check them after with `--compare <folder>` (piece by piece, exact).
 - For changes to `narrow_signs.py`, run `tools\selftest_narrow.py` (invented roads, a few seconds).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
