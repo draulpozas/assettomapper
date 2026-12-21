@@ -2374,6 +2374,24 @@ UseNormalMapTwice = 1
 
 
 SECTOR_W = 9000.0     # m of width of each world KN5 (east-west strips)
+HOUSE_CELL = 500.0    # m: the houses of a cell are one mesh per material (each mesh is a draw call)
+RIVER_CELL = 500.0    # m: the same for the ribbons of rivers and streams
+
+
+def join_rivers(parts):
+    """The ribbons of rivers and streams (pieces of 240 m) of water.meshes joined by cells of RIVER_CELL m; the rest as is."""
+    import road_props
+    out, cells = [], {}
+    for nm, P, U, T in parts:
+        if nm.startswith("WATER_river_"):
+            c = np.floor((P[:, :2].min(0) + P[:, :2].max(0)) / 2 / RIVER_CELL).astype(int)
+            cells.setdefault(tuple(c.tolist()), []).append((P, U, np.asarray(T)))
+        else:
+            out.append((nm, P, U, T))
+    for (cx, cy), lst in sorted(cells.items()):
+        for i, (P, U, T) in enumerate(road_props.merge(lst, 60000, tile=1e9)):
+            out.append((f"WATER_river_{cx}_{cy}_{i}", P, U, T))
+    return out
 
 
 def write_sectors(k):
@@ -3360,7 +3378,7 @@ def main():
     for i_, (P_, U_, T_, surf_) in enumerate(vp_pads):          # drivable parking areas of the viewpoints
         X_, Z_ = L(P_[:, 0], P_[:, 1])
         roads.children.append(kn5.make_mesh(f"1ROAD_PAD_{i_}", np.column_stack([X_, P_[:, 2], Z_]), U_, T_, mid["plain"]))
-    wmeshes = wat.meshes(terrain_sampler(tiles, holes))
+    wmeshes = join_rivers(wat.meshes(terrain_sampler(tiles, holes)))
     if wmeshes:
         add_tex("svz_water.dds", dds.encode_bc(np.full((64, 64, 3), (30, 66, 72), np.uint8), "DXT1"))
         mw = kn5.Material("svz_water", shader="ksPerPixel")
@@ -3747,7 +3765,7 @@ def main():
         groups = {}
         for mat, P, uv, t in parts:
             c = P.mean(0)
-            groups.setdefault((mat, int(np.floor(c[0] / 250)), int(np.floor(c[1] / 250))), []).append((P, uv, t))
+            groups.setdefault((mat, int(np.floor(c[0] / HOUSE_CELL)), int(np.floor(c[1] / HOUSE_CELL))), []).append((P, uv, t))
         bn = kn5.Node("VILLAGES"); root.children.append(bn)
         for (mat, gx, gy), lst in sorted(groups.items()):
             chunks, cur, cnt = [], [], 0
