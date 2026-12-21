@@ -33,6 +33,7 @@ import direction_signs as ds                          # noqa: E402
 import mapcfg as M                                    # noqa: E402
 import roundabouts                                    # noqa: E402
 import sign_art as art                                # noqa: E402
+import sign_text                                      # noqa: E402
 import signs                                          # noqa: E402
 
 art.PPM_DIR = 150                                     # half the pixels of a build: the checks take a quarter of the time
@@ -72,7 +73,7 @@ def signs_of(strokes, towns, rings, style="es"):
         town_of[id(st)] = lab
     roundabouts._RINGS = [dict(c=np.array(c, float), r=r) for c, r in rings]
     signs.towns = lambda: ([(n, *p) for n, p in towns.items()], [])
-    signs.style_at = lambda xy: np.array([style], object)
+    ds.style_at = lambda xy: np.array([style], object)
     ds._place_kinds = lambda: {n: ("village", np.array(p)) for n, p in towns.items()}
     ds._exit_anchors = lambda *a: {}
     M.C.DIRECTION_TOWNS = None
@@ -304,7 +305,7 @@ check(all(any("merges with that" in w for w in f) and any("with the stem" in w f
 
 # ------------------------------------------------------------------------------ 5. plain layout
 print("5. signs whose arms are apart and whose labels do not collide")
-f = art._font(art.PRE_CAP * art.PPM_DIR * art.SS / 0.716)
+f = sign_text.font(art.PRE_CAP * art.PPM_DIR * art.SS / 0.716)
 for ring in (False, True):
     sp = spec("es", ring, (-90, "M-456", "Navalosa"), (0, "M-123", "Los Pinares"), (80, "", "Santa María"))
     lay = art.preavis_layout(sp, f)

@@ -21,6 +21,7 @@ from scipy.spatial import cKDTree
 sys.argv = [sys.argv[0], "--map", "testbed"]          # any map: nothing of it is read
 
 import sign_art as art                                # noqa: E402
+import sign_text                                      # noqa: E402
 import speed_cameras as sc                            # noqa: E402
 
 bad = 0
@@ -75,7 +76,7 @@ out, _ = run([A], [], [sec, back])
 check(sorted((x["dir"], round(float(x["st"].s[x["i"]]))) for x in out) == [(1, 500)],
       "the reverse section starts beyond the end of the road: no sign (short)")
 for m, want in ((800, "800 m"), (2200, "2,0 km"), (2300, "2,5 km"), (16000, "16 km"), (16400, "16 km"), (3400, "3 km")):
-    check(sc._length_text(m) == want, f"{m} m -> {want!r}")
+    check(sign_text.section_text(m, "es") == want, f"{m} m -> {want!r}")
 print("4. off the road and repeated")
 out, log = run([A], [(3000.0, 200.0, 70)], [])
 check(not out and "not on a road" in log, "a camera 200 m from the road is not on it")

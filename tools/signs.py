@@ -17,6 +17,7 @@ import mapcfg as _M
 import ramps
 import roundabouts
 import sign_art as art
+import sign_text
 
 ROOT = Path(__file__).resolve().parents[1]
 OSM = _M.OSM
@@ -243,18 +244,13 @@ def _hidden(st, tz, je, dr, d):
     return bool((np.nan_to_num(ter, nan=-1e9) > z0 * (1 - t) + z1 * t + 0.2).any())
 
 
-def _len_text(m):
-    km = max(0.5, round(m / 500.0) * 0.5)
-    return (f"{km:.1f}".rstrip("0").rstrip(".")).replace(".", ",")
-
-
 def curve_signs(st, strokes, find_main, town, tz, stats):
     """Curve signs of a road, per direction. Legal speed profile: arrival speed at a curve =
     the one reached accelerating at ACC from the previous curve (or from the end of the road: 30 km/h if it arrives at a
     junction as the secondary road), capped at the legal maximum (the country's VMAX, VMAX_TOWN in towns); curve speed
     = v_curve(R). Series (curves_r / curves_l, P-14): from SERIES_MIN or more consecutive curves less than
     SERIES_GAP m apart, all at least DV_SERIES slower than the arrival at the stretch (not at each one) and some DV_SIGN;
-    the sign goes before the first, on the side of the first, with a panel giving the length of the stretch (len:1,5),
+    the sign goes before the first, on the side of the first, with a panel giving the length of the stretch (len:1,5 km),
     and is repeated every SERIES_REPEAT m. Single curve (P-13) where arrival − curve >= DV_SIGN (DV_HIDDEN if it cannot
     be seen from where braking must start; a hidden curve gets its sign HIDDEN_EXTRA m earlier); inside a series, with
     the arrival from the previous curve and only if it is also DV_SERIES_SINGLE slower than the median of the group (a
@@ -311,7 +307,7 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
             if dv < DV_SIGN and not hid:
                 return
             left = seq[k]["turn"] * dr > 0
-            sub = [f"adv:{int(max(20, round(vc[k] / 10) * 10))}"] if vc[k] <= ADVISE_MAX and vc[k] < vmax(ent[k]) - 10 else []
+            sub = [f"adv:{sign_text.speed_text(max(20, vc[k]), sty)}"] if vc[k] <= ADVISE_MAX and vc[k] < vmax(ent[k]) - 10 else []
             put(k, "curve_l" if left else "curve_r", v_from, sub, HIDDEN_EXTRA if hid else 0.0)
             stats["curve"] += 1; stats["advise"] += bool(sub); stats["hidden"] += bool(hid)
 
@@ -334,7 +330,7 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
                     if first or abs(st.s[ent[m]] - rep) >= SERIES_REPEAT:
                         left = seq[m]["turn"] * dr > 0
                         put(m, "curves_l" if left else "curves_r", arr if first else va[m],
-                            [f"len:{_len_text(abs(s_end - st.s[ent[m]]))}"])
+                            [f"len:{sign_text.length_text(abs(s_end - st.s[ent[m]]), sty)}"])
                         stats["series"] += 1
                         rep, first = st.s[ent[m]], False
                     else:

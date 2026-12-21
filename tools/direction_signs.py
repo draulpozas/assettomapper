@@ -29,7 +29,8 @@ from scipy.spatial import cKDTree
 
 import mapcfg as _M
 import roundabouts
-from signs import name_along, piece, roads
+import sign_text
+from signs import name_along, piece, roads, style_at
 
 JOIN = 15.0          # m: ends and connections closer than this are the same node
 SAME_GAP = 20.0      # m: two arms to the same node closer than this along the way are the same road
@@ -340,7 +341,7 @@ MAX_DESTS = 3        # destinations per branch at most: the next one and the nea
 
 
 def junctions(strokes, town_of, places, log=print, beyond=None):
-    """Junctions with signs: [dict(v, pos, ring, branches=[dict(k, i, dr, ref, cls, dests=[(name, km)])], arms)]. k, i,
+    """Junctions with signs: [dict(v, pos, ring, branches=[dict(k, i, dr, ref, cls, dests=[(name, m)])], arms)]. k, i,
     dr: stroke, sample at the junction and direction in which the branch leaves it; arms: (k, i, dr, length) of every
     distinct arm, with or without destinations. beyond (a set) receives the towns reached past an end of the network.
     k is an index of signs.roads(strokes)."""
@@ -404,7 +405,7 @@ def junctions(strokes, town_of, places, log=print, beyond=None):
             st = strokes[k]
             ref, cls = name_along(st, i, dr, L)
             branches.append(dict(k=k, i=i, dr=dr, L=L, ref=ref, cls=cls,
-                                 dests=[(n, max(1, int(round(d / 1000.0)))) for n, d in dests]))
+                                 dests=dests))
         if len(branches) >= 2:
             out.append(dict(v=v, pos=G.pos[v], ring=G.ring_of.get(v), branches=branches,
                             arms=[(k, i, dr, L) for e, (w, L, k, i, dr) in enumerate(G.adj[v]) if rep[e] == e]))
@@ -454,7 +455,7 @@ def place(strokes, town_of, clear=None, log=print):
     meshed by signs.meshes. Arrows: dict(p, face, z, keys) already placed (with clear, not on asphalt or another sign)."""
     import sign_art as art
     import signs as sg
-    from signs import ADVANCE, style_at
+    from signs import ADVANCE
     places, _ = sg.towns()
     strokes, town_of = roads(strokes, town_of)
     js = junctions(strokes, town_of, places, log)
@@ -561,7 +562,7 @@ def _arrow_layout(jn, strokes, sty, clear):
             continue
         a_["keys"] = {}
         for side in ("L", "R"):
-            key = f"arr:{sty}:{side}:{b['ref']}:" + "|".join(f"{nm}/{km}" for nm, km in b["dests"])
+            key = f"arr:{sty}:{side}:{b['ref']}:" + "|".join(f"{nm}/{sign_text.distance_text(m, sty)}" for nm, m in b["dests"])
             art.SPECS[key] = ("arrow", dict(style=sty, side=side, ref=b["ref"], cls=b["cls"], lines=b["dests"]))
             a_["keys"][side] = key
         art.draw_arrow(tmp, a_["keys"]["R"], art.SPECS[a_["keys"]["R"]][1])
@@ -745,6 +746,7 @@ def main(argv):
         for r in rows:
             print(f"  {r['kind']:8} {r['name']:28} {r['population']:>7}  {_where(r):28} branches {r['branches']}")
         return
+    written = lambda j, b: [(n, sign_text.distance_text(m, style_at(j["pos"])[0])) for n, m in b["dests"]]     # noqa: E731
     notes = []
     js = junctions(sts, town_of, places, log=notes.append if as_json else print)
     sts = roads(sts)
@@ -757,7 +759,7 @@ def main(argv):
                 i1 = int(np.clip(b["i"] + b["dr"] * 75, 0, len(st.xy) - 1))
                 step = max(1, abs(i1 - b["i"]) // 15)
                 way = [utm(st.xy[i]) for i in range(b["i"], i1, b["dr"] * step)] + [utm(st.xy[i1])]
-                br.append(dict(ref=b["ref"], dests=b["dests"], way=way))
+                br.append(dict(ref=b["ref"], dests=written(j, b), way=way))
             out.append(dict(utm=utm(j["pos"]), ring=bool(j["ring"]), branches=br))
         print(json.dumps(dict(junctions=out, log=notes)))
         return
@@ -765,7 +767,7 @@ def main(argv):
         x, y = j["pos"] + (W["x0"], W["y0"])
         print(f"junction UTM ({x:.0f}, {y:.0f})" + (" roundabout" if j["ring"] else ""))
         for b in j["branches"]:
-            print(f"    {b['ref']:12} -> " + ", ".join(f"{n} {km}" for n, km in b["dests"]))
+            print(f"    {b['ref']:12} -> " + ", ".join(f"{n} {km}" for n, km in written(j, b)))
 
 
 if __name__ == "__main__":

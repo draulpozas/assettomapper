@@ -321,10 +321,10 @@ def country_checks():
     with options(SIGN_VMAX={"it": 80, "ch": 90}):
         check([curve(c, 166.0) for c in SIGNS_OF] == [True, False, True, False, True], "SIGN_VMAX wins, also for San Marino with that of Italy")
     for c, want in (("es", "1.773 m"), ("it", "1773 m s.l.m."), ("ch", "1773 m")):
-        check(art.pass_ele(c, 1773) == want, f"{c}: altitude {art.pass_ele(c, 1773)!r}")
-    check(art.pass_ele("es", 616) == "616 m", "es: 616 m")
-    for m, want in ((100, "0,5"), (1500, "1,5"), (3100, "3")):
-        check(signs._len_text(m) == want, f"length panel of {m} m: {want} km")
+        check(sign_text.altitude_text(1773, c) == want, f"{c}: altitude {sign_text.altitude_text(1773, c)!r}")
+    check(sign_text.altitude_text(616, "es") == "616 m", "es: 616 m")
+    for m, want in ((100, "0,5 km"), (1500, "1,5 km"), (3100, "3 km"), (9900, "10 km")):
+        check(sign_text.length_text(m, "es") == want, f"length panel of {m} m: {want}")
     codes = ("A-6", "AP-7", "N-403", "M-501", "AV-P-703", "SP25", "SS 26", "A9", "E 62")
     check(all(art.is_code(r) for r in codes), "road codes: " + ", ".join(codes))
     check(not any(art.is_code(r) for r in ("21", "", None, "Belvedere", "Col")), "not codes: 21, none, names")
@@ -352,16 +352,16 @@ def sign_pieces(c):
     if c != "ch":                                     # no kilometre posts in Switzerland
         keys |= {"km_7": f"km:{c}:{'N-1' if c == 'es' else 'SP25'}:7", "km_123_long_code": f"km:{c}:AV-P-703:123"}
     keys |= {f"advise_{v}": f"adv:{v}" for v in (30, 60, 100)}
-    keys |= {f"length_{m}m": f"len:{signs._len_text(m)}" for m in (1500, 3000)}
+    keys |= {f"length_{m}m": f"len:{sign_text.length_text(m, c)}" for m in (1500, 3000)}
     keys |= {f"camera_{v}": f"radar:{v}" for v in (70, 100)} | {"camera_section": "radar_tramo"}
-    keys |= {f"distance_{m}m": f"dist:{speed_cameras._length_text(m)}" for m in (800, 2500, 16000)}
+    keys |= {f"distance_{m}m": f"dist:{sign_text.section_text(m, c)}" for m in (800, 2500, 16000)}
     art.SPECS.clear()
-    arrow = lambda **sp: ("arrow", dict(dict(style=c, side="R", ref="", cls="primary", lines=[("Fuentesauce", 12), (TOWN, 145)]), **sp))
+    arrow = lambda **sp: ("arrow", dict(dict(style=c, side="R", ref="", cls="primary", lines=[("Fuentesauce", 12000), (TOWN, 145000)]), **sp))
     pre = lambda ring, *br: ("pre", dict(style=c, ring=ring, branches=[dict(th=t, ref=r, cls=k, names=n) for t, r, k, n in br]))
     for what, (ref, cls) in CODES[c].items():
         art.SPECS[f"arrow_{what}"] = arrow(ref=ref, cls=cls)
         art.SPECS[f"advance_{what}"] = pre(False, (-90, ref, cls, ["Navalosa"]), (0, ref, cls, [TOWN, "Los Pinares"]))
-    art.SPECS["arrow_left"] = arrow(side="L", ref=CODES[c]["primary"][0], lines=[("Poggiorosso", 3)])
+    art.SPECS["arrow_left"] = arrow(side="L", ref=CODES[c]["primary"][0], lines=[("Poggiorosso", 3000)])
     art.SPECS["arrow_left_name"] = arrow(side="L", ref="Belvedere")
     art.SPECS["advance_ring"] = pre(True, (-100, "SP25", "primary", ["La Fonte"]), (10, "SP30b", "secondary", ["Porto Chiaro", TOWN]),
                                     (110, "", "tertiary", ["Marina di Valle"]))
@@ -685,8 +685,8 @@ if __name__ == "__main__":
         import pass_signs
         import region_signs as rs
         import sign_art as art
+        import sign_text
         import signs
-        import speed_cameras
         if mode == "--snapshot":
             snapshot(target)
         elif mode == "--compare":

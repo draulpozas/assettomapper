@@ -7,9 +7,8 @@ rendered road. They only get a sign if they really are the summit of that road:
   - the road climbs at least CLIMB m to it in the previous CLIMB_RANGE m on one of the two sides (otherwise, for the
     driver it is not a pass even if OSM tags it).
 No name, no sign. Altitude: the OSM ele tag (normally the official one); without it, that of the profile.
-Name: in Spanish style, «name:es / name» if both exist and are different (bilingual areas); otherwise, name.
-Drawing (sign_art.draw_pass): in Spain, the brown sign for geographic features; in Italy brown and in Switzerland
-blue, with a mountain pictogram.
+Name: the OSM tags that the country says (pass.names of countries/<ISO>/country.json; in Spain, «name:es / name» if both
+exist and are different, for the bilingual areas). Drawing: sign_art.draw_pass.
 
 Config (optional): PASS_SIGNS = dict(climb=100, add=[dict(at=(x, y) UTM, name="...", ele=1234)], remove=[(x, y)
 UTM]) or PASS_SIGNS = None for none. A pass listed in PASSES (road -> pass of the reference map, chosen with the
@@ -23,7 +22,9 @@ import re
 
 import numpy as np
 
+import countries
 import mapcfg as _M
+import sign_text
 
 NEAR = 40.0          # m from the OSM node to the road
 TOP_SNAP = 150.0     # m: the summit of the road is searched within ± this of the node
@@ -51,7 +52,7 @@ def _ele(tag):
 
 
 def osm_passes():
-    """[(name, name:es, x, y, ele | None)] in local coordinates."""
+    """[(OSM tags, x, y, ele | None)] in local coordinates."""
     tr = _M.to_utm()
     W = _M.WIN
     out = []
@@ -62,14 +63,8 @@ def osm_passes():
         if t.get("mountain_pass") != "yes" and t.get("natural") != "saddle":
             continue
         x, y = tr.transform(e["lon"], e["lat"])
-        out.append((t["name"], t.get("name:es"), x - W["x0"], y - W["y0"], _ele(t.get("ele"))))
+        out.append((t, x - W["x0"], y - W["y0"], _ele(t.get("ele"))))
     return out
-
-
-def sign_name(name, name_es, style):
-    if style == "es" and name_es and name_es != name:
-        return f"{name_es} / {name}"
-    return name
 
 
 def _summit(st, j, listed=False):
@@ -91,17 +86,18 @@ def _summit(st, j, listed=False):
 
 
 def find(strokes, log=print):
-    """[(stroke, summit index, name, name:es, ele)] and the list of rejects [(name, reason)]."""
+    """[(stroke, summit index, OSM tags, ele)] and the list of rejects [(name, reason)]."""
     cfg = _cfg()
     W = _M.WIN
     rem = [np.array(p, float) - (W["x0"], W["y0"]) for p in cfg.get("remove", [])]
-    cands = [(n, ne, x, y, ele) for n, ne, x, y, ele in osm_passes()]
+    cands = osm_passes()
     for a in cfg.get("add", []):
         x, y = np.array(a["at"], float) - (W["x0"], W["y0"])
-        cands.append((a["name"], a.get("name_es"), x, y, a.get("ele")))
+        cands.append(({"name": a["name"], "name:es": a.get("name_es")}, x, y, a.get("ele")))
     found, skipped = [], []
     listed = _listed()
-    for name, name_es, x, y, ele in cands:
+    for tags, x, y, ele in cands:
+        name = tags["name"]
         if any(np.hypot(x - r[0], y - r[1]) < REMOVE_R for r in rem):
             skipped.append((name, "removed in the config"))
             continue
@@ -111,13 +107,13 @@ def find(strokes, log=print):
             if d > NEAR:
                 continue
             hit = True
-            i, why = _summit(st, int(j), name in listed or (name_es or "") in listed)
+            i, why = _summit(st, int(j), name in listed or tags.get("name:es") in listed)
             if why:
                 skipped.append((name, why))
                 continue
             if any(f[0] is st and abs(st.s[f[1]] - st.s[i]) < 2 * TOP_WIN for f in found):
                 continue                                   # the same pass (saddle and pass in two nodes)
-            found.append((st, i, name, name_es, ele))
+            found.append((st, i, tags, ele))
         if not hit and cfg.get("add") and any(a["name"] == name for a in cfg["add"]):
             skipped.append((name, f"more than {NEAR:.0f} m from the roads"))
     return found, skipped
@@ -159,10 +155,10 @@ def place(strokes, log=print, avoid=()):
     from signs import style_at
     found, skipped = find(strokes, log)
     out, names = [], []
-    for st, i, name, name_es, ele in found:
+    for st, i, tags, ele in found:
         sty = style_at(st.xy[i])[0]
         e = int(round(ele if ele is not None else float(st.z[i])))
-        key = f"pass:{sty}:{sign_name(name, name_es, sty)}|{e}"
+        key = f"pass:{sty}:{sign_text.osm_name(tags, sty)}|{e}"
         for dr in (1, -1):
             k = i + dr * SIGN_PAST
             for r in avoid:
@@ -171,7 +167,7 @@ def place(strokes, log=print, avoid=()):
                     k = int(np.argmin(np.abs(st.s - (r["s"] + dr * AVOID))))
             if 0 <= k < len(st.xy) and st.keep[k]:
                 out.append(dict(kind="pass", key=key, st=st, i=int(k), dir=dr))
-        names.append(f"{name} {e} m")
+        names.append(f"{tags['name']} {e} m")
     log(f"passes: {len(names)} with a sign" + (f" ({', '.join(names)})" if names else "")
         + (f"; rejected: " + ", ".join(f"{n} ({w})" for n, w in skipped) if skipped else ""))
     cand = candidates(strokes, found)
@@ -211,6 +207,6 @@ if __name__ == "__main__":                       # quick check without a build: 
         st.keep = np.ones(len(s), bool)
         sts.append(st)
     import signs
-    signs.style_at = lambda xy: ("es",)
+    signs.style_at = lambda xy: (countries.DEFAULT,)
     for r in place(sts):
         print(r["key"], r["dir"])

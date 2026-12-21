@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 
 import sign_art as art
+import sign_text
 
 PANEL_MM = (105.96547, 70.094329)            # size of the official drawing (mm)
 PANEL_W = 2.00                               # m: width of the panel on the post (large, as on a dual carriageway: seen from afar)
@@ -130,7 +131,7 @@ def _reduce(im):
     return im.resize((im.width // K, im.height // K), Image.LANCZOS)
 
 
-def _r301(im, sc, cx, cy, r, speed):
+def _r301(im, sc, cx, cy, r, txt):
     """R-301 maximum speed: red ring, white centre and the number in black (cx, cy, r in panel mm)."""
     d = ImageDraw.Draw(im)
     c = np.array([cx, cy]) * sc
@@ -138,19 +139,18 @@ def _r301(im, sc, cx, cy, r, speed):
     d.ellipse([c[0] - R, c[1] - R, c[0] + R, c[1] + R], fill=art.RED)
     ri = 0.78 * R
     d.ellipse([c[0] - ri, c[1] - ri, c[0] + ri, c[1] + ri], fill=art.WHITE)
-    txt = str(int(speed))
-    f = art._font((0.78 if len(txt) < 3 else 0.60) * R)
+    f = sign_text.font((0.78 if len(txt) < 3 else 0.60) * R)
     d.text((c[0], c[1] + 0.04 * R), txt, font=f, fill=art.BLACK, anchor="mm")
 
 
 def draw_fixed(A, speed):
-    """S-991d with an R-301 of `speed` km/h in place of the circle of the drawing."""
+    """S-991d with an R-301 of that speed ("70") in place of the circle of the drawing."""
     im, sc = _panel()
     for name, path in FIGURES:
         if name != "dot":
             _fill(im, path, sc, 12.0, 0.0, art.BLACK)
     _r301(im, sc, 24.5, PANEL_MM[1] / 2, 16.5, speed)
-    A.add(f"radar:{int(speed)}", _reduce(im), (PANEL_W, PANEL_H), "radar")
+    A.add(f"radar:{speed}", _reduce(im), (PANEL_W, PANEL_H), "radar")
 
 
 def draw_section(A):
@@ -174,9 +174,9 @@ def draw_dist(A, text):
         hw, top, base, bot = 0.15 * H, 0.18 * H, 0.50 * H, 0.82 * H
         d.polygon([(cx, top), (cx - hw, base), (cx + hw, base)], fill=art.BLACK)
         d.rectangle([cx - 0.045 * H, base - 0.02 * H, cx + 0.045 * H, bot], fill=art.BLACK)
-    f = art._font(0.58 * H)
+    f = sign_text.font(0.58 * H)
     while art.probe_len(text, f) > 0.66 * W and f.size > 8:
-        f = art._font(f.size * 0.92)
+        f = sign_text.font(f.size * 0.92)
     d.text((W / 2, H * 0.52), text, font=f, fill=art.BLACK, anchor="mm")
     A.add(f"dist:{text}", _reduce(im), (DIST_W, DIST_H), "dist")
 
@@ -186,7 +186,7 @@ if __name__ == "__main__":                       # sample in out/radar_signs.png
     sys.argv += [] if "--map" in sys.argv else ["--map", "testbed"]
     import mapcfg as M
     A = art.Atlas()
-    draw_fixed(A, 70); draw_fixed(A, 90); draw_section(A); draw_dist(A, "16 km"); draw_dist(A, "2,5 km")
+    draw_fixed(A, "70"); draw_fixed(A, "90"); draw_section(A); draw_dist(A, "16 km"); draw_dist(A, "2,5 km")
     A.close()
     bb = A.img.getbbox()
     bg = Image.new("RGBA", A.img.size, (120, 140, 120, 255)); bg.alpha_composite(A.img)

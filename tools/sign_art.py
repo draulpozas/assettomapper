@@ -16,12 +16,11 @@ boundaries, data/osm/boundaries.json):
 """
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
-FONT = str(Path(__file__).resolve().parents[1] / "fonts" / "LiberationSans-Bold.ttf")   # SIL OFL 1.1
+import sign_text
+
 AW = 4096                               # atlas width (the height grows by powers of 2)...
 ATLAS_MAXH = 8192                       # ...up to this (SIGN_ATLAS_MAXH in the config); if it does not fit, the large
 ATLAS_HARD = 16384                      # pieces are reduced. DirectX 11 limit: any higher and AC does not load the texture
@@ -73,10 +72,6 @@ PX_TRI = 512                            # px of width of a triangle in the atlas
 TOWN_SIGN_CAP, TOWN_SIGN_PITCH, TOWN_SIGN_VPAD, TOWN_SIGN_HPAD = 0.30, 0.54, 0.26, 0.38
 TOWN_UPPER = {"es"}                     # styles whose town names are written in capitals
 PPM_TOWN = 300                          # px per metre of the town signs
-
-
-def _font(sz):
-    return ImageFont.truetype(FONT, max(4, int(sz)))
 
 
 # ------------------------------------------------------------------------------ atlas
@@ -302,7 +297,7 @@ def draw_common(A):
     d.polygon(octo, fill=WHITE)
     d.polygon([tuple(p) for p in _inset(octo, 0.035 * D)], fill=RED)
     t = Image.new("L", (D * 3, D), 0); td = ImageDraw.Draw(t)
-    td.text((10, 10), "STOP", font=_font(D * 0.6), fill=255)
+    td.text((10, 10), "STOP", font=sign_text.font(D * 0.6), fill=255)
     t = t.crop(t.getbbox()).resize((int(0.80 * D), int(0.335 * D)), Image.LANCZOS)
     im.paste(Image.new("RGBA", t.size, WHITE), (int(c[0] - t.width / 2), int(c[1] - t.height / 2)), t)
     A.add("stop", _done(im), (DISC_W, DISC_W), "oct")
@@ -352,7 +347,7 @@ def draw_town(A, style, name, end=False):
     text = name.upper() if style in TOWN_UPPER else name      # the atlas key keeps the original name
     lines = text.split(" / ") if " / " in text else [text]
     k = PPM_TOWN * SS
-    f = _font(TOWN_SIGN_CAP * k / 0.716)                 # cap height of Arial Bold = 0.716 em
+    f = sign_text.font(TOWN_SIGN_CAP * k / 0.716, style)                 # cap height of Arial Bold = 0.716 em
     probe = ImageDraw.Draw(Image.new("L", (8, 8)))
     tw = max(probe.textlength(l, font=f) for l in lines)
     H = (2 * TOWN_SIGN_VPAD + TOWN_SIGN_CAP + (len(lines) - 1) * TOWN_SIGN_PITCH) * k
@@ -387,13 +382,6 @@ def _wrap2(name, n):
     return [name[:i], name[i + 1:]]
 
 
-def pass_ele(style, e):
-    """Altitude as written in each country: 1.773 m / 616 m s.l.m. / 2469 m."""
-    if style == "es":
-        return f"{e:,}".replace(",", ".") + " m"
-    return f"{e} m s.l.m." if style == "it" else f"{e} m"
-
-
 def draw_pass(A, style, name, ele):
     """Mountain pass sign: name in one or two lines ("A / B", or split if long), and below it the altitude
     (with a mountain pictogram where the style has one), white letters and border on the country's background
@@ -402,10 +390,10 @@ def draw_pass(A, style, name, ele):
     ps = PASS_STYLE[style]
     lines = name.split(" / ") if " / " in name else _wrap2(name, ps["wrap"])
     k = PPM_TOWN * SS
-    f = _font(TOWN_CAP * k / 0.716)
-    fe = _font(TOWN_CAP * ps["ele"] * k / 0.716)
+    f = sign_text.font(TOWN_CAP * k / 0.716, style)
+    fe = sign_text.font(TOWN_CAP * ps["ele"] * k / 0.716, style)
     probe = ImageDraw.Draw(Image.new("L", (8, 8)))
-    et = pass_ele(style, ele)
+    et = sign_text.altitude_text(ele, style)
     icon = 0.30 * k if ps["icon"] else -0.08 * k      # pictogram width (without it, -gap)
     tw = max(max(probe.textlength(l, font=f) for l in lines), probe.textlength(et, font=fe) + icon + 0.08 * k)
     H = (2 * TOWN_VPAD + TOWN_CAP + len(lines) * TOWN_PITCH) * k
@@ -437,11 +425,11 @@ def draw_km(A, style, ref, km):
     d.rounded_rectangle([0, 0, Wp - 1, Hp - 1], radius=rr, fill=WHITE)
     d.rounded_rectangle([0, 0, Wp - 1, 0.32 * Hp], radius=rr, fill=RED)
     d.rectangle([0, 0.18 * Hp, Wp - 1, 0.32 * Hp], fill=RED)
-    f1 = _font(0.2 * Wp)
+    f1 = sign_text.font(0.2 * Wp, style)
     while probe_len(ref, f1) > 0.9 * Wp and f1.size > 8:
-        f1 = _font(f1.size * 0.92)
+        f1 = sign_text.font(f1.size * 0.92, style)
     d.text((Wp / 2, 0.19 * Hp), ref, font=f1, fill=WHITE, anchor="mm")
-    f2 = _font(0.42 * Wp if km < 100 else 0.33 * Wp)
+    f2 = sign_text.font(0.42 * Wp if km < 100 else 0.33 * Wp, style)
     d.text((Wp / 2, 0.57 * Hp), str(km), font=f2, fill=BLACK, anchor="mm")
     A.add(f"km:{style}:{ref}:{km}", _done(im), (KM_W, KM_W * Hp / Wp), "km")
 
@@ -450,15 +438,15 @@ ADV_W = TRI_W                           # m: advisory speed (S-7), the width of 
 LEN_W, LEN_H = 0.90, 0.30               # m: complementary length panel (S-860)
 
 
-def draw_advise(A, v):
+def draw_advise(A, text):
     """S-7 maximum advisory speed: blue square with white border and number."""
     S = 300 * SS
     im, d = _canvas(S / SS, S / SS)
     d.rounded_rectangle([0, 0, S - 1, S - 1], radius=0.06 * S, fill=WHITE)
     d.rounded_rectangle([0.03 * S, 0.03 * S, 0.97 * S, 0.97 * S], radius=0.05 * S, fill=BLUE)
-    f = _font(0.56 * S if v < 100 else 0.44 * S)
-    d.text((S / 2, S / 2), str(v), font=f, fill=WHITE, anchor="mm")
-    A.add(f"adv:{v}", _done(im), (ADV_W, ADV_W), "sq")
+    f = sign_text.font(0.56 * S if len(text) < 3 else 0.44 * S)
+    d.text((S / 2, S / 2), text, font=f, fill=WHITE, anchor="mm")
+    A.add(f"adv:{text}", _done(im), (ADV_W, ADV_W), "sq")
 
 
 def draw_length(A, text):
@@ -468,7 +456,7 @@ def draw_length(A, text):
     d.rounded_rectangle([0, 0, Wp - 1, Hp - 1], radius=0.08 * Hp, fill=WHITE)
     d.rounded_rectangle([0.05 * Hp, 0.05 * Hp, Wp - 1 - 0.05 * Hp, Hp - 1 - 0.05 * Hp], radius=0.06 * Hp,
                         outline=BLACK, width=int(0.05 * Hp))
-    d.text((Wp / 2, Hp / 2), f"{text} km", font=_font(0.58 * Hp), fill=BLACK, anchor="mm")
+    d.text((Wp / 2, Hp / 2), text, font=sign_text.font(0.58 * Hp), fill=BLACK, anchor="mm")
     A.add(f"len:{text}", _done(im), (LEN_W, LEN_H), "len")
 
 
@@ -505,7 +493,7 @@ def _ref_colors(style, ref, cls):
 
 def _ref_box(d, x, yc, ref, colors, cap, k, style):
     """Box with the road code, left edge at x and centred on yc (px); returns its width."""
-    f = _font(cap * k / 0.716)
+    f = sign_text.font(cap * k / 0.716, style)
     tw = probe_len(ref, f)
     w, h = tw + 0.6 * cap * k, 1.7 * cap * k
     bg, fg = colors
@@ -521,10 +509,10 @@ def draw_arrow(A, key, sp):
     cap = ARR_CAP
     pitch, pad, sep = 2.0 * cap, 0.7 * cap, 0.6 * cap      # line spacing, margin, gap
     k = PPM_DIR * SS
-    f = _font(cap * k / 0.716)
-    lines = sp["lines"]
+    f = sign_text.font(cap * k / 0.716, sp["style"])
+    lines = [(n, sign_text.distance_text(m, sp["style"])) for n, m in sp["lines"]]
     nw = max(probe_len(n, f) for n, _ in lines) / k
-    kw = max(probe_len(str(km), f) for _, km in lines) / k
+    kw = max(probe_len(km, f) for _, km in lines) / k
     code = is_code(sp.get("ref"))
     rw = (probe_len(sp["ref"], f) / k + 0.6 * cap + sep) if code else 0.0
     H = 2 * pad + cap + (len(lines) - 1) * pitch + sep
@@ -552,7 +540,7 @@ def draw_arrow(A, key, sp):
     for j, (n, km) in enumerate(lines):
         y = (pad + sep / 2 + cap / 2 + j * pitch) * k
         d.text((x0, y), n, font=f, fill=ds["fg"], anchor="lm")
-        d.text((x0 + (nw + 1.6 * sep + kw) * k, y), str(km), font=f, fill=ds["fg"], anchor="rm")
+        d.text((x0 + (nw + 1.6 * sep + kw) * k, y), km, font=f, fill=ds["fg"], anchor="rm")
     A.add(key, _done(im), (W, H), f"arrow_{sp['side']}")
 
 
@@ -592,14 +580,14 @@ def _pre_text(bx, place, rows, code, f):
     return out
 
 
-def _pre_ink(text, f):
+def _pre_ink(text, f, style):
     """Rectangles (m) that a label really covers, one per row."""
     k = PPM_DIR * SS
     out = []
     for r, x, yc, anchor, box in text:
         if box:
             cap = PRE_CAP * 0.9
-            w = probe_len(r, _font(cap * k / 0.716)) / k + 0.6 * cap
+            w = probe_len(r, sign_text.font(cap * k / 0.716, style)) / k + 0.6 * cap
             out.append((x, yc - 0.85 * cap, x + w, yc + 0.85 * cap))
         else:
             x0, y0, x1, y1 = f.getbbox(r, anchor=anchor)
@@ -753,7 +741,7 @@ def preavis_layout(sp, f):
         e = u * (r0 + PRE_LB * stretch)
         bx = _pre_bbox(e, a["th_"], a["tw"], place)
         return dict(a, u=u, e=e, bx=bx, place=place, cost=cost, arrow=_pre_arrow(u, r0, e),
-                    ink=_pre_ink(_pre_text(bx, place, a["rows"], a["code"], f), f))
+                    ink=_pre_ink(_pre_text(bx, place, a["rows"], a["code"], f), f, sp["style"]))
 
     def natural(th):
         x = np.sin(np.radians(th))
@@ -801,7 +789,7 @@ def draw_preavis(A, key, sp):
     cap, lw = PRE_CAP, PRE_LW
     stem, Rr = PRE_STEM, PRE_RR
     k = PPM_DIR * SS
-    f = _font(cap * k / 0.716)
+    f = sign_text.font(cap * k / 0.716, sp["style"])
     r0 = Rr if sp.get("ring") else 0.0
     items = preavis_layout(sp, f)
     boxes = [(-lw, -stem - r0, lw, 0.0)]
@@ -877,7 +865,7 @@ def draw_atlas(keys, maxh=None):
             draw_preavis(A, k, SPECS[k][1])
         elif kind == "radar":                       # speed camera ahead (S-991d with R-301), sign_radar.py
             import sign_radar
-            sign_radar.draw_fixed(A, int(k.split(":")[1]))
+            sign_radar.draw_fixed(A, k.split(":", 1)[1])
         elif k == "radar_tramo":                    # average-speed section (S-991a)
             import sign_radar
             sign_radar.draw_section(A)
@@ -885,7 +873,7 @@ def draw_atlas(keys, maxh=None):
             import sign_radar
             sign_radar.draw_dist(A, k.split(":", 1)[1])
         elif kind == "adv":
-            draw_advise(A, int(k.split(":")[1]))
+            draw_advise(A, k.split(":", 1)[1])
         elif kind == "len":
             draw_length(A, k.split(":", 1)[1])
     return A.close()
@@ -901,13 +889,13 @@ if __name__ == "__main__":                      # sample of all the styles in ou
                  f"town:{st}:Villafría / Ibarrondo", f"townend:{st}:Villafría / Ibarrondo"}
         if STYLES[st]["km"]:
             keys |= {f"km:{st}:M-123:23", f"km:{st}:AV-45:7"}
-    keys |= {"adv:30", "adv:40", "adv:60", "len:1,5", "len:3"}
+    keys |= {"adv:30", "adv:40", "adv:60", "len:1,5 km", "len:3 km"}
     keys |= {"pass:es:Puerto del Collado Alto|1773", "pass:es:Puerto de Peñarrubia / Harrigorriko mendatea|1100",
              "pass:it:Valico di Monte Verde|616", "pass:ch:Col du Mont Clair|2469"}
     for st in STYLES:                              # direction sign samples
         SPECS[f"arr:{st}:R"] = ("arrow", dict(style=st, side="R", ref="M-123" if st == "es" else "SP25", cls="primary",
-                                             lines=[("Fuentesauce", 12), ("Ciudad del Valle", 45)]))
-        SPECS[f"arr:{st}:L"] = ("arrow", dict(style=st, side="L", ref="Belvedere", lines=[("Poggiorosso", 3)]))
+                                             lines=[("Fuentesauce", 12000), ("Ciudad del Valle", 45000)]))
+        SPECS[f"arr:{st}:L"] = ("arrow", dict(style=st, side="L", ref="Belvedere", lines=[("Poggiorosso", 3000)]))
         SPECS[f"pre:{st}:t"] = ("pre", dict(style=st, branches=[
             dict(th=-90, ref="M-456", cls="secondary", names=["Navalosa del Campo"]),
             dict(th=0, ref="M-123", cls="primary", names=["Los Pinares", "Ciudad del Valle"]),
