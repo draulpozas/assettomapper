@@ -495,7 +495,13 @@ def main():
     # the worker processes do no linear algebra, and OpenBLAS reserves about 60 MB in each one for every core of the PC
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     blocks = sorted(PNOA.glob("blk_*.jpg"))
-    todo = [tuple(map(int, f.stem.split("_")[1:])) for f in blocks]
+    todo = [b for b in (tuple(map(int, f.stem.split("_")[1:])) for f in blocks) if corridor.kept(*b)]
+    if corridor.CUT is not None:                      # the road may have moved since the photo was downloaded
+        want = {(bx, by) for by in range(-1, int(-(-WIN["h"] // 1000)) + 1) for bx in range(-1, int(-(-WIN["w"] // 1000)) + 1)
+                if corridor.kept(bx, by)}
+        if want - set(todo):
+            raise SystemExit(f"{len(want - set(todo))} orthophoto blocks of the corridor are missing (the roads or CORRIDOR "
+                             "changed): run tools/fetch_ortho.py, and tools/horizon.py")
     sizes = {}
     try:
         with ProcessPoolExecutor(max_workers=10, initializer=_init_work, initargs=(tree, rad, SMOOTH)) as ex:
@@ -507,8 +513,9 @@ def main():
         SMOOTH.unlink(missing_ok=True)
     import horizon
     if horizon.ON:                                    # horizon ring: one texture per 4 km piece
-        hz = [tuple(map(int, f.stem.split("_")[1:])) for f in sorted(horizon.PNOA.glob("hz_*.jpg"))]
-        if not hz:
+        used = {(bx0, by0) for bx0, by0, _ in horizon.chunks()}
+        hz = [b for b in (tuple(map(int, f.stem.split("_")[1:])) for f in sorted(horizon.PNOA.glob("hz_*.jpg"))) if b in used]
+        if len(hz) < len(used):
             raise SystemExit("HORIZON in the config but no orthophoto of the ring: run tools/horizon.py")
         with ProcessPoolExecutor(max_workers=10) as ex:
             list(ex.map(_work_hz, hz))

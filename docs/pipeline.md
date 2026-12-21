@@ -22,9 +22,9 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 0 | `new_map.py <id> --center lat lon --size w_km h_km` (or `--route …`) | `config.py` from `maps/_template/` | s | new map |
 | 1 | `fetch_osm.py` | `data/osm/osm.json` (window + 3 km), `boundaries.json`, `buildings.json` (+300 m), `water_areas.json` and `power.json` (+1 km), `barriers.json` (+200 m) | 1–3 min; 10+ when Overpass is busy | window change (delete the files) |
 | 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
-| 2b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change |
 | 3 | `network.py` *(needs 1 and 2)* | `network.json`, `out/network.png` | s | roads or window |
-| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 5 more rounds) | 15–40 min | window change; corridor maps: after `network.py` |
+| 3b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change; corridor maps: network change |
+| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 5 more rounds) | 15–40 min | window change; corridor maps: after `network.py`, and when the network changes |
 | 4b | `fetch_buildings.py` *(only with `BUILDINGS_SOURCE = "catastro"`)* | `data/catastro/buildings.json` | ~30 min | window change |
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
 | 5b | `build_track.py --profiles` | nothing: it stops the chain (exit code 3) if the road has a step | 3 s for 40 km, 13 s for 135 km | network, widths, elevation |
@@ -47,7 +47,7 @@ For the first build of a map, once `config.py` has its roads (`INCLUDE`, or `ROU
 powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 <id> -From osm
 ```
 
-It runs, in order: `fetch_osm.py` → `fetch_dem.py` → `horizon.py` (only with `HORIZON`) → `network.py` →
+It runs, in order: `fetch_osm.py` → `fetch_dem.py` → `network.py` → `horizon.py` (only with `HORIZON`) →
 `fetch_ortho.py` → `fetch_buildings.py` (only with the cadastre) → `road_widths.py` → `build_track.py --profiles` → `terrain_tex.py` → `trees.py` →
 `vineyards.py` (only with `VINEYARDS`) → `build_track.py --install` → `reference_map.py`. It stops at the first failure;
 resume with `-From <step>` (the downloads that were done are kept, and the ones that failed only fetch what is missing).
@@ -57,7 +57,8 @@ For an area map you normally run the first steps by hand and choose the roads in
 
 **Time of a corridor map**, measured once: 24 km of road in a window of 18 × 14 km took about 2 hours from `-From osm`
 to the reference map, almost all of it `fetch_ortho.py`. As a rule of thumb, count ~0.5 min per km² of window for the
-downloads and textures of a corridor map, plus the build (about as many minutes as km of road, with 10 as the minimum).
+downloads and textures of a corridor map (with `HORIZON`, only the km² around the roads count: see `cut` in
+[config-reference.md](config-reference.md#corridor-mode-and-background)), plus the build (about as many minutes as km of road, with 10 as the minimum).
 Area maps take longer per km², because all the window is at full resolution: the table above has their times.
 
 ### Running a long chain
@@ -70,9 +71,9 @@ starts at `terrain` if the config has `TREE_SHADOW`.
   disk, so only what is new is asked for: cadastre cells along new roads, sharper photo blocks in a corridor map,
   `boundaries.json` in an old map. It needs internet when something is missing, and a download that fails (a 403 from
   the cadastre, say) stops the chain; go on with `-From <step>`, or with `-Full` again if it stopped at `network`
-  (`-From network` skips the downloads of the photo and the cadastre). A map with invented data (`synth_map.py`, such as
+  (`-From network` skips the downloads of the photo and the cadastre, except the photo of a corridor that is cut). A map with invented data (`synth_map.py`, such as
   `testbed`) starts at `network` and downloads nothing. With `-From`, `-From` says where the chain starts.
-- `-From <step>`: start at `osm`, `dem`, `horizon`, `network`, `ortho`, `buildings`, `widths`, `profiles`, `terrain`,
+- `-From <step>`: start at `osm`, `dem`, `network`, `horizon`, `ortho`, `buildings`, `widths`, `profiles`, `terrain`,
   `trees`, `vines`, `build`, `layouts` or `refmap`. With `osm` or `dem` the elevation is downloaded again. With `osm`, `dem` or
   `horizon` the chain includes the orthophoto (and the cadastre with `BUILDINGS_SOURCE = "catastro"`); `horizon` and
   `vines` only run if the config uses them.
@@ -142,7 +143,7 @@ disk.
 12. **Signs, fences and walls** (`barriers.py`), **and street lights.** The signs and the fences are placed before the trees,
     which keep the view of the signs free and are removed from the fences; both are drawn after the trees.
 13. **Validation.**
-14. **Output**: KN5 files per sector, then layouts. The AI line is fitted to the asphalt, followed by spawns,
+14. **Output**: KN5 files per sector, and one more with the meshes of the atlases that several sectors share, then layouts. The AI line is fitted to the asphalt, followed by spawns,
     `traffic.json`, maps, ui and covers.
 
 ## Build log lines to read every time

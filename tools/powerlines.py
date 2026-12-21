@@ -500,14 +500,15 @@ def styles(data, to_xy, wood):
     return supports, chains
 
 
-def place(supports, chains, road_pts, road_hw, ext):
-    """Which supports are drawn and where. road_pts (n, 2), road_hw (n): the asphalt. ext: the terrain.
+def place(supports, chains, road_pts, road_hw, ext, ground=None):
+    """Which supports are drawn and where. road_pts (n, 2), road_hw (n): the asphalt. ext: the terrain;
+    ground(x, y): False where it was cut away (corridor.py).
     Returns (list of supports with their direction, spans (i, j, kv), counts)."""
     from scipy.spatial import cKDTree
     tree = cKDTree(road_pts)
     x0, y0 = np.ceil(ext[0] / 250) * 250 + MARGIN, np.ceil(ext[1] / 250) * 250 + MARGIN
     x1, y1 = np.floor(ext[2] / 250) * 250 - MARGIN, np.floor(ext[3] / 250) * 250 - MARGIN
-    inside = lambda p: x0 < p[0] < x1 and y0 < p[1] < y1
+    inside = lambda p: x0 < p[0] < x1 and y0 < p[1] < y1 and (ground is None or bool(ground(p[0], p[1])))
     index, out, removed, count = {}, [], set(), Counter()
     for k, s in supports.items():
         p = s["xy"].copy()
@@ -572,6 +573,7 @@ def terrain_box():
 
 def plan(sample):
     """The lines of the active map: (supports, spans, counts), or None with the reason printed. sample: DEM."""
+    import corridor
     import mapcfg as M
     import ramps
     import structures
@@ -601,7 +603,7 @@ def plan(sample):
     for p_, h_ in ramps.extra_asphalt():
         pts.append(p_); hw.append(h_)
     pts, hw = _dense(pts, hw)
-    out, spans, count = place(supports, chains, pts, hw, terrain_box())
+    out, spans, count = place(supports, chains, pts, hw, terrain_box(), lambda x, y: corridor.on_ground(x, y, MARGIN))
     if not out:
         print(f"power lines: none to draw ({len(chains)} stretches in OSM, none near a road inside the map)")
         return None
