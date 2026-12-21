@@ -19,6 +19,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - The resolution of the photo goes by the real distance from each block to the road (it was counted up to 200 m short), so a
   few blocks go down to the resolution of their distance.
 - **Faster builds**: the distances of `trees.py` are computed in up to 6 threads (as many as cores), and the buildings are read once per step.
+- The checks of the app (`selftest_starts.py`, `selftest_roads.py`) work with the larger `testbed`; its `INCLUDE` is plain data, so the
+  app can edit it.
 - **`testbed` has something of everything the mapper makes** (`tools/synth_map.py`, `maps/testbed/config.py`). It grows from
   2 × 2 to 2 × 3 km, with a sierra on the new northern kilometre, and the south stays as it was. New: a pass at 715 m with two
   hairpins, a pass sign and a viewpoint from a car park; cut slopes, retaining walls and rock; a river in a gorge, with a bridge on
