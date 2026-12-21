@@ -166,6 +166,10 @@ map and need no config:
   Delaunay of the outline, the edge of their own road and a 1.5 m grid (no staircase edge). They keep 1 m off any other
   carriageway (another arm of a hairpin is at another height), and no triangle is steeper than 25 %. Their open edges get
   a strip of earth down to the terrain (`1GRASS_verge_pad_*`), draped like a verge.
+- A lay-by between the two arms of a hairpin takes the height of the nearest arm, so its ground has a step on the line at the same
+  distance from both. From 0.6 m on (`STEP_MIN`), its mesh is cut along that line in two levels, with a stone wall from
+  the lower one to 0.6 m over the upper one. The wall also goes round the corner of the outline. The terrain beside the line stays
+  at the lower level (2.5 m tiles), so it never shows in front of the wall. Where the step starts, the two levels join in a slope.
 - Tight street corners from OSM (radius 1–4 m) are rounded to at least the class half-width + 1.5 m
   (`round_corners`). Otherwise the inner side of the road mesh folds over itself.
 - Vertical profiles: the minor road is anchored to the main road's height along their whole overlap. A road that ends
