@@ -1682,9 +1682,10 @@ def terrain_sampler(tiles, holes=None):
     return f
 
 
-def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=None):
+def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=None, steps=()):
     """250 m tiles with resolution by distance to the roads, adapted to the grade lines. rock: rocks.Mask, for the rugged
-    hillsides away from the roads (relief.py); None = the smoothed DEM everywhere."""
+    hillsides away from the roads (relief.py); None = the smoothed DEM everywhere. steps: points (n, 2) of the steps of
+    the viewpoints, which need a fine grid."""
     import slopes
     strokes = [*strokes, *ramps.all_lanes(strokes)]          # the ramps of the split accesses count as roads
     def eff_z(st):
@@ -1808,6 +1809,8 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=
                 res = 10.0 if corridor.ON and d > corridor.MID else 5.0
             if has_wall and wtree.query([cx, cy])[0] < 180:
                 res = 2.5                                    # walls: fine grid so the step stays behind them
+            if len(steps) and np.min(np.hypot(steps[:, 0] - cx, steps[:, 1] - cy)) < 180:
+                res = 2.5                                    # and those of the viewpoints between two arms of a hairpin
             if corridor.ON and res == 20.0 and d > corridor.MID:
                 res = 40.0                                   # corridor mode: cheap background far from the stretch
             plan.append((tx, ty, res, d))
@@ -2963,11 +2966,13 @@ def main():
         for pi, (p, _u, t) in enumerate(fillet_verge_mesh(a_)):
             pending_verges.append((f"1GRASS_verge_apron_{ai}_{pi}", p, t))
     ne = 0
+    fills = [(f["mesh"][0], f["mesh"][2]) for f in fillets]     # asphalt that is not a carriageway, for the viewpoints
     for st in strokes:
         for kk, n in enumerate(st.ends):
             if n == "mapend":
                 (pp, pu, pt), (wp, wu, wt) = mapend_meshes(st, 0 if kk == 0 else len(st.xy) - 1)
                 misc.children.append(kn5.make_mesh(f"1ROAD_turnaround_{ne}", pp, pu, pt, mid["plain"]))
+                fills.append((np.column_stack(W(pp[:, 0], pp[:, 2])), pt))
                 misc.children.append(kn5.make_mesh(f"1WALL_end_{ne}", wp, wu, wt, mid["concrete"]))
                 ne += 1
     log(f"roads ready; {ne} map ends")
@@ -3038,14 +3043,16 @@ def main():
     import water
     wat = water.Water(sample, strokes)
     tiles = build_terrain(sample, ext, strokes, fillets, shore=wat.shore(), aprons=aprons,
-                          rock=rocks.load(log) if rocks.RELIEF else None)
+                          rock=rocks.load(log) if rocks.RELIEF else None, steps=vp.step_points())
     if water.ON:
         log(wat.summary() + f"; terrain sunk under the water: {wat.carve(tiles)} vertices")
         for ln in wat.report():
             log(ln)
-    vp_pads, vp_walls = vp.meshes()
+    vp_pads, vp_walls = vp.meshes(tiles, fills)
     if vp.pads:
         log(f"viewpoints: terrain levelled at {vp.terrain(tiles)} vertices")
+        for ln in vp.step_report():
+            log(ln)
         # open edges of the flat areas: a strip of earth down to the terrain, like a verge (no step 15 cm high)
         for i_, (e_, n_, z_) in enumerate(vp.edges()):
             cols = [e_ + n_ * w_ for w_ in (0.0, 0.5, viewpoints.EDGE_W)]

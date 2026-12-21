@@ -136,6 +136,15 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   outline and to the edge of the carriageway. The edges without a low wall get a strip of earth down to the terrain, like a
   verge (`1GRASS_verge_pad_*`, with its skirt). The verge of the road in front of it is 0.5 m wide. Rebuild (the `build`
   step is enough).
+- **Lay-bys inside a hairpin no longer break at a step** (`viewpoints.py`). Their ground follows the nearest arm of the road, so
+  between two arms at different heights it jumped (6.3 m at a car park of Gran San Bernardo), with a jagged edge that floated
+  over the drop. From 0.6 m on, the ground is now cut cleanly in two levels, with a stone wall from the lower one to 0.6 m
+  over the upper one, also round the outer corner. The terrain beside it stays at the lower level. Where the step
+  starts, both levels join in a short slope. The build log gives the place of each one. Rebuild (the `build` step is enough).
+- **No wall of a lay-by stands on a road** (`viewpoints.py`). The low wall round a lay-by only looked at part of its own road: on a
+  map with a tight bend it went 2.2 m into the asphalt. Every stretch at less than 0.5 m from any carriageway, ramp, corner fill or
+  turning pad is now left out (the road of a tunnel more than 10 m below does not count). New check:
+  `tools/selftest_viewpoints.py`. Rebuild (the `build` step is enough).
 - Natural rock walls over tunnels: the hillside over a bored tunnel lost its rock and showed the photo stretched down the
   face over the portal. The rock mask erased a strip of the width of the road along the whole tunnel (`rocks.road_edges` now
   leaves out the tunnels with a hill above, as `terrain_tex` already did), and `rocks.KeepOut` kept the walls 8 m away from
