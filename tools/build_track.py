@@ -1985,7 +1985,7 @@ VIBRATION_LENGTH=@VIBRATION_LENGTH@
 [SURFACE_1]
 KEY=GRASS
 FRICTION=0.65
-DAMPING=0.1
+DAMPING=0.03
 WAV=grass.wav
 WAV_PITCH=0
 FF_EFFECT=0
@@ -2013,6 +2013,23 @@ SIN_LENGTH=0
 IS_PITLANE=0
 VIBRATION_GAIN=0.2
 VIBRATION_LENGTH=1.0
+
+[SURFACE_3]
+KEY=DIRT
+FRICTION=0.75
+DAMPING=0.03
+_EXT_SURFACE_TYPE=SAND
+WAV=sand.wav
+WAV_PITCH=0
+FF_EFFECT=0
+DIRT_ADDITIVE=1
+IS_VALID_TRACK=0
+BLACK_FLAG_TIME=0
+SIN_HEIGHT=0.02
+SIN_LENGTH=0.5
+IS_PITLANE=0
+VIBRATION_GAIN=0.12
+VIBRATION_LENGTH=0.5
 
 """
 
@@ -2605,6 +2622,15 @@ def main():
             mid[key] = len(k.materials) - 1
             terrain_mats.append(m.name)
         return mid[key]
+    def bare_mat(bx, by):
+        """The material of the block again, left out of terrain_mats (GRASS_MATERIALS): no grass or crops (dirt.NoGrass)."""
+        key = f"blk_{bx}_{by}_bare"
+        if key not in mid:
+            m = copy.copy(k.materials[block_mat(bx, by)])
+            m.name = f"svz_nograss_{bx}_{by}"
+            k.materials.append(m)
+            mid[key] = len(k.materials) - 1
+        return mid[key]
     root = k.root; root.name = TRACK_ID
     roads = kn5.Node("ROADS"); verges = kn5.Node("VERGES"); terr = kn5.Node("TERRAIN"); misc = kn5.Node("MISC")
     root.children += [roads, verges, terr, misc]
@@ -2727,6 +2753,11 @@ def main():
     faces = slopes.Faces(strokes, natural=sample, rock=rmask, keep_out=keep_rock)
     import field_crops
     fields = field_crops.Fields()
+    import dirt
+    earth = dirt.Dirt(TEX)                                  # bare earth: its own surface for the physics (1DIRT_*)
+    import vineyards
+    nograss = dirt.NoGrass(vines=vineyards.in_vineyard() if getattr(M.C, "VINEYARDS", None) else None,
+                           wet=lambda x, y: water.wet(x, y, sample))   # no grass or crops in vineyards or water
     for (bx, by), lst in sorted(blocks.items()):
         acc_p, acc_u, acc_t, cnt, part = [], [], [], 0, 0
         def flush():
@@ -2734,10 +2765,16 @@ def main():
             if acc_p:
                 whole = kn5.make_mesh(f"1GRASS_terrain_{bx}_{by}_{part}", np.vstack(acc_p), np.vstack(acc_u), np.vstack(acc_t),
                                       block_mat(bx, by))
-                for crop, mesh in fields.split(whole, W):
-                    if crop:
-                        mesh.material = crop_mat(bx, by, crop)
-                    terr.children.append(mesh)
+                for bare, piece in nograss.split(whole, W):
+                    for crop, mesh in fields.split(piece, W) if not bare else [(None, piece)]:
+                        if crop:
+                            mesh.material = crop_mat(bx, by, crop)
+                            terr.children.append(mesh)
+                            continue                        # a crop stays grass, whatever the colour of the photo
+                        for kind, m_ in earth.split(mesh, W, bx, by):
+                            if bare or kind != "grass":     # vineyard, water, earth or rock: no GrassFX material (grass is by colour)
+                                m_.material = bare_mat(bx, by)
+                            terr.children.append(m_)
                 part += 1
             acc_p, acc_u, acc_t, cnt = [], [], [], 0
         # meshes of 500 m at most: in high mountains a 1 km block with 800 m of height difference exceeds the bounding
@@ -2759,6 +2796,10 @@ def main():
     log(f"terrain: {len(tiles)} tiles, {nverts / 1e6:.2f} M vertices, {len(terr.children)} meshes")
     if fields.parcels:
         log(fields.summary())
+    if earth.total:
+        log(earth.summary())
+    if nograss.total:
+        log(nograss.summary())
     if faces.parts:
         # one material per type and 1 km block: grey with the brightness of that block's orthophoto
         for (kind, (bx_, by_)), parts in sorted(faces.parts.items()):

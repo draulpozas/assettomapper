@@ -30,7 +30,7 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 import build_track as bt
 import kn5
 
-COL = [("1GRASS", (0.55, 0.60, 0.38)), ("1VERGE", (0.62, 0.58, 0.45)), ("1SHOULDER", (0.62, 0.58, 0.45)),
+COL = [("1GRASS", (0.55, 0.60, 0.38)), ("1DIRT", (0.60, 0.52, 0.40)), ("1VERGE", (0.62, 0.58, 0.45)), ("1SHOULDER", (0.62, 0.58, 0.45)),
        ("1ROAD_TUN", (0.18, 0.18, 0.18)), ("1ROAD_STR", (0.55, 0.55, 0.53)), ("1ROAD", (0.25, 0.25, 0.25)),
        ("1KERB", (0.85, 0.85, 0.85)), ("1WALL", (0.80, 0.80, 0.78)), ("STR", (0.72, 0.72, 0.70)),
        ("TALUD", (0.60, 0.52, 0.40)), ("MARK", (0.95, 0.95, 0.95)), ("LINE", (0.95, 0.95, 0.95))]
@@ -73,7 +73,7 @@ def load_named():
             continue
         for nd in kn5.read(f).root.walk():
             nm = nd.name.upper()
-            if nd.cls != 2 or not (nm.startswith("1ROAD") or nm.startswith("1GRASS")):
+            if nd.cls != 2 or not (nm.startswith(("1ROAD", "1GRASS", "1DIRT"))):
                 continue
             p = nd.vertices["pos"].astype(float)
             x, y = bt.W(p[:, 0], p[:, 2])

@@ -188,6 +188,16 @@ def _fresh(sample):
             [o for o in out if o["kind"]])
 
 
+_FRESH = {}
+
+
+def wet(x, y, sample, margin=1.0):
+    """True in the fresh water of OSM (lakes, wide rivers, rivers, streams: shore()) and up to margin m from it; the terrain of
+    the build puts no grass there (dirt.NoGrass)."""
+    d, kind, _, _ = shore(x, y, sample)
+    return ((d <= margin) & (kind != "")).reshape(np.shape(x))
+
+
 def shore(x, y, sample, reach=1.0):
     """The fresh water whose shore counts most at each local point (riverside.BANDS, stretched by reach), for the species of
     the trees. Returns (distance m to the shore, 0 in the water; kind, "" = none within its band; height of the water there,
@@ -198,7 +208,10 @@ def shore(x, y, sample, reach=1.0):
     dist, kind, level, best = np.full(n, np.inf), np.full(n, "", object), np.full(n, np.nan), np.zeros(n)
     if not n or not M.OSM.exists():
         return dist, kind, level, best
-    lines, areas = _fresh(sample)
+    key = (str(M.OSM), M.OSM.stat().st_mtime_ns)               # the outlines are read once per process (terrain_tex asks once per block)
+    if _FRESH.get("key") != key:
+        _FRESH.clear(); _FRESH.update(key=key, value=_fresh(sample))
+    lines, areas = _FRESH["value"]
 
     def use(k, name, d, z):
         f = riverside.strength(name, d, reach)
@@ -206,7 +219,7 @@ def shore(x, y, sample, reach=1.0):
         k = k[m]
         dist[k], kind[k], level[k], best[k] = d[m], name, z[m], f[m]
     for (name, half), (c, z) in lines.items():
-        d, i = cKDTree(c).query(P, distance_upper_bound=riverside.BANDS[name][0] * reach + half)
+        d, i = _FRESH.setdefault("trees", {}).setdefault((name, half), cKDTree(c)).query(P, distance_upper_bound=riverside.BANDS[name][0] * reach + half)
         k = np.flatnonzero(np.isfinite(d))
         use(k, name, np.maximum(d[k] - half, 0.0), z[i[k]])
     order = np.argsort(x, kind="stable"); xs = x[order]
@@ -216,7 +229,7 @@ def shore(x, y, sample, reach=1.0):
         k = k[(y[k] > o["lo"][1] - band) & (y[k] < o["hi"][1] + band)]
         if not len(k):
             continue
-        d, i = cKDTree(o["ring"]).query(P[k])
+        d, i = _FRESH.setdefault("trees", {}).setdefault(id(o), cKDTree(o["ring"])).query(P[k])
         d = np.where(o["path"].contains_points(P[k]), 0.0, d)
         m = d < band
         use(k[m], o["kind"], d[m], o["z"][i[m]])

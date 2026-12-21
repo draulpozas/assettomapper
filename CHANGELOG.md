@@ -7,7 +7,23 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Changed
+- Driving off the road no longer brakes so much: `DAMPING` of the `GRASS` surface goes from 0.1 to 0.03. Rebuild (the `build` step
+  is enough) to get it.
+
 ### Added
+- **Earth as its own surface for the physics** (`tools/dirt.py`, `KEY=DIRT` in `surfaces.ini`): the terrain triangles that the
+  orthophoto shows as bare soil (ploughed fields, stubble, tracks, bare slopes) become meshes `1DIRT_terrain_*`, with a little
+  more grip than grass and no drag of its own. The colour that counts as soil is harder than the one of the grain of the terrain,
+  and OSM vetoes meadows, pasture, forest, scrub, towns and parks (on real orthophotos the soft colour made a third to a half of the
+  terrain earth). Crops (`FIELD_CROPS`) stay grass. No option: it follows the photo. The build log says how much of the terrain is earth.
+- **No grass or crops on earth, rock, vineyards or water** (`dirt.Dirt`, `dirt.NoGrass`): GrassFX decides where grass grows by the
+  colour of the surface (green-ish, with yellow and brown let through), not by the mask of the terrain, so a brown field got grass
+  and the field crops grew in vineyards and lakes. Those triangles (earth, rock of the photo, a corner or the centre in a vineyard,
+  or 5 of 7 points in the water of OSM) are cut from the terrain mesh and get a material that is not in `GRASS_MATERIALS`; the
+  grass reaches the bank and may overlap the water a little (a triangle at the bank keeps it unless most of it is water). Rebuild from `terrain` (rock) or `build` (the rest); the build log says how much terrain it is.
+- Earth kicks up dust: the `DIRT` surface has `_EXT_SURFACE_TYPE=SAND`, so CSP's SurfacesFX treats it as sand: the tyres kick up dust (checked in AC).
+- The grain of the terrain texture has no grass grain over water, stone or earth (a little of them in a pixel is enough).
 - **Round rocks on the banks of rivers, streams and lakes** (`tools/bank_rocks.py`, `WATER["rocks"]`, in **Structures, slopes and
   water** in the app): pebbles, cobbles and a few boulders (0.3 to 1.8 m), lumpy and flattened, half just inside the water (raised so
   that they stick out) and half on the land up to 4 m from the bank, in groups, with stony and bare stretches. The narrower the

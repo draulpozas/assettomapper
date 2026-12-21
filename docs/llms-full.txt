@@ -246,6 +246,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   1 minute).
 - For changes to `building_regions.py` (names and regions of the building styles), run `tools\selftest_regions.py` (no map,
   a few seconds).
+- For changes to `dirt.py`, run `tools\selftest_dirt.py` (invented terrain, no build, a few seconds).
 - For changes to `field_crops.py`, run `tools\selftest_fields.py` (an invented field, no build, a few seconds).
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
@@ -332,6 +333,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `trunks.py` | The trunk of each tree sprite (from its JSON, or measured on the image) and the bushes without one, for the collision prisms of `tree_mesh.py`. |
 | `villages.py`, `building_styles.py`, `building_regions.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles by region; fences and estate gates; vineyards detected in the photo. |
 | `barriers.py`, `houses.py` | Fences and walls (`BARRIERS`, `FENCES`, `BARRIERS_REMOVE`): OSM lines, the fill next to houses, plan picture and what the build trims; the meshes are in `roadside.py`. Drawn houses and first facade along each road. |
+| `dirt.py` | Bare earth as its own physics surface (`1DIRT_*`, `KEY=DIRT`): cuts the terrain meshes by the soil that `terrain_tex.py` found in the photo (`blk_<bx>_<by>_s.png`); crops stay grass. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
 | `cover.py` | Cover photo of the map (`covers/cover.jpg`, uploaded in General): validates it (format, size, aspect), crops to 16:9; `find`/`fit` give each layout its cover. |
 | `terrain_tex.py`, `dds.py`, `kn5.py`, `meshutil.py` | Terrain textures, DDS, KN5 reader/writer, mesh utilities. |
@@ -2632,7 +2634,7 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
 - The island kerb of the large roundabouts (`1KERB_roundabout_*`, surface `KEY=KERB`) can be climbed: both sides are
   slopes (0.18 m up in 0.15 m), the feet are 5 cm under the ground and the mesh is the same one that is seen. It is not a
   `1WALL_*`: a vertical face would stop the car dead.
-- Physics surfaces are named by a digit prefix plus the key: `1ROAD_*`, `1GRASS_*`, `1KERB_*`. `custom_shaders_patch.log` lists
+- Physics surfaces are named by a digit prefix plus the key: `1ROAD_*`, `1GRASS_*`, `1DIRT_*`, `1KERB_*`. `custom_shaders_patch.log` lists
   every physics mesh as "Surface type for `NAME`". Use it to confirm what AC loaded.
 
 ## Layouts and Content Manager
@@ -2690,6 +2692,14 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   the groups 0 and 3 in the file, the plants of group 3 were not seen). Rectangles (`CENTER`, `SIZE`) came and went on a 2 km map and
   never showed on a 13 km one, with or without the height in `CENTER`, while the same crop by material did (CSP 0.2.7-preview1; the
   cause was not found). Source: [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-Grass-FX).
+- GrassFX decides where grass spawns by the **colour of the surface**: green-ish, not too bright or dark (`MASK_MAIN_THRESHOLD` = how
+  green, `MASK_RED_THRESHOLD` lets yellow and red through, `MASK_MIN/MAX_LUMINANCE`). It does not read the `txMask` of the terrain
+  material, so painting the mask does not take grass away from a brown field. What works: a terrain material that is **not** in
+  `GRASS_MATERIALS` (the mapper cuts the triangles of earth, rock, vineyards and water into `svz_nograss_*`, `tools/dirt.py`), or
+  `OCCLUDING_MESHES`. The field crops use thresholds of -1/0/-1/1, i.e. they spawn on any colour: only the material limits them.
+- Dust and debris under the tyres (SurfacesFX) come from the type of the surface: the `DIRT` of `surfaces.ini` has `_EXT_SURFACE_TYPE=SAND`
+  (CSP: EXTRATURF, GRASS, GRAVEL, KERB, OLD, SAND, ICE, SNOW; `_EXT_SURFACE_TYPE_MODIFIER` = LOOSE, REGULAR, FIRM). `SAND` works: the tyres kick up dust. For another look try
+  `GRAVEL` or a modifier. `[DIRT]` of `ext_config.ini` is only the colour of the dirt on the tyres.
 - Water: lakes and sea use one `[Material_Water]` section listing all water materials. Two sections override each
   other.
 
