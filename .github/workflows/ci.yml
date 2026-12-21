@@ -1,5 +1,5 @@
 # Minimal checks without Assetto Corsa or a GPU: the code compiles, the test map's network and road profiles
-# build, and docs/llms-full.txt is up to date with docs/.
+# build, the signs of each country are right, and docs/llms-full.txt is up to date with docs/.
 name: CI
 
 on:
@@ -26,5 +26,7 @@ jobs:
         run: python tools\network.py --map testbed
       - name: Test map - profiles and junction report
         run: python tools\build_track.py --check --map testbed
+      - name: Signs and borders of each country
+        run: python tools\selftest_countries.py
       - name: Documentation up to date
         run: python tools\build_llms_txt.py --check

@@ -27,6 +27,7 @@ By contributing, you agree that your contribution is licensed under the GPL-3.0-
    .venv\Scripts\python.exe tools\synth_map.py --map testbed
    .venv\Scripts\python.exe tools\network.py --map testbed
    .venv\Scripts\python.exe tools\build_track.py --check --map testbed
+   .venv\Scripts\python.exe tools\selftest_countries.py
    .venv\Scripts\python.exe tools\build_llms_txt.py --check
    ```
    For the GUI, also `tools\gui\selftest.py`, `selftest_roads.py`, `selftest_veg.py` and `selftest_starts.py`.
@@ -34,6 +35,9 @@ By contributing, you agree that your contribution is licensed under the GPL-3.0-
    For changes to the grade lines, `tools\selftest_profiles.py` (15 seconds) compares them with a reference solver.
    For changes to the direction signs, `tools\selftest_signs.py` (1 minute) draws them on invented roads and checks that
    no arrows merge and nothing covers a name.
+   For changes to what depends on the country, `tools\selftest_countries.py` (under a minute) checks the region signs and the
+   signs of each country on an invented map. Its `--snapshot <folder>` and `--compare <folder>` tell whether a change alters
+   the drawing of any sign.
 2. **The test map** (about two minutes; installs into AC, replacing `content\tracks\testbed`):
    `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1`. Drive it, and read the validation lines
    of the log ([docs/pipeline.md](docs/pipeline.md#build-log-lines-to-read-every-time)).
