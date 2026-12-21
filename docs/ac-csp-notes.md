@@ -171,7 +171,8 @@ map and need no config:
   the lower one to 0.6 m over the upper one. The wall also goes round the corner of the outline. The terrain beside the line stays
   at the lower level (2.5 m tiles), so it never shows in front of the wall. Where the step starts, the two levels join in a slope.
 - No wall of a lay-by stands on asphalt: `Pads._walls` makes them all and leaves out the stretches at less than 0.5 m
-  (`WALL_CLEAR`) from any carriageway, ramp, corner fill or turning pad, seen from above.
+  (`WALL_CLEAR`) from any carriageway, ramp, corner fill or turning pad, seen from above. Only the road
+  of a tunnel more than 10 m under the wall does not count.
 - Tight street corners from OSM (radius 1–4 m) are rounded to at least the class half-width + 1.5 m
   (`round_corners`). Otherwise the inner side of the road mesh folds over itself.
 - Vertical profiles: the minor road is anchored to the main road's height along their whole overlap. A road that ends

@@ -45,6 +45,7 @@ STEP_MIN = 0.6       # m: least step between two arms of the road for which a fl
 STEP_WALL = 0.3      # m: along that cut, the wall starts where the step is this high (before it, a slope joins both)
 STEP_EASE = 7.0      # m around the start of that wall where the heights are evened out (they jump at the centre of the bend)
 WALL_T = 0.4         # m of thickness of the low walls
+TUBE_H = 10.0        # m over the road of a tunnel from which a wall can stand on the hill above it
 WALL_CLEAR = 0.5     # m: no wall of a flat area nearer than this to any asphalt (_walls, the only place that makes them)
 VERGE_W = 0.5        # m verge of the road in front of a flat area (straight, so its edge on the flat area is too)
 
@@ -513,22 +514,38 @@ class Pads:
                     low[m] = self.z_at(p, e[m], q["arms"][0] if arm == q["arms"][1] else q["arms"][1])
         return low
 
-    def _off_asphalt(self, P):
-        """Distance from the points P (n, 2) to the nearest asphalt, whatever it is and at any height: every carriageway, the
-        ramps of the split accesses, and the corner fills and turning pads given to meshes(). 0 or less: on it."""
+    def _off_asphalt(self, P, z=None):
+        """Distance seen from above from the points P (n, 2) to the nearest asphalt, whatever it is and at any height: every
+        carriageway, the ramps of the split accesses, and the corner fills and turning pads given to meshes(). 0 or less: on
+        it. Only the road of a tunnel that goes more than TUBE_H m under the height z (n,) of the points does not count."""
         if self._asphalt is None:
-            q, h = [], []
+            q, h, top = [], [], []
             for o in [*self.strokes, *ramps.all_lanes(self.strokes)]:
                 n = np.arange(0.0, len(o.xy) - 1 + 1e-9, 0.1)       # rows every 2 m: a point every 20 cm
                 i = np.arange(len(o.xy))
                 q.append(np.column_stack([np.interp(n, i, o.xy[:, 0]), np.interp(n, i, o.xy[:, 1])]))
                 h.append(np.interp(n, i, o.hwv))
-            q, h = np.vstack(q), np.concatenate(h)
+                bored = (np.asarray(o.free) == 2)
+                bored = bored[np.floor(n).astype(int)] & bored[np.ceil(n - 1e-9).astype(int)]
+                top.append(np.where(bored, np.interp(n, i, o.z) + TUBE_H, np.inf) if bored.any() else np.full(len(n), np.inf))
+            q, h, top = np.vstack(q), np.concatenate(h), np.concatenate(top)
             wide = np.ceil(h / 0.1).astype(int)                      # one tree per width: the nearest point can be of a narrower road
-            self._asphalt = [(cKDTree(q[wide == w]), h[wide == w].max()) for w in np.unique(wide)]
+            open_ = np.isinf(top)
+            self._asphalt = ([(cKDTree(q[m]), h[m].max()) for m in (open_ & (wide == w) for w in np.unique(wide)) if m.any()],
+                             (cKDTree(q[~open_]), h[~open_], top[~open_]) if (~open_).any() else None)
         d = np.full(len(P), np.inf)
-        for tree, h in self._asphalt:
+        roads, bored = self._asphalt
+        for tree, h in roads:
             d = np.minimum(d, tree.query(P)[0] - h)
+        if bored is not None:
+            tree, h, top = bored
+            reach = h.max() + 2.0
+            for k, near in enumerate(tree.query_ball_point(P, reach)):
+                near = np.asarray(near, int)
+                if z is not None:
+                    near = near[top[near] > z[k]]
+                if len(near):
+                    d[k] = min(d[k], (np.linalg.norm(tree.data[near] - P[k], axis=1) - h[near]).min())
         for Q, T in self._fills:
             lo, hi = Q.min(0) - 2.0, Q.max(0) + 2.0
             m = np.flatnonzero(((P > lo) & (P < hi)).all(1))
@@ -551,7 +568,8 @@ class Pads:
         ok = np.ones(len(e) - 1, bool)
         for f in (e, e + nrm * WALL_T):
             q = f[:-1, None] * (1 - t) + f[1:, None] * t
-            ok &= (self._off_asphalt(q.reshape(-1, 2)).reshape(len(ok), -1) >= WALL_CLEAR).all(1)
+            low = np.repeat(np.minimum(zbot[:-1], zbot[1:]), t.size)
+            ok &= (self._off_asphalt(q.reshape(-1, 2), low).reshape(len(ok), -1) >= WALL_CLEAR).all(1)
         if ok.all():
             return [self._low_wall(e, nrm, zin, zbot, caps)]
         res = []

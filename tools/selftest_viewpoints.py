@@ -155,7 +155,7 @@ for case in range(150):
     if not vp.pads:
         continue
     free = V.Pads._off_asphalt                            # how many walls would there be without the rule
-    V.Pads._off_asphalt = lambda self, P: np.full(len(P), 9.0)
+    V.Pads._off_asphalt = lambda self, P, z=None: np.full(len(P), 9.0)
     before = sum(len(x[4]) for x in vp.meshes()[1])
     V.Pads._off_asphalt = free
     walls = vp.meshes((), [(fill, [[0, 1, 2]])])[1]
@@ -171,6 +171,20 @@ for case in range(150):
         on += bool(hit.any())
 check(n_pads > 80 and n_walls > 100 and n_steps > 3 and cut > 5, f"{n_pads} lay-bys, {n_walls} walls, {n_steps} steps; the rule cut the walls of {cut}")
 check(on == 0, f"walls that touch asphalt: {on}")
+
+st = road([(20, 100), (230, 100)], 0.0)
+ring = [(100, 106), (130, 106), (130, 120), (100, 120)]
+V._V = dict(add=[np.array(ring) + [V.X0, V.Y0]])
+count = {}
+for name, free, z in (("alone", 0, None), ("tunnel 60 m under it", 2, 40.0), ("tunnel 5 m under it", 2, 95.0), ("road 60 m under it", 0, 40.0)):
+    o = road([(115, 20), (115, 230)], 0.0)
+    if z is not None:
+        o.z[:] = z; o.free[:] = free
+    vp = V.Pads([st])
+    vp.strokes = [st] if z is None else [st, o]
+    count[name] = sum(len(x[4]) for x in vp.meshes()[1])
+check(count["tunnel 60 m under it"] == count["alone"] > max(count["tunnel 5 m under it"], count["road 60 m under it"]),
+      f"the road of a deep tunnel does not cut the walls of the hill above; a shallow one and an open road do {count}")
 
 print("ALL OK" if not bad else f"{bad} FAILED")
 sys.exit(bool(bad))
