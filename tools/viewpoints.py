@@ -36,6 +36,23 @@ FILE = M.DATA / "osm" / "viewpoints.json"
 X0, Y0 = float(M.WIN["x0"]), float(M.WIN["y0"])
 SLOPE = 8.0          # m of terrain transition around the flat area
 WALL_H = 0.6
+EDGE_W = 1.5         # m of the strip of earth from an open edge down to the terrain
+MAX_GRADE = 0.25     # steepest triangle of a flat area (steeper: it joins two arms of a hairpin)
+VERGE_W = 0.5        # m verge of the road in front of a flat area (straight, so its edge on the flat area is too)
+
+
+def _area2(Q, t):
+    """Twice the signed area of each triangle t of the points Q (n, 2)."""
+    a, b, c = Q[t[:, 0]], Q[t[:, 1]], Q[t[:, 2]]
+    return (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+
+
+def _inside(path, Q, r=0.0):
+    """Points Q (n, 2) inside the closed path, grown by r m (shrunk if r < 0), whatever its orientation."""
+    if r == 0:
+        return path.contains_points(Q)
+    a, b = path.contains_points(Q, radius=r), path.contains_points(Q, radius=-r)
+    return (a | b) if r > 0 else (a & b)
 
 
 def _area(g):
@@ -177,6 +194,8 @@ class Pads:
         for p in self.pads:
             st, side, r = p["st"], p["side"], p["rows"]
             st.no_rail[r] = True
+            if hasattr(st, "verge_w"):                    # the flat area reaches the asphalt: the verge only bridges
+                st.verge_w[side][r] = np.minimum(st.verge_w[side][r], VERGE_W)   # the 10 cm down to it
             if hasattr(st, "wall"):
                 st.wall[side][r] = np.nan
                 st.wall_up[side][r] = False
@@ -226,33 +245,71 @@ class Pads:
                 n += int((w > 0).sum())
         return n
 
+    def _outline_mesh(self, p):
+        """Triangles of a flat area cut to its outline and to the edge of the carriageways (no staircase edge, no
+        gap to the asphalt): Delaunay of the outline, the edges of the carriageway inside it and a 1.5 m grid, keeping
+        the triangles inside the outline and off every carriageway."""
+        from scipy.spatial import Delaunay
+        ring = np.vstack([p["hull"], p["hull"][:1]])
+        pts = [np.linspace(a, b, max(2, int(np.linalg.norm(b - a) / 1.0) + 1)) for a, b in zip(ring[:-1], ring[1:])]
+        lo, hi = p["hull"].min(0), p["hull"].max(0)
+        X, Y = np.meshgrid(np.arange(lo[0], hi[0] + 1.5, 1.5), np.arange(lo[1], hi[1] + 1.5, 1.5))
+        G = np.column_stack([X.ravel(), Y.ravel()])
+        pts.append(G[_inside(p["path"], G, -0.7)])
+        Q = np.vstack(pts)
+        st, side, rows = p["st"], p["side"], p["rows"]
+        # its own road, in front of it and on its side: up to the edge; any other carriageway (another road, another
+        # arm of a hairpin of the same one, at another height): kept 1 m off it, as before
+        drop = np.zeros(len(Q), bool)
+        for o in self.strokes:
+            d_, j_ = o.tree.query(Q)
+            own = (o is st) & (j_ >= rows[0]) & (j_ <= rows[-1]) & ((((Q - o.xy[j_]) * o.left[j_]).sum(1) * side) > 0)
+            m_ = own & (d_ < o.hwv[j_] + 0.05)
+            if m_.any():
+                v_ = Q[m_] - o.xy[j_[m_]]
+                v_ /= np.maximum(np.linalg.norm(v_, axis=1), 1e-6)[:, None]
+                Q[m_] = o.xy[j_[m_]] + v_ * (o.hwv[j_[m_]] + 0.05)[:, None]
+            drop |= ~own & (d_ < o.hwv[j_] + 1.0)
+        Q = Q[~drop]
+        e = st.xy[rows] + (side * (st.hwv[rows] + 0.05))[:, None] * st.left[rows]     # its edge inside the outline
+        near = [e[_inside(p["path"], e, 0.5)]]
+        Q = np.vstack([Q] + near)
+        # one point per 0.3 m
+        keep = np.ones(len(Q), bool)
+        tr = cKDTree(Q)
+        for i, j in sorted(tr.query_pairs(0.3)):
+            if keep[i] and keep[j]:
+                keep[j] = False
+        Q = Q[keep]
+        if len(Q) < 3:
+            return None, None
+        t = Delaunay(Q).simplices
+        c = Q[t].mean(1)
+        ok = _inside(p["path"], c, 0.05)
+        for o in self.strokes:
+            d_, j_ = o.tree.query(c)
+            own = (o is st) & (j_ >= rows[0]) & (j_ <= rows[-1])
+            ok &= d_ > o.hwv[j_] + np.where(own, 0.0, 1.0)
+        ok &= np.abs(_area2(Q, t)) > 1e-3
+        z = self.z_at(p, Q)                                # no triangle across two stretches at other heights
+        zt, qt = z[t], Q[t]
+        run = np.linalg.norm(qt - np.roll(qt, 1, axis=1), axis=2).max(1)
+        ok &= (zt.max(1) - zt.min(1)) <= MAX_GRADE * np.maximum(run, 0.5)
+        t = t[ok]
+        if not len(t):
+            return None, None
+        used, inv = np.unique(t.ravel(), return_inverse=True)
+        return Q[used], inv.reshape(-1, 3)
+
     def meshes(self):
         """(drivable flat areas [(local pos, uv, tris, surface)], low walls [structure parts])."""
         import structures as SX
         pads, walls = [], []
         for p in self.pads:
-            lo, hi = p["hull"].min(0), p["hull"].max(0)
-            xs = np.arange(lo[0] - 1, hi[0] + 2, 1.5); ys = np.arange(lo[1] - 1, hi[1] + 2, 1.5)
-            X, Y = np.meshgrid(xs, ys)
-            P = np.column_stack([X.ravel(), Y.ravel()])
-            inn = p["path"].contains_points(P, radius=0.8) | p["path"].contains_points(P, radius=-0.8)
-            for o in self.strokes:                         # nothing on any carriageway
-                d_, j_ = o.tree.query(P)
-                inn &= d_ > o.hwv[j_] + 0.05
-            ny, nx = X.shape
-            tris = []
-            for i in range(ny - 1):
-                for j in range(nx - 1):
-                    a = i * nx + j; b = a + 1; c = a + nx; d = c + 1
-                    if inn[a] and inn[b] and inn[c] and inn[d]:
-                        tris += [[a, c, b], [b, c, d]]
-            if not tris:
+            Q, t = self._outline_mesh(p)
+            if Q is None:
                 continue
-            tris = np.array(tris)
-            used, inv = np.unique(tris.ravel(), return_inverse=True)
-            Q = P[used]
             pos = np.column_stack([Q, self.z_at(p, Q)])
-            t = inv.reshape(-1, 3)
             t = SX._orient(pos, t, np.tile([0, 0, 1.0], (len(t), 1)))
             pads.append((pos, Q / 4.0, t, p["surface"]))
             # low walls: edges of the hull away from the carriageway where the terrain outside drops
@@ -291,6 +348,37 @@ class Pads:
                 walls.append(("stone", "wall", P_, np.column_stack([np.tile(np.linspace(0, L, kk), 4) / 2.0,
                                                                      P_[:, 2] / 2.0]), SX._orient(P_, tr, nn)))
         return pads, walls
+
+    def edges(self):
+        """The open edges of the flat areas (no low wall, off the carriageway): [(points (n, 2), out normals (n, 2),
+        heights (n,))], local m, for the strip of earth that goes down from them to the terrain (as a verge)."""
+        res = []
+        for p in self.pads:
+            st = p["st"]
+            hull = np.vstack([p["hull"], p["hull"][:1]])
+            for a, b in zip(hull[:-1], hull[1:]):
+                L = np.linalg.norm(b - a)
+                if L < 1.0:
+                    continue
+                e = np.linspace(a, b, max(2, int(L / 1.0) + 1))
+                d, i = st.tree.query(e)
+                if (d - st.hwv[i]).min() >= 2.5:
+                    continue                               # low wall there
+                tg = (b - a) / L
+                nrm = np.array([tg[1], -tg[0]])
+                if p["path"].contains_point(tuple((a + b) / 2 + nrm * 0.5)):
+                    nrm = -nrm
+                ok = np.ones(len(e), bool)
+                for o in self.strokes:                     # not along a carriageway or the first metre of its verge
+                    d_, j_ = o.tree.query(e)
+                    ok &= d_ > o.hwv[j_] + 1.0
+                    d_, j_ = o.tree.query(e + nrm * EDGE_W)
+                    ok &= d_ > o.hwv[j_] + 0.3
+                runs = np.split(np.arange(len(e)), np.where(np.diff(ok.astype(int)) != 0)[0] + 1)
+                for r in runs:
+                    if ok[r[0]] and len(r) >= 2:
+                        res.append((e[r], np.tile(nrm, (len(r), 1)), self.z_at(p, e[r])))
+        return res
 
     def drop(self, x, y):
         """True where there must be no trees (inside a flat area, with a 2 m margin)."""

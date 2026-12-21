@@ -150,11 +150,22 @@ map and need no config:
   island instead of `1ROAD` crashes the game.
 - The minor road's mesh goes `JUNCTION_OVERLAP` m under the main road, so no strip is left without asphalt.
 - Corner fillets are a triangulation of their outline. The height of each vertex is mixed from both road surfaces
-  (`_blend_z`), 1.2 cm under them. A fan with interpolated heights overlapped itself and sat up to 40 cm under the
-  asphalt.
+  (`_blend_z`, interpolated between the two nearest rows of each road), 1.2 cm under them. A fan with interpolated heights overlapped itself and sat up to 40 cm under the
+  asphalt. Before the meshes, the vertices that lie on a carriageway go 2.2 cm under its finished surface, with its
+  irregularities (`sink_fills`): otherwise they showed through where the asphalt dips.
 - Free fillet edges get a verge (`fillet_edges`). The contour of the asphalt union around each junction gets a verge
   wherever there is no road or fillet verge (`apron_edges`, meshes `1GRASS_verge_apron_*`).
-- The outer edge of every verge is laid on the finished terrain (`drape_verge`).
+- The outer edge of every verge is laid on the finished terrain (`drape_verge`), 4 cm above it so as not to flicker. It gets
+  more vertices where the terrain strays from it (`densify_verge`), and a 10 cm skirt into the terrain under it, visual only
+  (`verge_skirt`, `VERGE_SKIRT_*`). Where the terrain under it is rough, the verge is narrowed (`narrow_verge`), down to 0.5 m.
+- Where a lower carriageway or corner fill runs within the verge width of an edge, and it is 4 cm–1.5 m lower (an acute
+  junction on a slope), that edge gets a wedge verge instead (`wedge_verges`, `1GRASS_verge_wedge_*`). It goes straight to
+  the lower edge and 0.4 m under it, and it is not draped. The sunk verge went across the lower asphalt and stood above it.
+  With no verge at all, the higher edge stood up to 0.9 m above the terrain.
+- Lay-bys (`viewpoints.py`) are 10 cm under the edge of the asphalt and the terrain 15 cm under them. Their mesh is a
+  Delaunay of the outline, the edge of their own road and a 1.5 m grid (no staircase edge). They keep 1 m off any other
+  carriageway (another arm of a hairpin is at another height), and no triangle is steeper than 25 %. Their open edges get
+  a strip of earth down to the terrain (`1GRASS_verge_pad_*`), draped like a verge.
 - Tight street corners from OSM (radius 1–4 m) are rounded to at least the class half-width + 1.5 m
   (`round_corners`). Otherwise the inner side of the road mesh folds over itself.
 - Vertical profiles: the minor road is anchored to the main road's height along their whole overlap. A road that ends

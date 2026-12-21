@@ -978,9 +978,10 @@ class _Light:
         self.structs = []
 
 
-def surface_mask(sample):
+def surface_mask(sample, portal=8):
     """For each network.json stroke (in its order), True where the road is on the surface and False in the tunnels with
-    a hill above: there the orthophoto is not erased (terrain_tex) nor trees removed (trees). sample: DEM in local coordinates."""
+    a hill above: there the orthophoto is not erased (terrain_tex) nor trees removed (trees). sample: DEM in local coordinates.
+    portal: points (2 m) of each mouth counted as surface; the rock mask (rocks.road_edges) takes fewer."""
     sts = [_Light(d) for d in M.network()["strokes"]]
     detect(sts)
     out = []
@@ -996,7 +997,7 @@ def surface_mask(sample):
             a, b = max(0, s_.i0 - 2), min(n - 1, s_.i1 + 2)
             line = np.interp(st.s[r], [st.s[a], st.s[b]], [ground[a], ground[b]])
             deep = ground[r] - line > T_CROWN + 3.0
-            deep[:8] = False; deep[-8:] = False              # 16 m of portal: the cutting is visible
+            deep[:portal] = False; deep[-portal:] = False    # 16 m of portal: the cutting is visible
             m[r[deep]] = False
         out.append(m)
     return out

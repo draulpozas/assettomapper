@@ -8,6 +8,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Changed
+- **`testbed` has something of everything the mapper makes** (`tools/synth_map.py`, `maps/testbed/config.py`). It grows from
+  2 × 2 to 2 × 3 km, with a sierra on the new northern kilometre, and the south stays as it was. New: a pass at 715 m with two
+  hairpins, a pass sign and a viewpoint from a car park; cut slopes, retaining walls and rock; a river in a gorge, with a bridge on
+  the plain, a narrowing to 5 m (P-17 sign) and a 160 m tunnel; a dam with its reservoir and a car park; a viaduct over the gorge; a hamlet across a Spain / France border (region signs); a T-junction on a craggy hillside (the `Q-1`, a dead end off
+  the P-1, for the verges and junctions on rough ground); a speed camera; a dirt track; a small roundabout
+  and a large one with split accesses; pine, fir, beech and ash stands. The AI line and the traffic are on, on an 8 km loop
+  through the plain, the gorge and the pass. New layouts: `puerto`, `hoz`, `glorieta`, and new `PREVIEW_VIEWS`. The snow line
+  (`SNOW`) moves to 650–780 m. The variants `river.py`, `islands.py`, `route.py` and `lush.py` are unchanged.
 - Driving off the road no longer brakes so much: `DAMPING` of the `GRASS` surface goes from 0.1 to 0.03. Rebuild (the `build` step
   is enough) to get it.
 
@@ -84,6 +92,37 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   after a rebuild, and main roads of 8 m or more are perfectly smooth. The potholes are in other places.
 
 ### Fixed
+- **Verges no longer float over the terrain** (`build_track.narrow_verge`, `densify_verge`, `verge_skirt`). Their outer edge was
+  laid on the terrain only at its vertices, every ~2 m. On rough hillsides it hung over the dips between them (up to 1.8 m on
+  Hermida and 3 m on Gran San Bernardo; more than 10 cm on 5–10 % of the verge of mountain maps). It also sat 4 cm over the terrain
+  on purpose (so as not to flicker with it), which showed as a gap with a shadow under it on bare earth, which has no grass to hide
+  it. Now the outer edge gets more vertices where the terrain strays more than 2 cm from it. The verge is narrowed (down to 0.5 m)
+  where the terrain under it is too rough for a plane strip. A short skirt goes from the outer edge 10 cm into the terrain (visual
+  only, meshes `VERGE_SKIRT_*`). The build log says how many rows were added and narrowed. Rebuild (the `build` step is enough) to get it.
+- **No gap at acute junctions where one road is higher than the other** (`build_track.wedge_verges`). Where two edges close in
+  at different heights (a Y-junction on a slope), the verge between them was trimmed away. Where the difference was over 0.5 m
+  there was no verge at all, and the higher edge stood up to 0.9 m above the terrain: a road that seemed to float (seen at a
+  junction of Mijares, next to the start). Where it was less, the sunk verge of the higher road crossed the lower asphalt and
+  stood up to 20 cm above it. Now a strip goes from the higher edge straight to the edge of the lower road (or of the corner
+  fill) and 0.4 m on under it (meshes `1GRASS_verge_wedge_*`), for differences up to 1.5 m. The build log says how many rows it
+  made. Rebuild (the `build` step is enough).
+- **Corner fills no longer show through the asphalt** (`build_track.sink_fills`). Their height was that of the theoretical
+  surface, 1.2 cm under it, but the carriageway then gets its irregularities (a few cm), and where it dipped the fill showed
+  through as grey shards over the edge line. Also, the height of the road under a fill was taken from its nearest row (every 2 m),
+  up to 9 cm off on a steep road; it is now interpolated between the two rows. Each vertex of a fill that lies on a carriageway
+  goes 2.2 cm under its finished surface. Rebuild (the `build` step is enough).
+- **Lay-bys and car parks no longer float** (`viewpoints.py`). Their asphalt was made of whole 1.5 m cells inside the
+  outline, so its edge was a staircase, and it stood 15 cm over the levelled terrain with nothing under that edge: on bare
+  earth it looked like a slab floating next to the road (seen next to a junction of Mijares). Now it is triangulated to the
+  outline and to the edge of the carriageway. The edges without a low wall get a strip of earth down to the terrain, like a
+  verge (`1GRASS_verge_pad_*`, with its skirt). The verge of the road in front of it is 0.5 m wide. Rebuild (the `build`
+  step is enough).
+- Natural rock walls over tunnels: the hillside over a bored tunnel lost its rock and showed the photo stretched down the
+  face over the portal. The rock mask erased a strip of the width of the road along the whole tunnel (`rocks.road_edges` now
+  leaves out the tunnels with a hill above, as `terrain_tex` already did), and `rocks.KeepOut` kept the walls 8 m away from
+  the tunnel over its whole length (now only from its mouths, 4 m deep and 2 m around). Rebuild from `terrain` to get it.
+- The AI line no longer fails (`IndexError` in `loop_path`) when a `LOOP` stretch on a roundabout ring is shorter than the
+  24 m trimmed at its two joins: at least one point of it is kept, as was already done next to split accesses.
 - Terrain textures: a crown could get black holes when the species picked there had weight 0; it now never picks one. Maps in autumn need **Terrain textures** again to lose them.
 - Orthophoto: the IGN WMS fails for some blocks at one exact size (256 px, "Failed to draw layer pnoa30n") and always works at the
   neighbouring ones. `providers/ortho.py` now asks again for n + 1, n - 1 and 2 n px and scales the answer to n.

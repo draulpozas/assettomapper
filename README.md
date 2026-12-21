@@ -71,7 +71,7 @@ The setup can start the app and put a shortcut on the desktop. Later, double-cli
 
 ## Check it with the test map
 
-`testbed` is an invented, flat 2 × 2 km map. It needs no downloads, and takes about two minutes:
+`testbed` is an invented 2 × 3 km map, with a plain, a village and a sierra. It needs no downloads, and takes about two minutes:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1
