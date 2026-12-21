@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import os
 import zlib
 from pathlib import Path
 
@@ -646,7 +647,9 @@ def place(sample, m=500):
             xs = bx * 1000 + (np.arange(n) + 0.5) * px
             ys = by * 1000 + 1000 - (np.arange(n) + 0.5) * px
             X, Y = np.meshgrid(xs, ys)
-            d, i = tree.query(np.column_stack([X.ravel(), Y.ravel()]), distance_upper_bound=max(FAR + 150, FAR_EXT))
+            # most of the time of this step: 250,000 points per block, in several threads (same result as in one)
+            d, i = tree.query(np.column_stack([X.ravel(), Y.ravel()]), distance_upper_bound=max(FAR + 150, FAR_EXT),
+                              workers=min(6, os.cpu_count() or 1))
             d = d.reshape(X.shape); i = np.minimum(i.reshape(X.shape), len(hw) - 1)
             clear = d - hw[i]
             band_near = clear < NEAR
