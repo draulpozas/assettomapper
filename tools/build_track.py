@@ -3454,20 +3454,32 @@ def main():
         k.materials.append(m); mid[nm] = len(k.materials) - 1
     propn = kn5.Node("PROPS"); root.children.append(propn)
     beams_all, posts_all, walls_all, delis, rail_sides = [], [], [], [], []
-    gr_len = 0.0
+    gr_len = stone_len = 0.0
+    import stone_rails                                   # granite blocks on the narrow, worn roads above a large drop
+    stone_opt, stones_all = stone_rails.options(), []
     tz = terrain_sampler(tiles)
     space = rp.RoadSpace(strokes, fillets)
     for st in strokes:
         sides = rp.guardrail_sides(st, tz, sample, space)
         rail_sides.append(sides)
-        b_, p_, w_ = rp.guardrail_meshes(st, sides, L)
+        stone = stone_rails.choose(st, sides, sample, stone_opt)
+        b_, p_, w_ = rp.guardrail_meshes(st, stone_rails.metal(sides, stone), L)
         beams_all += b_; posts_all += p_; walls_all += w_
+        b_, w_ = stone_rails.meshes(st, stone, L)
+        stones_all += b_; walls_all += w_
+        stone_len += sum(m.sum() for m in stone.values()) * STEP
         gr_len += sum(m.sum() for m in sides.values()) * STEP
-        delis += rp.delineators(st, L, space=space)
+        delis += rp.delineators(st, L, space=space, skip=stone)
     for i, (p, u, t) in enumerate(rp.merge(beams_all, 20000)):
         propn.children.append(kn5.make_mesh(f"GUARDRAIL_{i}", p, u, t, mid["guardrail"]))
     for i, (p, u, t) in enumerate(rp.merge(posts_all, 20000)):
         propn.children.append(kn5.make_mesh(f"GUARDRAIL_POSTS_{i}", p, u, t, mid["guardrail"]))
+    if stones_all:
+        add_tex("svz_stone_rail.dds", dds.encode_bc(stone_rails.texture(), "DXT1"))
+        k.materials.append(material("svz_stone_rail", "svz_stone_rail.dds", amb=0.3, dif=0.3, spec=0.03, exp=8))
+        mid["stone_rail"] = len(k.materials) - 1
+    for i, (p, u, t) in enumerate(rp.merge(stones_all, 20000)):
+        propn.children.append(kn5.make_mesh(f"GUARDRAIL_STONE_{i}", p, u, t, mid["stone_rail"]))
     for i, (p, u, t) in enumerate(rp.merge(walls_all, 20000)):
         wnode = kn5.make_mesh(f"1WALL_guardrail_{i}", p, u, t, mid["concrete"])
         wnode.visible = True; wnode.renderable = False; wnode.cast_shadows = False   # Kunos convention: physics yes, drawing no
@@ -3476,7 +3488,7 @@ def main():
         dn = kn5.make_mesh(f"DELINEATORS_{i}", p, u, t, mid["delineator"])
         dn.lod_out = 600.0
         propn.children.append(dn)
-    log(f"guardrails: {gr_len / 1000:.1f} km; edge posts: {len(delis) // 2}")
+    log(f"guardrails: {gr_len / 1000:.1f} km ({stone_len / 1000:.1f} km of stone); edge posts: {len(delis) // 2}")
 
     # fences and housing estate gates (config FENCES / GATES)
     import roadside

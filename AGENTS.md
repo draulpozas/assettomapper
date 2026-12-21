@@ -130,6 +130,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
   no build).
 - For changes to `speed_cameras.py` or `sign_radar.py`, run `tools\selftest_speedcams.py` (an invented road, a few seconds).
+- For changes to `stone_rails.py`, run `tools\selftest_stone_rails.py` (invented roads, a few seconds).
 - For changes to `narrow_signs.py`, run `tools\selftest_narrow.py` (invented roads, a few seconds).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
@@ -189,6 +190,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `rocks.py` | Where the ground is bare rock (`build/rock.npz`, plan `out/rock.png`): slope of the raw DEM for the walls, the photo for rocky ground, OSM rock areas and cliffs (`ROCKS`). Also the procedural rock texture and where no natural wall may go (`KeepOut`). Used by `terrain_tex.py` (ground) and `slopes.py` (walls). |
 | `relief.py`, `stones.py` | Reads the DEM for every script (smoothed) and makes the rugged hillsides away from the roads; loose rocks and outcrops with their collision (`ROCKS["relief"]`, `ROCKS["stones"]`). |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
+| `stone_rails.py` | Granite blocks instead of the metal guardrail (`STONE_GUARDRAILS`) on narrow, worn roads above a large drop: where, meshes, collision and texture. |
 | `ramps.py` | Large roundabouts with the entry and the exit of each access apart and an island between them (`ROUNDABOUT_ISLANDS`): ramps, fills, kerb, paint, signs and the way of the AI and the traffic. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (styles `es`, `it`, `ch`); direction signs; pass signs; region signs from `signs/regions/`; border crossings. |
 | `speed_cameras.py`, `sign_radar.py` | Warning signs 1 km before the speed cameras and average-speed sections of OSM (`SPEED_CAMERAS`), outside towns, Spain only; the S-991 / R-301 / S-810 panels drawn from the official outlines. |

@@ -69,6 +69,8 @@ MARKINGS = {"T-3": (False, True)}
 EDGE_RANGES = {}
 CENTER_RANGES = {}
 
+# the sierra is not steep enough for the defaults: some stone guardrails on the hairpins of the P-1
+STONE_GUARDRAILS = dict(drop=20, reach=100)
 WATER = {}
 VIEWPOINTS = dict(add=[[(500270, 4401440), (500294, 4401440), (500294, 4401490), (500270, 4401490)]])   # on bare rock
 

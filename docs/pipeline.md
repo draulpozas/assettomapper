@@ -134,7 +134,8 @@ disk.
    `data/osm/water_areas.json` (downloaded here if it is missing). Their islands keep the ground and the trees, and so does
    the part of a reservoir's outline that is dry in the elevation model. An outline that goes out of the map is cut 30 m
    before the end of the terrain, with the heights of the part inside (not those of a relation, which are left out whole).
-9. **Guardrails**: solid collision prisms.
+9. **Guardrails**: solid collision prisms. On narrow, worn roads above a large drop they are of granite blocks
+   (`stone_rails.py`, `STONE_GUARDRAILS`); the `guardrails:` line of the log gives the km of each.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
 11. **Power lines** (`powerlines.py`), then **trees, vineyards and villages.** The supports near a road (towers within 3 km,
     poles within 800 m) with their cables; `trees.py` keeps clear of them. Near the road the trees get a collision prism

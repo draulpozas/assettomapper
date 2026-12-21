@@ -33,6 +33,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   is enough) to get it.
 
 ### Added
+- **Stone guardrails** (`tools/stone_rails.py`, `STONE_GUARDRAILS`, on by default): rows of old granite blocks, loose and out of
+  line, instead of the metal guardrail on the narrow, worn roads of mountain passes. They stand where the road is narrower than
+  6.5 m, its bumpiness level is 2 or more and the ground gets more than 30 m below it within 60 m, on stretches of 200 m or longer:
+  `dict(width=6.5, level=2, drop=30, reach=60, min_len=200)`, or `None` for metal everywhere. The collision has no openings, and
+  there are no edge posts next to them. The build log says how many km are of stone; `tools\selftest_stone_rails.py`. Build the
+  map again from **build** to get them.
 - **Spring, winter with snow and autumn leaves on the road** (`tools/seasons.py`, `tools/snow.py`; `SEASON` now takes `"spring"`,
   `"summer"`, `"autumn"` or `"winter"`, and any other value is an error). Autumn paints each deciduous species with its own palette
   (also in the crowns of the orthophoto). Spring has light yellowish greens, almond and fruit trees in blossom (a mix of white or pink
