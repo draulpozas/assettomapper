@@ -22,7 +22,7 @@ The whole documentation in one file: [docs/llms-full.txt](docs/llms-full.txt).
 
 ## Optional
 
-- [Region sign catalogue format](signs/regions/README.md)
+- [Country folders: region sign panels](countries/README.md)
 - [Map template](maps/_template/config.py): the starting config of every new map
 - [Test map config](maps/testbed/config.py): a small, complete example
 - [Contributing](CONTRIBUTING.md): rules and how to test a change

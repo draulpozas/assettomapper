@@ -3846,7 +3846,7 @@ def main():
     log(f"signs: {len(sgl)} " + ", ".join(f"{k_} {v_}" for k_, v_ in sorted(cnt.items())))
 
     # region signs (entry to country / community / province / district): automatic at boundary crossings
-    # (common catalogue of region_signs.py) or REGION_SIGNS of maps/<id>/config.py
+    # (common catalogue countries/<ISO>/) or REGION_SIGNS of maps/<id>/config.py
     if rsl:
         RA = rs_.draw_atlas({x["key"] for x in rsl})
         add_tex("svz_region_signs.dds", dds.encode_bc(np.asarray(RA.img), "DXT5"))

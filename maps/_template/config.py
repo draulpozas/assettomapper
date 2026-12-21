@@ -160,7 +160,7 @@ BARRIERS_REMOVE = []
 
 # ------------------------------------------------------------------------------ region signs (region_signs.py)
 # With REGION_SIGNS empty they are placed automatically at each country / community / province boundary crossing
-# (common catalogue region_signs.CATALOG; OSM boundaries in data/osm/boundaries.json). By hand: own panels (district...)
+# (common catalogue countries/<ISO>/; OSM boundaries in data/osm/boundaries.json). By hand: own panels (district...)
 # in REGION_PANELS, with images in maps/<id>/signs/, and their placement in REGION_SIGNS.
 REGION_PANELS = {}
 REGION_SIGNS = []      # dict(road, at=(x, y) UTM of the boundary, toward=(x, y) UTM, panel, after=m past the boundary)

@@ -1,62 +1,39 @@
 """Region signs: entry into a country / autonomous community / province / district (and any large panel).
 
-Common catalogue (CATALOG: signs/regions/<code>.json + images; maps/<id>/signs/ takes priority): panels of
+Common catalogue (CATALOG: countries/<ISO>/, read by countries.py; maps/<id>/signs/ takes priority): panels of
 countries, communities and provinces by their OSM ISO3166-2 code. With REGION_AUTO (default if the map has no hand-made
 REGION_SIGNS) a sign is placed at each crossing of a road with a level 4 (community, canton, region) or 6 (province)
 boundary of data/osm/boundaries.json, in both directions, with the panel of what is entered: country if the country
 changes; community (+ its province if it is in the catalogue) if the community changes; province alone if only the
 province changes. None is placed if the boundary runs alongside the road (it is crossed again within REGION_MIN_RUN m:
 a single sign at the final crossing) nor for what is not in the catalogue (the log says so).
-Nor if the image of its coat of arms is missing from maps/<id>/signs/ and signs/regions/ (the log says so).
+Nor if the image of its coat of arms is missing from maps/<id>/signs/ and countries/ (the log says so).
 REGION_SIGNS_REMOVE = [(x, y) UTM] removes the automatic ones within 150 m of those points.
 
 By hand, in maps/<id>/config.py: REGION_PANELS (the map's own panels, e.g. the district; images in
-maps/<id>/signs/, and if not there, in signs/regions/) and REGION_SIGNS (placement; panel = key of REGION_PANELS or
+maps/<id>/signs/, and if not there, in countries/) and REGION_SIGNS (placement; panel = key of REGION_PANELS or
 of the catalogue). They are drawn with PIL in their own atlas and placed to the driver's right, facing them, on two
 posts behind the plate. Used by build_track.py; `python tools/region_signs.py` draws the atlas in
 maps/<id>/out/region_signs.png and lists the automatic signs over network.json.
 """
 from __future__ import annotations
 
-import json
-import re
-
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import countries
 import mapcfg as _M
 
 FONT = _M.FONT
 ATLAS = 2048
 PPM = 380                      # pixels per metre of panel
 SIGNS_DIR = _M.DIR / "signs"
-CATALOG_DIR = _M.ROOT / "signs" / "regions"
 MIN_RUN = getattr(_M.C, "REGION_MIN_RUN", 400.0)     # m: minimum stretch inside what is entered to place a sign
 
 # Common catalogue: ISO3166-2 code (OSM, admin_level 4 / 6) or country code -> panel. "row" = green panel row (coat of
-# arms and name), joined with the province's; a full panel (style + size) goes alone.
-# One JSON file per entry: signs/regions/<code>.json, and maps/<id>/signs/<code>.json (same name: the map's wins; a
-# new code adds an entry for that map). A "row" without "shield" uses <code>.png. See signs/regions/README.md.
-_CODE = re.compile(r"^[A-Z]{2}(-[A-Z0-9]{1,3})?$")
-
-
-def load_catalog(dirs=None):
-    """Catalogue {code: panel} read from the .json files of signs/regions/ and maps/<id>/signs/ (the latter wins)."""
-    cat = {}
-    for d in dirs or (CATALOG_DIR, SIGNS_DIR):
-        for f in sorted(d.glob("*.json")) if d.is_dir() else []:
-            if not _CODE.match(f.stem):
-                continue
-            spec = json.loads(f.read_text(encoding="utf-8"))
-            if "size" in spec:
-                spec["size"] = tuple(spec["size"])
-            if "row" in spec:
-                spec["row"].setdefault("shield", f.stem + ".png")
-            cat[f.stem] = spec
-    return cat
-
-
-CATALOG = load_catalog()
+# arms and name), joined with the province's; a full panel (style + size) goes alone. See countries/README.md; a
+# panel maps/<id>/signs/<code>.json wins over the common one, or adds an entry for that map.
+CATALOG = countries.catalog(_M.DIR)
 WHITE = (245, 245, 240, 255)
 STYLE = {"green": (18, 104, 66, 255), "red": (200, 16, 40, 255), "brown": (110, 58, 30, 255),
          "eu": (0, 51, 153, 255), "ch": (245, 245, 240, 255)}
@@ -77,14 +54,14 @@ def _fit_text(d, text, max_w, size):
     return f
 
 
-def _img(name):
-    """Image of a panel: the map's (maps/<id>/signs/) or the common catalogue's (signs/regions/)."""
-    return SIGNS_DIR / name if (SIGNS_DIR / name).exists() else CATALOG_DIR / name
+def _img(name, country=None):
+    """Image of a panel: the map's (maps/<id>/signs/) or the common catalogue's (countries.image)."""
+    return countries.image(name, country, _M.DIR) or SIGNS_DIR / name
 
 
-def _paste_fit(img, name, box):
+def _paste_fit(img, name, box, country=None):
     """Pastes the image (with alpha) centred and scaled inside box (x0, y0, x1, y1)."""
-    im = Image.open(_img(name)).convert("RGBA")
+    im = Image.open(_img(name, country)).convert("RGBA")
     x0, y0, x1, y1 = box
     s = min((x1 - x0) / im.width, (y1 - y0) / im.height)
     im = im.resize((max(1, int(im.width * s)), max(1, int(im.height * s))), Image.LANCZOS)
@@ -130,7 +107,8 @@ def draw_panel(img, box, spec):
                 d.rectangle([sx0, ry0 + pad, sx0 + sh * 0.95, ry1 - pad], fill=WHITE)
             m_ = 0.06 if not row.get("big_bottom") else -0.06    # without white background: slightly larger coat of arms
             _paste_fit(img, row["shield"], (sx0 + sh * m_, ry0 + pad + sh * m_,
-                                                         sx0 + sh * (0.95 - m_), ry1 - pad - sh * m_))
+                                                         sx0 + sh * (0.95 - m_), ry1 - pad - sh * m_),
+                       row.get("country"))
             tx0 = sx0 + sh + pad * 0.4; tx1 = x1 - pad
             tw = tx1 - tx0; cx = (tx0 + tx1) / 2
             if row.get("big_bottom"):                     # "COMUNIDAD DE" / "LA RIOJA" large
@@ -147,7 +125,7 @@ def draw_panel(img, box, spec):
     elif spec["style"] == "red":
         d.rectangle(box, fill=col)
         d.rectangle([x0, y0, x1, y0 + H * 0.035], fill=WHITE)            # top white border
-        _paste_fit(img, spec["shield"], (x0, y0 + H * 0.08, x1, y0 + H * 0.40))
+        _paste_fit(img, spec["shield"], (x0, y0 + H * 0.08, x1, y0 + H * 0.40), spec.get("country"))
         f1 = _fit_text(d, spec["title"], W * 0.85, H * 0.22)
         f2 = _fit_text(d, spec["subtitle"], W * 0.6, H * 0.10)
         d.text(((x0 + x1) / 2, y0 + H * 0.58), spec["title"], font=f1, fill=WHITE, anchor="mm")
@@ -180,7 +158,7 @@ def draw_panel(img, box, spec):
     elif spec["style"] == "brown":
         _plate(d, box, col, int(0.07 * PPM), b)
         ix0, iy0, ix1, iy1 = x0 + W * 0.10, y0 + H * 0.08, x1 - W * 0.10, y0 + H * 0.50
-        ill = Image.open(_img(spec["image"])).convert("RGBA").resize((int(ix1 - ix0), int(iy1 - iy0)), Image.LANCZOS)
+        ill = Image.open(_img(spec["image"], spec.get("country"))).convert("RGBA").resize((int(ix1 - ix0), int(iy1 - iy0)), Image.LANCZOS)
         d.rectangle([ix0 - b, iy0 - b, ix1 + b, iy1 + b], fill=WHITE)
         img.alpha_composite(ill, (int(ix0), int(iy0)))
         f = _fit_text(d, max(spec["top"], spec["bottom"], key=len), W * 0.80, H * 0.12)
@@ -250,11 +228,12 @@ def spec_of(key):
 
 
 def missing_shields(key):
-    """Coats of arms of the panel that are neither in maps/<id>/signs/ nor in signs/regions/ (the panel is not placed)."""
+    """Coats of arms of the panel that are neither in maps/<id>/signs/ nor in countries/ (the panel is not placed)."""
     spec = spec_of(key)
     rows = spec.get("rows") or ([spec["row"]] if "row" in spec else [])
-    names = [r_["shield"] for r_ in rows if r_.get("shield")] + ([spec["shield"]] if spec.get("shield") else [])
-    return [n_ for n_ in names if not _img(n_).exists()]
+    names = [(r_["shield"], r_.get("country")) for r_ in rows if r_.get("shield")]
+    names += [(spec["shield"], spec.get("country"))] if spec.get("shield") else []
+    return [n_ for n_, c_ in names if not _img(n_, c_).exists()]
 
 
 def draw_atlas(keys=None):
@@ -346,7 +325,8 @@ def auto_crossings(strokes, log=print):
                 key = parts[0] if len(parts) == 1 and parts[0] in CATALOG and "row" not in CATALOG[parts[0]]                     else "auto:" + "+".join(parts)
                 out.append(dict(st=st, e=int(e), dr=dr, panel=key, iso="+".join(parts)))
     if missing:
-        log("region signs: no panel in the catalogue (signs/regions/<code>.json) for " + ", ".join(sorted(missing)))
+        log("region signs: no panel in the catalogue (countries/<ISO>/entry.json or countries/<ISO>/regions/<code>.json) "
+            "for " + ", ".join(sorted(missing)))
     return out
 
 
@@ -366,9 +346,16 @@ def _put(st, i0, dr, after, key, out):
                     road=st.ref, s=float(st.s[i])))
 
 
+def log_legacy(log=print):
+    """What is left in the former signs/regions/ (countries.legacy_notes)."""
+    for note in countries.legacy_notes():
+        log("region signs: " + note)
+
+
 def place(strokes, log=print):
     """List of dict(p, face, key, w, h, dist): the config's REGION_SIGNS (UTM coordinates) and, with REGION_AUTO, one
     at each boundary crossing in the catalogue."""
+    log_legacy(log)
     W = _M.WIN
     out = []
     manual = getattr(_M.C, "REGION_SIGNS", None) or []
@@ -392,7 +379,7 @@ def place(strokes, log=print):
         for n_ in missing_shields(x["key"]):
             nos.setdefault(n_, set()).add(x["key"])
     if nos:
-        log("region signs: no sign for lack of a coat of arms (put it in maps/<id>/signs/ or signs/regions/): "
+        log("region signs: no sign for lack of a coat of arms (put it in maps/<id>/signs/ or countries/<ISO>/regions/): "
             + "; ".join(f"{n_} ({', '.join(sorted(k_))})" for n_, k_ in sorted(nos.items())))
         bad = {k_ for ks in nos.values() for k_ in ks}
         out = [x for x in out if x["key"] not in bad]
@@ -443,6 +430,7 @@ def meshes(signs, A, L, ground=None):
 
 if __name__ == "__main__":
     from types import SimpleNamespace
+    log_legacy()
     net = _M.network()
     sts = []
     for st in net["strokes"]:
