@@ -197,6 +197,20 @@ def main():
                 fail(f"{mid}: shape.py and corridor.block_px differ on {len(diff)} of {len(ref_px)} blocks, e.g. {diff[:3]}")
             else:
                 print(f"  shape: {mid}: {len(ref_px)} blocks identical to corridor.block_px")
+            # with HORIZON the corridor is cut: the same blocks in both, and only those
+            for cut in (None, 900.0, False):
+                configio.save(td / "maps" / mid / "config.py", {"CORRIDOR": dict(dd, cut=cut), "HORIZON": dict(km=15, res=50.0, px=128)})
+                nsc = configio.load(td / "maps" / mid / "config.py")[1]
+                r = subprocess.run([sys.executable, "-c", code.replace("for bx in range(-1, nbx + 1)]", "for bx in range(-1, nbx + 1) if corridor.kept(bx, by)]")],
+                                   capture_output=True, text=True, cwd=TOOLS.parent,
+                                   env=dict(os.environ, ASSETTOMAPPER_MAP=mid, ASSETTOMAPPER_WORKSPACE=str(td), PYTHONIOENCODING="utf-8"))
+                kept = {(b, y): p for b, y, p in json.loads(r.stdout.strip().splitlines()[-1])} if not r.returncode else r.stderr[-300:]
+                mine = {(bx, by): px for bx, by, px, _ in shape.blocks(xy, nsx["WINDOW"]["w"], nsx["WINDOW"]["h"], shape.corridor_cfg(nsc["CORRIDOR"]),
+                                                                       shape.config_cut(nsc))}
+                if kept != mine:
+                    fail(f"{mid}, cut={cut}: shape.py and corridor.py do not keep the same blocks")
+                else:
+                    print(f"  shape: {mid}, cut={cut}: {len(mine)} of {len(ref_px)} blocks kept in both")
             sh = S.map_shape(mid, {})
             if not sh["runs"] or sh["approx"]:
                 fail(f"{mid}: map_shape returned no runs")

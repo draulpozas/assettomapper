@@ -5,7 +5,7 @@
 #
 #   <map>           map id (folder in <workspace>\maps\), e.g. testbed. The workspace is
 #                   ASSETTOMAPPER_WORKSPACE, or "workspace" in settings.json, or this repository (tools\workspace.py)
-#   -From <step>    start at another step: osm, dem, horizon, network, ortho, widths, profiles, terrain, extras, trees, vines,
+#   -From <step>    start at another step: osm, dem, network, horizon, ortho, widths, profiles, terrain, extras, trees, vines,
 #                   build, layouts, refmap (default trees, or terrain if the config has TREE_SHADOW; refmap = only the
 #                   reference map).
 #                   -From layouts updates only the starts, the AI line and the traffic of a map that is already built
@@ -13,7 +13,8 @@
 #                   -From osm is the whole chain of a new map: downloads (OSM, elevation, horizon ring, orthophoto,
 #                   cadastre) -> network -> widths -> profiles -> textures -> trees -> build -> reference map. horizon, the
 #                   cadastre and vines only run if the config uses them. The orthophoto and cadastre downloads only
-#                   run when starting at osm, dem, horizon, ortho or buildings.
+#                   run when starting at osm, dem, horizon, ortho or buildings (the orthophoto also at network,
+#                   in a corridor that is cut: CORRIDOR with HORIZON).
 #                   The optional OSM data (data\osm\power.json for POWER_LINES, data\osm\barriers.json for BARRIERS) are
 #                   downloaded before trees in any chain that places trees or builds, when a file is missing; with power
 #                   lines to get, a chain that started after trees then places them again.
@@ -49,7 +50,7 @@
 # that had still to download the photo).
 param(
     [Parameter(Position = 0)][string]$Map = "",
-    [ValidateSet("osm", "dem", "horizon", "network", "ortho", "buildings", "widths", "profiles", "terrain", "extras", "trees", "vines", "build", "layouts", "refmap")][string]$From = "",
+    [ValidateSet("osm", "dem", "network", "horizon", "ortho", "buildings", "widths", "profiles", "terrain", "extras", "trees", "vines", "build", "layouts", "refmap")][string]$From = "",
     [switch]$Full,
     [switch]$NoInstall,
     [switch]$DryRun,
@@ -183,10 +184,10 @@ $env:ASSETTOMAPPER_WORKSPACE = $workspace          # the same workspace for ever
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
 $probe = "import sys; sys.argv=['x']; sys.path.insert(0, 'tools'); import mapcfg as M; " +
-         "import crops, barriers; o=barriers.options(M.C); g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(getattr(M.C, 'VINEYARDS', None) not in (None, False)), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'), int(crops.active(M.C)), int(M.data_invented()), int(M.dem_current()), int(getattr(M.C, 'POWER_LINES', True) not in (None, False)), int(bool(o and o['osm'])))"
+         "import crops, barriers, corridor; o=barriers.options(M.C); g=lambda k: getattr(M.C, k, None) is not None; print(int(g('TREE_SHADOW')), int(getattr(M.C, 'VINEYARDS', None) not in (None, False)), int(g('HORIZON')), int(getattr(M.C, 'BUILDINGS_SOURCE', None) == 'catastro'), int(crops.active(M.C)), int(M.data_invented()), int(M.dem_current()), int(getattr(M.C, 'POWER_LINES', True) not in (None, False)), int(bool(o and o['osm'])), int(corridor.CUT is not None))"
 $flags = (& $py -c $probe).Trim().Split(" ")
 if ($LASTEXITCODE -ne 0) { Write-Host "Could not read the config of $Map" -ForegroundColor Red; exit 1 }
-$shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"; $crops = $flags[4] -eq "1"; $invented = $flags[5] -eq "1"; $demCurrent = $flags[6] -eq "1"; $power = $flags[7] -eq "1"; $fences = $flags[8] -eq "1"
+$shadow = $flags[0] -eq "1"; $vines = $flags[1] -eq "1"; $horizon = $flags[2] -eq "1"; $catastro = $flags[3] -eq "1"; $crops = $flags[4] -eq "1"; $invented = $flags[5] -eq "1"; $demCurrent = $flags[6] -eq "1"; $power = $flags[7] -eq "1"; $fences = $flags[8] -eq "1"; $cut = $flags[9] -eq "1"
 # -Full without -From goes through the downloads, which keep what is on disk; fetch_dem.py does not, so it is skipped here
 $keepDem = $Full -and -not $From -and $demCurrent
 
@@ -195,8 +196,8 @@ $layouts = @("tools\relayout.py"); if (-not $NoInstall) { $layouts += "--install
 $steps = @(
     @{ id = "osm";     args = @("tools\fetch_osm.py") },
     @{ id = "dem";     args = @("tools\fetch_dem.py"); skip = $keepDem },
-    @{ id = "horizon"; args = @("tools\horizon.py"); skip = (-not $horizon) },
     @{ id = "network"; args = @("tools\network.py") },
+    @{ id = "horizon"; args = @("tools\horizon.py"); skip = (-not $horizon -or $invented) },      # after the network: a corridor is cut around it
     @{ id = "ortho";   args = @("tools\fetch_ortho.py") },
     @{ id = "buildings"; args = @("tools\fetch_buildings.py"); skip = (-not $catastro) },
     @{ id = "widths";  args = @("tools\road_widths.py") },
@@ -220,7 +221,9 @@ foreach ($s in $steps) {
     # the extras step of a chain is only there to download what is missing (see below); -From extras always runs it
     if ($s.id -eq "extras" -and $From -ne "extras") { continue }
     # the orthophoto and cadastre downloads are only part of the chain that starts at the downloads (they take long)
-    if (@("ortho", "buildings") -contains $s.id -and @("osm", "dem", "horizon", "ortho", "buildings") -notcontains $From) { continue }
+    # (a cut corridor only has the photo around its roads: with another network, the blocks it lacks are downloaded)
+    $newRoads = $cut -and -not $invented -and $From -eq "network" -and $s.id -eq "ortho"
+    if (@("ortho", "buildings") -contains $s.id -and -not $newRoads -and @("osm", "dem", "horizon", "ortho", "buildings") -notcontains $From) { continue }
     if ($s.id -eq "vines" -and @("trees", "build", "layouts", "refmap") -contains $From -and -not ($crops -and $From -eq "trees")) { continue }
     $run += $s
 }

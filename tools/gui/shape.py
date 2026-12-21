@@ -1,18 +1,17 @@
 """Real shape of a map for the GUI: what the build will actually generate, without building.
 
 Pure functions (no `mapcfg`): they take the roads as local points and the CORRIDOR / HORIZON dicts. The quality rule is
-a copy of `corridor.block_px` / `block_dist` (1 km blocks, centre distance minus 707 m); `selftest.py` compares both
+a copy of `corridor.block_px` / `block_dist` (1 km blocks, distance of the block to the nearest road); `selftest.py` compares both
 on a copy of testbed, so they cannot drift apart silently. Not shown: all-sea blocks (`SEA_PX`) and the 250 m
 terrain tiles (the block level is what the orthophoto and textures follow).
 
-Levels (corridor): 'detail' (2048 px/km, inside the window, d < detail), 'mid' (1024, d < mid), 'far' (far_px).
+Levels (corridor): 'detail' (2048 px/km, inside the window, d < detail), 'mid' (1024, d < mid), 'far' (far_px). With HORIZON
+the blocks from `cut_distance` on are not made (the ring starts there): `blocks` leaves them out.
 Area map: the window (2048 px) and the 1 km ring around it (512 px) are the whole terrain.
 """
 from __future__ import annotations
 
 import numpy as np
-
-HALF_DIAG = 707.0
 
 
 def _num(v, default):
@@ -29,12 +28,26 @@ def corridor_cfg(c) -> dict | None:
         return None
     wall = _num(c.get("wall"), None)
     return dict(detail=_num(c.get("detail"), 500.0), mid=_num(c.get("mid"), 1500.0),
-                far_px=int(_num(c.get("far_px"), 256)), wall=wall if wall else None)
+                far_px=int(_num(c.get("far_px"), 256)), wall=wall if wall else None,
+                cut=False if str(c.get("cut")).strip() == "False" else _num(c.get("cut"), None))
 
 
-def block_px(d_centre: float, inside: bool, cfg: dict | None) -> int:
-    """Same as corridor.block_px for a block whose centre is d_centre m from the roads (all-sea blocks aside)."""
-    d = d_centre - HALF_DIAG
+def cut_distance(cfg: dict | None, horizon, buildings=0.0, trees_far=0.0) -> float | None:
+    """Copy of corridor.cut_distance (cfg: of corridor_cfg): m from the roads where the normal terrain ends, or None."""
+    if not cfg or not horizon or cfg["cut"] is False:
+        return None
+    return max(cfg["cut"] or cfg["mid"], cfg["detail"], 700.0, buildings + 100.0, trees_far + 50.0, (cfg["wall"] or 0.0) + 50.0)
+
+
+def config_cut(ns: dict, corridor="", horizon="") -> float | None:
+    """cut_distance of a config (its names); corridor and horizon: the values of the form, if they are being edited."""
+    far = ns.get("TREES_FAR")
+    return cut_distance(corridor_cfg(ns.get("CORRIDOR") if corridor == "" else corridor), ns.get("HORIZON") if horizon == "" else horizon,
+                        _num(ns.get("BUILDINGS_MAX_DIST"), 0.0), _num(far.get("dist"), 0.0) if isinstance(far, dict) else 0.0)
+
+
+def block_px(d: float, inside: bool, cfg: dict | None) -> int:
+    """Same as corridor.block_px for a block d m from the roads (all-sea blocks aside)."""
     if cfg is None:
         return 2048 if (inside and d < 250) else 1024 if inside else 512
     if inside and d < cfg["detail"]:
@@ -54,20 +67,22 @@ def sample_route(points, step=50.0) -> np.ndarray:
     return np.vstack(out) if out else (np.array(pts) if pts else np.zeros((0, 2)))
 
 
-def blocks(road_xy: np.ndarray, W: float, H: float, cfg: dict | None) -> list[tuple[int, int, int, str]]:
+def blocks(road_xy: np.ndarray, W: float, H: float, cfg: dict | None, cut: float | None = None) -> list[tuple[int, int, int, str]]:
     """[(bx, by, px, level)] for every 1 km block of the window and its 1 km ring (the ones fetch_ortho downloads)."""
-    from scipy.spatial import cKDTree
     nbx, nby = int(-(-W // 1000)), int(-(-H // 1000))
-    tree = cKDTree(road_xy)
-    bxs = [(bx, by) for by in range(-1, nby + 1) for bx in range(-1, nbx + 1)]
-    d, _ = tree.query(np.array([(bx * 1000 + 500, by * 1000 + 500) for bx, by in bxs], float))
+    px_, py_ = np.asarray(road_xy, float).T
+    # distance to each column and to each row of blocks: the blocks combine them
+    dx = [np.maximum(np.maximum(bx * 1000 - px_, px_ - bx * 1000 - 1000), 0) for bx in range(-1, nbx + 1)]
     out = []
-    for (bx, by), dc in zip(bxs, d):
-        inside = 0 <= bx < nbx and 0 <= by < nby
-        px = block_px(float(dc), inside, cfg)
-        dd = float(dc) - HALF_DIAG
-        lvl = "detail" if (inside and dd < cfg["detail"]) else "mid" if dd < cfg["mid"] else "far"
-        out.append((bx, by, px, lvl))
+    for by in range(-1, nby + 1):
+        dy = np.maximum(np.maximum(by * 1000 - py_, py_ - by * 1000 - 1000), 0)
+        for bx in range(-1, nbx + 1):
+            d = float(np.hypot(dx[bx + 1], dy).min())
+            if cut is not None and d >= cut:
+                continue
+            inside = 0 <= bx < nbx and 0 <= by < nby
+            lvl = "detail" if (inside and d < cfg["detail"]) else "mid" if d < cfg["mid"] else "far"
+            out.append((bx, by, block_px(d, inside, cfg), lvl))
     return out
 
 
@@ -102,7 +117,7 @@ def wall_lines(road_xy: np.ndarray, W: float, H: float, wall: float, step: float
     return lines
 
 
-def compute(road_xy: np.ndarray, W: float, H: float, corridor, horizon) -> dict:
+def compute(road_xy: np.ndarray, W: float, H: float, corridor, horizon, cut: float | None = None) -> dict:
     """Everything the map needs, in local metres: block runs per level, wall lines, rectangles and a summary."""
     cfg = corridor_cfg(corridor)
     out = dict(corridor=cfg is not None, window=[0, 0, W, H], ring=[-1000, -1000, W + 1000, H + 1000])
@@ -112,8 +127,8 @@ def compute(road_xy: np.ndarray, W: float, H: float, corridor, horizon) -> dict:
     if cfg is None or len(road_xy) == 0:
         out.update(runs=[], wall=[], counts={})
         return out
-    blks = blocks(road_xy, W, H, cfg)
-    cnt = {}
+    blks = blocks(road_xy, W, H, cfg, cut)
+    cnt = {"cut": (int(-(-W // 1000)) + 2) * (int(-(-H // 1000)) + 2) - len(blks)}      # cut: blocks left to the horizon ring
     for _, _, _, lvl in blks:
         cnt[lvl] = cnt.get(lvl, 0) + 1
     out["runs"] = runs(blks, ("detail", "mid", "far"))

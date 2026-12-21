@@ -8,6 +8,17 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Changed
+- **Corridor maps with `HORIZON` only have terrain around the road.** From `cut` m of the roads on (new key of `CORRIDOR`; by default
+  `mid`) the photo is not downloaded and no terrain is built: the horizon ring starts there instead of at the edge of the window.
+  Beyond the cut there is no water, power lines or ground to drive on. `cut=False` keeps the whole window. Without `HORIZON`
+  nothing changes. `rebuild.ps1` runs `horizon` after `network` now, and `-From network` also gets the photo that a changed route
+  needs. An existing map needs `rebuild.ps1 <id> -From horizon`.
+- **Lighter KN5 files on wide maps**: the atlases of trees, bushes, signs and decals were copied into the KN5 of every 9 km strip;
+  now their meshes go together to one more file.
+- **Fewer draw calls**: houses are grouped by 500 m instead of 250 m, and the ribbons of rivers and streams by 500 m.
+- The resolution of the photo goes by the real distance from each block to the road (it was counted up to 200 m short), so a
+  few blocks go down to the resolution of their distance.
+- **Faster builds**: the distances of `trees.py` are computed in up to 6 threads (as many as cores), and the buildings are read once per step.
 - **`testbed` has something of everything the mapper makes** (`tools/synth_map.py`, `maps/testbed/config.py`). It grows from
   2 × 2 to 2 × 3 km, with a sierra on the new northern kilometre, and the south stays as it was. New: a pass at 715 m with two
   hairpins, a pass sign and a viewpoint from a car park; cut slopes, retaining walls and rock; a river in a gorge, with a bridge on

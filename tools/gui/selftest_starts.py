@@ -200,7 +200,7 @@ def chains(ws: Path, src: str) -> None:
     same("full, DEM of another window", case("window", src, real, dict(window, w=3000.0), full=True)[0].split()[:2], ["osm", "dem"])
     same("full without meta", case("nometa", src, None, full=True)[0].split()[:2], ["osm", "dem"])
     steps, miss = case("extras", src + extras, real, full=True)
-    same("full with horizon and cadastre", steps.split()[:5], ["osm", "horizon", "network", "ortho", "buildings"])
+    same("full with horizon and cadastre", steps.split()[:5], ["osm", "network", "horizon", "ortho", "buildings"])
     same("missing data", miss, ["horizon", "buildings"])
     have = ("data/dem/mdt05.npy", "data/dem/horizon.npy", "data/catastro/buildings.json")
     same("nothing missing", case("have", src + extras, real, files=have)[1], [])

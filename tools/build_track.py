@@ -1796,6 +1796,8 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=
     for ty in np.arange(y0, y1, 250):
         for tx in np.arange(x0, x1, 250):
             cx, cy = tx + 125, ty + 125
+            if not corridor.kept(tx // 1000, ty // 1000):
+                continue                                         # beyond the cut of the corridor: the horizon ring
             d, _ = tree_all.query([cx, cy])
             d -= 177
             inside = -50 < cx < WIN["w"] + 50 and -50 < cy < WIN["h"] + 50
@@ -3327,12 +3329,9 @@ def main():
             mnode.children.append(nd)
     log(f"road markings: solid centre line (some direction) {', '.join(stats)}; symbols {len(marks_p)}; cat's eyes {len(stud_p)}")
 
-    # invisible perimeter wall at the terrain edge
-    x0, y0, x1, y1 = ext
-    corners = [(x0 + 20, y0 + 20), (x1 - 20, y0 + 20), (x1 - 20, y1 - 20), (x0 + 20, y1 - 20)]
+    # invisible perimeter wall at the terrain edge (of the cut, in a corridor that is cut)
     wp, wt = [], []
-    for i in range(4):
-        a, b = corners[i], corners[(i + 1) % 4]
+    for a, b in corridor.outline(ext, 20.0):
         base = len(wp)
         for q in (a, b):
             for z in (0.0, 1800.0):
@@ -3391,12 +3390,17 @@ def main():
     import road_props as rp
     sparts, slamps = SX.meshes(strokes, wat.ground)           # the piers in the water reach the bed
     sparts += slopes.wall_parts(strokes, terrain_sampler(tiles))
-    sparts += wat.dam_parts()
+    sparts += [q_ for q_ in wat.dam_parts() if corridor.on_ground(q_[2][:, 0], q_[2][:, 1]).all()]
     sparts += vp_walls
     for i_, (P_, U_, T_, surf_) in enumerate(vp_pads):          # drivable parking areas of the viewpoints
         X_, Z_ = L(P_[:, 0], P_[:, 1])
         roads.children.append(kn5.make_mesh(f"1ROAD_PAD_{i_}", np.column_stack([X_, P_[:, 2], Z_]), U_, T_, mid["plain"]))
-    wmeshes = join_rivers(wat.meshes(terrain_sampler(tiles, holes)))
+    wmeshes = []
+    for nm_, *m_ in wat.meshes(terrain_sampler(tiles, holes)):
+        m_ = corridor.trim(*m_)                             # beyond the cut of a corridor there is no bed for the water
+        if m_ is not None:
+            wmeshes.append((nm_, *m_))
+    wmeshes = join_rivers(wmeshes)
     if wmeshes:
         add_tex("svz_water.dds", dds.encode_bc(np.full((64, 64, 3), (30, 66, 72), np.uint8), "DXT1"))
         mw = kn5.Material("svz_water", shader="ksPerPixel")
@@ -3951,11 +3955,16 @@ def main():
     for nd in k.root.walk():
         if nd.cls != 2 or nd.name.startswith(("HORIZON_", "SEA_")):
             continue
+        cable = nd.name.startswith("POWER_pw_cable")        # it may cross a corner of the cut between two supports
         pc = nd.vertices["pos"]
         if not len(pc):
             continue
         x_, y_ = pc[:, 0] + OX, OY - pc[:, 2]
         over = max(tx0 - x_.min(), ty0 - y_.min(), x_.max() - tx1, y_.max() - ty1)
+        if over <= 1.0 and corridor.CUT is not None and not cable:      # the cut of a corridor: 30 m of room (edge of a house, of a sheet)
+            gone = [(x_ + a_, y_ + b_) for a_ in (-30, 0, 30) for b_ in (-30, 0, 30) if a_ or b_]
+            far_ = np.logical_and.reduce([~corridor.on_ground(p_, q_) for p_, q_ in gone])
+            over = 30.0 if far_.any() else over
         if over > 1.0:
             outside.append((over, nd.name))
     if outside:
