@@ -2374,6 +2374,7 @@ UseNormalMapTwice = 1
 
 
 SECTOR_W = 9000.0     # m of width of each world KN5 (east-west strips)
+SHARED_TEX = 4e6      # bytes: a texture from this size on (the atlases) is not copied into several KN5
 HOUSE_CELL = 500.0    # m: the houses of a cell are one mesh per material (each mesh is a draw call)
 RIVER_CELL = 500.0    # m: the same for the ribbons of rivers and streams
 
@@ -2396,15 +2397,32 @@ def join_rivers(parts):
 
 def write_sectors(k):
     """Splits the world into several KN5 by X strips (centroid of each mesh): smaller files, each with
-    only its materials and textures. AC loads them all from models*.ini. Returns the file names."""
+    only its materials and textures. The meshes of a material with a big texture (the atlases of trees and signs) that
+    several strips would carry go together to one more KN5, so that AC loads that texture once.
+    AC loads them all from models*.ini. Returns the file names."""
     n_sec = max(1, int(np.ceil(WIN["w"] / SECTOR_W)))
     edges = -OX + SECTOR_W * np.arange(1, n_sec)
 
     def sector(nd):
+        return n_sec if nd.material in shared else strip(nd)
+
+    def strip(nd):
         return int(np.searchsorted(edges, float(nd.vertices["pos"][:, 0].mean())))
 
+    big = {t.name for t in k.textures if len(t.data) >= SHARED_TEX}
+    where = {}                                           # big texture -> strips that would have it
+    for nd in k.root.walk():
+        if nd.cls == 2:
+            for t in {t for (_, _, t) in k.materials[nd.material].textures} & big:
+                where.setdefault(t, set()).add(strip(nd))
+    many = {t for t, s in where.items() if len(s) > 1}
+    shared = {i for i, m in enumerate(k.materials) if many & {t for (_, _, t) in m.textures}}
+    if shared:
+        size = {t.name: len(t.data) for t in k.textures}
+        log(f"textures in one KN5 instead of several: {', '.join(sorted(many))} "
+            f"({sum(size[t] * (len(where[t]) - 1) for t in many) / 1e6:.0f} MB less)")
     files = []
-    for si in range(n_sec):
+    for si in range(n_sec + bool(shared)):
         used = {}
 
         def copy_tree(node):
