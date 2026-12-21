@@ -1,7 +1,9 @@
 # Quickstart: the test map in two minutes
 
-`maps/testbed/` is an invented 2 × 2 km map. It is flat, with a 35 m hill, three roads, one village with every
-building type, and stands of 12 tree species. `tools/synth_map.py` generates all its data (elevation, orthophoto,
+`maps/testbed/` is an invented 2 × 3 km map with a bit of everything the mapper makes. The south is a plain with a
+35 m hill, a village with every building type, stands of the tree species, crops and two roundabouts (a small one and
+a large one with split accesses). The north is a sierra: a pass with hairpins and a viewpoint, a gorge with a river,
+a tunnel and three bridges, a dam and its reservoir, and a hamlet across a border. `tools/synth_map.py` generates all its data (elevation, orthophoto,
 OSM), so nothing is downloaded. It is the map for checking that the installation works and for testing changes to
 the code.
 
@@ -47,14 +49,15 @@ installed in <ac_root>\content\tracks\testbed
 
 ## Drive it
 
-Open Content Manager → Drive → choose the track **Testbed**. It has two layouts:
+Open Content Manager → Drive → choose the track **Testbed**. Its layouts include:
 
 - **Testbed · Villaprueba**, in the village. This is the default layout, so it sits at the root of the
   track folder.
 - **Testbed · La Loma**, on the hill.
+- **Testbed · Puerto de Prueba**, up the hairpins to the pass; **La Hoz**, up the gorge; **Glorietas**, at the roundabouts.
 
-The texts are in Spanish because they come from the test map's config. Practice mode with any car works. The map has no AI line, so
-races against the AI are not available.
+The texts are in Spanish because they come from the test map's config. Practice mode with any car works. The map has an AI line
+and traffic on an 8 km loop (the plain, the gorge and the pass), so races against the AI work too.
 
 ## Look at it without AC (optional, needs Blender)
 

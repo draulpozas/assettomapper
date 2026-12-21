@@ -543,6 +543,13 @@ BLEND_GRADE = 0.04   # maximum grade added in the transition (if the height diff
 FILL_SINK = 0.012   # m the fills sit below the carriageways they attach to (no flicker where they overlap)
 
 
+def _along(st, j, al):
+    """Row next to j on the side of al (along-track offset from row j) and the weight of that row."""
+    j2 = np.clip(j + np.where(al >= 0, 1, -1), 0, len(st.xy) - 1)
+    ds = np.abs(st.s[j2] - st.s[j])
+    return j2, np.where(ds > 1e-6, np.clip(np.abs(al) / np.maximum(ds, 1e-6), 0, 1), 0.0)
+
+
 def _surface_z(st, q):
     """Theoretical height of st's carriageway at the points q (n, 2): that of its nearest row with the lateral clipped to
     the edge (plane of the main road if the row has one, camber if not), and distance from q to the carriageway (outside
@@ -552,15 +559,21 @@ def _surface_z(st, q):
     la = (rel * st.left[j]).sum(1); al = (rel * st.t[j]).sum(1)
     hw = st.hwv[j]
     lc = np.clip(la, -hw, hw)
-    z = st.z[j] - CROWN * np.abs(lc)
-    if st.zover is not None:
-        ok = ~np.isnan(st.zover[j]).any(1)
-        if ok.any():
-            u = (lc[ok] / hw[ok] + 1) * 2                       # columns at -1, -1/2, 0, 1/2, 1 half-width
-            i0 = np.clip(np.floor(u).astype(int), 0, 3); f = u - i0
-            zo = st.zover[j[ok]]
-            k = np.arange(len(i0))
-            z[ok] = zo[k, i0] * (1 - f) + zo[k, i0 + 1] * f
+
+    def at(jj):
+        z = st.z[jj] - CROWN * np.abs(lc)
+        if st.zover is not None:
+            ok = ~np.isnan(st.zover[jj]).any(1)
+            if ok.any():
+                u = (lc[ok] / hw[ok] + 1) * 2                   # columns at -1, -1/2, 0, 1/2, 1 half-width
+                i0 = np.clip(np.floor(u).astype(int), 0, 3); f = u - i0
+                zo = st.zover[jj[ok]]
+                k = np.arange(len(i0))
+                z[ok] = zo[k, i0] * (1 - f) + zo[k, i0 + 1] * f
+        return z
+    # between the nearest row and the next one along (with only the nearest, up to 1 m × the grade off: 9 cm on 8 %)
+    j2, w = _along(st, j, al)
+    z = at(j) * (1 - w) + at(j2) * w
     past = np.where(j == 0, np.maximum(-al, 0), 0) + np.where(j == len(st.xy) - 1, np.maximum(al, 0), 0)
     return z, np.hypot(np.maximum(np.abs(la) - hw, 0), past)
 
@@ -1251,6 +1264,9 @@ def verge_mesh(st, side, sunk=False):
     else:
         maxw = np.minimum(maxw, st.verge_w[side])
         ok = st.keep & ~st.verge_skip[side] & ~st.no_verge
+    wg = getattr(st, "verge_wedge", {}).get(side)
+    if wg is not None:          # wedge_verges: the normal one keeps its first and last row (they join up), the sunk none
+        ok = ok & ~(wg if sunk else wg & np.r_[False, wg[:-1]] & np.r_[wg[1:], False])
     idx = np.where(ok)[0]
     out = []
     if len(idx) < 2:
@@ -1281,6 +1297,155 @@ def verge_mesh(st, side, sunk=False):
     return out
 
 
+def sink_fills(strokes, fillets):
+    """Corner fills under the finished carriageways: their heights (_blend_z) are those of the theoretical surface, and
+    the carriageway meshes then get their irregularities (surface.displacement, a few cm), so where the asphalt dips the
+    fill, only FILL_SINK under it, showed through as grey shards over the edge line (a junction of Mijares). Lowers
+    each vertex of a fill that lies on a carriageway to FILL_SINK + 1 cm under its final surface. Returns the vertices
+    lowered."""
+    n = 0
+    for f in fillets:
+        if "mesh" not in f:
+            continue
+        pts, zs, tri = f["mesh"]
+        pts = np.asarray(pts, float); zs = np.array(zs, float)
+        reach = max(40, f.get("reach", 0) + 10)
+        for o in strokes:
+            if np.min(np.linalg.norm(o.xy - f["center"], axis=1)) > reach:
+                continue
+            _d, j = o.tree.query(pts)
+            rel = pts - o.xy[j]
+            la = (rel * o.left[j]).sum(1); al = (rel * o.t[j]).sum(1)
+            ins = (np.abs(la) < o.hwv[j]) & o.keep[j] & (o.free[j] == 0)
+            ins &= ~(((j == 0) & (al < 0)) | ((j == len(o.xy) - 1) & (al > 0)))
+            for ii in np.array_split(np.flatnonzero(ins), max(1, int(np.ceil(ins.sum() / 400)))):
+                if not len(ii):
+                    continue
+                jj = j[ii]
+                j2, w = _along(o, jj, al[ii])
+                z = o.lat_z(jj, la[ii]) * (1 - w) + o.lat_z(j2, la[ii]) * w
+                D = surface.displacement(o, o.s[jj] + al[ii], la[ii] * o.hw / o.hwv[jj], o.surf_fade[jj])
+                z = z + D[np.arange(len(ii)), np.arange(len(ii))] - FILL_SINK - 0.01
+                n += int((zs[ii] > z).sum())
+                zs[ii] = np.minimum(zs[ii], z)
+        f["mesh"] = (pts, zs, tri)
+    return n
+
+
+WEDGE_DROP = 1.5     # m: a lower carriageway up to this much below the edge gets a wedge verge down to it
+WEDGE_TUCK = 0.4     # m the wedge verge goes on under the lower carriageway
+
+
+def wedge_verges(strokes, fillets):
+    """Verge between the edge of a carriageway and a LOWER one (or a corner fill) that runs within VERGE_W of it: an
+    acute junction, where the two edges close in at different heights. The normal verge is trimmed there (or
+    skipped), and the sunk one went from this edge down across the lower asphalt: where the lower one was more than
+    VERGE_SUNK below, it stood up to 20 cm above it; and where the height difference was over 0.5 m there was no verge
+    at all, and the higher edge stood up to 0.9 m above the terrain between them (a junction of Mijares). This one goes
+    from the edge (column 0) straight to the edge of the lower carriageway (column 1, just under it) and WEDGE_TUCK m
+    on under it (column 2): a slope that closes the gap and never stands above the other asphalt. Sets st.verge_wedge
+    (rows that the normal and the sunk verge leave out). Returns [(name, pos, tris)] (not draped: they lie on
+    carriageways, not on the terrain)."""
+    from matplotlib.path import Path as MPath
+    fz = []
+    for f in fillets:
+        if "mesh" in f:
+            fz.append((f, MPath(f["poly"]), cKDTree(f["mesh"][0])))
+    offs = np.arange(0.0, 2 * VERGE_W + 1e-6, 0.05)          # up to 2 VERGE_W: the end rows of a wedge
+    out = []
+    for st in strokes:
+        st.verge_wedge = {+1: np.zeros(len(st.xy), bool), -1: np.zeros(len(st.xy), bool)}
+        radius = 1 / np.maximum(np.abs(st.k), 1e-4)
+        for side in (1, -1):
+            inner = (st.k * side) > 0
+            maxw = np.where(inner, np.clip(0.8 * radius - st.hwv, 0.6, VERGE_W), VERGE_W)
+            cand = np.flatnonzero(st.keep & ~st.no_verge & (st.verge_w[side] < maxw - 0.05) & (st.free == 0))
+            if not len(cand):
+                continue
+            E_all = st.edge_xy(side)
+            E = E_all[cand]
+            nrm = side * st.left[cand]
+            Q = E[:, None, :] + offs[None, :, None] * nrm[:, None, :]          # (rows, offsets, 2)
+            QQ = Q.reshape(-1, 2)
+            zhit = np.full(len(QQ), np.nan)                                   # height of the other carriageway there
+            for o in strokes:
+                lo, hi = o.xy.min(0) - o.hwv.max() - 1, o.xy.max(0) + o.hwv.max() + 1
+                m = np.all((QQ >= lo) & (QQ <= hi), 1)
+                if not m.any():
+                    continue
+                q = QQ[m]
+                d, j = o.tree.query(q)
+                rel = q - o.xy[j]
+                la = (rel * o.left[j]).sum(1); al = (rel * o.t[j]).sum(1)
+                ins = (np.abs(la) < o.hwv[j]) & o.keep[j] & (o.free[j] == 0)
+                ins &= ~(((j == 0) & (al < 0)) | ((j == len(o.xy) - 1) & (al > 0)))     # past an end
+                if o is st:
+                    rr = np.repeat(cand, len(offs))[m]
+                    ins &= np.abs(j - rr) > 30
+                if not ins.any():
+                    continue
+                z = np.full(len(q), np.nan)
+                z[ins] = o.lat_z(j[ins], np.clip(la[ins], -o.hwv[j[ins]], o.hwv[j[ins]]))
+                zz = zhit[m]
+                zhit[m] = np.where(np.isnan(zz), z, np.fmin(zz, z))
+            for f, pth, tr in fz:
+                m = np.linalg.norm(QQ - f["center"], axis=1) < max(40, f.get("reach", 0) + 5)
+                if not m.any():
+                    continue
+                ins = np.zeros(len(QQ), bool)
+                ins[m] = pth.contains_points(QQ[m])
+                if not ins.any():
+                    continue
+                dk, jk = tr.query(QQ[ins], k=3); wk = 1 / (dk + 0.05) ** 2
+                z = (wk * f["mesh"][1][jk]).sum(1) / wk.sum(1)
+                zhit[ins] = np.fmin(zhit[ins], z)
+            zhit = zhit.reshape(len(cand), len(offs))
+            hit = np.isfinite(zhit)
+            first = np.where(hit.any(1), np.argmax(hit, 1), -1)
+            # the edge as the verge has it (the deformed edge of the carriageway, inner vertex of tight corners)
+            d_edge = surface.displacement(st, st.s[cand], np.array([side * st.hw]), st.surf_fade[cand])[:, 0]
+            zc = st.cusp_z(side)[cand]
+            ze = np.where(np.isfinite(zc), zc, st.edge_z(cand, side) + d_edge)
+            ok = first >= 0
+            k = np.clip(first, 0, len(offs) - 1)
+            g = offs[k]
+            z1 = zhit[np.arange(len(cand)), k]
+            ok &= (z1 < ze - VERGE_SUNK) & (z1 > ze - WEDGE_DROP)
+            # within the verge width; and one row more at each end, wherever the lower one is (the trimmed verge there
+            # can be narrower still, and the wedge has to reach it)
+            core = ok & (g <= maxw[cand])
+            nxt = np.zeros(len(cand), bool)
+            pos = {r: i for i, r in enumerate(cand)}
+            for i in np.flatnonzero(core):
+                for r2 in (cand[i] - 1, cand[i] + 1):
+                    i2 = pos.get(r2)
+                    if i2 is not None and ok[i2]:
+                        nxt[i2] = True
+            ok = core | nxt
+            # under the other carriageway WEDGE_TUCK m further on (its height there, or the slope carried on)
+            k2 = np.clip(first + int(round(WEDGE_TUCK / 0.05)), 0, len(offs) - 1)
+            z2 = zhit[np.arange(len(cand)), k2]
+            z2 = np.where(np.isfinite(z2), z2, z1) - 0.04
+            rows = cand[ok]
+            if len(rows) < 2:
+                continue
+            st.verge_wedge[side][rows] = True
+            gi = dict(zip(cand[ok], np.c_[g[ok], z1[ok], z2[ok], ze[ok]]))
+            for pi, run in enumerate(chunked(rows)):
+                V = np.zeros((len(run), 3, 3))
+                for i_, r in enumerate(run):
+                    g_, z1_, z2_, ze_ = gi[r]
+                    e_ = E_all[r]; n_ = side * st.left[r]
+                    for c, (w_, z_) in enumerate(((0.0, ze_), (max(g_, 0.02), z1_ - 0.02),
+                                                  (max(g_, 0.02) + WEDGE_TUCK, z2_))):
+                        X_, Z_ = L(*(e_ + w_ * n_))
+                        V[i_, c] = (X_, z_, Z_)
+                vp_ = V.reshape(-1, 3)
+                out.append((f"1GRASS_verge_wedge_{st.id}_{'L' if side > 0 else 'R'}{pi}", vp_,
+                            orient_up(vp_, strip_tris(len(run), 3))))
+    return out
+
+
 VERGE_COVER = 0.04   # m the outer edge of the verge sits above the terrain
 
 
@@ -1300,6 +1465,94 @@ def drape_verge(p, tz, cover=VERGE_COVER):
     zm = np.where(np.isfinite(h[:, 1]), np.maximum(zm, h[:, 1] + cover), zm)
     P[:, 1, 1] = zm; P[:, 2, 1] = zo
     return P.reshape(-1, 3)
+
+
+VERGE_ROUGH = 0.35   # m the terrain may stray from the straight section of the verge before the verge is narrowed
+VERGE_MIN_W = 0.5    # m narrowest verge (it still covers the edge of the asphalt, whose terrain is sunk)
+VERGE_TOL = 0.02     # m the outer edge may stray from the terrain between two of its vertices
+VERGE_STEP = 0.25    # m shortest piece of outer edge when it is split to follow the terrain
+SKIRT_DEPTH = 0.10   # m the skirt under the outer edge goes into the terrain
+
+
+def narrow_verge(p, tz, cover=VERGE_COVER, rough=VERGE_ROUGH):
+    """Narrows the verge (rows of 3 columns) where the terrain under it is too rough for a plane strip: on a rocky
+    hillside a 4 m verge hid the rocks under a smooth sheet whose edge crossed them, up to 3 m above the terrain. Each
+    row keeps the widest width whose straight section (asphalt edge -> terrain at the outer edge) stays within `rough`
+    of the terrain, never under VERGE_MIN_W; along the road the width only changes gradually."""
+    P = np.asarray(p, float).reshape(-1, 3, 3).copy()
+    E, V = P[:, 0], P[:, 2]
+    w0 = np.hypot(V[:, 0] - E[:, 0], V[:, 2] - E[:, 2])
+    if not len(P) or w0.max() <= VERGE_MIN_W:
+        return P.reshape(-1, 3)
+    fr = (0.25, 0.5, 0.75, 1.0)
+    best = np.minimum(w0, VERGE_MIN_W)
+    found = np.zeros(len(P), bool)
+    for f in (1.0, 0.8, 0.65, 0.5, 0.38, 0.28, 0.2, 0.14):
+        w = np.clip(w0 * f, np.minimum(w0, VERGE_MIN_W), None)
+        h = np.stack([tz(*W(E[:, 0] + (V[:, 0] - E[:, 0]) * (w * t / np.maximum(w0, 1e-6)),
+                            E[:, 2] + (V[:, 2] - E[:, 2]) * (w * t / np.maximum(w0, 1e-6)))) for t in fr], 1)
+        zo = h[:, -1] + cover
+        line = E[:, 1:2] + (zo - E[:, 1])[:, None] * np.array(fr)[None]
+        dev = np.nanmax(np.abs(h[:, :-1] - line[:, :-1]), 1)
+        ok = ~found & (~np.isfinite(dev) | (dev <= rough))
+        best[ok] = w[ok]; found |= ok
+    from scipy.ndimage import minimum_filter1d, uniform_filter1d
+    best = uniform_filter1d(minimum_filter1d(best, 5, mode="nearest"), 3, mode="nearest")   # never wider than a row allows
+    if np.all(best >= w0 - 1e-6):
+        return P.reshape(-1, 3)
+    k = (best / np.maximum(w0, 1e-6))[:, None]
+    wm = np.hypot(P[:, 1, 0] - E[:, 0], P[:, 1, 2] - E[:, 2])
+    km = (np.minimum(wm, best * 0.5) / np.maximum(w0, 1e-6))[:, None]
+    P[:, 2, [0, 2]] = E[:, [0, 2]] + (V[:, [0, 2]] - E[:, [0, 2]]) * k
+    P[:, 1, [0, 2]] = E[:, [0, 2]] + (V[:, [0, 2]] - E[:, [0, 2]]) * km
+    return P.reshape(-1, 3)
+
+
+def densify_verge(p, tz, tol=VERGE_TOL, step=VERGE_STEP):
+    """Adds rows to a verge (rows of 3 columns, an open strip) where the terrain between two of them strays more than
+    `tol` from the straight outer edge: its vertices every ~2 m were laid on the terrain, but between them the edge
+    hung over the dips of a rough hillside, up to 3 m. The new rows are halfway between the old ones (the inner
+    column stays on the chord of the asphalt edge, like the carriageway mesh); drape_verge then lays them."""
+    P = np.asarray(p, float).reshape(-1, 3, 3)
+    for _ in range(5):
+        if len(P) < 2:
+            break
+        O = P[:, 2]
+        seg = np.hypot(*(O[1:, [0, 2]] - O[:-1, [0, 2]]).T)
+        g0 = tz(*W(O[:, 0], O[:, 2]))
+        dev = np.zeros(len(P) - 1)
+        for t in (0.25, 0.5, 0.75):
+            q = O[:-1] * (1 - t) + O[1:] * t
+            dev = np.maximum(dev, np.nan_to_num(np.abs(tz(*W(q[:, 0], q[:, 2])) - (g0[:-1] * (1 - t) + g0[1:] * t))))
+        cut = np.flatnonzero((dev > tol) & (seg > step))
+        if not len(cut):
+            break
+        P = np.insert(P, cut + 1, (P[cut] + P[cut + 1]) / 2, axis=0)
+    return P.reshape(-1, 3)
+
+
+def verge_skirt(p, tz, depth=SKIRT_DEPTH):
+    """Short vertical skirt from the outer edge of a draped verge (which sits VERGE_COVER above the terrain, so as
+    not to flicker with it) down to `depth` under the terrain: without it the 4 cm step showed as a gap with a shadow
+    under it on bare ground, which has no grass to hide it. Visual only (no physics); its normals point up, so it is
+    lit like the ground. Returns (pos, tris, normals) or None."""
+    P = np.asarray(p, float).reshape(-1, 3, 3)
+    if len(P) < 2:
+        return None
+    O = P[:, 2]
+    h = tz(*W(O[:, 0], O[:, 2]))
+    B = O.copy()
+    B[:, 1] = np.where(np.isfinite(h), np.minimum(h, O[:, 1] - VERGE_COVER), O[:, 1] - VERGE_COVER) - depth
+    pos = np.vstack([O, B]); n = len(O)
+    i = np.arange(n - 1)
+    tris = np.vstack([np.column_stack([i, i + 1, n + i]), np.column_stack([i + 1, n + i + 1, n + i])])
+    out = O - P[:, 1]; out[:, 1] = 0
+    a, b, c = pos[tris[:, 0]], pos[tris[:, 1]], pos[tris[:, 2]]
+    fn = np.cross(b - a, c - a)
+    o_ = out[np.r_[i, i]]
+    flip = (fn * o_).sum(1) < 0                       # front face outwards, towards whoever looks at it
+    tris[flip] = tris[flip][:, [0, 2, 1]]
+    return pos, tris, np.tile([0.0, 1.0, 0.0], (len(pos), 1))
 
 
 def fillet_mesh(fillets):
@@ -2636,6 +2889,10 @@ def main():
     root.children += [roads, verges, terr, misc]
 
     pending_verges = []                  # verges: meshed after the terrain (drape_verge)
+    log(f"corner fills under the finished asphalt: {sink_fills(strokes, fillets)} vertices lowered")
+    wedges = wedge_verges(strokes, fillets)            # before verge_mesh: it leaves their rows out
+    pending_verges += wedges
+    log(f"wedge verges down to a lower carriageway: {sum(len(p_) // 3 for _n, p_, _t in wedges)} rows")
     for st in strokes:
         tun = st.free == 2
         tun_x = tun | np.r_[tun[1:], False] | np.r_[False, tun[:-1]]      # one row of overlap with the outside carriageway
@@ -2751,17 +3008,62 @@ def main():
     vp_pads, vp_walls = vp.meshes()
     if vp.pads:
         log(f"viewpoints: terrain levelled at {vp.terrain(tiles)} vertices")
-    # pads: their vertices and the midpoints of their triangles, for the terrain's safety net
-    pad_pts = [np.vstack([P_, P_[T_].mean(1)]) for P_, U_, T_, s_ in vp_pads]
+        # open edges of the flat areas: a strip of earth down to the terrain, like a verge (no step 15 cm high)
+        for i_, (e_, n_, z_) in enumerate(vp.edges()):
+            cols = [e_ + n_ * w_ for w_ in (0.0, 0.5, viewpoints.EDGE_W)]
+            p_ = np.stack([np.column_stack([*L(c_[:, 0], c_[:, 1])[:1], z_, L(c_[:, 0], c_[:, 1])[1]]) for c_ in cols], 1)
+            pending_verges.append((f"1GRASS_verge_pad_{i_}", p_.reshape(-1, 3), None))
+    # pads: their vertices, the midpoints of their triangles and of their sides, for the terrain's safety net (the same
+    # points as validate(): an edge of the flat area next to a cut slope)
+    pad_pts = [np.vstack([P_, P_[T_].mean(1)] + [(P_[T_[:, a_]] + P_[T_[:, b_]]) / 2 for a_, b_ in ((0, 1), (1, 2), (2, 0))])
+               for P_, U_, T_, s_ in vp_pads]
     nlow = clamp_under_roads(tiles, strokes, fillets, extra=pad_pts)
     log(f"terrain lowered under the carriageway (safety net): {nlow} vertices")
     tz_v = terrain_sampler(tiles)
+    skirts = {}                                          # (bx, by, 250 m tile) -> [(pos, tris, normals)]
+    n_narrow = n_rows0 = n_rows1 = 0
     for name, p, t in pending_verges:
         # the sunk one, under the others also on the outside (where it crosses a fill's verge)
-        p = drape_verge(p, tz_v, VERGE_COVER / 2 if "_sunk_" in name else VERGE_COVER)
+        cover = VERGE_COVER / 2 if "_sunk_" in name else VERGE_COVER
+        n_rows0 += len(p) // 3
+        if "_wedge_" in name:                             # on carriageways, not on the terrain: as it is
+            lx, ly = W(p[:, 0], p[:, 2])
+            bx, by = int(np.floor(lx.mean() / 1000)), int(np.floor(ly.mean() / 1000))
+            verges.children.append(kn5.make_mesh(name, p, block_uv(lx, ly, bx, by), t, block_mat(bx, by)))
+            n_rows1 += len(p) // 3
+            continue
+        if "_sunk_" not in name:                          # the sunk one lies under another carriageway
+            q = narrow_verge(p, tz_v, cover)
+            n_narrow += int(np.any(np.abs(q - p) > 1e-6, axis=1).reshape(-1, 3).any(1).sum())
+            p = q
+        p = drape_verge(densify_verge(drape_verge(p, tz_v, cover), tz_v), tz_v, cover)
+        n_rows1 += len(p) // 3
+        t = orient_up(p, strip_tris(len(p) // 3, 3))
         lx, ly = W(p[:, 0], p[:, 2])
         bx, by = int(np.floor(lx.mean() / 1000)), int(np.floor(ly.mean() / 1000))
         verges.children.append(kn5.make_mesh(name, p, block_uv(lx, ly, bx, by), t, block_mat(bx, by)))
+        sk = verge_skirt(p, tz_v)
+        if sk is not None:                                # merged by 250 m tiles: AC culls a mesh by its bounding sphere
+            skirts.setdefault((bx, by, int(np.floor(lx.mean() / 250)), int(np.floor(ly.mean() / 250))), []).append(sk)
+    nsk = 0
+    for (bx, by, _tx, _ty), lst in sorted(skirts.items()):
+        acc, nv = [], 0
+        for item in lst + [None]:
+            if item is None or (acc and nv + len(item[0]) > 60000):
+                pos = np.vstack([a[0] for a in acc]); nrm = np.vstack([a[2] for a in acc])
+                tris, o = [], 0
+                for a in acc:
+                    tris.append(a[1] + o); o += len(a[0])
+                lx, ly = W(pos[:, 0], pos[:, 2])
+                nd = kn5.make_mesh(f"VERGE_SKIRT_{bx}_{by}_{nsk}", pos, block_uv(lx, ly, bx, by), np.vstack(tris),
+                                   block_mat(bx, by), normals=nrm)
+                nd.cast_shadows = False
+                verges.children.append(nd); nsk += 1
+                acc, nv = [], 0
+            if item is not None:
+                acc.append(item); nv += len(item[0])
+    log(f"verges: {n_rows0} rows laid on the terrain as {n_rows1} (split where it is rough); {n_narrow} rows narrowed "
+        f"on rough ground; skirts under their outer edge: {nsk} meshes")
     # group tiles into 1 km blocks (or less if they exceed 65k vertices)
     holes = SX.portal_holes(tiles, strokes)
     if holes:
@@ -2914,7 +3216,8 @@ def main():
     tz_ = terrain_sampler(tiles); steps = []
     for st in strokes:
         for side in (1, -1):
-            rows = np.flatnonzero(st.keep & st.verge_skip[side] & ~st.verge_sunk[side])  # without sunk verge
+            rows = np.flatnonzero(st.keep & st.verge_skip[side] & ~st.verge_sunk[side]  # without sunk or wedge verge
+                                  & ~getattr(st, "verge_wedge", {}).get(side, np.zeros(len(st.xy), bool)))
             if len(rows):
                 q = st.xy[rows] + (side * (st.hwv[rows] + 0.3))[:, None] * st.left[rows]
                 on_other = np.zeros(len(q), bool)          # points on asphalt (another road or fill): do not count

@@ -111,6 +111,7 @@ def relief():
     def sample(a, x, y):
         return map_coordinates(a, [(y + M.WIN["y0"] - meta["y0"]) / meta["res"],
                                    (x + M.WIN["x0"] - meta["x0"]) / meta["res"]], order=1, mode="nearest")
+    sample.dem = lambda x, y: sample(h, np.asarray(x, float), np.asarray(y, float))     # heights, for the tunnels
     return slope, wide, rough, sample
 
 
@@ -177,14 +178,23 @@ class Index:
         return np.asarray(im) > 0
 
 
-def road_edges():
-    """KD-tree of the modelled roads and half-width of each point."""
+def road_edges(dem=None):
+    """KD-tree of the modelled roads and half-width of each point. With the DEM (local coordinates), without the tunnels
+    with a hill above (structures.surface_mask, as terrain_tex does): the mountain over them keeps its rock, and no strip
+    of the width of the road is left without it along the tunnel."""
     pts, hws = [], []
     net = M.network()
-    for s in net["strokes"]:
+    surf = None
+    if dem is not None:
+        import structures
+        surf = structures.surface_mask(dem, portal=2)       # the rock reaches the headwall of the portal
+    for k, s in enumerate(net["strokes"]):
         p = np.array(s["pts"])[:, :2]
+        hw = widthmap.halfwidths(s["ref"], p, net["sections"][s["cls"]]["hw"])
+        if surf is not None:
+            p, hw = p[surf[k]], hw[surf[k]]
         pts.append(p)
-        hws.append(widthmap.halfwidths(s["ref"], p, net["sections"][s["cls"]]["hw"]))
+        hws.append(hw)
     return cKDTree(np.vstack(pts)), np.concatenate(hws)
 
 
@@ -195,7 +205,7 @@ class Builder:
         rock, cliff, no, ways, holes = osm_shapes()
         self.rock, self.cliff, self.no, self.ways, self.holes = (Index(v) for v in (rock, cliff, no, ways, holes))
         self.counts = dict(rock=len(rock), cliff=len(cliff))
-        self.tree, self.hw = road_edges()
+        self.tree, self.hw = road_edges(self.sample.dem)
 
     def block(self, bx, by):
         """(rock, face, photo at RES m) of a 1 km block, row 0 = south; None without a photo."""
@@ -356,12 +366,32 @@ def save(data, plan, npz, png):
 class KeepOut:
     """Where the build has put something on the ground: no natural wall, whatever colour or slope it has there."""
     PAD, HOUSE, DECK = 5.0, 2.5, 8.0      # m around the flat areas, the houses, and bridges and tunnels
+    PORTAL, PORTAL_PAD = 4.0, 2.0         # m of a tunnel from each mouth (its portal), and around it; the rest is mountain
 
     def __init__(self, strokes=(), pads=(), houses=None):
         self.pads, self.houses = [p["path"] for p in pads], houses
-        pts = [(st.xy[st.free != 0], st.hwv[st.free != 0]) for st in strokes if (st.free != 0).any()]
+        busy = [self.busy(st) for st in strokes]
+        # reach of each point: the half-width and DECK on a bridge, PORTAL_PAD at the mouth of a tunnel (the portal is a wall
+        # on the hillside; 8 m there left the whole face over it without rock on a steep slope)
+        pts = [(st.xy[b], st.hwv[b] + np.where(np.asarray(st.free)[b] == 2, self.PORTAL_PAD, self.DECK))
+               for st, b in zip(strokes, busy) if b.any()]
         self.deck = cKDTree(np.vstack([p for p, _ in pts])) if pts else None
         self.deck_hw = np.concatenate([h for _, h in pts]) if pts else None
+
+    @classmethod
+    def busy(cls, st):
+        """Rows of a road with a structure on the ground: every row of a bridge, and of a tunnel only the PORTAL m from each
+        mouth. Over a bored tunnel the hillside is the mountain's own, and it keeps its rock (without this, a strip of the
+        width of the road plus DECK on each side had no natural wall over the whole tunnel, and the photo showed stretched)."""
+        free = np.asarray(st.free)
+        out = free == 1
+        tun = np.flatnonzero(free == 2)
+        if len(tun):
+            s = np.asarray(st.s, float)
+            for run in np.split(tun, np.flatnonzero(np.diff(tun) > 1) + 1):
+                a, b = s[run[0]], s[run[-1]]
+                out[run] = (s[run] - a < cls.PORTAL) | (b - s[run] < cls.PORTAL)
+        return out
 
     def __call__(self, x, y):
         P = np.column_stack([np.ravel(x), np.ravel(y)])
@@ -373,7 +403,7 @@ class KeepOut:
                 out[k] |= p.contains_points(P[k], radius=2 * self.PAD) | p.contains_points(P[k], radius=-2 * self.PAD)
         if self.deck is not None:
             d, j = self.deck.query(P, distance_upper_bound=40.0)
-            out |= np.isfinite(d) & (d < self.deck_hw[np.minimum(j, len(self.deck_hw) - 1)] + self.DECK)
+            out |= np.isfinite(d) & (d < self.deck_hw[np.minimum(j, len(self.deck_hw) - 1)])
         return out.reshape(np.shape(x))
 
 

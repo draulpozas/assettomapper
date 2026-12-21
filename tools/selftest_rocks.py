@@ -133,6 +133,12 @@ def walls_and_structures(rocks, data):
     check(abs(taken + area(p2, rest) - whole) < 1e-3 * whole and taken > 0.5 * whole and np.allclose(u2, p2[:, [0, 2]] / 1000),
           f"the wall leaves the terrain: {100 * taken / whole:.0f} % of its area, none lost")
     check(not keep(qt[:, 0], -qt[:, 2]).any(), "no natural wall where the build has put something")
+    # tunnel: the portals are kept clear, the mountain over the bored part keeps its rock
+    e = stroke(690.0); e.free[20:120] = 2                 # rows 20-119: y 490-688, mouths at both ends
+    kt = rocks.KeepOut([e])
+    near = lambda x, y: kt(np.array([x]), np.array([y]))[0]
+    check(near(694.0, 491.0) and near(694.0, 687.0) and not near(697.0, 491.0) and not near(694.0, 500.0) and not near(694.0, 590.0),
+          "tunnel: walls kept off its portals (2 m around), not off the mountain over it")
     loose_rocks(a, keep, mask)
     g, nrm = rocks.texture(n=512)
     check(abs(float(g.mean()) - 1) < 0.01 and nrm.shape == (512, 512, 3) and np.abs(g[0] - g[-1]).mean() < 2 * np.abs(np.diff(g[:40], axis=0)).mean() + 0.02,

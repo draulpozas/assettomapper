@@ -108,8 +108,8 @@ def loop_path(strokes, nodes):
         d = 1 if b >= a else -1
         # an access with its entry and exit apart (ramps.py) joins the ring away from the junction
         ta, tb = ramps.ring_trim(st, idx, road[li - 1], d, trim, 0), ramps.ring_trim(st, idx, road[(li + 1) % len(road)], d, trim, 1)
-        if (ta, tb) != (trim, trim) and ta + tb >= len(idx):           # short arc: at least one point of it
-            ta = min(ta, len(idx) - 1); tb = len(idx) - 1 - ta
+        if ta + tb >= len(idx):                             # short arc (or a short piece of a ring): at least one point of it
+            ta = min(ta, (len(idx) - 1) // 2 if (ta, tb) == (trim, trim) else len(idx) - 1); tb = len(idx) - 1 - ta
         (first, last), stay = ramps.loop_part(st, idx, d)
         cut = slice(0 if first is not None else ta, len(idx) - (0 if last is not None else tb))
         idx = idx[cut][stay[cut]]
