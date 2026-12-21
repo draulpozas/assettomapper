@@ -1,4 +1,5 @@
-"""Stone guardrails: rows of old granite blocks instead of the metal rail on the narrow, worn roads of mountain passes.
+"""Stone guardrails: rows of old granite blocks instead of the metal rail on the narrow, worn roads of mountain passes, where
+the ground is so steep that nobody has replaced them in decades.
 
 They stand only where road_props.guardrail_sides already asks for a guardrail, on each side by itself, where all of this is true:
   - the carriageway is narrower than `width` m (the measured one, without the transitions: st.hw_raw);
@@ -7,7 +8,7 @@ They stand only where road_props.guardrail_sides already asks for a guardrail, o
   - the stretch is `min_len` m or longer, joining gaps of up to GAP m (width or drop around the limit).
 The age of the asphalt does not count: it is random for each road.
 
-Config (optional): STONE_GUARDRAILS = dict(width=6.5, level=2, drop=20, reach=100, min_len=200), or None for metal everywhere.
+Config (optional): STONE_GUARDRAILS = dict(width=6.5, level=2, drop=30, reach=60, min_len=200), or None for metal everywhere.
 Checked without a build by tools/selftest_stone_rails.py.
 """
 from __future__ import annotations
@@ -19,17 +20,20 @@ import numpy as np
 import mapcfg as _M
 import road_props as rp
 
-DEFAULTS = dict(width=6.5, level=2.0, drop=20.0, reach=100.0, min_len=200.0)
+DEFAULTS = dict(width=6.5, level=2.0, drop=30.0, reach=60.0, min_len=200.0)
 GAP = 60.0             # m: shorter gaps between two stretches of stone are stone too (where there is a guardrail)
 PIECE = 40.0           # m: a piece of stone or metal shorter than this takes the kind of the one next to it
 PROBE = 10.0           # m between the points where the drop is measured
 FRONT = rp.GR_OFFSET - 0.05   # m from the edge of the carriageway to the road face (the collision of the metal one starts here too)
 DEPTH, HEIGHT = 0.45, 0.58    # m of a block
 FOOT = 0.9             # m the blocks go below the edge of the road: the ground falls away behind them
-BLOCK = (1.5, 2.8)     # m: length of a block
-JOINT = 0.03           # m between two blocks of a group
-GROUP = (3, 7)         # blocks in a row (min, max + 1) before an opening
-OPENING = (0.25, 0.5)  # m: the openings (they let the water out)
+BLOCK = (0.9, 1.7)     # m: length of a block
+JOINT = (0.12, 0.4)    # m between two blocks
+GROUP = (3, 8)         # blocks in a row (min, max + 1) before a wider opening
+OPENING = (0.6, 1.0)   # m: the wider openings; no car fits, and the collision goes on along them
+# how far each block has moved from its place: m sideways at each end, m up or down (deviation, and at each end), m the top
+# leans per m of height
+SHIFT, SINK, TILT, LEAN = 0.04, 0.035, 0.03, 0.06
 TILE = 2.0             # m covered by the texture
 
 
@@ -111,25 +115,26 @@ def metal(sides, stone):
 def _layout(length, rng):
     """[(from, to)] in m of the blocks of a wall of that length: groups with a narrow opening between them."""
     out, at, left = [], 0.0, int(rng.integers(*GROUP))
-    while length - at > 0.6:
+    while length - at >= BLOCK[0] / 2:
         ln = rng.uniform(*BLOCK)
-        if length - at - ln < BLOCK[0]:                  # the last one, or the last two
-            ln = length - at if length - at <= BLOCK[1] else (length - at) / 2
+        if length - at - ln < BLOCK[0] + OPENING[1]:     # the last one, or the last two
+            ln = length - at if length - at <= BLOCK[1] else max((length - at - JOINT[1]) / 2, BLOCK[0])
         out.append((at, at + ln))
         left -= 1
-        at += ln + (rng.uniform(*OPENING) if left == 0 else JOINT)
+        at += ln + (rng.uniform(*(OPENING if left == 0 else JOINT)))
         if left == 0:
             left = int(rng.integers(*GROUP))
     return out
 
 
-def _block(A, B, ends, h, uv0):
+def _block(A, B, ends, h, lean, uv0):
     """A block between the sections A and B: (pos, uv, tris). A, B: (front, back) points at the height of the road; h: height of
-    the block at each end; ends: unit vector from A to B (KN5 axes)."""
+    the block at each end; ends: unit vector from A to B (KN5 axes); lean: m the block leans backwards per m of height."""
     c = 0.05                                             # worn upper edges
     def section(P, hh):
         f, b = P
-        w = lambda t, y: f + (b - f) * t + np.array([0.0, y, 0.0])
+        back = (b - f) / np.linalg.norm(b - f)
+        w = lambda t, y: f + (b - f) * t + back * lean * y + np.array([0.0, y, 0.0])
         u = c / DEPTH
         return np.array([w(0, -FOOT), w(0.3 * u, hh - c), w(u, hh), w(1 - u, hh), w(1 - 0.3 * u, hh - c), w(1, -FOOT)])
     SA, SB = section(A, h[0]), section(B, h[1])
@@ -169,10 +174,11 @@ def meshes(st, stone, L):
             for a, b in _layout(float(s[-1]), rng):
                 A, B = [np.array([at(line[0], d), at(line[1], d)]) for d in (a, b)]
                 across = (A[1] - A[0]) / (np.linalg.norm(A[1] - A[0]) + 1e-9)
-                shift = across * rng.uniform(-0.02, 0.02)      # they are no longer in line, nor level
-                h = HEIGHT + rng.normal(0, 0.025) + rng.uniform(-0.015, 0.015, 2)
+                # decades of frost and knocks: no longer in line, level nor upright
+                A, B = A + across * rng.uniform(-SHIFT, SHIFT), B + across * rng.uniform(-SHIFT, SHIFT)
+                h = np.clip(HEIGHT + rng.normal(0, SINK) + rng.uniform(-TILT, TILT, 2), 0.42, 0.68)
                 d = B[0] - A[0]
-                blocks.append(_block(A + shift, B + shift, d / (np.linalg.norm(d) + 1e-9), np.clip(h, 0.48, 0.68), rng.random(2)))
+                blocks.append(_block(A, B, d / (np.linalg.norm(d) + 1e-9), h, rng.uniform(-LEAN / 2, LEAN), rng.random(2)))
             for i in range(0, len(r) - 1, 150):
                 k = slice(i, i + 151)
                 if len(r[k]) > 1:

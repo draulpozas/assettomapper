@@ -112,10 +112,10 @@ SCHEMA = [
       "10 to house_dist m from the road, about offset m from the asphalt. reach: how far an OSM line is still drawn. Off = only FENCES",
       nullable=True, fields=[F("osm", "bool", True), F("fill", "bool", True), F("house_dist", "num", 40.0), F("offset", "num", 3.0),
                              F("reach", "num", 50.0)]),
-    O("STONE_GUARDRAILS", _G[6], "dict", {}, "Old granite blocks instead of the metal guardrail on narrow, worn roads above a large drop "
+    O("STONE_GUARDRAILS", _G[6], "dict", {}, "Old granite blocks instead of the metal guardrail on narrow, worn roads above a steep, large drop "
       "(mountain passes). width: narrower than this (m); level: bumpiness level from which it counts as worn; drop: m the ground "
       "falls within reach m of the road; min_len: shortest stretch (m). Off = metal everywhere", nullable=True,
-      fields=[F("width", "num", 6.5), F("level", "num", 2.0), F("drop", "num", 20.0), F("reach", "num", 100.0),
+      fields=[F("width", "num", 6.5), F("level", "num", 2.0), F("drop", "num", 30.0), F("reach", "num", 60.0),
               F("min_len", "num", 200.0)]),
     O("BRIDGE_STYLE", _G[6], "choice", "concrete", "Bridge style", choices=["concrete", "stone"]),
     O("SLOPES", _G[6], "dict", {}, "Cut and fill faces. Off = none", nullable=True,

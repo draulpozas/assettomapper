@@ -68,14 +68,14 @@ check(km(sides[-1]) > 990 and (stone[-1] == sides[-1]).all(), "narrow, worn, 40 
 check(not stone[1].any(), "nothing on the side of the hill")
 for name, st, g, want in (("6.4 m wide", road(width=6.4), 40, True), ("6.5 m wide", road(width=6.5), 40, False),
                           ("level 2", road(level=2), 40, True), ("level 1", road(level=1), 40, False),
-                          ("22 m of drop", road(), 22, True), ("18 m of drop", road(), 18, False),
+                          ("32 m of drop", road(), 32, True), ("28 m of drop", road(), 28, False),
                           ("stretch of 240 m", road(240), 40, True), ("stretch of 180 m", road(180), 40, False)):
     sides, stone = run(st, hill(g))
     check(sides[-1].any() and stone[-1].any() == want, f"{name}: {'stone' if want else 'metal'}")
-_, stone = run(road(), hill(40, steep=0.3))
-check(stone[-1].all(), "a slope of 30 %: 20 m are reached within the 100 m")
-_, stone = run(road(), hill(40, steep=0.19))
-check(not stone[-1].any(), "a slope of 19 %: they are not")
+_, stone = run(road(), hill(40, steep=0.55))
+check(stone[-1].all(), "a slope of 55 %: 30 m are reached within the 60 m")
+_, stone = run(road(), hill(40, steep=0.45))
+check(not stone[-1].any(), "a slope of 45 %: they are not")
 
 print("2. joins and scraps")
 _, stone = run(road(width=lambda s: np.where((s > 400) & (s < 440), 7.0, 5.5)), hill(40))
@@ -105,11 +105,11 @@ for name, st in (("straight", road(600)), ("inside of a bend of 20 m", road(60, 
     P = np.vstack([p for p, _, _ in bl])
     x, y = P[:, 0] + 500.0, 500.0 - P[:, 2]
     lat = np.min(np.hypot(x[:, None] - st.xy[:, 0], y[:, None] - st.xy[:, 1]), axis=1)
-    check(lat.min() > 2.75 + 0.35, f"{name}: {lat.min() - 2.75:.2f} m from the asphalt")
+    check(lat.min() > 2.75 + 0.4, f"{name}: {lat.min() - 2.75:.2f} m from the asphalt")
     top = np.array([p[:, 1].max() - 99.95 for p, _, _ in bl])
-    check(top.min() > 0.45 and top.max() < 0.7, f"{name}: height {top.min():.2f} to {top.max():.2f} m")
+    check(top.min() > 0.41 and top.max() < 0.69, f"{name}: height {top.min():.2f} to {top.max():.2f} m")
     ln = np.array([np.linalg.norm(np.ptp(p[:, [0, 2]], axis=0)) for p, _, _ in bl])
-    check(ln.max() < 3.2, f"{name}: {len(bl)} blocks, up to {ln.max():.1f} m")
+    check(ln.max() < 2.2, f"{name}: {len(bl)} blocks, up to {ln.max():.1f} m")
     out = []
     for p, _, t in bl:
         n = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
@@ -123,7 +123,7 @@ a, b = sr.meshes(st, m, L)[0], sr.meshes(st, m, L)[0]
 check(all((p[0] == q[0]).all() and (p[1] == q[1]).all() for p, q in zip(a, b)), "the same blocks in each build")
 x = np.sort([(p[:, 0].min(), p[:, 0].max()) for p, _, _ in a], axis=0)
 gap = x[1:, 0] - x[:-1, 1]
-check(gap.min() > 0 and gap.max() < 0.55 and (gap > 0.2).sum() > 20, f"joints and openings: {gap.min():.2f} to {gap.max():.2f} m")
+check(gap.min() > 0.1 and gap.max() < 1.02 and (gap > 0.58).sum() > 20, f"joints and openings: {gap.min():.2f} to {gap.max():.2f} m")
 check(x[0, 0] < -499.9 and x[-1, 1] > 99.4, "from one end of the stretch to the other")
 
 print("5. edge posts")
@@ -135,7 +135,7 @@ M.C.STONE_GUARDRAILS = None
 sides = rp.guardrail_sides(road(), hill(40), hill(40))
 check(sr.options() is None and not sr.choose(road(), sides, hill(40), sr.options())[-1].any(), "None: metal everywhere")
 check(not run(road(), hill(40), drop=50)[1][-1].any() and run(road(width=7.0), hill(40), width=7.5)[1][-1].all(), "drop and width")
-check(run(road(180), hill(40), min_len=100)[1][-1].all() and not run(road(), hill(40, 0.3), reach=50)[1][-1].any(), "min_len and reach")
+check(run(road(180), hill(40), min_len=100)[1][-1].all() and not run(road(), hill(40, 0.6), reach=40)[1][-1].any(), "min_len and reach")
 try:
     run(road(), hill(40), depth=3)
     check(False, "a wrong option is an error")
