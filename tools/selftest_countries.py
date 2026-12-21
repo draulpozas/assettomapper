@@ -10,7 +10,8 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_countries.py
   6. the signs of each country: legal speeds, kilometre posts, speed cameras, passes, town names, road codes;
   7. every piece of the snapshot is drawn;
   8. where the panels and images are looked for (countries.py): countries/, maps/<id>/signs/ and the former
-     signs/regions/, with what the log says of it; and every image of countries/ is in an ATTRIBUTION.txt.
+     signs/regions/, with what the log says of it; and every image of countries/ is in an ATTRIBUTION.txt;
+  9. country.json: what is accepted, inheritance, and what each mistake says.
 
 Every sign as a picture, to prove that a change of the code does not change them:
   selftest_countries.py --snapshot <folder>   one PNG per sign and country and per panel of the catalogue, its back, and
@@ -586,6 +587,86 @@ def folder_checks():
                 bad_file.write_bytes(text)
 
 
+# ------------------------------------------------------------------------------ country.json
+# a complete country with signs of its own, different from the ones there are
+WHOLE = {
+    "vmax": 80, "km_post": {"head": "road"},
+    "chevron": {"kind": "tb", "bg": "#143C96", "fg": "#F5F5F0", "size": [1.2, 0.6]},
+    "town": {"bg": "#F5F5F0", "fg": "#161616", "frame": "#C8141E", "frame_width": 0.05, "bar": "#C8141E", "end": "up"},
+    "pass": {"bg": "#F5F5F0", "fg": "#161616"},
+    "direction": {"bg": "#F5F5F0", "fg": "#161616", "border": "edge"},
+    "road_codes": {"colors": [{"prefix": ["A", "N"], "bg": "#C8141E", "fg": "#F5F5F0"},
+                              {"prefix": ["D"], "bg": "#FAC800", "fg": "#161616"}, {"bg": "#F5F5F0", "fg": "#161616"}]},
+}
+
+
+@contextlib.contextmanager
+def country_files(**specs):
+    """A folder of countries with these country.json (their "signs", or the text of the file), for a while."""
+    with tempfile.TemporaryDirectory(prefix="assettomapper_countries_") as td:
+        for c, spec in specs.items():
+            put(Path(td) / c / "country.json",
+                spec.encode() if isinstance(spec, str) else json.dumps(dict(name=c, signs=spec)).encode())
+        with folders(COUNTRIES_DIR=Path(td)):
+            yield
+
+
+def country_file_checks():
+    print("9. country.json")
+    check(countries.problems() == [], f"those of countries/: no problems {countries.problems()}")
+    check(countries.with_signs() == ["ch", "es", "it", "sm", "va"], f"countries with signs: {countries.with_signs()}")
+    check(countries.signs("sm") == countries.signs("it") and countries.lineage("sm") == ["sm", "it"], "San Marino: the signs of Italy")
+    with country_files(XA=WHOLE, XB=dict(inherit="XA", vmax=70, km_post=None, town=dict(bar="#0000FF")),
+                       XC=dict(inherit="XB", km_post=dict(head=dict(bg="#000000", fg="#FFFFFF"))), XD='{"name": "Only a name"}'):
+        a, b, c = map(countries.signs, ("xa", "xb", "xc"))
+        check(countries.with_signs() == ["xa", "xb", "xc"] and countries.lineage("xc") == ["xc", "xb", "xa"], "inheritance in a chain")
+        check(a["vmax_town"] == 50 and a["town"]["radius"] == 0.03 and a["pass"]["names"] == ("name",) and a["decimal"] == ",",
+              "the defaults of what is left out")
+        check(b["town"] == a["town"] | dict(bar=(0, 0, 255, 255)) and b["pass"] == a["pass"], "a field of a group changes only that field")
+        check((a["vmax"], b["vmax"], c["vmax"]) == (80, 70, 70) and b["km_post"] is None and c["km_post"]["head"]["fg"] == (255,) * 4,
+              "null takes off what is inherited, and another can put it again")
+
+    def says(msg, files, field):
+        """The only problem of the files is of this field of XX; the build stops with it; the others are still there."""
+        with country_files(XA=WHOLE, **files):
+            got = countries.problems()
+            try:
+                countries.signs("xa")
+                stopped = None
+            except SystemExit as e:
+                stopped = str(e)
+            check(len(got) == 1 and got[0].startswith(f"countries/XX/country.json: {field}: ") and stopped == got[0]
+                  and countries.with_signs() == ["xa"], f"{msg}: {got}")
+
+    change = lambda **kw: dict(XX=dict(inherit="XA", **kw))
+    says("unknown field", change(vmaxx=90), "signs.vmaxx")
+    says("unknown field in a group", change(town=dict(color="#000000")), "signs.town.color")
+    says("another type", change(vmax="90"), "signs.vmax")
+    says("true is not a number", change(vmax=True), "signs.vmax")
+    says("a colour with a name", change(chevron=dict(bg="blue")), "signs.chevron.bg")
+    says("a group that is not one", change(**{"pass": "brown"}), "signs.pass")
+    says("another word", change(km_post=dict(head="red")), "signs.km_post.head")
+    says("not one of the options", change(direction=dict(border="none")), "signs.direction.border")
+    says("null where it cannot be", change(town=None), "signs.town")
+    says("a text without its place for the number", change(**{"pass": dict(ele_text="m")}), "signs.pass.ele_text")
+    says("a bad regular expression", change(road_codes=dict(pattern="(")), "signs.road_codes.pattern")
+    says("no rule for the rest of the roads", change(road_codes=dict(colors=WHOLE["road_codes"]["colors"][:2])), "signs.road_codes.colors")
+    says("something missing", dict(XX={k: v for k, v in WHOLE.items() if k != "town"}), "signs.town")
+    says("something missing in a group", dict(XX=WHOLE | dict(chevron=dict(kind="tb", bg="#143C96", fg="#F5F5F0"))), "signs.chevron.size")
+    says("inherits from a country without signs", dict(XX=dict(inherit="XB"), XB='{"name": "Only a name"}'), "signs.inherit")
+    says("inherits from itself", dict(XX=dict(inherit="XX")), "signs.inherit")
+    says("without a name", dict(XX='{"signs": {"inherit": "XA"}}'), "name")
+    says("unknown block", dict(XX='{"name": "X", "sings": {}}'), "sings")
+    says("and one that inherits from it is left out too", dict(XX=dict(inherit="XA", vmax="90"), XB=dict(inherit="XX")), "signs.vmax")
+    with country_files(XA=dict(inherit="XB"), XB=dict(inherit="XA"), XC=dict(inherit="XA")):
+        got = countries.problems()
+        check(len(got) == 2 and all("circle" in m for m in got) and countries.with_signs() == [], f"inheritance in a circle: {got}")
+    with country_files(XX="{ broken"):
+        got = countries.problems()
+        check(len(got) == 1 and "country.json" in got[0] and "JSON" in got[0], f"not JSON: {got}")
+    countries.problems()                              # reads again those of countries/
+
+
 if __name__ == "__main__":
     mode = next((m for m in ("--snapshot", "--compare") if m in sys.argv), None)
     if mode and sys.argv.index(mode) + 1 >= len(sys.argv):
@@ -616,5 +697,6 @@ if __name__ == "__main__":
             country_checks()
             piece_checks()
             folder_checks()
+            country_file_checks()
             print("FAILED" if bad else "all ok")
     sys.exit(1 if bad else 0)
