@@ -45,6 +45,7 @@ STEP_MIN = 0.6       # m: least step between two arms of the road for which a fl
 STEP_WALL = 0.3      # m: along that cut, the wall starts where the step is this high (before it, a slope joins both)
 STEP_EASE = 7.0      # m around the start of that wall where the heights are evened out (they jump at the centre of the bend)
 WALL_T = 0.4         # m of thickness of the low walls
+WALL_CLEAR = 0.5     # m: no wall of a flat area nearer than this to any asphalt (_walls, the only place that makes them)
 VERGE_W = 0.5        # m verge of the road in front of a flat area (straight, so its edge on the flat area is too)
 
 
@@ -512,6 +513,54 @@ class Pads:
                     low[m] = self.z_at(p, e[m], q["arms"][0] if arm == q["arms"][1] else q["arms"][1])
         return low
 
+    def _off_asphalt(self, P):
+        """Distance from the points P (n, 2) to the nearest asphalt, whatever it is and at any height: every carriageway, the
+        ramps of the split accesses, and the corner fills and turning pads given to meshes(). 0 or less: on it."""
+        if self._asphalt is None:
+            q, h = [], []
+            for o in [*self.strokes, *ramps.all_lanes(self.strokes)]:
+                n = np.arange(0.0, len(o.xy) - 1 + 1e-9, 0.1)       # rows every 2 m: a point every 20 cm
+                i = np.arange(len(o.xy))
+                q.append(np.column_stack([np.interp(n, i, o.xy[:, 0]), np.interp(n, i, o.xy[:, 1])]))
+                h.append(np.interp(n, i, o.hwv))
+            q, h = np.vstack(q), np.concatenate(h)
+            wide = np.ceil(h / 0.1).astype(int)                      # one tree per width: the nearest point can be of a narrower road
+            self._asphalt = [(cKDTree(q[wide == w]), h[wide == w].max()) for w in np.unique(wide)]
+        d = np.full(len(P), np.inf)
+        for tree, h in self._asphalt:
+            d = np.minimum(d, tree.query(P)[0] - h)
+        for Q, T in self._fills:
+            lo, hi = Q.min(0) - 2.0, Q.max(0) + 2.0
+            m = np.flatnonzero(((P > lo) & (P < hi)).all(1))
+            for a, b, c in Q[T] if len(m) else ():
+                p, e = P[m], np.full(len(m), np.inf)
+                w = []
+                for u, v in ((a, b), (b, c), (c, a)):
+                    t = np.clip(((p - u) @ (v - u)) / max((v - u) @ (v - u), 1e-9), 0, 1)
+                    e = np.minimum(e, np.linalg.norm(p - u - t[:, None] * (v - u), axis=1))
+                    w.append((v[0] - u[0]) * (p[:, 1] - u[1]) - (v[1] - u[1]) * (p[:, 0] - u[0]))
+                e[(np.min(w, axis=0) >= 0) | (np.max(w, axis=0) <= 0)] = 0.0
+                d[m] = np.minimum(d[m], e)
+        return d
+
+    def _walls(self, e, nrm, zin, zbot, caps=False):
+        """The low walls along the points e (_low_wall), without the stretches at less than WALL_CLEAR m from any asphalt.
+        Every wall of a flat area is made here, so none can stand on a road."""
+        nrm = np.broadcast_to(nrm, (len(e), 2))
+        t = np.linspace(0, 1, 6)[None, :, None]                      # each stretch between two points, on both faces
+        ok = np.ones(len(e) - 1, bool)
+        for f in (e, e + nrm * WALL_T):
+            q = f[:-1, None] * (1 - t) + f[1:, None] * t
+            ok &= (self._off_asphalt(q.reshape(-1, 2)).reshape(len(ok), -1) >= WALL_CLEAR).all(1)
+        if ok.all():
+            return [self._low_wall(e, nrm, zin, zbot, caps)]
+        res = []
+        for r in np.split(np.arange(len(ok)), np.flatnonzero(np.diff(ok.astype(int))) + 1):
+            if ok[r[0]]:
+                k = np.r_[r, r[-1] + 1]
+                res.append(self._low_wall(e[k], nrm[k], zin[k], zbot[k], True))
+        return res
+
     @staticmethod
     def _low_wall(e, nrm, zin, zbot, caps=False):
         """Stone low wall along the points e: inner face on them, WALL_T m thick towards nrm (one normal, or one per
@@ -571,7 +620,7 @@ class Pads:
                 if -1 in q["ends"] and r[-1] == len(e) - 1:
                     w, nrm = np.vstack([w, w[-1:] + tg[-1:] * WALL_T]), np.vstack([nrm, nrm[-1:]])
                     zi, zb = np.r_[zi, zi[-1]], np.r_[zb, zb[-1]]
-                walls.append(self._low_wall(w, nrm, zi, zb, caps=True))
+                walls += self._walls(w, nrm, zi, zb, caps=True)
         return walls
 
     def _open_runs(self, p, e, nrm, low):
@@ -595,10 +644,12 @@ class Pads:
                 res.append((r, k == 2))
         return res
 
-    def meshes(self, tiles=()):
+    def meshes(self, tiles=(), fills=()):
         """(drivable flat areas [(local pos, uv, tris, surface)], low walls [structure parts]). tiles: those of the terrain,
-        for its resolution beside the steps."""
+        for its resolution beside the steps. fills: other asphalt [(points (n, 2), triangles)], where no wall may stand."""
         import structures as SX
+        self._asphalt = None
+        self._fills = [(np.asarray(q, float), np.asarray(t, int)) for q, t in fills]
         pads, walls = [], []
         for p in self.pads:
             Q, z, t = self._outline_mesh(p)
@@ -617,11 +668,11 @@ class Pads:
                     continue
                 zin, low = self.z_at(p, e, arm), self._beside_step(p, e, arm)
                 if wall:
-                    walls.append(self._low_wall(e, nrm, zin, np.fmin(zin - 1.2, low - 0.3)))
+                    walls += self._walls(e, nrm, zin, np.fmin(zin - 1.2, low - 0.3))
                     continue
                 for r, by_step in self._open_runs(p, e, nrm, low):
                     if by_step:                            # the ground outside is down at the lower level
-                        walls.append(self._low_wall(e[r], nrm, zin[r], np.fmin(zin[r] - 1.2, low[r] - 0.3), caps=True))
+                        walls += self._walls(e[r], nrm, zin[r], np.fmin(zin[r] - 1.2, low[r] - 0.3), caps=True)
         return pads, walls
 
     def edges(self):

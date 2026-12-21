@@ -2928,11 +2928,13 @@ def main():
         for pi, (p, _u, t) in enumerate(fillet_verge_mesh(a_)):
             pending_verges.append((f"1GRASS_verge_apron_{ai}_{pi}", p, t))
     ne = 0
+    fills = [(f["mesh"][0], f["mesh"][2]) for f in fillets]     # asphalt that is not a carriageway, for the viewpoints
     for st in strokes:
         for kk, n in enumerate(st.ends):
             if n == "mapend":
                 (pp, pu, pt), (wp, wu, wt) = mapend_meshes(st, 0 if kk == 0 else len(st.xy) - 1)
                 misc.children.append(kn5.make_mesh(f"1ROAD_turnaround_{ne}", pp, pu, pt, mid["plain"]))
+                fills.append((np.column_stack(W(pp[:, 0], pp[:, 2])), pt))
                 misc.children.append(kn5.make_mesh(f"1WALL_end_{ne}", wp, wu, wt, mid["concrete"]))
                 ne += 1
     log(f"roads ready; {ne} map ends")
@@ -3008,7 +3010,7 @@ def main():
         log(wat.summary() + f"; terrain sunk under the water: {wat.carve(tiles)} vertices")
         for ln in wat.report():
             log(ln)
-    vp_pads, vp_walls = vp.meshes(tiles)
+    vp_pads, vp_walls = vp.meshes(tiles, fills)
     if vp.pads:
         log(f"viewpoints: terrain levelled at {vp.terrain(tiles)} vertices")
         for ln in vp.step_report():
