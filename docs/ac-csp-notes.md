@@ -36,7 +36,7 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
 - The island kerb of the large roundabouts (`1KERB_roundabout_*`, surface `KEY=KERB`) can be climbed: both sides are
   slopes (0.18 m up in 0.15 m), the feet are 5 cm under the ground and the mesh is the same one that is seen. It is not a
   `1WALL_*`: a vertical face would stop the car dead.
-- Physics surfaces are named by a digit prefix plus the key: `1ROAD_*`, `1GRASS_*`, `1KERB_*`. `custom_shaders_patch.log` lists
+- Physics surfaces are named by a digit prefix plus the key: `1ROAD_*`, `1GRASS_*`, `1DIRT_*`, `1KERB_*`. `custom_shaders_patch.log` lists
   every physics mesh as "Surface type for `NAME`". Use it to confirm what AC loaded.
 
 ## Layouts and Content Manager
@@ -94,6 +94,14 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   the groups 0 and 3 in the file, the plants of group 3 were not seen). Rectangles (`CENTER`, `SIZE`) came and went on a 2 km map and
   never showed on a 13 km one, with or without the height in `CENTER`, while the same crop by material did (CSP 0.2.7-preview1; the
   cause was not found). Source: [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-Grass-FX).
+- GrassFX decides where grass spawns by the **colour of the surface**: green-ish, not too bright or dark (`MASK_MAIN_THRESHOLD` = how
+  green, `MASK_RED_THRESHOLD` lets yellow and red through, `MASK_MIN/MAX_LUMINANCE`). It does not read the `txMask` of the terrain
+  material, so painting the mask does not take grass away from a brown field. What works: a terrain material that is **not** in
+  `GRASS_MATERIALS` (the mapper cuts the triangles of earth, rock, vineyards and water into `svz_nograss_*`, `tools/dirt.py`), or
+  `OCCLUDING_MESHES`. The field crops use thresholds of -1/0/-1/1, i.e. they spawn on any colour: only the material limits them.
+- Dust and debris under the tyres (SurfacesFX) come from the type of the surface: the `DIRT` of `surfaces.ini` has `_EXT_SURFACE_TYPE=SAND`
+  (CSP: EXTRATURF, GRASS, GRAVEL, KERB, OLD, SAND, ICE, SNOW; `_EXT_SURFACE_TYPE_MODIFIER` = LOOSE, REGULAR, FIRM). `SAND` works: the tyres kick up dust. For another look try
+  `GRAVEL` or a modifier. `[DIRT]` of `ext_config.ini` is only the colour of the dirt on the tyres.
 - Water: lakes and sea use one `[Material_Water]` section listing all water materials. Two sections override each
   other.
 

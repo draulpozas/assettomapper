@@ -99,6 +99,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   1 minute).
 - For changes to `building_regions.py` (names and regions of the building styles), run `tools\selftest_regions.py` (no map,
   a few seconds).
+- For changes to `dirt.py`, run `tools\selftest_dirt.py` (invented terrain, no build, a few seconds).
 - For changes to `field_crops.py`, run `tools\selftest_fields.py` (an invented field, no build, a few seconds).
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
@@ -185,6 +186,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `trunks.py` | The trunk of each tree sprite (from its JSON, or measured on the image) and the bushes without one, for the collision prisms of `tree_mesh.py`. |
 | `villages.py`, `building_styles.py`, `building_regions.py`, `roadside.py`, `vineyards.py` | Houses and churches on OSM or cadastre footprints, with styles by region; fences and estate gates; vineyards detected in the photo. |
 | `barriers.py`, `houses.py` | Fences and walls (`BARRIERS`, `FENCES`, `BARRIERS_REMOVE`): OSM lines, the fill next to houses, plan picture and what the build trims; the meshes are in `roadside.py`. Drawn houses and first facade along each road. |
+| `dirt.py` | Bare earth as its own physics surface (`1DIRT_*`, `KEY=DIRT`): cuts the terrain meshes by the soil that `terrain_tex.py` found in the photo (`blk_<bx>_<by>_s.png`); crops stay grass. |
 | `crops.py` | Crop catalogue and OSM tags (`CROPS`, `CROP_ZONES`); finds the crowns and the grid of each orchard in the photo. `trees.py` plants them. |
 | `cover.py` | Cover photo of the map (`covers/cover.jpg`, uploaded in General): validates it (format, size, aspect), crops to 16:9; `find`/`fit` give each layout its cover. |
 | `terrain_tex.py`, `dds.py`, `kn5.py`, `meshutil.py` | Terrain textures, DDS, KN5 reader/writer, mesh utilities. |

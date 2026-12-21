@@ -3,7 +3,8 @@
 For each block it generates:
   - colour (txDiffuse): orthophoto with the modelled roads erased and an autumn grading (SEASON = "autumn", the
     default) or almost untouched (SEASON = "summer": the summer photo as it is, with bare ground a bit darker).
-  - mask (txMask, RGBA): distribution of the detail grain  R grass · G earth · B rock · A leaf litter.
+  - mask (txMask, RGBA): distribution of the detail grain  R grass · G earth · B rock · A leaf litter. No grass grain (R) in the water.
+  - blk_<bx>_<by>_s.png: the earth and the rock of the block (dirt.py): the DIRT surface of the physics, and no GrassFX grass.
 And the shared detail textures (almost neutral grain from ambientCG CC0 textures).
 
 Usage:  .venv\\Scripts\\python.exe tools\\terrain_tex.py [--preview]
@@ -24,6 +25,7 @@ from scipy.spatial import cKDTree
 import biomes
 import corridor
 import dds
+import dirt
 import ramps
 import relief
 import rocks
@@ -72,6 +74,26 @@ def road_tree(sample=None):
     for p, h in ramps.extra_asphalt():                # entry and exit ramps of the split accesses
         pts.append(p); rad.append(h + 6.0)
     return cKDTree(np.vstack(pts)), np.concatenate(rad)
+
+
+WATER_MARGIN = 1.0       # m from the edge of the water that count as water for the grass
+
+
+_VETO = []
+
+
+def veto_areas():
+    """The areas of OSM that are never bare earth (dirt.VETO), read once per process."""
+    if not _VETO:
+        _VETO.append(dirt.veto_polygons(_M.OSM, _M.to_utm(), WIN))
+    return _VETO[0]
+
+
+def water_mask(GX, GY, sample):
+    """1 where there is fresh water (water.shore: lakes, wide rivers, rivers and streams of OSM, whatever WATER says), else 0."""
+    import water
+    d, kind, _, _ = water.shore(GX.ravel(), GY.ravel(), sample)
+    return ((d <= WATER_MARGIN) & (kind != "")).reshape(GX.shape).astype(np.float32)
 
 
 def smoothstep(x):
@@ -382,10 +404,24 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
             col = col * (1 - SN) + up(white) * SN
 
     # 4) grain mask (512 px)
+    wet = water_mask(GX, GY, sample) if img is None else np.zeros_like(Z)     # rivers, streams and lakes of OSM
     Wt = np.stack([np.clip(1 - treem - soil - rock, 0, 1), np.clip(soil + 0.5 * vine, 0, 1), rock, treem], -1)
+    Wt[..., 0] *= 1 - wet                                          # no grass grain in the water: its bed is mud
+    Wt[..., 1] = np.maximum(Wt[..., 1], wet)
     Wt = gaussian_filter(Wt, (2.0 / px, 2.0 / px, 0))
+    # grain of the grass not through the stone or the earth either: a little of them in the pixel is enough to take it away,
+    # not only when they are most of it. (This is only the grain of the texture: GrassFX does not read this mask, see dirt.py)
+    bare = np.maximum(smoothstep((Wt[..., 2] - 0.08) / 0.25), smoothstep((gaussian_filter(soil, 2.0 / px) - 0.15) / 0.3))
+    Wt[..., 0] *= 1 - np.maximum(bare, wet)                        # the water again: the blur brought the grass of the bank into it
     Wt /= Wt.sum(-1, keepdims=True) + 1e-6
-    return (col * 255).astype(np.uint8), (Wt * 255).astype(np.uint8)
+    # earth for the physics (dirt.py): the soil of the photo with a harder colour than the grain, not trees, rock, water or what OSM vetoes
+    hard = smoothstep((r_ - g_ - 0.01) / 0.04) * smoothstep((s - 0.12) / 0.08) * smoothstep((v - 0.28) / 0.15)
+    hard = hard * (1 - rock) * (1 - treem) * (1 - wet)
+    if img is None:
+        hard = hard * ~dirt.veto_mask(veto_areas(), GX, GY)
+    earth = gaussian_filter(np.clip(hard, 0, 1), dirt.SMOOTH_M / px)
+    stone = gaussian_filter(np.clip(rock * (1 - wet), 0, 1), dirt.SMOOTH_M / px)
+    return (col * 255).astype(np.uint8), (Wt * 255).astype(np.uint8), dirt.picture(earth, stone)
 
 
 def _init_work(tree, rad, dem):
@@ -399,7 +435,7 @@ def _init_work(tree, rad, dem):
 
 def _work(args):
     bx, by = args
-    col, mask = process_block(bx, by, _S, _T, _R)
+    col, mask, earth = process_block(bx, by, _S, _T, _R)
     inside = 0 <= bx < -(-WIN["w"] // 1000) and 0 <= by < -(-WIN["h"] // 1000)
     size = corridor.block_px(bx, by, inside)          # 2048 next to the roads, 1024 inside, 512 outside (or corridor)
     if col.shape[0] != size:
@@ -407,6 +443,7 @@ def _work(args):
     (OUT / f"blk_{bx}_{by}_d.dds").write_bytes(dds.encode_bc(col, "DXT1"))
     (OUT / f"blk_{bx}_{by}_d0.dds").unlink(missing_ok=True)          # copy without tree shadows (trees.py)
     (OUT / f"blk_{bx}_{by}_m.dds").write_bytes(dds.encode_bc(mask, "DXT5"))
+    Image.fromarray(earth).save(OUT / f"blk_{bx}_{by}_s.png")          # earth of the block, for the physics surface (dirt.py)
     if (bx, by) in [(6, 3), (2, 1), (4, 6), (8, 8)]:
         Image.fromarray(col).resize((512, 512)).save(OUT / f"preview_{bx}_{by}_d.png")
         Image.fromarray(mask).save(OUT / f"preview_{bx}_{by}_m.png")
@@ -417,7 +454,7 @@ def _work_hz(args):
     """Colour of a piece of the horizon ring (horizon.py): same grading, without erasing roads."""
     bx0, by0 = args
     import horizon
-    col, _ = process_block(bx0, by0, horizon.sampler(), None, None, img=horizon.PNOA / f"hz_{bx0}_{by0}.jpg",
+    col, _, _ = process_block(bx0, by0, horizon.sampler(), None, None, img=horizon.PNOA / f"hz_{bx0}_{by0}.jpg",
                            size_m=horizon.CHUNK * 1000.0)
     (OUT / f"hz_{bx0}_{by0}_d.dds").write_bytes(dds.encode_bc(col, "DXT1"))
     return bx0, by0
