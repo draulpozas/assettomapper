@@ -134,7 +134,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `sources` of `countries/`, `providers/`, `horizon.py` or `canopy.py`, run `tools\selftest_sources.py` (invented services, no
   downloads, a few seconds).
 - For changes to `countries.py`, `countries/`, `sign_text.py`, `region_signs.py`, `signs.style_at`, `sign_art.py` or anything that depends on the country, run
-  `tools\selftest_countries.py` (an invented map, no build, under a minute). For a change that must not alter any sign, save them
+  `tools\selftest_countries.py` (an invented map, no build, about a minute). For a change that must not alter any sign, save them
   before with `--snapshot <folder>` and check them after with `--compare <folder>` (piece by piece, exact).
 - For changes to `stone_rails.py`, run `tools\selftest_stone_rails.py` (invented roads, a few seconds).
 - For changes to `narrow_signs.py`, run `tools\selftest_narrow.py` (invented roads, a few seconds).

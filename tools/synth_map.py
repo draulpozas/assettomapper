@@ -286,7 +286,7 @@ def mountain_roads():
     return [("P-1", "secondary", "Carretera del Puerto", p1, dict(bridge=[((1640, 2536), (1677, 2519))])),
             ("G-1", "tertiary", "Carretera de la Hoz", g1,
              dict(bridge=[((1700, 1925), (1700, 1980))], tunnel=[((1695, 2280), (1695, 2440))])),
-            ("H-1", "tertiary", "Camino de Bourg-d'Essai", h1, dict(bridge=[((1588, 2800), (1716, 2800))])),
+            ("D 45", "tertiary", "Camino de Bourg-d'Essai", h1, dict(bridge=[((1588, 2800), (1716, 2800))])),
             ("Q-1", "tertiary", "Camino de la Cantera", QUARRY, {})]       # T-junction on the traverse of the P-1
 
 
@@ -454,7 +454,7 @@ def village_ways():
 
 NAMES = {"T-1": "Carretera de circunvalación", "T-2": "Calle Mayor", "T-3": "Camino de la Loma", "RO-1": "Glorieta del Hayedo",
          "RO-2": "Glorieta del Polígono", "P-1": "Carretera del Puerto", "G-1": "Carretera de la Hoz",
-         "H-1": "Camino de Bourg-d'Essai", "Q-1": "Camino de la Cantera"}
+         "D 45": "Camino de Bourg-d'Essai", "Q-1": "Camino de la Cantera"}
 ROUTE_WAYS = (route_scene() if SCENE == "route" else islands_scene() if SCENE == "islands"
               else village_ways() if SCENE == "village" else [])
 if ROUTE_WAYS:
@@ -545,7 +545,7 @@ def buildings():
     # set back from the T-1 (y = 300, half-width 3 m), to test barriers.py: facades at (x, m from the edge of the asphalt)
     for x, dist in BARRIER_HOUSES:
         out.append((rect(x, 300 - 3 - dist - 4, 11, 8), {"building": "house", "building:levels": "2"}))
-    # the hamlet across the border, along the H-1 (y = 2800) on the east rim of the gorge, with a small chapel
+    # the hamlet across the border, along the D 45 (y = 2800) on the east rim of the gorge, with a small chapel
     hr = np.random.default_rng(8)
     for x in (1845, 1868, 1890, 1935, 1958, 1980):
         for side in (1, -1):
@@ -701,7 +701,7 @@ def mountain_areas():
             (dict(waterway="stream", name="Arroyo del Puerto"), STREAM),
             (dict(place="hamlet", name="Bourg-d'Essai"), [HAMLET]),
             (dict(landuse="residential"), hamlet),
-            (dict(mountain_pass="yes", natural="saddle", name="Puerto de Prueba", ele="715"), [SADDLE]),
+            (dict(mountain_pass="yes", natural="saddle", name="Puerto de Prueba", ele="715", **{"name:fr": "Col d'Essai"}), [SADDLE]),
             (dict(natural="peak", name="Pico Mayor", ele="839"), [PEAKS[0][0]]),
             (dict(natural="peak", name="Pico de la Hoz", ele="764"), [PEAKS[1][0]])]
 

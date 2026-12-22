@@ -25,7 +25,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   Viterbo get the national orthophoto of Italy, and Giannutri that of Tuscany. Existing maps do not change.
 - **The country of a new map is detected with rough outlines instead of boxes**: Perpignan, Toulouse, Andorra and Lisbon no
   longer come out as Spain, Chamonix, Annecy and Como as Switzerland, nor Nice, Ajaccio and Ljubljana as Italy. A place in a
-  country without sources yet (France, Portugal, Germany, Austria, Slovenia) or outside every country gets the UTM zone of its
+  country without sources yet (Portugal, Germany, Austria, Slovenia) or outside every country gets the UTM zone of its
   longitude and a note to choose the sources. Existing maps do not change, and redrawing the window of one keeps the CRS of
   its `COUNTRY`. What a new map takes from its country is in `new_map` of `countries/<ISO>/country.json`
   (`countries/README.md`). The sign style lists of the app show the names of the countries.
@@ -36,6 +36,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   whether it has kilometre posts and speed camera warnings. A new country, or one that uses the signs of another with some
   change, needs no code (`countries/README.md`). The signs of Spain, Italy and Switzerland look the same. A mistake in one of these files
   stops a build before it starts, with the file and the field; the app opens and shows it.
+- **A pass sign on a border is of the country it stands in**: with the summit on the border, each of the two signs has the look and the
+  language of its side. Until now both were of the country of the summit.
+- `country.json` can give the exit sign of a town another frame (`town.end_frame`, `town.end_frame_width`) and write the names of the
+  direction signs in capitals (`direction.upper`). Without them, the signs are the same as before.
 - **Curve warnings in Switzerland**: the legal speed on the open road is now taken as 90 km/h in every country (it was 80 there), so
   a map gets some more of them. `SIGN_VMAX = {"ch": 80}` brings back the old ones.
 - `SIGN_STYLE` and `SIGN_STYLE_DEFAULT` take any country with signs (also `"sm"` and `"va"`, with those of Italy), and an unknown
@@ -53,6 +57,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - **Faster builds**: the distances of `trees.py` are computed in up to 6 threads (as many as cores), and the buildings are read once per step.
 - The checks of the app (`selftest_starts.py`, `selftest_roads.py`) work with the larger `testbed`; its `INCLUDE` is plain data, so the
   app can edit it.
+- `testbed`: the road of the hamlet across the border is the `D 45` (it was the `H-1`), and the pass has a French name, to see the French signs.
 - **`testbed` has something of everything the mapper makes** (`tools/synth_map.py`, `maps/testbed/config.py`). It grows from
   2 × 2 to 2 × 3 km, with a sierra on the new northern kilometre, and the south stays as it was. New: a pass at 715 m with two
   hairpins, a pass sign and a viewpoint from a car park; cut slopes, retaining walls and rock; a river in a gorge, with a bridge on
@@ -65,6 +70,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   is enough) to get it.
 
 ### Added
+- **France**: a new map there takes the elevation (RGE ALTI, 5 m, also for `HORIZON`) and the orthophoto (BD ORTHO) of IGN France, and its
+  roads have French town, pass, direction and curve signs, road codes and kilometre posts. All of it is in `countries/FR/country.json`. In
+  existing maps that reach into France, the French side changes from the signs of the other country to the French ones when they are built again; `SIGN_STYLE = "es"`
+  keeps the Spanish ones in the whole map.
 - **The country of a new map can be chosen** when the one detected is wrong: the **Country** list under the map in the app, or
   `new_map.py --country <ISO>`. It brings its sources, signs, `COUNTRY` and projection.
 - `tools/selftest_countries.py` checks the region signs, the country of each point and the signs of each country on an invented map

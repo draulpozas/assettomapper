@@ -46,7 +46,7 @@ press a button. It downloads the data, builds the track and installs it into Ass
 - Python 3.13.
 - About 2–10 GB of free disk per map. 16 GB of RAM is enough for maps of up to ~30 × 15 km.
 - Optional: Blender 4.2, only to re-render tree sprites or to make previews without opening AC.
-- Data sources: the built-in ones cover Spain (IGN), Italy (TINITALY + regional WMS) and Switzerland (swisstopo).
+- Data sources: the built-in ones cover Spain (IGN), Italy (TINITALY + regional WMS), Switzerland (swisstopo) and France (IGN).
   OpenStreetMap works everywhere. Other regions need a data source, often only a URL in the config (see
   [docs/data-sources.md](docs/data-sources.md)).
 
@@ -281,7 +281,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `sources` of `countries/`, `providers/`, `horizon.py` or `canopy.py`, run `tools\selftest_sources.py` (invented services, no
   downloads, a few seconds).
 - For changes to `countries.py`, `countries/`, `sign_text.py`, `region_signs.py`, `signs.style_at`, `sign_art.py` or anything that depends on the country, run
-  `tools\selftest_countries.py` (an invented map, no build, under a minute). For a change that must not alter any sign, save them
+  `tools\selftest_countries.py` (an invented map, no build, about a minute). For a change that must not alter any sign, save them
   before with `--snapshot <folder>` and check them after with `--compare <folder>` (piece by piece, exact).
 - For changes to `stone_rails.py`, run `tools\selftest_stone_rails.py` (invented roads, a few seconds).
 - For changes to `narrow_signs.py`, run `tools\selftest_narrow.py` (invented roads, a few seconds).
@@ -759,7 +759,7 @@ Open the config and fill in the identity part:
 
 - `DEM_SOURCE` for the elevation;
 - `ORTHO` for the orthophoto;
-- `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (Spain, Italy, Switzerland). In another country, set
+- `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (Spain, Italy, Switzerland, France). In another country, set
   `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the one with the closest signs, or [add its signs](../countries/README.md); without
   it, the signs are the Spanish ones.
 
@@ -779,7 +779,7 @@ When you draw the window (in the app) or run `new_map.py`, the place of its cent
 (`new_map` of [`countries/<ISO>/country.json`](../countries/README.md#new-maps)): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the two halves of the rest of Italy have
 their own), `SIGN_STYLE_DEFAULT` and, in Álava and Navarre, `CATASTRO_SOURCE`. The log prints a `place:` line for each; the
 app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Countries without sources yet
-(all but Spain, Italy and Switzerland) and places outside every country get none: set `DEM_SOURCE` and `ORTHO` yourself
+(all but Spain, Italy, Switzerland and France) and places outside every country get none: set `DEM_SOURCE` and `ORTHO` yourself
 ([data-sources.md](data-sources.md)). `BUILDINGS_SOURCE` stays `"osm"`: the cadastre is a long download, so you choose it.
 
 The template is made for inland Spain (Castilian houses); its trees come from the biome proposed for the place. Before the first build, decide each of
@@ -798,7 +798,7 @@ these for your region and write it in the config. Each option is described in
 | Water | `WATER` | lakes, rivers, streams, dams | on |
 | Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall, on the car parks by the road: up to `max_area` (2500 m²) in built-up areas, up to `max_area_open` (5000 m²) outside them or by a viewpoint | on |
 | Lighthouses | — | OSM `man_made=lighthouse` becomes an invented tower with a lantern, next to a 1-storey keeper's house; minor harbour lights without a `height` are a 5 m beacon on its own. Set `height` and `colour` in OpenStreetMap if the real one differs much from 15 m and white | on |
-| Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain only) | off |
+| Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain and France) | off |
 | Tree detection | `CANOPY` | `"dry"` for summer Mediterranean photos where the trees look brown rather than green (olive groves, cork oaks, maquis): otherwise the hills come out almost bare. Look at `out/trees_map.png` | `"green"` |
 | Distant forest | `TREES_FAR` | sparse trees up to about 2 km, so far slopes are not bare | off |
 | Corridor background | `CORRIDOR["mid"]` | corridor maps: a large value keeps the whole window at medium quality | small |
@@ -814,7 +814,7 @@ these for your region and write it in the config. Each option is described in
 | AI | `AI_LINE`, `LOOP` | an AI line to race against (needs a drivable loop; slower build) | off |
 | Traffic | `TRAFFIC` | CSP traffic on each layout | off |
 
-The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
+The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"`, `"tinitaly"` and `"rgealti"` (not with
 `"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
 are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Orchards come
 from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.md#crops). Farmland becomes cereal, maize or sunflower (GrassFX grass) near the roads (`FIELD_CROPS = "auto"`, [field crops](config-reference.md#field-crops)). Check `maps/_template/config.py` for the current defaults.
@@ -1654,7 +1654,7 @@ it. It is off by default, so a map that is already made does not change. Corrido
 | Option | Default | What |
 |---|---|---|
 | `CORRIDOR` | `None` (area map) | `dict(detail=500, mid=1500, far_px=256, wall=None, cut=None)`: full detail up to `detail` m from the roads, medium up to `mid` m, cheap background beyond (photo at `far_px` px/km, 40 m terrain, no trees or houses); `wall` = m of an invisible wall. With `HORIZON` on, the terrain ends at `cut` m from the roads (`None` = at `mid`; `False` = keep the whole window): the photo beyond is not downloaded and the horizon ring starts there, with no water, power lines or ground to drive on. The cut is never closer than 700 m, `detail`, `wall`, `BUILDINGS_MAX_DIST` or the `dist` of `TREES_FAR` |
-| `HORIZON` | `None` | `dict(km=15, res=50.0, px=128)`: a ring of low-resolution relief and photo around the terrain, for views from passes. It needs an elevation source with `horizon`: of the built-in ones, `"ign"`. It also fills the window beyond the `cut` of `CORRIDOR`. Run `tools\horizon.py` after `network.py` |
+| `HORIZON` | `None` | `dict(km=15, res=50.0, px=128)`: a ring of low-resolution relief and photo around the terrain, for views from passes. It needs an elevation source with `horizon`: of the built-in ones, `"ign"` and `"rgealti"`. It also fills the window beyond the `cut` of `CORRIDOR`. Run `tools\horizon.py` after `network.py` |
 | `TREES_FAR` | `None` | `dict(dist=2000, dens=1/1000)`: sparse trees on far canopy up to `dist` m (otherwise trees stop ~650 m from the roads) |
 
 ## Data sources
@@ -1663,7 +1663,7 @@ See [data-sources.md](data-sources.md).
 
 | Option | Default | What |
 |---|---|---|
-| `DEM_SOURCE` | `"ign"` | `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"`, any other elevation source of `countries/`, or a `dict` with the fields of your own ([adding a source](data-sources.md#adding-a-source)). It also decides whether there is relief for `HORIZON` and heights for `TREE_HEIGHTS` |
+| `DEM_SOURCE` | `"ign"` | `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"`, `"rgealti"` (France, 5 m), any other elevation source of `countries/`, or a `dict` with the fields of your own ([adding a source](data-sources.md#adding-a-source)). It also decides whether there is relief for `HORIZON` and heights for `TREE_HEIGHTS` |
 | `ORTHO` | `None` = `"pnoa"` | name of an orthophoto source of `countries/` (`"pnoa"`, `"toscana"`, `"swissimage"`… [list](data-sources.md#orthophoto-ortho)); `dict(url=, layer=, version=, crs=, credit=)` for any WMS (`credit`: its attribution in the data credits); a list of them (`dict(source=name)` for one with a name) with `where=` / `match=True` to mix sources by zone |
 | `DESHADOW` | `False` | remove the relief shading baked into the orthophoto (dark north slopes) |
 | `OVERPASS_URLS` | `None` = built-in list | Overpass servers to use |
@@ -1740,7 +1740,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 
 | Option | Default | What |
 |---|---|---|
-| `SIGN_STYLE` | `"auto"` | signs of each point from the country of the OSM region boundary that contains it (`data/osm/boundaries.json`: the boundaries crossing the window and those containing its centre); or one fixed country for the whole map: `"es"`, `"it"`, `"ch"` or any other with `signs` in its [`countries/<ISO>/country.json`](../countries/README.md) (`"sm"`, `"va"`) |
+| `SIGN_STYLE` | `"auto"` | signs of each point from the country of the OSM region boundary that contains it (`data/osm/boundaries.json`: the boundaries crossing the window and those containing its centre); or one fixed country for the whole map: `"es"`, `"it"`, `"ch"`, `"fr"` or any other with `signs` in its [`countries/<ISO>/country.json`](../countries/README.md) (`"sm"`, `"va"`) |
 | `SIGN_STYLE_DEFAULT` | `None` = `"es"` | with `SIGN_STYLE = "auto"`, the country whose signs are used at the points with no region of a known country (a country without signs of its own, or no boundary found). Not set: those points take the signs of the first point with a known country, or `"es"` when there is none. Only the country pieces change: direction signs, town entry and exit signs, km posts, curve chevrons, pass signs; the pictograms are common |
 | `SIGN_VMAX` | `None` | country → maximum legal speed (km/h) on open road, for the curve warnings. Without it, 90 in every country: `{"ch": 80}`. It also counts for the countries that inherit the signs of that one |
 | `SIGN_ATLAS_MAXH` | `None` = 8192 | px: maximum height of the sign atlas |
@@ -2220,14 +2220,14 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `retry: HTTP Error 502: Bad Gateway`, repeated, from `horizon.py`; it may end with `could not download https://www.ign.es/…` | the IGN orthophoto WMS fails for a while with the big pieces of the ring (the script already retries them in 4 parts) | run `horizon.py` again: the pieces already downloaded are kept, and the second run usually works. With `rebuild.ps1`, go on with `-From horizon` |
 | A coastal map has no sea, and trees grow on the water | the elevation model was downloaded with AssettoMapper 0.1.0 (IGN) | download it again and rebuild: [the sea](data-sources.md#the-sea) |
 | `boundaries.json NOT downloaded: …` (the script ends with an error) | the Overpass servers kept failing (502/504 can last minutes) for the boundaries, the last of the three downloads; or they answered with no boundary at all (without their area database) | `osm.json` and `buildings.json` are saved: run `fetch_osm.py` again until it ends without that message. If the window really has no boundary (open sea), write `{"elements": []}` into `data/osm/boundaries.json` yourself: there will be no region signs, and the sign style uses `SIGN_STYLE_DEFAULT` |
-| `sign style: no country boundary found, using SIGN_STYLE_DEFAULT "es"` | `SIGN_STYLE = "auto"` and `boundaries.json` has no region of a country with signs (Spain, Italy, Switzerland), or was downloaded before the window-centre query existed | outside those countries, set `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the country with the closest signs; for an old download, delete `data/osm/boundaries.json` and run `fetch_osm.py` again |
+| `sign style: no country boundary found, using SIGN_STYLE_DEFAULT "es"` | `SIGN_STYLE = "auto"` and `boundaries.json` has no region of a country with signs (Spain, Italy, Switzerland, France), or was downloaded before the window-centre query existed | outside those countries, set `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the country with the closest signs; for an old download, delete `data/osm/boundaries.json` and run `fetch_osm.py` again |
 | `fetch_osm.py` does nothing new after changing the window | a file that already exists is not downloaded again | delete `data/osm/*.json` and run it again |
 | `WAY_INCLUDE` roads disappear after downloading OSM again | OSM way ids can change between downloads | find the new ids, or use `LINKS` / `ROUTE` with UTM points instead of ids |
 | `CERTIFICATE_VERIFY_FAILED … self-signed certificate in certificate chain` in one download (e.g. the DEM from `servicios.idee.es`) but not in others | that server uses a root certificate (HARICA) that this Windows does not have yet. Since 0.3.1 the mapper also trusts the roots of `certifi`, which include it | update to 0.3.1 and `pip install -r requirements.txt`. Before that: open the URL in Edge or Chrome once, or run Windows Update |
 | `CERTIFICATE_VERIFY_FAILED` in every download | an antivirus ("HTTPS scanning") or a company proxy re-signs the connections with its own root | turn off the HTTPS scanning for `python.exe`, or ask IT for the root as a `.pem` and set `$env:SSL_CERT_FILE = "C:\path\root.pem"` before starting the app or the script |
 | `could not download the DEM` | service down | try again later |
 | `DEM_SOURCE: unknown source …`, `ORTHO: unknown source …`, `CATASTRO_SOURCE: unknown source …` | a typo in the name, or a source that was added to a `country.json` that is not in this copy | the message lists the names there are; [data-sources.md](data-sources.md) |
-| `HORIZON: the elevation source of this map (…) has no ring DEM` | only an elevation source with `horizon` has it: `"ign"`, in Spain | `HORIZON = None`, or add `horizon` to the source ([countries/README.md](../countries/README.md#elevation)) |
+| `HORIZON: the elevation source of this map (…) has no ring DEM` | only an elevation source with `horizon` has it: `"ign"`, in Spain, and `"rgealti"`, in France | `HORIZON = None`, or add `horizon` to the source ([countries/README.md](../countries/README.md#elevation)) |
 | `fetch_dem.py` fails with HTTP 404 in Spain | the map's CRS is EPSG:25829 or 25831: the IGN service only serves EPSG:25830 | set `CRS = "EPSG:25830"` and recompute `WINDOW` in whole km, or create the map again (`new_map.py` uses 25830 in Spain). See [the CRS in Spain](new-map.md#the-crs-in-spain) |
 | `N blocks not downloaded: run fetch_ortho.py again` | some orthophoto blocks failed | run `fetch_ortho.py` again: it only downloads what is missing |
 | Black, grey or wrong-coloured blocks in the orthophoto | the WMS returned an empty or error image for that block, or it does not serve the map's CRS | delete those `data/pnoa/blk_*.jpg` and run again; check `ORTHO` with one block in a browser |
@@ -2354,8 +2354,8 @@ A map needs four kinds of data, all for the map's window in its UTM CRS:
 | Data | Script | Config option | Built-in sources |
 |---|---|---|---|
 | Roads, land use, places, boundaries, buildings | `fetch_osm.py` | `OVERPASS_URLS` | OpenStreetMap through the Overpass API (worldwide) |
-| Elevation (DEM) | `fetch_dem.py` | `DEM_SOURCE` | `"ign"` Spain, `"tinitaly"` Italy, `"swiss+tinitaly"` Switzerland + Italy |
-| Orthophoto | `fetch_ortho.py` | `ORTHO` | `"pnoa"` Spain (default), `"agea2012"` and others in Italy, `"swissimage"` Switzerland; any WMS by URL; several mixed by zone |
+| Elevation (DEM) | `fetch_dem.py` | `DEM_SOURCE` | `"ign"` Spain, `"tinitaly"` Italy, `"swiss+tinitaly"` Switzerland + Italy, `"rgealti"` France |
+| Orthophoto | `fetch_ortho.py` | `ORTHO` | `"pnoa"` Spain (default), `"agea2012"` and others in Italy, `"swissimage"` Switzerland, `"bdortho"` France; any WMS by URL; several mixed by zone |
 | Buildings (optional) | `fetch_buildings.py` | `BUILDINGS_SOURCE`, `CATASTRO_SOURCE` | OSM (default); Spanish Catastro `"dgc"`, Álava `"araba"`, Navarra `"navarra"`; any INSPIRE buildings WFS |
 
 The services are data: `sources` in `countries/<ISO>/country.json` ([fields](../countries/README.md#sources)). The code that
@@ -2404,14 +2404,15 @@ possible.
 | `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; **only EPSG:25830** (zone 30), also for Catalonia, the Balearic Islands and Galicia. With 25829 or 25831 the service answers 404 (checked on 2026-12-09). See [the CRS in Spain](new-map.md#the-crs-in-spain). The sea comes as 0.0: see [the sea](#the-sea) |
 | `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy; served in EPSG:32632 and reprojected to the map's CRS; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
 | `"swiss+tinitaly"` | swissALTI3D (swisstopo, STAC) + TINITALY | 2 m / 10 m | blended over 200 m at the border; writes `data/dem/swiss_mask.npy` for `ORTHO` by zone |
+| `"rgealti"` | RGE ALTI, IGN France, WMS of the Géoplateforme | 5 m, bare earth | France, only in the UTM zone of the place: see [France](#france) |
 
 The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05_meta.json`. The horizon ring
-(`HORIZON`, `tools/horizon.py`) uses the coarse model of the elevation source (`horizon` in its fields). Of the built-in ones only
-`"ign"` has it (MDT25).
+(`HORIZON`, `tools/horizon.py`) uses the coarse model of the elevation source (`horizon` in its fields). Of the built-in ones,
+`"ign"` (MDT25) and `"rgealti"` (asked for at 25 m) have it.
 
 ### The sea
 
-With `"ign"` and `"tinitaly"` (and any source with a rule in `sea`), `fetch_dem.py` turns the sea into a generated floor (`SEA_DEPTH`) and writes
+With `"ign"`, `"tinitaly"` and `"rgealti"` (and any source with a rule in `sea`), `fetch_dem.py` turns the sea into a generated floor (`SEA_DEPTH`) and writes
 `data/dem/sea.npy`; the build adds the water surface, and no trees are planted on it.
 
 **Vegetation heights** (`TREE_HEIGHTS`): those of `vegetation` in the elevation source, today only `"ign"`: the normalised surface model of the vegetation of the IGN (`mdsn_v025` of the WCS `wcs-mds.idee.es/mds`, 2.5 m, whole metres, from the PNOA LiDAR) in tiles of 2.5 km, into `data/canopy/chm.npy` (`tools/canopy.py`). 0 is ground without vegetation; «no data» is kept apart. Its grid is EPSG:3042, the same numbers as 25830; maps in 25829 or 25831 are sampled through a transformation.
@@ -2434,6 +2435,24 @@ powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 <id> -From terrain
 ```
 
 That runs `terrain_tex.py`, `trees.py`, `vineyards.py` (with `VINEYARDS`) and the build.
+
+### France
+
+`"rgealti"` and `"bdortho"` come from the same service of IGN France, which has two limits:
+
+- **It only answers in the UTM zone of the place**, and a little beyond its edges. Far from it, the photo comes white and the relief without data,
+  with no error. So a map in EPSG:25830 in Catalonia (what a map of Spain gets there) cannot use the French sources by changing
+  `DEM_SOURCE` and `ORTHO`: create it as a map of France (`new_map.py --country fr`, or the **Country** list of the app), which gives
+  EPSG:25831.
+- **Outside France**, a few km into Spain, there may be relief but the photo is white.
+
+The sea is what is at 0 or below, or has no data, next to low ground, and reaches the edge of the map. In the **Camargue** the large
+lagoons count as sea, and so would land below 0 that reaches the edge of the map. In six windows of 1 km² there, the fields and the salt pans
+stayed land, and the sea took some strips of low sand next to the lagoons. Check the sea in `out/reference_map.png`.
+
+There is no French cadastre nor `TREE_HEIGHTS`: the buildings come from OSM, and the trees have the heights of `TREE_SIZES`.
+
+### Other models
 
 A 5 m bare-earth model gives good road cuts. With a coarser or surface model (Copernicus GLO-30, which includes trees
 and buildings), road profiles are noisier: you need a source of your own, see below.
@@ -2467,6 +2486,7 @@ ORTHO = [dict(source="swissimage", where="Valais/Wallis"), dict(source="agea2012
 | `"toscana"` | OFC 2022, Regione Toscana, 20 cm | Tuscany |
 | `"sardegna"` | 2022, Regione Sardegna | Sardinia |
 | `"swissimage"` | SWISSIMAGE, swisstopo | Switzerland |
+| `"bdortho"` | BD ORTHO, IGN France | France, in the UTM zone of the place ([France](#france)) |
 
 - An entry of the list is `dict(source=name, …)`, or a `dict(url=, layer=, …)` of your own.
 - `crs="EPSG:326{zone}"` in a dict of your own: for a WMS that does not serve ETRS89 (`EPSG:258xx`) but does WGS 84.
@@ -2502,10 +2522,10 @@ blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cel
 1. **OSM** works as it is.
 2. **Elevation**: look for a national DEM (lidar, 1–5 m) served by WCS or as downloadable tiles. If there is none,
    use Copernicus GLO-30 or EU-DEM.
-3. **Orthophoto**: most national mapping agencies have a WMS: Portugal DGT, France IGN Géoplateforme, Italy PCN,
+3. **Orthophoto**: most national mapping agencies have a WMS: Portugal DGT, Italy PCN,
    Switzerland swisstopo. If it serves JPEG in the map's CRS or in `EPSG:326xx`, `ORTHO = dict(url=, layer=)` is enough. Check the
    licence first.
-4. **Signs**: `es`, `it` and `ch` have theirs ([regions-and-signs.md](regions-and-signs.md)).
+4. **Signs**: `es`, `it`, `ch` and `fr` have theirs ([regions-and-signs.md](regions-and-signs.md)).
    Elsewhere, pick the closest one with `SIGN_STYLE` (whole map) or `SIGN_STYLE_DEFAULT` (points outside the
    countries with signs), or write the `country.json` of the country ([countries/README.md](../countries/README.md)).
 5. To have the new maps of a country start with its sources, write them in `sources` and `new_map` of that file
@@ -2563,6 +2583,7 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `es` | Spain | white town signs with a black border (S-500; exits with a red stripe), blue curve panels with white chevrons, kilometre posts, direction signs in white/black with coloured road-code boxes |
 | `it` | Italy | black curve modules with white chevrons, "centro abitato" with rounded frame, blue direction signs |
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
+| `fr` | France | town names in capitals: red frame on entry (EB10), thin black one and a red bar on exit (EB20); blue square curve panels with one chevron (J4); black pass signs (E31); white direction signs with names in capitals (D21, D42); road codes and kilometre posts red for A and N, yellow for D, cyan for M and T, white for the rest. Not as the real ones: upright letters on the pass signs, the road code inside the direction signs and not above them, a town sign in every hamlet |
 | `sm`, `va` | San Marino, Vatican City | those of Italy |
 
 They are data, not code: `countries/<ISO>/country.json` has the colours, sizes and texts of a country, or says
@@ -2604,7 +2625,8 @@ whole map. When no boundary of a known country is found, the build log says
   is farther than that is not found. A town with a much shorter way to the network by some side road is not shown
   through such an end. The log lists what each end leads to (`direction signs: CV-230 goes on at UTM …`).
 - **Mountain passes**: name and altitude at the summit, one sign in each direction. They come from OSM
-  `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. Adjust with
+  `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. At a pass on a border, each sign has the look and
+  the language of the country it stands in. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.
 - **Speed cameras** (Spain): a warning 1 km before each fixed camera of OSM (`highway=speed_camera`) in each direction,
   with an R-301 of its limit, and before each average-speed section (`type=enforcement` relation) a radar sign with a
@@ -2946,6 +2968,7 @@ share a track** (a download, a mod site, a server), these are the obligations of
 | IGN MDT05 / MDT25 and PNOA orthophoto (Spain) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Credit, e.g. "PNOA orthophoto courtesy of © Instituto Geográfico Nacional" |
 | TINITALY 1.1 (INGV, Italy) | CC BY 4.0 | Credit "TINITALY/01 – INGV" |
 | swisstopo swissALTI3D, SWISSIMAGE | Swiss open government data (OGD), free use with attribution | Credit "© swisstopo" |
+| IGN France RGE ALTI, BD ORTHO | [Licence Ouverte](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) | Credit "© IGN France", with the date of the data if you know it |
 | Regional Italian orthophotos (e.g. Regione Toscana), PCN | usually CC BY 4.0; check each service | Credit the provider |
 | Spanish Catastro (DGC) | free use with attribution | Credit "Dirección General del Catastro" |
 | Cadastre of Álava, Navarra | CC BY 4.0 | Credit "© Diputación Foral de Álava" / "Gobierno de Navarra" |
@@ -2998,6 +3021,27 @@ countries/ES/
 
 Every file is optional. Only `tools/countries.py` reads these folders.
 
+## Adding a country, from start to finish
+
+1. **Look for its signs** in the regulations of the country, and note the source of each one: curve panel, town entry and exit, mountain
+   pass, direction signs, road codes and their colours, kilometre posts. The warning, stop and give-way signs are common to all the
+   countries and cannot be changed here.
+2. **Make the folder**, `countries/<ISO>/`, with a `country.json` that has `name` and [`signs`](#fields-of-signs), copied from the country
+   that looks most like it. `entry.json`, the [panel on entering the country](#region-sign-panels), can be there already.
+3. **Look at the signs**: `sign_art.py` ([below](#checking-it)) draws those of all the countries. What the fields cannot say is left as the
+   nearest thing they can.
+4. **Add its [sources](#sources)**, if there are free services, and try them first from the config of a map of 1 × 1 km: one inland, one on the
+   coast and one in each UTM zone of the country.
+5. **Add [`new_map`](#new-maps)**: the area (drawn with the same points as the neighbours along the borders), the names of the sources,
+   `SIGN_STYLE_DEFAULT` with the country itself, and a note.
+6. **Region panels**, only with images whose licence allows it. Without them, the regions have no signs.
+7. **Check it**: `selftest_countries.py` and `selftest_sources.py`. Both have lists of the countries and sources that there are, which need the
+   new ones, and a list of places with what a new map there takes (`PLACES`, `BORDERS`): add some towns of the country.
+8. **To share it with everyone** (a pull request): its line in [licensing.md](../docs/licensing.md) for each source, the tables of
+   [data-sources.md](../docs/data-sources.md) and [regions-and-signs.md](../docs/regions-and-signs.md), and the changelog.
+
+[`FR`](FR/country.json) was made this way, with data only.
+
 ## `country.json`: a country
 
 A text file in [JSON](https://www.json.org/), with straight quotes and no comments. Only `name` is needed, and a country
@@ -3019,7 +3063,7 @@ the country next to it.
 | `new_map` | object | no new maps of its own | where the country is and what a new map there starts with: [new maps](#new-maps) |
 
 The easiest way to write one is to copy the `country.json` of the country that looks most like it
-([`ES`](ES/country.json), [`IT`](IT/country.json), [`CH`](CH/country.json)) and change what is different.
+([`ES`](ES/country.json), [`IT`](IT/country.json), [`CH`](CH/country.json), [`FR`](FR/country.json)) and change what is different.
 
 Types used below:
 
@@ -3066,6 +3110,8 @@ Types used below:
 | `bg`, `fg` | colour | **required** | background and letters |
 | `frame` | colour | **required** | line around the sign, 2.5 cm from the edge |
 | `frame_width` | number, m | `0.022` | thickness of that line |
+| `end_frame` | colour | that of `frame` | the line on the exit sign, if it is another one |
+| `end_frame_width` | number, m | that of `frame_width` | and its thickness |
 | `radius` | number, m | `0.03` | rounding of the corners; `0.0` = square |
 | `upper` | yes/no | `false` | writes the name in capitals |
 | `bar` | colour | **required** | bar of the exit sign |
@@ -3081,7 +3127,7 @@ Types used below:
 | `wrap` | number | `0`: never | a name with more letters than this goes in two lines |
 | `ele_size` | number | `0.85` | size of the altitude compared with the name; `1.0` = the same |
 | `ele_text` | text with one `{}` | `"{} m"` | the altitude, with `{}` in the place of the number: `"{} m s.l.m."` |
-| `names` | list of texts | `["name"]` | OpenStreetMap tags with the name, in the order they are written. Those that exist and are different go joined with " / ": `["name:es", "name"]` writes `Puerto del Viento / Haizea mendatea` |
+| `names` | list of texts | `["name"]` | OpenStreetMap tags with the name, in the order they are written. Those that exist and are different go joined with " / ": `["name:es", "name"]` writes `Puerto del Viento / Haizea mendatea`. There is no way to say "the second only if there is no first" |
 
 **`direction`**: the arrows at a junction and the advance sign before it. One background for all of them.
 
@@ -3089,13 +3135,14 @@ Types used below:
 |---|---|---|---|
 | `bg`, `fg` | colour | **required** | background; letters, arrows and border |
 | `border` | `"edge"` or `"line"` | **required** | `edge`: the border reaches the edge of the plate. `line`: a thin line a little inside it |
+| `upper` | yes/no | `false` | writes the names of the towns in capitals |
 
 **`road_codes`**: the coloured box with the code of a road on the direction signs.
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
 | `colors` | list of rules | **required** | background and letters of the box: the first rule that fits the road wins |
-| `outline` | colour | `null`: none | line around the box |
+| `outline` | colour | `null`: none | line around the box, the same on every road |
 | `pattern` | [regular expression](https://docs.python.org/3/library/re.html#regular-expression-syntax) | one to four capitals, and a number: `M-501`, `SP25`, `N 205`, `AV-P-703` | how a code starts. A road whose reference does not fit it has a name, not a code, and gets no box. In JSON a backslash is written twice: `"\\d"` |
 
 Fields of each rule of `colors`:
@@ -3147,7 +3194,8 @@ What cannot be said with these fields (another drawing, another background for e
 `tools/sign_art.py`, with a name that any country can use.
 
 The signs of a country are used where OpenStreetMap has a region (`admin_level=4`) of it with an `ISO3166-2` code; in the
-rest, choose the country with `SIGN_STYLE` or `SIGN_STYLE_DEFAULT` (its code in lower case: `"fr"`).
+rest, choose the country with `SIGN_STYLE` or `SIGN_STYLE_DEFAULT` (its code in lower case: `"fr"`). At a pass on a border, the sign
+on each side is of the country it stands in.
 
 ## Sources
 
@@ -3173,7 +3221,8 @@ In `url`, `layer` and `label`, `{epsg}` is the number of the CRS of the map (`25
 `buildings`).
 
 `crs` is only needed if the service does not serve the CRS of the map. A map is in ETRS89 (`EPSG:258xx`); a service that only has
-WGS 84 needs `"EPSG:326{zone}"`: the coordinates are the same.
+WGS 84 needs `"EPSG:326{zone}"`: the coordinates are the same. A service may give an empty answer, without an error, far from the zone that
+each place belongs to: try it there too.
 
 ### Elevation
 

@@ -11,6 +11,7 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `es` | Spain | white town signs with a black border (S-500; exits with a red stripe), blue curve panels with white chevrons, kilometre posts, direction signs in white/black with coloured road-code boxes |
 | `it` | Italy | black curve modules with white chevrons, "centro abitato" with rounded frame, blue direction signs |
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
+| `fr` | France | town names in capitals: red frame on entry (EB10), thin black one and a red bar on exit (EB20); blue square curve panels with one chevron (J4); black pass signs (E31); white direction signs with names in capitals (D21, D42); road codes and kilometre posts red for A and N, yellow for D, cyan for M and T, white for the rest. Not as the real ones: upright letters on the pass signs, the road code inside the direction signs and not above them, a town sign in every hamlet |
 | `sm`, `va` | San Marino, Vatican City | those of Italy |
 
 They are data, not code: `countries/<ISO>/country.json` has the colours, sizes and texts of a country, or says
@@ -52,7 +53,8 @@ whole map. When no boundary of a known country is found, the build log says
   is farther than that is not found. A town with a much shorter way to the network by some side road is not shown
   through such an end. The log lists what each end leads to (`direction signs: CV-230 goes on at UTM …`).
 - **Mountain passes**: name and altitude at the summit, one sign in each direction. They come from OSM
-  `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. Adjust with
+  `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. At a pass on a border, each sign has the look and
+  the language of the country it stands in. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.
 - **Speed cameras** (Spain): a warning 1 km before each fixed camera of OSM (`highway=speed_camera`) in each direction,
   with an R-301 of its limit, and before each average-speed section (`type=enforcement` relation) a radar sign with a

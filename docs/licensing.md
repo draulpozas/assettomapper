@@ -37,6 +37,7 @@ share a track** (a download, a mod site, a server), these are the obligations of
 | IGN MDT05 / MDT25 and PNOA orthophoto (Spain) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Credit, e.g. "PNOA orthophoto courtesy of © Instituto Geográfico Nacional" |
 | TINITALY 1.1 (INGV, Italy) | CC BY 4.0 | Credit "TINITALY/01 – INGV" |
 | swisstopo swissALTI3D, SWISSIMAGE | Swiss open government data (OGD), free use with attribution | Credit "© swisstopo" |
+| IGN France RGE ALTI, BD ORTHO | [Licence Ouverte](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) | Credit "© IGN France", with the date of the data if you know it |
 | Regional Italian orthophotos (e.g. Regione Toscana), PCN | usually CC BY 4.0; check each service | Credit the provider |
 | Spanish Catastro (DGC) | free use with attribution | Credit "Dirección General del Catastro" |
 | Cadastre of Álava, Navarra | CC BY 4.0 | Credit "© Diputación Foral de Álava" / "Gobierno de Navarra" |

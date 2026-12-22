@@ -112,8 +112,8 @@ def shipped_checks():
     print("1. the sources of countries/")
     check(countries.problems() == [], f"no problems {countries.problems()}")
     names = {k: list(countries.sources(k)) for k in countries.SOURCES}
-    check(names == dict(elevation=["ign", "swiss+tinitaly", "tinitaly"],
-                        orthophoto=["agea2012", "agea2012_east", "pnoa", "sardegna", "swissimage", "toscana"],
+    check(names == dict(elevation=["ign", "rgealti", "swiss+tinitaly", "tinitaly"],
+                        orthophoto=["agea2012", "agea2012_east", "bdortho", "pnoa", "sardegna", "swissimage", "toscana"],
                         buildings=["araba", "dgc", "navarra"]), f"names {names}")
     urls = []
     for k in countries.SOURCES:

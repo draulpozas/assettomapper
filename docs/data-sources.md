@@ -5,8 +5,8 @@ A map needs four kinds of data, all for the map's window in its UTM CRS:
 | Data | Script | Config option | Built-in sources |
 |---|---|---|---|
 | Roads, land use, places, boundaries, buildings | `fetch_osm.py` | `OVERPASS_URLS` | OpenStreetMap through the Overpass API (worldwide) |
-| Elevation (DEM) | `fetch_dem.py` | `DEM_SOURCE` | `"ign"` Spain, `"tinitaly"` Italy, `"swiss+tinitaly"` Switzerland + Italy |
-| Orthophoto | `fetch_ortho.py` | `ORTHO` | `"pnoa"` Spain (default), `"agea2012"` and others in Italy, `"swissimage"` Switzerland; any WMS by URL; several mixed by zone |
+| Elevation (DEM) | `fetch_dem.py` | `DEM_SOURCE` | `"ign"` Spain, `"tinitaly"` Italy, `"swiss+tinitaly"` Switzerland + Italy, `"rgealti"` France |
+| Orthophoto | `fetch_ortho.py` | `ORTHO` | `"pnoa"` Spain (default), `"agea2012"` and others in Italy, `"swissimage"` Switzerland, `"bdortho"` France; any WMS by URL; several mixed by zone |
 | Buildings (optional) | `fetch_buildings.py` | `BUILDINGS_SOURCE`, `CATASTRO_SOURCE` | OSM (default); Spanish Catastro `"dgc"`, Álava `"araba"`, Navarra `"navarra"`; any INSPIRE buildings WFS |
 
 The services are data: `sources` in `countries/<ISO>/country.json` ([fields](../countries/README.md#sources)). The code that
@@ -55,14 +55,15 @@ possible.
 | `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; **only EPSG:25830** (zone 30), also for Catalonia, the Balearic Islands and Galicia. With 25829 or 25831 the service answers 404 (checked on 2026-12-09). See [the CRS in Spain](new-map.md#the-crs-in-spain). The sea comes as 0.0: see [the sea](#the-sea) |
 | `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy; served in EPSG:32632 and reprojected to the map's CRS; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
 | `"swiss+tinitaly"` | swissALTI3D (swisstopo, STAC) + TINITALY | 2 m / 10 m | blended over 200 m at the border; writes `data/dem/swiss_mask.npy` for `ORTHO` by zone |
+| `"rgealti"` | RGE ALTI, IGN France, WMS of the Géoplateforme | 5 m, bare earth | France, only in the UTM zone of the place: see [France](#france) |
 
 The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05_meta.json`. The horizon ring
-(`HORIZON`, `tools/horizon.py`) uses the coarse model of the elevation source (`horizon` in its fields). Of the built-in ones only
-`"ign"` has it (MDT25).
+(`HORIZON`, `tools/horizon.py`) uses the coarse model of the elevation source (`horizon` in its fields). Of the built-in ones,
+`"ign"` (MDT25) and `"rgealti"` (asked for at 25 m) have it.
 
 ### The sea
 
-With `"ign"` and `"tinitaly"` (and any source with a rule in `sea`), `fetch_dem.py` turns the sea into a generated floor (`SEA_DEPTH`) and writes
+With `"ign"`, `"tinitaly"` and `"rgealti"` (and any source with a rule in `sea`), `fetch_dem.py` turns the sea into a generated floor (`SEA_DEPTH`) and writes
 `data/dem/sea.npy`; the build adds the water surface, and no trees are planted on it.
 
 **Vegetation heights** (`TREE_HEIGHTS`): those of `vegetation` in the elevation source, today only `"ign"`: the normalised surface model of the vegetation of the IGN (`mdsn_v025` of the WCS `wcs-mds.idee.es/mds`, 2.5 m, whole metres, from the PNOA LiDAR) in tiles of 2.5 km, into `data/canopy/chm.npy` (`tools/canopy.py`). 0 is ground without vegetation; «no data» is kept apart. Its grid is EPSG:3042, the same numbers as 25830; maps in 25829 or 25831 are sampled through a transformation.
@@ -85,6 +86,24 @@ powershell -ExecutionPolicy Bypass -File tools\rebuild.ps1 <id> -From terrain
 ```
 
 That runs `terrain_tex.py`, `trees.py`, `vineyards.py` (with `VINEYARDS`) and the build.
+
+### France
+
+`"rgealti"` and `"bdortho"` come from the same service of IGN France, which has two limits:
+
+- **It only answers in the UTM zone of the place**, and a little beyond its edges. Far from it, the photo comes white and the relief without data,
+  with no error. So a map in EPSG:25830 in Catalonia (what a map of Spain gets there) cannot use the French sources by changing
+  `DEM_SOURCE` and `ORTHO`: create it as a map of France (`new_map.py --country fr`, or the **Country** list of the app), which gives
+  EPSG:25831.
+- **Outside France**, a few km into Spain, there may be relief but the photo is white.
+
+The sea is what is at 0 or below, or has no data, next to low ground, and reaches the edge of the map. In the **Camargue** the large
+lagoons count as sea, and so would land below 0 that reaches the edge of the map. In six windows of 1 km² there, the fields and the salt pans
+stayed land, and the sea took some strips of low sand next to the lagoons. Check the sea in `out/reference_map.png`.
+
+There is no French cadastre nor `TREE_HEIGHTS`: the buildings come from OSM, and the trees have the heights of `TREE_SIZES`.
+
+### Other models
 
 A 5 m bare-earth model gives good road cuts. With a coarser or surface model (Copernicus GLO-30, which includes trees
 and buildings), road profiles are noisier: you need a source of your own, see below.
@@ -118,6 +137,7 @@ ORTHO = [dict(source="swissimage", where="Valais/Wallis"), dict(source="agea2012
 | `"toscana"` | OFC 2022, Regione Toscana, 20 cm | Tuscany |
 | `"sardegna"` | 2022, Regione Sardegna | Sardinia |
 | `"swissimage"` | SWISSIMAGE, swisstopo | Switzerland |
+| `"bdortho"` | BD ORTHO, IGN France | France, in the UTM zone of the place ([France](#france)) |
 
 - An entry of the list is `dict(source=name, …)`, or a `dict(url=, layer=, …)` of your own.
 - `crs="EPSG:326{zone}"` in a dict of your own: for a WMS that does not serve ETRS89 (`EPSG:258xx`) but does WGS 84.
@@ -153,10 +173,10 @@ blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cel
 1. **OSM** works as it is.
 2. **Elevation**: look for a national DEM (lidar, 1–5 m) served by WCS or as downloadable tiles. If there is none,
    use Copernicus GLO-30 or EU-DEM.
-3. **Orthophoto**: most national mapping agencies have a WMS: Portugal DGT, France IGN Géoplateforme, Italy PCN,
+3. **Orthophoto**: most national mapping agencies have a WMS: Portugal DGT, Italy PCN,
    Switzerland swisstopo. If it serves JPEG in the map's CRS or in `EPSG:326xx`, `ORTHO = dict(url=, layer=)` is enough. Check the
    licence first.
-4. **Signs**: `es`, `it` and `ch` have theirs ([regions-and-signs.md](regions-and-signs.md)).
+4. **Signs**: `es`, `it`, `ch` and `fr` have theirs ([regions-and-signs.md](regions-and-signs.md)).
    Elsewhere, pick the closest one with `SIGN_STYLE` (whole map) or `SIGN_STYLE_DEFAULT` (points outside the
    countries with signs), or write the `country.json` of the country ([countries/README.md](../countries/README.md)).
 5. To have the new maps of a country start with its sources, write them in `sources` and `new_map` of that file

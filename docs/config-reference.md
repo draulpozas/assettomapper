@@ -96,7 +96,7 @@ it. It is off by default, so a map that is already made does not change. Corrido
 | Option | Default | What |
 |---|---|---|
 | `CORRIDOR` | `None` (area map) | `dict(detail=500, mid=1500, far_px=256, wall=None, cut=None)`: full detail up to `detail` m from the roads, medium up to `mid` m, cheap background beyond (photo at `far_px` px/km, 40 m terrain, no trees or houses); `wall` = m of an invisible wall. With `HORIZON` on, the terrain ends at `cut` m from the roads (`None` = at `mid`; `False` = keep the whole window): the photo beyond is not downloaded and the horizon ring starts there, with no water, power lines or ground to drive on. The cut is never closer than 700 m, `detail`, `wall`, `BUILDINGS_MAX_DIST` or the `dist` of `TREES_FAR` |
-| `HORIZON` | `None` | `dict(km=15, res=50.0, px=128)`: a ring of low-resolution relief and photo around the terrain, for views from passes. It needs an elevation source with `horizon`: of the built-in ones, `"ign"`. It also fills the window beyond the `cut` of `CORRIDOR`. Run `tools\horizon.py` after `network.py` |
+| `HORIZON` | `None` | `dict(km=15, res=50.0, px=128)`: a ring of low-resolution relief and photo around the terrain, for views from passes. It needs an elevation source with `horizon`: of the built-in ones, `"ign"` and `"rgealti"`. It also fills the window beyond the `cut` of `CORRIDOR`. Run `tools\horizon.py` after `network.py` |
 | `TREES_FAR` | `None` | `dict(dist=2000, dens=1/1000)`: sparse trees on far canopy up to `dist` m (otherwise trees stop ~650 m from the roads) |
 
 ## Data sources
@@ -105,7 +105,7 @@ See [data-sources.md](data-sources.md).
 
 | Option | Default | What |
 |---|---|---|
-| `DEM_SOURCE` | `"ign"` | `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"`, any other elevation source of `countries/`, or a `dict` with the fields of your own ([adding a source](data-sources.md#adding-a-source)). It also decides whether there is relief for `HORIZON` and heights for `TREE_HEIGHTS` |
+| `DEM_SOURCE` | `"ign"` | `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"`, `"rgealti"` (France, 5 m), any other elevation source of `countries/`, or a `dict` with the fields of your own ([adding a source](data-sources.md#adding-a-source)). It also decides whether there is relief for `HORIZON` and heights for `TREE_HEIGHTS` |
 | `ORTHO` | `None` = `"pnoa"` | name of an orthophoto source of `countries/` (`"pnoa"`, `"toscana"`, `"swissimage"`… [list](data-sources.md#orthophoto-ortho)); `dict(url=, layer=, version=, crs=, credit=)` for any WMS (`credit`: its attribution in the data credits); a list of them (`dict(source=name)` for one with a name) with `where=` / `match=True` to mix sources by zone |
 | `DESHADOW` | `False` | remove the relief shading baked into the orthophoto (dark north slopes) |
 | `OVERPASS_URLS` | `None` = built-in list | Overpass servers to use |
@@ -182,7 +182,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 
 | Option | Default | What |
 |---|---|---|
-| `SIGN_STYLE` | `"auto"` | signs of each point from the country of the OSM region boundary that contains it (`data/osm/boundaries.json`: the boundaries crossing the window and those containing its centre); or one fixed country for the whole map: `"es"`, `"it"`, `"ch"` or any other with `signs` in its [`countries/<ISO>/country.json`](../countries/README.md) (`"sm"`, `"va"`) |
+| `SIGN_STYLE` | `"auto"` | signs of each point from the country of the OSM region boundary that contains it (`data/osm/boundaries.json`: the boundaries crossing the window and those containing its centre); or one fixed country for the whole map: `"es"`, `"it"`, `"ch"`, `"fr"` or any other with `signs` in its [`countries/<ISO>/country.json`](../countries/README.md) (`"sm"`, `"va"`) |
 | `SIGN_STYLE_DEFAULT` | `None` = `"es"` | with `SIGN_STYLE = "auto"`, the country whose signs are used at the points with no region of a known country (a country without signs of its own, or no boundary found). Not set: those points take the signs of the first point with a known country, or `"es"` when there is none. Only the country pieces change: direction signs, town entry and exit signs, km posts, curve chevrons, pass signs; the pictograms are common |
 | `SIGN_VMAX` | `None` | country → maximum legal speed (km/h) on open road, for the curve warnings. Without it, 90 in every country: `{"ch": 80}`. It also counts for the countries that inherit the signs of that one |
 | `SIGN_ATLAS_MAXH` | `None` = 8192 | px: maximum height of the sign atlas |

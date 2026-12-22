@@ -108,7 +108,7 @@ Open the config and fill in the identity part:
 
 - `DEM_SOURCE` for the elevation;
 - `ORTHO` for the orthophoto;
-- `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (Spain, Italy, Switzerland). In another country, set
+- `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (Spain, Italy, Switzerland, France). In another country, set
   `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the one with the closest signs, or [add its signs](../countries/README.md); without
   it, the signs are the Spanish ones.
 
@@ -128,7 +128,7 @@ When you draw the window (in the app) or run `new_map.py`, the place of its cent
 (`new_map` of [`countries/<ISO>/country.json`](../countries/README.md#new-maps)): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the two halves of the rest of Italy have
 their own), `SIGN_STYLE_DEFAULT` and, in Álava and Navarre, `CATASTRO_SOURCE`. The log prints a `place:` line for each; the
 app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Countries without sources yet
-(all but Spain, Italy and Switzerland) and places outside every country get none: set `DEM_SOURCE` and `ORTHO` yourself
+(all but Spain, Italy, Switzerland and France) and places outside every country get none: set `DEM_SOURCE` and `ORTHO` yourself
 ([data-sources.md](data-sources.md)). `BUILDINGS_SOURCE` stays `"osm"`: the cadastre is a long download, so you choose it.
 
 The template is made for inland Spain (Castilian houses); its trees come from the biome proposed for the place. Before the first build, decide each of
@@ -147,7 +147,7 @@ these for your region and write it in the config. Each option is described in
 | Water | `WATER` | lakes, rivers, streams, dams | on |
 | Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall, on the car parks by the road: up to `max_area` (2500 m²) in built-up areas, up to `max_area_open` (5000 m²) outside them or by a viewpoint | on |
 | Lighthouses | — | OSM `man_made=lighthouse` becomes an invented tower with a lantern, next to a 1-storey keeper's house; minor harbour lights without a `height` are a 5 m beacon on its own. Set `height` and `colour` in OpenStreetMap if the real one differs much from 15 m and white | on |
-| Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain only) | off |
+| Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain and France) | off |
 | Tree detection | `CANOPY` | `"dry"` for summer Mediterranean photos where the trees look brown rather than green (olive groves, cork oaks, maquis): otherwise the hills come out almost bare. Look at `out/trees_map.png` | `"green"` |
 | Distant forest | `TREES_FAR` | sparse trees up to about 2 km, so far slopes are not bare | off |
 | Corridor background | `CORRIDOR["mid"]` | corridor maps: a large value keeps the whole window at medium quality | small |
@@ -163,7 +163,7 @@ these for your region and write it in the config. Each option is described in
 | AI | `AI_LINE`, `LOOP` | an AI line to race against (needs a drivable loop; slower build) | off |
 | Traffic | `TRAFFIC` | CSP traffic on each layout | off |
 
-The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
+The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"`, `"tinitaly"` and `"rgealti"` (not with
 `"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
 are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Orchards come
 from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.md#crops). Farmland becomes cereal, maize or sunflower (GrassFX grass) near the roads (`FIELD_CROPS = "auto"`, [field crops](config-reference.md#field-crops)). Check `maps/_template/config.py` for the current defaults.
