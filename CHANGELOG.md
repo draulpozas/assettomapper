@@ -8,6 +8,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Fixed
+- **No false spikes along the edge of swissALTI3D** (`DEM_SOURCE = "swiss+tinitaly"`). The cells that touched its last data mixed them
+  with the "no data" value. On the Great St Bernard, 201 cells of 5 m along the border change, by 32 m in the median and up to 73.5 m; the
+  rest of the 200 m strip where the two models are blended changes by 0.1 m or less, except 28 cells next to those (1.3 m at most), and the
+  ground under the roads by 0.02 m at most. An existing map gets it when its elevation is downloaded again.
 - **Portugal, Slovenia, San Marino and the Vatican are recognised** (and Andorra, Monaco, Liechtenstein and Gibraltar).
   OpenStreetMap has no regions with a code there, so the country of their points was that of the neighbour and there was
   no entry sign on crossing, in either direction. `fetch_osm.py` now also downloads the national boundary where it is

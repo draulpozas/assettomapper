@@ -219,10 +219,10 @@ def swisstopo(src, x0, y0, x1, y1):
     X, Y = np.meshgrid(gx, gy)
     sx, sy = Transformer.from_crs(_M.CRS, "EPSG:2056", always_xy=True).transform(X.ravel(), Y.ravel())
     col = (np.asarray(sx) - (E0 + 1)) / 2; row = ((N1 - 1) - np.asarray(sy)) / 2
-    out = map_coordinates(np.nan_to_num(sm, nan=-9999), [row, col], order=1, mode="constant", cval=-9999)
-    out = out.reshape(ny, nx).astype(np.float32)
-    out[out < -100] = np.nan
-    return out
+    out = map_coordinates(np.nan_to_num(sm), [row, col], order=1, mode="nearest").astype(np.float32)
+    # a point next to a gap has no height: part of it would come from the pixels without data
+    out[map_coordinates(np.isnan(sm).astype(np.float32), [row, col], order=1, mode="constant", cval=1) > 1e-6] = np.nan
+    return out.reshape(ny, nx)
 
 
 def _own(src, x0, y0, x1, y1):

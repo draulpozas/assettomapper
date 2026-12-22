@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 import tifffile
+from pyproj import Transformer
 
 X0, Y0 = 500000.0, 4400000.0            # window of 1 x 1 km of the invented map (EPSG:25830)
 BOX = (X0, Y0, X0 + 2000, Y0 + 1000)
@@ -194,6 +195,22 @@ def elevation_checks():
             g, sea, label = _dem.fetch(countries.source("elevation", "first"), *BOX)
         check(sea is None and label == "A" and (g[:, 0] == 100).all() and (g[:, 200:] == 50).all()
               and (np.diff(g[0, 160:200]) < 0).all(), "fallback: the second where the first has nothing, blended over 200 m")
+
+    tile = np.full((500, 500), 2000.0, np.float32)
+    tile[:, 250:] = -9999                                       # the country ends in the middle of the tile
+    def stac(req, timeout=None):
+        if req.full_url.endswith(".tif"):
+            out = io.BytesIO()
+            tifffile.imwrite(out, tile)
+            return io.BytesIO(out.getvalue())
+        name = "swissalti3d_2024_2600-1100"
+        return io.BytesIO(json.dumps(dict(features=[dict(id=name, assets={"a_2_2056_5728.tif": dict(
+            href=f"https://swiss.org/{name}_2_2056_5728.tif")})])).encode())
+    _dem.urllib.request.urlopen = stac
+    ex, ey = Transformer.from_crs("EPSG:2056", M.CRS, always_xy=True).transform(2600500, 1100500)
+    with contextlib.redirect_stdout(io.StringIO()):
+        g = _dem.swisstopo(dict(url="https://swiss.org/items"), ex - 300, ey - 300, ex + 300, ey + 300)
+    check(0.3 < np.isfinite(g).mean() < 0.7 and np.nanmin(g) > 1999.9, "swisstopo: no false heights at the edge of its data")
 
     s = countries.source("elevation", wcs | dict(horizon=dict(layer="coarse", res=25, label="ring")))
     check(s["horizon"] == dict(layer="coarse", res=25.0, tile=None, label="ring") and s["vegetation"] is None,
