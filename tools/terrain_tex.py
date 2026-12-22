@@ -307,6 +307,7 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
         small = small * keep[..., None] + fill * erase[..., None]
         E = np.clip(up(erase), 0, 1)[..., None]
         full = full * (1 - E) + np.clip(up(fill), 0, 1) * E
+        del E
 
     # 2) classification (at 512 px)
     h, s, v = rgb_to_hsv(small)
@@ -340,6 +341,7 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
 
     # 3) autumn grading at full resolution (interpolated weights)
     H, S, V = rgb_to_hsv(full)
+    del full                               # 32 MB per plane at 2048 px: what is not needed any more goes, in all this part
     VINE, AT, GR = (np.clip(up(a), 0, 1) for a in (vine, autumn_tree, grass))
     if SEASON == "summer":                                         # summer: no shift of leaves or vines
         VINE = VINE * 0; AT = AT * 0; GR = GR * 0
@@ -376,7 +378,10 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
         H = H * (1 - 0.4 * BA) + 0.075 * 0.4 * BA
         S = S * (1 + 0.30 * BA)
         V = V * (1 - (0.38 if winter else 0.18 if spring else 0.25) * BA)        # winter: darker, damp soil
-    col = hsv_to_rgb(np.clip(H, 0, 1), np.clip(S, 0, 1), np.clip(V, 0, 1))
+    del VINE, GR, BA, parcel, vine_h
+    H, S, V = (np.clip(a, 0, 1) for a in (H, S, V))
+    col = hsv_to_rgb(H, S, V)
+    del H, S, V
     col = np.clip(col * WARM, 0, 1)
     if paint is not None:                  # crowns: the luminosity of the photo with the leaf colour of the palette
         lum = col @ np.array([0.299, 0.587, 0.114])
@@ -389,8 +394,10 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
         A = AT[..., None]
         EG = np.clip(up(treem * (1 - dshare)), 0, 1)[..., None]
         col = col * (1 - A) + bare_c * A
+        del bare_c
         col = col * (1 - 0.15 * EG) + lum[..., None] * 0.15 * EG
         col = col * (1 - 0.05 * EG)
+        del EG, lum
         sl = snow_line()
         if sl is not None:                 # snow: patches whose cover grows with the altitude (snow.py)
             shade = smoothstep((dzdy - 0.05) / 0.25)
@@ -422,6 +429,40 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
     earth = gaussian_filter(np.clip(hard, 0, 1), dirt.SMOOTH_M / px)
     stone = gaussian_filter(np.clip(rock * (1 - wet), 0, 1), dirt.SMOOTH_M / px)
     return (col * 255).astype(np.uint8), (Wt * 255).astype(np.uint8), dirt.picture(earth, stone)
+
+
+PROCESS_GB = 1.1          # most memory of a worker process: a block of 2048 px, in winter with snow
+SPARE_GB = 1.0            # left free for the rest of the PC
+
+
+def free_gb():
+    """Memory that can still be used, in GB: the RAM or what Windows can still promise (RAM + page file), the smaller one.
+    None if it is not known."""
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+            (k, ctypes.c_ulonglong) for k in ("ram", "ram_free", "commit", "commit_free", "virt", "virt_free", "ext")]
+    st = Status(length=ctypes.sizeof(Status))
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+        return None
+    return min(st.ram_free, st.commit_free) / 2 ** 30
+
+
+def workers(free, most=10):
+    """Worker processes that fit in the free memory (GB, None = not known): 1 to most."""
+    if free is None:
+        return most
+    return max(1, min(most, int((free - SPARE_GB) / PROCESS_GB)))
+
+
+def pool_size():
+    free = free_gb()
+    n = workers(free)
+    print(f"{n} processes" + (f" ({free:.1f} GB of memory free)" if free is not None else ""), flush=True)
+    return n
 
 
 def _init_work(tree, rad, dem):
@@ -504,7 +545,7 @@ def main():
                              "changed): run tools/fetch_ortho.py, and tools/horizon.py")
     sizes = {}
     try:
-        with ProcessPoolExecutor(max_workers=10, initializer=_init_work, initargs=(tree, rad, SMOOTH)) as ex:
+        with ProcessPoolExecutor(max_workers=pool_size(), initializer=_init_work, initargs=(tree, rad, SMOOTH)) as ex:
             for k, (bx, by, size) in enumerate(ex.map(_work, todo)):
                 sizes[size] = sizes.get(size, 0) + 1
                 if k % 12 == 0:
@@ -517,7 +558,7 @@ def main():
         hz = [b for b in (tuple(map(int, f.stem.split("_")[1:])) for f in sorted(horizon.PNOA.glob("hz_*.jpg"))) if b in used]
         if len(hz) < len(used):
             raise SystemExit("HORIZON in the config but no orthophoto of the ring: run tools/horizon.py")
-        with ProcessPoolExecutor(max_workers=10) as ex:
+        with ProcessPoolExecutor(max_workers=pool_size()) as ex:
             list(ex.map(_work_hz, hz))
         mask = np.zeros((16, 16, 4), np.uint8); mask[..., 0] = 255          # all grass grain (not seen from afar)
         (OUT / "hz_mask.dds").write_bytes(dds.encode_bc(mask, "DXT5"))
