@@ -87,13 +87,14 @@ Types used below:
 |---|---|---|---|
 | `kind` | `"post"` or `"plate"` | `"post"` | `post`: a white post on the ground with a coloured head that carries the road code, and the number in black. `plate`: a plate on a small post, 70 cm above the road, with a coloured frame that carries the code, and "km" and the number in black on white (Spanish S-572) |
 | `head` | object or `"road"` | **required** | `{"bg": colour, "fg": colour}`: background and letters of the head or the frame, the same on every road. `"road"`: those of the code of each road in `road_codes.colors` |
-| `tall` | object | `null`: none | every so many km, a post 1.93 m high on the ground instead, all of the colour of `head` and with a slanted top (Spanish S-574 and S-575), below |
+| `tall` | object | `null`: none | every so many km, a tall post on the ground instead, all of the colour of `head` and with a slanted top (Spanish S-574 and S-575), below |
 
 Fields of `tall`:
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
 | `every` | whole number, km | **required** | at the kilometres that are a multiple of it |
+| `height` | number, m | `1.8` | height of its highest side; the width goes with it (37 cm for 1.8 m) |
 | `owner` | object | `null`: none | `{"prefix": ["N-"], "image": "file.png", "text": ["Red de", "Carreteras"]}`: a coat of arms and some lines of text on the roads whose code starts with one of the prefixes. The image goes in the folder of the country, and in its `ATTRIBUTION.txt` |
 
 **`chevron`**: the panels on the outside of tight curves.

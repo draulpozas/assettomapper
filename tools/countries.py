@@ -163,7 +163,7 @@ SIGNS = {
     "thousands": (_text, ""),
     "speed_camera_signs": (_flag, False),
     "km_post": ({"kind": (_one_of("post", "plate"), "post"), "head": (("road", PLATE), REQUIRED),
-                 "tall": ({"every": (_every, REQUIRED),
+                 "tall": ({"every": (_every, REQUIRED), "height": (_number, 1.8),
                            "owner": ({"prefix": (_words, REQUIRED), "image": (_shipped_image, REQUIRED),
                                       "text": (_words, REQUIRED)}, None)}, None)}, None),
     "chevron": (PLATE | {"kind": (_one_of("tb", "row", "module"), REQUIRED), "size": (_size, REQUIRED),

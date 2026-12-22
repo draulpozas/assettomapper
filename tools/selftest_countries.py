@@ -813,14 +813,14 @@ def spain_checks():
         check(A.size[plate] == (0.4, 0.6) and im.getpixel((W // 2, 8)) == im.getpixel((6, im.height // 2)) == bg
               and im.getpixel((W // 2, int(0.55 * W))) == white, f"{r} km 43: plate with a frame of its colour, white inside")
         check(big.getpixel((3, 3))[3] == 0 and big.getpixel((W - 4, 12)) == big.getpixel((W // 2, big.height - 9)) == bg
-              and 1.9 < A.size[tall][1] < 2.0, f"{r} km 510: tall post with a slanted top, all of its colour")
+              and A.size[tall][1] == 1.8 and 0.36 < A.size[tall][0] < 0.38, f"{r} km 510: tall post with a slanted top, all of its colour")
         arms = np.asarray(big)[int(2.2 * W):int(3.6 * W), :, :3]
         check(bool((arms != bg[:3]).any()) == r.startswith("N-"), "   with the coat of arms" if r.startswith("N-") else "   without coat of arms")
     check([art.km_shape("es", k) for k in (9, 10, 11, 100)] == ["plate", "tall", "plate", "tall"]
           and {art.km_shape(c, k) for c in ("it", "fr") for k in (9, 10)} == {"post"}, "tall every 10 km in Spain; in Italy and France, all as before")
 
     check(art.chevron_sizes("es") == {"es": (1.6, 0.4), "es:1": (0.8, 0.4), "es:2": (0.4, 0.4)}, "panels of 1.6, 0.8 and 0.4 m")
-    blue = (29, 53, 87)
+    blue = (0, 63, 255)
     for n, name in ((4, "es"), (2, "es:1"), (1, "es:2")):
         for d in "lr":
             a = np.asarray(pics[f"chev_{d}:{name}"])[..., :3].astype(int)
@@ -843,8 +843,8 @@ def spain_checks():
     check(len(km) == len(plates) / 2 == 8 or len(km) == len(plates) / 2 == 9, f"{len(km)} posts on 9 km")
     tall = [int(x["key"].split(":")[3]) % 10 == 0 for x in km]
     low = [float(plates[2 * k][0][:, 1].min()) for k in range(len(km))]
-    check(any(tall) == (0.0 in low) and all(lo == (0.0 if t else 0.7) for lo, t in zip(low, tall)) and len(posts) == tall.count(False),
-          f"bottom edge at 0.70 m on a post, the tall one on the ground {low}")
+    check(any(tall) and all(lo == (-0.1 if t else 0.7) for lo, t in zip(low, tall)) and len(posts) == tall.count(False),
+          f"bottom edge at 0.70 m on a post, the tall one 10 cm into the ground {low}")
     borders([(-900, 10900, "FR-OCC", "")])
     with contextlib.redirect_stdout(None):
         km = [x for x in signs.place([fr], lambda *a: None) if x["kind"] == "km"]
@@ -864,6 +864,11 @@ def spain_checks():
     check(keys and {k.split(":", 1)[1] for k in keys} == {"es"} and len({k[:6] for k in keys}) == 2, f"with room: {len(keys)} of 1.6 m, both ways")
     ends = [np.asarray(x["p"]) + s * 0.8 * np.array([-x["face"][1], x["face"][0]]) for x in got for s in (-1, 1)]
     check(min(st.tree.query(e)[0] for e in ends) >= 3.0 + signs.PLATE_CLEAR, "no end of a panel over the asphalt")
+    P, F = (np.array([x[k] for x in got]) for k in ("p", "face"))
+    pairs = [(i, j) for i in range(len(got)) for j in range(i) if keys[i][:6] != keys[j][:6] and np.hypot(*(P[i] - P[j])) < 3]
+    apart = [np.hypot(*(P[i] - P[j])) for i, j in pairs]
+    check(len(pairs) == len(keys) / 2 and min(apart) >= 2.15 and max(F[i] @ F[j] for i, j in pairs) < 0,
+          f"those of the two directions, {min(apart):.2f} m between centres and turned away from each other")
     n = len(keys)
     for wall, size in ((1.8, "es:1"), (1.5, "es:2")):
         keys, *_ = panels("ES-MD", wall)

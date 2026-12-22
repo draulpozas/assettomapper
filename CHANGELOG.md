@@ -21,9 +21,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ### Changed
 - **Spanish kilometre posts and curve panels as the official ones.** The kilometres are now plates on a small post, 70 cm above the
-  road, framed in the colour of the network of the road (S-572); every 10 km there is a tall post on the ground, with the coat of arms of
-  the State on the N- roads (S-574) and without it on the others (S-575). The curve panels are dark blue, 1.60 x 0.40 m, with four chevrons
-  at 45° from end to end; a curve without room for them gets those of 0.80 m (two chevrons) or 0.40 m (one). Regional roads of
+  road, framed in the colour of the network of the road (S-572); every 10 km there is a post 1.80 m high on the ground, with the coat of arms of
+  the State on the N- roads (S-574) and without it on the others (S-575). The curve panels are bright blue, 1.60 x 0.40 m, with four chevrons
+  at 45° from end to end; a curve without room for them gets those of 0.80 m (two chevrons) or 0.40 m (one). They are at least
+  6 m apart, with 60 cm between those of the two directions, each turned to its own driver. Regional roads of
   the second level (`secondary`) are brown instead of green, also on the direction signs (S-440 of the 2025 regulation). Existing maps
   get them when they are built again. The signs of the other countries do not change; a `country.json` can use the new shapes
   (`km_post.kind`, `km_post.tall`, `chevron.kind` `"row"`, `chevron.narrow`: `countries/README.md`).

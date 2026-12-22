@@ -427,6 +427,7 @@ def draw_pass(A, country, name, ele):
     A.add(f"pass:{country}:{name}|{ele}", _done(im), (W / k, H / k), f"pass_{country}")
 
 
+KM_SINK = 0.10                          # m that a tall km post goes into the ground: the verge is lower than the asphalt
 KM_LIFT = 0.70                          # m from the carriageway to the bottom of a km plate on its post (Spanish norm 8.1-IC, 7.25)
 
 
@@ -489,7 +490,8 @@ def draw_km(A, country, ref, km, cls=None):
     bg, fg = road_colours(country, ref, cls) if head == "road" else (head["bg"], head["fg"])
     if shape != "post":
         im = _km_plate(ref, km, bg, fg, country) if shape == "plate" else _km_tall(ref, km, bg, fg, country, kp["tall"]["owner"])
-        A.add(km_key(country, ref, km, cls), _done(im), (KM_W, KM_W * im.height / im.width), f"km_{shape}")
+        h = kp["tall"]["height"] if shape == "tall" else KM_W * im.height / im.width
+        A.add(km_key(country, ref, km, cls), _done(im), (h * im.width / im.height, h), f"km_{shape}")
         return
     Wp, Hp = 160 * SS, 290 * SS
     im, d = _canvas(Wp / SS, Hp / SS)
