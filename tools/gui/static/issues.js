@@ -5,7 +5,8 @@ let isData = null, isMap = null, isSeq = 0, isJson = "", isShown = [], isTimer =
 const isLayer = L.layerGroup().addTo(map);      // its own layer: redrawing the roads leaves it alone
 const IS_SOURCE = { build: "The last build failed", network: "Network failed", check: "build_track.py --check failed" };
 const IS_OLD = { build: "from the last build", network: "from the last Network run", check: "from the last check",
-  profiles: "from the last check of slopes and junctions" };
+  profiles: "from the last check of slopes and junctions", fetch_dem: "from the last Elevation download",
+  fetch_ortho: "from the last Photo download" };
 
 function issuesReset() { clearTimeout(isTimer); isSeq++; isData = null; isMap = null; isJson = ""; isDraw(); }
 async function issuesLoad() {

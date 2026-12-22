@@ -140,6 +140,8 @@ RULES = [(level, re.compile(rx), why) for level, rx, why in (
     ("warning", r"ROAD_(?P<a>.+?)_\d+_\d+: min clearance .*, [1-9]\d* points", "The terrain reaches the road here."),
     ("warning", r"route: (?P<a>.+?) and (?P<b>.+?) stay one road", "No room to part these two roads of the route."),
     ("warning", r"route: detour of", "A detour of the route was left out here."),
+    ("warning", r"WARNING: no photo on [\d.]+ km of (?P<a>.+?) \(UTM", "The aerial photo is blank next to this road."),
+    ("warning", r"WARNING: no relief on [\d.]+ km of (?P<a>.+?) \(UTM", "The elevation model has nothing under this road."),
     ("warning", r"^\s+(?P<v>[\d.]+) m at UTM", "The route runs {v} m away from its OpenStreetMap line here."),
 )]
 JOINS = re.compile(r"\bkink .*\sjoins (?P<j>.+?)\s*$")     # the road a step joins (build_track.surface_kinks)
