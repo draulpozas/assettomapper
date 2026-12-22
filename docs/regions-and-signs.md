@@ -52,7 +52,8 @@ whole map. When no boundary of a known country is found, the build log says
   is farther than that is not found. A town with a much shorter way to the network by some side road is not shown
   through such an end. The log lists what each end leads to (`direction signs: CV-230 goes on at UTM …`).
 - **Mountain passes**: name and altitude at the summit, one sign in each direction. They come from OSM
-  `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. Adjust with
+  `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. At a pass on a border, each sign has the look and
+  the language of the country it stands in. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.
 - **Speed cameras** (Spain): a warning 1 km before each fixed camera of OSM (`highway=speed_camera`) in each direction,
   with an R-301 of its limit, and before each average-speed section (`type=enforcement` relation) a radar sign with a

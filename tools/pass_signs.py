@@ -149,16 +149,14 @@ AVOID = 35.0         # m along the road between the pass sign and a region sign 
 def place(strokes, log=print, avoid=()):
     """Signs (kind "pass", like those of signs.place) at the summit of each pass, one per direction. avoid = region
     signs (region_signs.place): if one falls on the summit (a pass on the border), the pass sign goes AVOID m after
-    it."""
+    it. The country and the language of each sign are those of the place where it ends up."""
     if _cfg() is None:
         return []
     from signs import style_at
     found, skipped = find(strokes, log)
     out, names = [], []
     for st, i, tags, ele in found:
-        country = style_at(st.xy[i])[0]
         e = int(round(ele if ele is not None else float(st.z[i])))
-        key = f"pass:{country}:{sign_text.osm_name(tags, country)}|{e}"
         for dr in (1, -1):
             k = i + dr * SIGN_PAST
             for r in avoid:
@@ -166,6 +164,8 @@ def place(strokes, log=print, avoid=()):
                 if r.get("road") == st.ref and abs(ds) < AVOID and np.dot(r["face"], -st.t[i] * dr) > 0.5:
                     k = int(np.argmin(np.abs(st.s - (r["s"] + dr * AVOID))))
             if 0 <= k < len(st.xy) and st.keep[k]:
+                country = style_at(st.xy[k])[0]            # on a border, each sign is of the country it stands in
+                key = f"pass:{country}:{sign_text.osm_name(tags, country)}|{e}"
                 out.append(dict(kind="pass", key=key, st=st, i=int(k), dir=dr))
         names.append(f"{tags['name']} {e} m")
     log(f"passes: {len(names)} with a sign" + (f" ({', '.join(names)})" if names else "")

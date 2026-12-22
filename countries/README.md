@@ -82,6 +82,8 @@ Types used below:
 | `bg`, `fg` | colour | **required** | background and letters |
 | `frame` | colour | **required** | line around the sign, 2.5 cm from the edge |
 | `frame_width` | number, m | `0.022` | thickness of that line |
+| `end_frame` | colour | that of `frame` | the line on the exit sign, if it is another one |
+| `end_frame_width` | number, m | that of `frame_width` | and its thickness |
 | `radius` | number, m | `0.03` | rounding of the corners; `0.0` = square |
 | `upper` | yes/no | `false` | writes the name in capitals |
 | `bar` | colour | **required** | bar of the exit sign |
@@ -105,6 +107,7 @@ Types used below:
 |---|---|---|---|
 | `bg`, `fg` | colour | **required** | background; letters, arrows and border |
 | `border` | `"edge"` or `"line"` | **required** | `edge`: the border reaches the edge of the plate. `line`: a thin line a little inside it |
+| `upper` | yes/no | `false` | writes the names of the towns in capitals |
 
 **`road_codes`**: the coloured box with the code of a road on the direction signs.
 
@@ -163,7 +166,8 @@ What cannot be said with these fields (another drawing, another background for e
 `tools/sign_art.py`, with a name that any country can use.
 
 The signs of a country are used where OpenStreetMap has a region (`admin_level=4`) of it with an `ISO3166-2` code; in the
-rest, choose the country with `SIGN_STYLE` or `SIGN_STYLE_DEFAULT` (its code in lower case: `"fr"`).
+rest, choose the country with `SIGN_STYLE` or `SIGN_STYLE_DEFAULT` (its code in lower case: `"fr"`). At a pass on a border, the sign
+on each side is of the country it stands in.
 
 ## Sources
 

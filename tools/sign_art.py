@@ -328,6 +328,10 @@ def draw_town(A, country, name, end=False):
     """S-500 / S-510 (or the country's equivalent): name in one or two lines ("A / B"), border and, at the end of the
     town, the diagonal red bar."""
     ts = countries.signs(country)["town"]
+    frame, frame_w = ts["frame"], ts["frame_width"]
+    if end:                                           # the exit sign can have a frame of its own
+        frame = ts["end_frame"] or frame
+        frame_w = frame_w if ts["end_frame_width"] is None else ts["end_frame_width"]
     text = name.upper() if ts["upper"] else name      # the atlas key keeps the original name
     lines = text.split(" / ") if " / " in text else [text]
     k = PPM_TOWN * SS
@@ -339,8 +343,8 @@ def draw_town(A, country, name, end=False):
     im, d = _canvas(W / SS, H / SS)
     rad = ts["radius"] * k
     d.rounded_rectangle([0, 0, W - 1, H - 1], radius=max(rad, 1), fill=ts["bg"])
-    m, lw = 0.025 * k, ts["frame_width"] * k
-    d.rounded_rectangle([m, m, W - 1 - m, H - 1 - m], radius=max(rad - m, 1), outline=ts["frame"], width=int(lw))
+    m, lw = 0.025 * k, frame_w * k
+    d.rounded_rectangle([m, m, W - 1 - m, H - 1 - m], radius=max(rad - m, 1), outline=frame, width=int(lw))
     for i, l in enumerate(lines):
         y = (TOWN_SIGN_VPAD + TOWN_SIGN_CAP / 2 + i * TOWN_SIGN_PITCH) * k
         d.text((W / 2, y), l, font=f, fill=ts["fg"], anchor="lm" if False else "mm")
@@ -463,6 +467,11 @@ def road_colours(country, ref, cls=None):
     return rule["bg"], rule["fg"]
 
 
+def _written(name, country):
+    """The name of a town as the direction signs of the country write it (the keys and SPECS keep the original one)."""
+    return name.upper() if countries.signs(country)["direction"]["upper"] else name
+
+
 def _ref_box(d, x, yc, ref, cls, cap, k, country):
     """Box with the road code, left edge at x and centred on yc (px); returns its width."""
     f = sign_text.font(cap * k / 0.716, country)
@@ -483,7 +492,7 @@ def draw_arrow(A, key, sp):
     pitch, pad, sep = 2.0 * cap, 0.7 * cap, 0.6 * cap      # line spacing, margin, gap
     k = PPM_DIR * SS
     f = sign_text.font(cap * k / 0.716, country)
-    lines = [(n, sign_text.distance_text(m, country)) for n, m in sp["lines"]]
+    lines = [(_written(n, country), sign_text.distance_text(m, country)) for n, m in sp["lines"]]
     nw = max(probe_len(n, f) for n, _ in lines) / k
     kw = max(probe_len(km, f) for _, km in lines) / k
     code = is_code(sp.get("ref"), country)
@@ -702,7 +711,7 @@ def preavis_layout(sp, f):
     arms = []
     for b in sp["branches"]:
         code = is_code(b.get("ref"), sp["country"])
-        rows = ([b["ref"]] if code else []) + list(b["names"])
+        rows = ([b["ref"]] if code else []) + [_written(n, sp["country"]) for n in b["names"]]
         tw = max((probe_len(r, f) for r in rows), default=0) / (PPM_DIR * SS) + (
             0.6 * PRE_CAP if code else 0)
         th_ = PRE_CAP + (len(rows) - 1) * PRE_CAP * 1.75 if rows else 0.0   # no rows: no destinations nor code

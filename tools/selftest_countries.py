@@ -7,7 +7,8 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_countries.py
   3. a code without a panel and a missing coat of arms: no sign, and what the log says;
   4. REGION_SIGNS_REMOVE, REGION_SIGNS, REGION_AUTO, REGION_PANELS and the panels of maps/<id>/signs/;
   5. signs.style_at on both sides of a border, with SIGN_STYLE, SIGN_STYLE_DEFAULT and neither;
-  6. the signs of each country: legal speeds, kilometre posts, speed cameras, passes, town names, road codes;
+  6. the signs of each country: legal speeds, kilometre posts, speed cameras, passes (also on a border), town names, road
+     codes;
   7. every piece of the snapshot is drawn;
   8. where the panels and images are looked for (countries.py): countries/, maps/<id>/signs/ and the former
      signs/regions/, with what the log says of it; and every image of countries/ is in an ATTRIBUTION.txt;
@@ -253,39 +254,64 @@ def point(x):
 def style_checks():
     print("5. country of each point (signs.style_at)")
     at = lambda *xs: list(signs.style_at([point(x) for x in xs]))
-    ES, IT, FR, SM, VA, SEA = 1000, 3000, 5000, 7000, 9000, 20000
-    zones = [(-900, 2000, "ES-CT", "ES-GI"), (2000, 4000, "IT-23", ""), (4000, 6000, "FR-ARA", ""), (6000, 8000, "SM-07", ""),
+    ES, IT, PT, SM, VA, SEA = 1000, 3000, 5000, 7000, 9000, 20000
+    zones = [(-900, 2000, "ES-CT", "ES-GI"), (2000, 4000, "IT-23", ""), (4000, 6000, "PT-11", ""), (6000, 8000, "SM-07", ""),
              (8000, 10000, "VA-01", "")]
     borders(zones)
     check(at(1998, 2002) == ["es", "it"], "each side of the border has its own")
     check(at(SM) == ["sm"] and at(VA) == ["va"], "San Marino and the Vatican: themselves, not Italy")
-    check(at(FR, IT, ES) == ["it", "it", "es"], "a country without signs: the first known one of the points asked")
-    check(at(FR) == ["es"] and at(SEA, FR) == ["es", "es"], "alone: the first of the map")
+    check(at(PT, IT, ES) == ["it", "it", "es"], "a country without signs: the first known one of the points asked")
+    check(at(PT) == ["es"] and at(SEA, PT) == ["es", "es"], "alone: the first of the map")
     with options(SIGN_STYLE_DEFAULT="ch"):
-        check(at(FR, IT, ES, SEA) == ["ch", "it", "es", "ch"], "with SIGN_STYLE_DEFAULT: that one")
+        check(at(PT, IT, ES, SEA) == ["ch", "it", "es", "ch"], "with SIGN_STYLE_DEFAULT: that one")
     with options(SIGN_STYLE="it", SIGN_STYLE_DEFAULT="ch"):
-        check(at(ES, IT, FR, SEA) == ["it"] * 4, "SIGN_STYLE: the same in all the map")
+        check(at(ES, IT, PT, SEA) == ["it"] * 4, "SIGN_STYLE: the same in all the map")
     with options(SIGN_STYLE="auto"):
         check(at(ES, IT) == ["es", "it"], 'SIGN_STYLE = "auto": as without it')
-    borders([(4000, 6000, "FR-ARA", ""), (6000, 8000, "", "IT-GE")])
-    check(at(FR, SM) == ["es", "es"], "no known country in the map (a province does not count): es")
+    borders([(4000, 6000, "PT-11", ""), (6000, 8000, "", "IT-GE")])
+    check(at(PT, SM) == ["es", "es"], "no known country in the map (a province does not count): es")
     signs._ZONES = None
     with options(SIGN_STYLE_DEFAULT="it"):
-        check(at(FR) == ["it"], "or SIGN_STYLE_DEFAULT")
+        check(at(PT) == ["it"], "or SIGN_STYLE_DEFAULT")
     signs._ZONES = None
     for name in ("SIGN_STYLE_DEFAULT", "SIGN_STYLE"):
-        for value in ("xx", "fr"):                    # not a country; one without signs
+        for value in ("xx", "pt"):                    # not a country; one without signs
             with options(**{name: value}):
                 try:
-                    at(FR)
+                    at(PT)
                     check(False, f"{name} = {value} stops")
                 except SystemExit as e:
                     check(name in str(e) and repr(value) in str(e), f"it stops: {e}")
 
 
 # ------------------------------------------------------------------------------ signs of each country
-STRIPS = dict(es=("ES-CT", 0), it=("IT-23", 1), ch=("CH-VS", 2), sm=("SM-07", 3), fr=("FR-ARA", 4))     # 5 km each, in this order
-SIGNS_OF = dict(es="es", it="it", ch="ch", sm="sm", fr="es")          # country of a point asked alone
+STRIPS = dict(es=("ES-CT", 0), it=("IT-23", 1), ch=("CH-VS", 2), sm=("SM-07", 3), pt=("PT-11", 4))     # 5 km each, in this order
+SIGNS_OF = dict(es="es", it="it", ch="ch", sm="sm", pt="es")          # country of a point asked alone
+
+
+def border_passes():
+    """The signs of a pass at x = 5000, with a border at some m from it."""
+    write_osm("osm.json", [node(1, 5000, 5000, natural="saddle", name="Haizea mendatea", ele="1773", **{"name:es": "Puerto del Viento"})])
+    x = np.arange(0.0, 10000.1, 2.0)
+    st = road(np.column_stack([x, np.full(len(x), 5000.0)]), z=1773.0 - 0.1 * np.abs(x - 5000))
+    es, plain = "Puerto del Viento / Haizea mendatea", "Haizea mendatea"
+
+    def signs_at(border, west, east, region_signs=False):
+        """[(direction, country, name, x)] of the two signs."""
+        borders([(-900, border, west, ""), (border, 10900, east, "")])
+        quiet = lambda *a: None
+        out = pass_signs.place([st], quiet, avoid=rs.place([st], log=quiet) if region_signs else ())
+        return sorted((p["dir"], *p["key"].split("|")[0].split(":")[1:], int(x[p["i"]])) for p in out)
+
+    for what, west, east, a, b in (("ES / IT", "ES-CT", "IT-23", ("es", es), ("it", plain)), ("CH / IT", "CH-VS", "IT-23", ("ch", plain), ("it", plain)),
+                                   ("ES / PT, without signs", "ES-CT", "PT-11", ("es", es), ("es", es))):
+        got = signs_at(5001, west, east)
+        check(got == [(-1, *a, 4988), (1, *b, 5012)], f"a pass on the border {what}: each sign of the country it stands in {got}")
+    got = signs_at(5031, "CH-VS", "IT-23")
+    check(got == [(-1, "ch", plain, 4988), (1, "ch", plain, 5012)], f"the border 30 m past the pass: both of the same country {got}")
+    got = signs_at(5021, "ES-CT", "IT-23", True)
+    check(got == [(-1, "es", es, 4958), (1, "it", plain, 5080)],
+          f"and where the sign makes room for that of the border: that of the place where it ends up {got}")
 
 
 def country_checks():
@@ -315,6 +341,9 @@ def country_checks():
         got = {x["key"] for x in pass_signs.place([rds[c]], log=lambda *a: None)}
         name = "Puerto del Viento / Haizea mendatea" if sty == "es" else "Haizea mendatea"
         check(got == {f"pass:{sty}:{name}|1773"}, f"{c}: pass {got}")
+
+    border_passes()
+    borders([(5000 * k, 5000 * k + 5000, iso, "") for iso, k in STRIPS.values()])
 
     def curve(c, R, town=False):
         """Is there a sign before a curve of radius R in the country c?"""
@@ -661,6 +690,9 @@ def country_file_checks():
     says("a group that is not one", change(**{"pass": "brown"}), "signs.pass")
     says("another word", change(km_post=dict(head="red")), "signs.km_post.head")
     says("not one of the options", change(direction=dict(border="none")), "signs.direction.border")
+    says("a text instead of yes or no", change(direction=dict(upper="true")), "signs.direction.upper")
+    says("a frame of the exit sign that is not a colour", change(town=dict(end_frame="black")), "signs.town.end_frame")
+    says("nor its width a number", change(town=dict(end_frame_width="0.03")), "signs.town.end_frame_width")
     says("null where it cannot be", change(town=None), "signs.town")
     says("a text without its place for the number", change(**{"pass": dict(ele_text="m")}), "signs.pass.ele_text")
     says("a bad regular expression", change(road_codes=dict(pattern="(")), "signs.road_codes.pattern")
@@ -718,6 +750,18 @@ def own_signs_checks():
         got = changed(sm, sign_pieces("sm"))
         check(got == ["townend", "townend_short", "townend_two_lines"], f"its own colour of the bar of the end of town: changes {got}")
         check(changed(it, sign_pieces("it")) == [], "and nothing in Italy")
+    raw = json.loads((countries.COUNTRIES_DIR / "ES" / "country.json").read_text(encoding="utf-8"))["signs"]
+    more = dict(XB=dict(town=dict(end_frame="#0000FF")), XC=dict(town=dict(end_frame_width=0.06)), XD=dict(direction=dict(upper=True)))
+    with country_files(XA=raw, **{c: dict(inherit="XA", **v) for c, v in more.items()}):
+        new = ("xa", "xb", "xc", "xd")
+        CODES.update(dict.fromkeys(new, CODES["es"]))
+        plain, *others = [sign_pieces(c) for c in new]
+        got = [changed(plain, p) for p in others]
+        check(got[0] == got[1] == ["townend", "townend_short", "townend_two_lines"], f"end_frame, end_frame_width: change the exit sign alone {got[:2]}")
+        check(got[2] == sorted(n[3:] for n in plain if n[3:].startswith(("arrow", "advance"))),
+              f"direction.upper: changes the {len(got[2])} direction signs and nothing else")
+        for c in new:
+            del CODES[c]
     with country_files(XX=WHOLE, XY=dict(inherit="XX", town=dict(frame_width=0.022))):
         keys = [f"km:xx:{r}:7" for r in ("D 12", "N 205", "A40", "C 3")] + [f"town:{c}:Villa" for c in ("xx", "xy")]
         imgs = dict(art.draw_atlas(set(keys)).items)
@@ -855,10 +899,10 @@ def new_map_checks():
         p, crs = locale_defaults.propose(lat, lon, "ES"), locale_defaults.utm_crs(lat, lon, "es")
         check(locale_defaults.propose(lat, lon)["country"] == "France"
               and (p["country"], int(crs[5:]), p["options"].get("SIGN_STYLE_DEFAULT")) == ES_MADRID, f"{name}, with ES: {crs}, {p['options']}")
-    p = locale_defaults.propose(40.42, -3.70, "fr")
-    check(p["country"] == "France" and p["options"] == {} and "set DEM_SOURCE and ORTHO" in p["notes"][0]
-          and locale_defaults.utm_crs(40.42, -3.70, "FR") == "EPSG:25830" and locale_defaults.utm_crs(41.39, 2.17, "FR") == "EPSG:25831",
-          f"Madrid with FR: no sources, the zone of the longitude ({p['notes'][0]})")
+    p = locale_defaults.propose(40.42, -3.70, "pt")
+    check(p["country"] == "Portugal" and p["options"] == {} and "set DEM_SOURCE and ORTHO" in p["notes"][0]
+          and locale_defaults.utm_crs(40.42, -3.70, "PT") == "EPSG:25830" and locale_defaults.utm_crs(41.39, 2.17, "PT") == "EPSG:25831",
+          f"Madrid with PT: no sources, the zone of the longitude ({p['notes'][0]})")
     check(locale_defaults.propose(43.0, -1.2, "ES")["options"].get("CATASTRO_SOURCE") == "navarra"
           and locale_defaults.propose(45.07, 7.69, "ES")["options"] == {"SIGN_STYLE_DEFAULT": "es"},
           "the zone of the country chosen that holds the place, or none")
