@@ -1,45 +1,59 @@
 """Orthophoto sources (WMS). The mapper asks for 1 km blocks in the map CRS as JPEG.
 
-ORTHO in config.py (default: IGN PNOA):
-IGN PNOA, or ORTHO = dict(url=, layer=, version=, credit=) in the config (any WMS that serves the map CRS as JPEG; e.g. that
-of Regione Toscana). With WMS 1.3.0 and a projected CRS the BBOX goes x, y.
-Several sources by zone: ORTHO = [dict(url=, layer=, where=...), dict(url=, layer=, match=True)] -> the first one
+ORTHO in config.py: the name of an orthophoto source of countries/<ISO>/country.json (default: "pnoa", of the IGN of Spain),
+or dict(url=, layer=, version=, crs=, credit=) for any other WMS that serves JPEG. crs: the CRS that it serves, or a list of them;
+where that of the map is not one of them, the photo is asked in another and reprojected (picture()).
+ORTHO = "auto": the source of each country on its side of the border (ortho_union.py).
+Several sources by zone, by hand: ORTHO = [dict(source=name, where=...), dict(source=name, match=True)], or with url= and layer=
+instead of source= -> the first one
 inside its zone, the other one elsewhere, blended over ~30 m. where = name of a boundary in boundaries.json (e.g.
 "Valais/Wallis": the real border) or "swiss" (swissALTI3D coverage, data/dem/swiss_mask.npy). match=True: the colour
 of that source is matched (mean and contrast per channel) to the other one, measured on blocks along the border.
 Run fetch_dem (and fetch_osm) first.
 Interface: block(x0, y0, n) -> JPEG bytes of the 1 km block with SW corner (x0, y0) (map CRS), n x n px; the zones
-and the colour match are applied inside. URL / URLS are the GetMap templates ({x0} {y0} {x1} {y1} {n}).
+and the colour match are applied inside. prepare() goes before the first one, and fresh(file) says if a block on disk is of this ORTHO. URLS are the GetMap templates ({x0} {y0} {x1} {y1} {n}) at the centre of the window.
 To add a source that is not a WMS, give block() another branch (or a new entry type in ORTHO).
 """
 import io
+import json
+import time
 import urllib.request
 
+import countries
 import mapcfg as _M
+import sources_union
+from providers import request
 
 _W = _M.WIN
 X0, Y0 = int(_W["x0"]), int(_W["y0"])
 NBX, NBY = int(-(-_W["w"] // 1000)), int(-(-_W["h"] // 1000))
-DEFAULT = dict(url="https://www.ign.es/wms-inspire/pnoa-ma", layer="OI.OrthoimageCoverage", version="1.3.0",
-               credit="Orthophoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)")
+DEFAULT = "pnoa"
+
+
+def _source(o):
+    """An entry of ORTHO (a name, dict(source=name, ...) or dict(url=, layer=, ...)) with the fields of its source."""
+    if isinstance(o, dict) and "source" not in o:
+        return o
+    name, own = (o["source"], o) if isinstance(o, dict) else (o, {})
+    return countries.source("orthophoto", name) | {k: v for k, v in own.items() if k != "source"}
+
+
 _O = getattr(_M.C, "ORTHO", None) or DEFAULT
-_OL = _O if isinstance(_O, (list, tuple)) else [_O]
-
-
-def _url(o):
-    return (o["url"] + ("&" if "?" in o["url"] else "?") + "SERVICE=WMS&VERSION=" + o.get("version", "1.3.0")
-            + "&REQUEST=GetMap&LAYERS=" + o["layer"] + "&STYLES=&" + ("CRS=" if o.get("version", "1.3.0") >= "1.3" else "SRS=")
-            + o.get("crs", _M.CRS) + "&BBOX={x0},{y0},{x1},{y1}&WIDTH={n}&HEIGHT={n}&FORMAT=image/jpeg")
-
-
-URLS = [_url(o) for o in _OL]
+AUTO = _O == sources_union.AUTO
+_OL = [] if AUTO else [_source(o) for o in (_O if isinstance(_O, (list, tuple)) else [_O])]
+URLS = [request.getmap(*request.place(o, _M.CRS, _W["x0"] + _W["w"] / 2, _W["y0"] + _W["h"] / 2)) for o in _OL]
 
 
 def credit():
     """Attribution of the orthophoto source(s): credit= of each ORTHO entry, or the WMS host if it has none."""
     import urllib.parse
-    return " and ".join(o.get("credit") or f"Orthophoto © {urllib.parse.urlparse(o['url']).netloc}" for o in _OL)
-URL = URLS[0]
+    used = _OL
+    if AUTO:
+        from providers import ortho_union
+        used = [countries.source("orthophoto", n) for n in ortho_union.names()]
+    return " and ".join(dict.fromkeys(o.get("credit") or f"Orthophoto © {urllib.parse.urlparse(o['url']).netloc}" for o in used))
+
+
 _MASK = None
 
 
@@ -101,9 +115,7 @@ def colour_match():
                 mine = zm < 0.3 if _OL[ref].get("where") else zm > 0.7
                 if not (0.15 < mine.mean() < 0.85) or len(A) >= 8:
                     continue
-                ims = [np.asarray(Image.open(io.BytesIO(_get(URLS[j].format(x0=x0, y0=y0, x1=x0 + 1000, y1=y0 + 1000,
-                                                                              n=256)))).convert("RGB"), np.float32)
-                       for j in (k, ref)]
+                ims = [np.asarray(Image.open(io.BytesIO(picture(_OL[j], x0, y0, 256))).convert("RGB"), np.float32) for j in (k, ref)]
                 ok = mine & (ims[0].min(2) < 245) & (ims[1].min(2) < 245) & (ims[0].max(2) > 8)
                 if ok.sum() > 2000:
                     A.append(ims[0][ok]); B.append(ims[1][ok])
@@ -126,11 +138,11 @@ def _get(url):
     return data
 
 
-def _get_block(tmpl, x0, y0, n):
-    """JPEG of a block from the URL template. The IGN WMS (MapServer) fails for some blocks at one exact size ("Failed to draw
+def _get_block(tmpl, x0, y0, n, size=1000):
+    """JPEG of a square of size m from the URL template. The IGN WMS (MapServer) fails for some blocks at one exact size ("Failed to draw
     layer pnoa30n", an XML answer, every time) and works at the neighbouring ones: then it is asked for n + 1, n - 1 and 2 n px
     and scaled to n."""
-    url = tmpl.format(x0=x0, y0=y0, x1=x0 + 1000, y1=y0 + 1000, n="{n}")
+    url = tmpl.format(x0=x0, y0=y0, x1=x0 + size, y1=y0 + size, n="{n}")
     try:
         return _get(url.format(n=n))
     except ValueError:
@@ -146,19 +158,44 @@ def _get_block(tmpl, x0, y0, n):
         raise err
 
 
+def picture(o, x0, y0, n, size=1000, get=_get_block):
+    """JPEG of the square of size m with SW corner (x0, y0) (map CRS) at n x n px of one source: as the service gives it in the CRS
+    of the map, or asked in the CRS that it has there and reprojected. get(template, x0, y0, n, size) downloads it."""
+    src, crs = request.place(o, _M.CRS, x0 + size / 2, y0 + size / 2)
+    if crs == _M.CRS:
+        return get(request.getmap(src, crs), x0, y0, n, size)
+    import math
+    from PIL import Image
+    # corners NW, SW, SE, NE; in 5 km, the straight lines between them are 4 cm off at most
+    U, V = request.transformer(_M.CRS, crs).transform([x0, x0, x0 + size, x0 + size], [y0 + size, y0, y0, y0 + size])
+    m = size / n
+    a, b = math.floor(min(U) - 3 * m), math.floor(min(V) - 3 * m)
+    side = math.ceil(max(max(U) - a, max(V) - b) + 3 * m)
+    k = math.ceil(side / m)
+    im = Image.open(io.BytesIO(get(request.getmap(src, crs), a, b, k, side))).convert("RGB")
+    f = k / side
+    quad = [c for u, v in zip(U, V) for c in ((u - a) * f, (b + side - v) * f)]
+    out = io.BytesIO()
+    im.transform((n, n), Image.QUAD, quad, Image.BICUBIC).save(out, "JPEG", quality=92)
+    return out.getvalue()
+
+
 def block(x0, y0, n):
     """JPEG of the 1 km block with SW corner (x0, y0) at n x n px: one source, or several blended by zone."""
+    if AUTO:
+        from providers import ortho_union
+        return ortho_union.square(x0, y0, n)
     zm = zone_mask(x0, y0, n)
     if zm is None:
-        return _get_block(URL, x0, y0, n)
+        return picture(_OL[0], x0, y0, n)
     import numpy as np
     from PIL import Image
     ws = [zm if o.get("where") else 1 - zm for o in _OL]
     acc = np.zeros((n, n, 3), np.float32)
-    for j, (o, u, w) in enumerate(zip(_OL, URLS, ws)):
+    for j, (o, w) in enumerate(zip(_OL, ws)):
         if w.max() < 1e-3:
             continue
-        im = Image.open(io.BytesIO(_get_block(u, x0, y0, n)))
+        im = Image.open(io.BytesIO(picture(o, x0, y0, n)))
         a = np.asarray(im.convert("RGB"), np.float32)
         if j in _MATCH:
             a = a * _MATCH[j][0] + _MATCH[j][1]
@@ -166,6 +203,25 @@ def block(x0, y0, n):
     b = io.BytesIO()
     Image.fromarray(np.clip(acc, 0, 255).astype(np.uint8)).save(b, "JPEG", quality=92)
     return b.getvalue()
+
+
+def prepare(match=True):
+    """What goes before the first block: the colours (match: also those of match=True), and the note of the ORTHO that the blocks on disk are of. A map without
+    data/pnoa/sources.json (one that never had "auto") keeps what it has."""
+    if AUTO:
+        from providers import ortho_union
+        return ortho_union.prepare()
+    f = _M.PNOA / "sources.json"
+    if f.exists() and json.loads(f.read_text(encoding="utf-8")).get("ortho") != repr(_O):
+        f.write_text(json.dumps(dict(ortho=repr(_O), since=time.time())), encoding="utf-8")
+    if match and needs_match():
+        colour_match()
+
+
+def fresh(file):
+    """Is this photo on disk of the ORTHO of the config? (After prepare().)"""
+    f = _M.PNOA / "sources.json"
+    return not f.exists() or file.stat().st_mtime >= json.loads(f.read_text(encoding="utf-8"))["since"]
 
 
 def needs_match():

@@ -7,9 +7,11 @@
 | Code (`tools/`), docs, template and test map | [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html) | `LICENSE`. Copyright © 2026 draulpozas |
 | `fonts/LiberationSans-Bold.ttf` | SIL Open Font License 1.1 | `fonts/LICENSE-LiberationSans.txt`. The letters of signs and markings |
 | `docs/img/logo/`, and its copies in `tools/gui/static/` | same as the code | Original drawing of this project. The name is set in Liberation Sans Bold (SIL OFL 1.1), converted to paths |
-| `signs/regions/*.json` | same as the code | panel definitions |
+| `countries/*/country.json`, `countries/*/entry.json`, `countries/*/regions/*.json` | same as the code | signs and panels of each country |
+| the outlines of the countries (`new_map.area` of `countries/*/country.json`) | public domain | [Natural Earth](https://www.naturalearthdata.com) 1:10m Admin 0 – Countries, version 5.2.0-pre, simplified to about 500 m, with the coasts drawn by hand and some points of the borders corrected |
+| the outlines of their zones (`new_map.zones`: Álava, Navarre, Biscay and Gipuzkoa, Treviño, Tuscany) | public domain | [Natural Earth](https://www.naturalearthdata.com) 1:10m Admin 1 – States, Provinces, version 5.1.1, simplified in the same way, with the coasts and the border with France drawn loosely, and the Ebro, Orduña and some points of Tuscany drawn by hand between the towns of both sides |
 | the figures of the speed camera panel in `tools/sign_radar.py` | public domain | outline of the official drawing `Spain_traffic_signal_s991a.svg` on Wikimedia Commons (Spanish traffic sign catalogue) |
-| `signs/regions/escudo_avila.png`, `escudo_alava.png` | public domain | Wikimedia Commons, see `signs/regions/ATTRIBUTION.txt`. Coats of arms are official insignia: their use may be restricted by law regardless of copyright |
+| `countries/ES/regions/escudo_avila.png`, `escudo_alava.png` | public domain | Wikimedia Commons, see `countries/ES/ATTRIBUTION.txt`. Coats of arms are official insignia: their use may be restricted by law regardless of copyright |
 
 ## Assets downloaded by `fetch_assets.py`
 
@@ -35,6 +37,7 @@ share a track** (a download, a mod site, a server), these are the obligations of
 | IGN MDT05 / MDT25 and PNOA orthophoto (Spain) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Credit, e.g. "PNOA orthophoto courtesy of © Instituto Geográfico Nacional" |
 | TINITALY 1.1 (INGV, Italy) | CC BY 4.0 | Credit "TINITALY/01 – INGV" |
 | swisstopo swissALTI3D, SWISSIMAGE | Swiss open government data (OGD), free use with attribution | Credit "© swisstopo" |
+| IGN France RGE ALTI, BD ORTHO | [Licence Ouverte](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) | Credit "© IGN France", with the date of the data if you know it |
 | Regional Italian orthophotos (e.g. Regione Toscana), PCN | usually CC BY 4.0; check each service | Credit the provider |
 | Spanish Catastro (DGC) | free use with attribution | Credit "Dirección General del Catastro" |
 | Cadastre of Álava, Navarra | CC BY 4.0 | Credit "© Diputación Foral de Álava" / "Gobierno de Navarra" |

@@ -55,7 +55,12 @@ The drawing buttons are there while no map is open (press **New map** to close t
      written as `ROUTE = dict(points=[(x, y), …])` (UTM, to the metre). `network.py` follows OSM roads through them,
      so click on the road; a point is snapped to the nearest road node. Add more points where the road makes a big
      bend or where there are two possible ways.
-2. Type an id (lower case, digits, `_`) and a name, and press **Create map**. It runs `new_map.py` and, for a
+2. Check **Country** under the map. It shows the one detected at the centre of the window (**Unknown country** outside
+   all of them), and the text next to it says which sources it brings. If the window crosses a border, it names those
+   of each country, and each one is used on its side (`"auto"`, see [data-sources.md](data-sources.md#a-map-that-crosses-a-border)) whatever the country of the list.
+   Near a border the country can be wrong: choose another, and the signs, `COUNTRY`, projection and window are worked out again. A new drawing detects it again. See
+   [adapt the template to the region](new-map.md#adapt-the-template-to-the-region).
+3. Type an id (lower case, digits, `_`) and a name, and press **Create map**. It runs `new_map.py` and, for a
    rectangle, writes the exact window you drew.
 
 ### Switching an option on
@@ -387,7 +392,7 @@ priority, and show their output. One command at a time; **Stop** kills it.
 |---|---|
 | Map data / Elevation | `fetch_osm.py`, `fetch_dem.py` |
 | Network | `network.py` (then the **network** view shows `out/network.png`), and by itself the [check of steps in the road](#steps-in-the-road-checked-after-network) |
-| Photo | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. A corridor map needs the network first (the block resolution depends on the roads) |
+| Photo | `fetch_ortho.py`: the orthophoto of `ORTHO` (IGN PNOA by default, or the provider the config names) in 1 km blocks. If a road goes next to a place without photo or without relief, a warning says so and marks it on the map. A corridor map needs the network first (the block resolution depends on the roads) |
 | build_track.py --check | profiles and junction report only, no mesh |
 | rebuild -DryRun | `rebuild.ps1 <id> -DryRun [-From …]`: what a rebuild would do |
 | Update starts in AC (Spawns & Layouts tab) | `rebuild.ps1 <id> -From layouts`: only the starts, the AI line and the traffic, installed in AC. Asks first; ~2 min |

@@ -24,7 +24,7 @@ Times are for a map of about 27 × 13 km with 170 km of road, on an 8-core PC wi
 | 2 | `fetch_dem.py` | `data/dem/mdt05.npy` + `mdt05_meta.json` (5 m, window + 1 km) | s to 2 min | window change |
 | 3 | `network.py` *(needs 1 and 2)* | `network.json`, `out/network.png` | s | roads or window |
 | 3b | `horizon.py` *(only with `HORIZON`)* | `data/dem/horizon.npy`, `data/pnoa/horizon/` | 5–15 min | window change; corridor maps: network change |
-| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 5 more rounds) | 15–40 min | window change; corridor maps: after `network.py`, and when the network changes |
+| 4 | `fetch_ortho.py` | `data/pnoa/blk_<bx>_<by>.jpg` (1 km blocks; retries the failed ones, 5 more rounds) | 15–40 min | window change, or `ORTHO` to or from `"auto"`; corridor maps: after `network.py`, and when the network changes |
 | 4b | `fetch_buildings.py` *(only with `BUILDINGS_SOURCE = "catastro"`)* | `data/catastro/buildings.json` | ~30 min | window change |
 | 5 | `road_widths.py` | `widths.json`, `out/widths.png` | 1–2 min | network change |
 | 5b | `build_track.py --profiles` | nothing: it stops the chain (exit code 3) if the road has a step | 3 s for 40 km, 13 s for 135 km | network, widths, elevation |
@@ -163,7 +163,7 @@ disk.
 | `rock:`, `natural rock walls:`, `relief:`, `loose rocks:` | share of rock near the roads, area of the natural walls, growth of the terrain mesh, and number of rocks; check `out/rock.png` if it is not what the place looks like |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
-| `speed cameras: N fixed + M sections in OSM -> A + B signs, …` | the cameras of OSM and the signs they got; the rest say why not (not on a road of the map, without 1000 m of road before them, in a town, on a junction, repeated) |
+| `speed cameras: N fixed + M sections in OSM -> A + B signs, …` | the cameras of OSM and the signs they got; the rest say why not (not on a road of the map, without 1000 m of road before them, in a town, in a country without these signs, on a junction, repeated) |
 | `direction signs: … goes on at UTM …` | the towns reached past each end of the network; `no town off the network in the OSM data`: none within the window + 3 km, or only ones already on the network |
 
 ## After `--install`: check the installed folder

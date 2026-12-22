@@ -6,7 +6,8 @@ Input: maps/<id>/network.json (only the 1 km cells closer than NEAR m to some ro
 Output: maps/<id>/data/catastro/tiles/<bx>_<by>.json (cache per cell, can be resumed) and
         maps/<id>/data/catastro/buildings.json: [{id, use, floors, ring: [[x, y] UTM...]}]
 Used by tools/villages.py (BUILDINGS_SOURCE = "catastro" in the config).
-Source: Spanish Dirección General del Catastro (INSPIRE BU WFS), in the map CRS (zone 29/30/31 ETRS89). The foral
+Source: CATASTRO_SOURCE, the name of a buildings source of countries/<ISO>/country.json. By default "dgc", the Spanish
+Dirección General del Catastro (INSPIRE BU WFS), in the map CRS (zone 29/30/31 ETRS89). The foral
 territories have their own cadastre and the national one returns nothing there: CATASTRO_SOURCE = "araba" uses the
 one of the Diputación Foral de Álava (geo.araba.eus, CC BY 4.0; whole building with floors and height in m).
 Optional in the config: CATASTRO_AREAS = [(x0, y0, x1, y1) UTM, ...] to request only those areas (e.g. a village)
@@ -15,11 +16,12 @@ CATASTRO_SOURCE can be a list (e.g. ["araba", "dgc"] on a map that straddles Ál
 only its own and they are joined. A source can be given as (source, "OSM boundary name") to request it only in the
 cells that touch that boundary (data/osm/boundaries.json), e.g. ("dgc", "La Rioja"): fewer requests to the national
 cadastre, which cuts you off with 403 if asked too much.
+On a map that crosses a border with DEM_SOURCE or ORTHO = "auto", a cadastre is only asked for the cells of its country.
 Navarre: CATASTRO_SOURCE = "navarra" (Registro de la Riqueza Territorial, inspire.navarra.es, CC BY 4.0 «Servicio
 proporcionado por el Gobierno de Navarra»; whole building with floors, height, use and year).
 Any other INSPIRE buildings service (BU, bu-core2d schema: another region, another country) without touching code:
 CATASTRO_SOURCE = dict(name="bizkaia", url="https://.../wfs", layer="bu:Building") (WFS 2.0 serving the map CRS).
-The sources (download and parsing of each service) are in tools/providers/buildings.py.
+The download and the parsing of each type of service are in tools/providers/buildings.py.
 """
 from __future__ import annotations
 
@@ -29,7 +31,9 @@ import time
 import numpy as np
 from scipy.spatial import cKDTree
 
+import countries
 import mapcfg as M
+import sources_union
 from providers import buildings as _P
 
 NEAR = float(getattr(M.C, "BUILDINGS_MAX_DIST", 200.0)) + 50.0   # m: cells with some road at this distance
@@ -67,6 +71,8 @@ def main():
             source, region = source
             cells = [c for c in todo if _touches(region, c)]
         name = source.get("name", "inspire") if isinstance(source, dict) else source
+        if isinstance(source, str) and any(sources_union.is_auto(k) for k in ("elevation", "orthophoto")):
+            cells = [c for c in cells if _at_home(source, c)]
         tiles = fetch_source(source, cells, epsg, (OUT / "tiles" / name) if multi else (OUT / "tiles"))
         for f in tiles:
             for p in json.loads(f.read_text(encoding="utf-8")):
@@ -95,12 +101,18 @@ def _touches(region, cell):
     return any(MPath(r).contains_points(g).any() for r in rings)
 
 
+def _at_home(source, cell):
+    """Is some of the 1 km cell in the country whose cadastre this is? (Also if its country is not known.)"""
+    names, grid = sources_union.country_cells(cell[0] * 1000.0, cell[1] * 1000.0, 50.0, 20, 20)
+    return any(not c or source in countries.sources_of(c, "buildings") for c in (names[i] for i in np.unique(grid)))
+
+
 def fetch_source(source, todo, epsg, tdir):
     """Requests the cells of a source (cache per cell in tdir) and returns the list of files."""
     W = M.WIN
     svc = _P.resolve(source)
     tdir.mkdir(parents=True, exist_ok=True)
-    print(f"1 km cells to request: {len(todo)} ({_P.label(svc)})")
+    print(f"1 km cells to request: {len(todo)} ({svc['label']})")
     for k, (bx, by) in enumerate(todo):
         f = tdir / f"{bx}_{by}.json"
         if f.exists():
@@ -109,7 +121,7 @@ def fetch_source(source, todo, epsg, tdir):
         parts = _P.fetch_cell(svc, x0, y0, epsg)
         f.write_text(json.dumps(parts), encoding="utf-8")
         print(f"{tdir.name} {k + 1}/{len(todo)} {bx}_{by}: {len(parts)} parts", flush=True)
-        time.sleep(_P.pause(svc))
+        time.sleep(svc["pause"])           # a cadastre cuts off (403) who asks too fast
     return [tdir / f"{bx}_{by}.json" for bx, by in todo]
 
 

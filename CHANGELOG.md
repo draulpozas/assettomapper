@@ -7,7 +7,55 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Fixed
+- **No false spikes along the edge of swissALTI3D** (`DEM_SOURCE = "swiss+tinitaly"`). The cells that touched its last data mixed them
+  with the "no data" value. On the Great St Bernard, 201 cells of 5 m along the border change, by 32 m in the median and up to 73.5 m; the
+  rest of the 200 m strip where the two models are blended changes by 0.1 m or less, except 28 cells next to those (1.3 m at most), and the
+  ground under the roads by 0.02 m at most. An existing map gets it when its elevation is downloaded again.
+- **Portugal, Slovenia, San Marino and the Vatican are recognised** (and Andorra, Monaco, Liechtenstein and Gibraltar).
+  OpenStreetMap has no regions with a code there, so the country of their points was that of the neighbour and there was
+  no entry sign on crossing, in either direction. `fetch_osm.py` now also downloads the national boundary where it is
+  needed, so there are country signs both ways (into San Marino, the Vatican and the countries without a panel there is
+  only a line in the log). A map wholly inside San Marino could not be downloaded at all. Existing maps do not change; if
+  one reaches such a country, the build log says how to download its boundaries again.
+
 ### Changed
+- **The addresses that the data of a map is downloaded from are in `countries/<ISO>/country.json`** (`sources`), not in the code:
+  elevation, orthophoto, cadastre, the relief of `HORIZON` and the heights of `TREE_HEIGHTS`. A new service of a known type needs no
+  code (`countries/README.md`), and `DEM_SOURCE` can be a dict with the fields of your own. The type `wms` for elevation is new,
+  and so are `crs="EPSG:326{zone}"` and a rule for the sea of services that give 0 or less along the shore. Existing maps ask for the
+  same data as before.
+- **`ORTHO` can be a name** (`"pnoa"`, `"agea2012"`, `"agea2012_east"`, `"toscana"`, `"sardegna"`, `"swissimage"`), and a new map gets the
+  name instead of the address. A config with the address works the same. `None` is still PNOA.
+- **`HORIZON` and `TREE_HEIGHTS` depend on the elevation source of the map.** The built-in ones do the same as before in their
+  country, but a map in a Spanish UTM zone with another `DEM_SOURCE` no longer downloads the vegetation heights of the IGN: its
+  trees take the heights of `TREE_SIZES`. If you had added an elevation source or a cadastre to `tools/providers/`, move it to a
+  `country.json` or to the config of the map.
+- **A new map takes the source of its province**, with real outlines instead of boxes. Logroño, Calahorra, Haro, Miranda de Ebro,
+  Treviño, Ejea and Castro Urdiales get the Spanish Catastro; Oyón the one of Álava; Bera, Cortes and Petilla de Aragón the one of
+  Navarre; Tolosa, Hondarribia, Otxandio and Orduña the note that they have none. Bologna, Ravenna, La Spezia, Perugia, Orvieto and
+  Viterbo get the national orthophoto of Italy, and Giannutri that of Tuscany. Existing maps do not change.
+- **The country of a new map is detected with rough outlines instead of boxes**: Perpignan, Toulouse, Andorra and Lisbon no
+  longer come out as Spain, Chamonix, Annecy and Como as Switzerland, nor Nice, Ajaccio and Ljubljana as Italy. A place in a
+  country without sources yet (Portugal, Germany, Austria, Slovenia) or outside every country gets the UTM zone of its
+  longitude and a note to choose the sources. Existing maps do not change, and redrawing the window of one keeps the CRS of
+  its `COUNTRY`. What a new map takes from its country is in `new_map` of `countries/<ISO>/country.json`
+  (`countries/README.md`). The sign style lists of the app show the names of the countries.
+- **The region sign panels are in `countries/<ISO>/`** (`entry.json` and `regions/`) instead of `signs/regions/`; the signs
+  are the same. Panels and images of your own left in `signs/regions/` are still read for now, and the build log says where
+  to move them; a shipped file that you changed there is no longer used (keep it in `maps/<id>/signs/`).
+- **The signs of a country are data**, in `countries/<ISO>/country.json`: colours, sizes, texts, road codes and
+  whether it has kilometre posts and speed camera warnings. A new country, or one that uses the signs of another with some
+  change, needs no code (`countries/README.md`). The signs of Spain, Italy and Switzerland look the same. A mistake in one of these files
+  stops a build before it starts, with the file and the field; the app opens and shows it.
+- **A pass sign on a border is of the country it stands in**: with the summit on the border, each of the two signs has the look and the
+  language of its side. Until now both were of the country of the summit.
+- `country.json` can give the exit sign of a town another frame (`town.end_frame`, `town.end_frame_width`) and write the names of the
+  direction signs in capitals (`direction.upper`). Without them, the signs are the same as before.
+- **Curve warnings in Switzerland**: the legal speed on the open road is now taken as 90 km/h in every country (it was 80 there), so
+  a map gets some more of them. `SIGN_VMAX = {"ch": 80}` brings back the old ones.
+- `SIGN_STYLE` and `SIGN_STYLE_DEFAULT` take any country with signs (also `"sm"` and `"va"`, with those of Italy), and an unknown
+  one stops with a message. In `out/signs.json` the length panel is `len:1,5 km` instead of `len:1,5`.
 - **Corridor maps with `HORIZON` only have terrain around the road.** From `cut` m of the roads on (new key of `CORRIDOR`; by default
   `mid`) the photo is not downloaded and no terrain is built: the horizon ring starts there instead of at the edge of the window.
   Beyond the cut there is no water, power lines or ground to drive on. `cut=False` keeps the whole window. Without `HORIZON`
@@ -21,6 +69,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - **Faster builds**: the distances of `trees.py` are computed in up to 6 threads (as many as cores), and the buildings are read once per step.
 - The checks of the app (`selftest_starts.py`, `selftest_roads.py`) work with the larger `testbed`; its `INCLUDE` is plain data, so the
   app can edit it.
+- `testbed`: the road of the hamlet across the border is the `D 45` (it was the `H-1`), and the pass has a French name, to see the French signs.
 - **`testbed` has something of everything the mapper makes** (`tools/synth_map.py`, `maps/testbed/config.py`). It grows from
   2 × 2 to 2 × 3 km, with a sierra on the new northern kilometre, and the south stays as it was. New: a pass at 715 m with two
   hairpins, a pass sign and a viewpoint from a car park; cut slopes, retaining walls and rock; a river in a gorge, with a bridge on
@@ -33,6 +82,27 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   is enough) to get it.
 
 ### Added
+- **Maps that cross a border have the photo and the relief of each country on its side** (`DEM_SOURCE = "auto"`, `ORTHO = "auto"`), for any
+  countries with sources in `countries/`. Until now a map had those of one country, and the other side could come out white. A new
+  map whose window touches several sources gets it by itself, in the app and in `new_map.py`. The border is the one of OpenStreetMap; the
+  relief is joined over some 200 m, the photos are blended and, if it works, brought to the same tone; where a source has nothing, its
+  neighbour comes in ([how](docs/data-sources.md#a-map-that-crosses-a-border)). `tools/selftest_union.py` checks it. Existing maps do
+  not change; to use it in one, set both options and generate it «from dem».
+- **A warning when there is no photo or no relief next to a road** (`tools/coverage.py`), after downloading either, with the road, the length and
+  the place; the app marks it on the map. It says so if `"auto"` would fix it. Snow, salt pans and the sea do not count, and the build
+  goes on.
+- **A source is asked for in a projection that it has, and brought to that of the map**: `crs` of a source can be a list of codes. The
+  French photo works in a map in EPSG:25830, and the Spanish relief in one in EPSG:25831 (it was an HTTP 404). The requests of the
+  existing maps are the same.
+- **France**: a new map there takes the elevation (RGE ALTI, 5 m, also for `HORIZON`) and the orthophoto (BD ORTHO) of IGN France, and its
+  roads have French town, pass, direction and curve signs, road codes and kilometre posts. All of it is in `countries/FR/country.json`. In
+  existing maps that reach into France, the French side changes from the signs of the other country to the French ones when they are built again; `SIGN_STYLE = "es"`
+  keeps the Spanish ones in the whole map.
+- **The country of a new map can be chosen** when the one detected is wrong: the **Country** list under the map in the app, or
+  `new_map.py --country <ISO>`. It brings its sources, signs, `COUNTRY` and projection.
+- `tools/selftest_countries.py` checks the region signs, the country of each point and the signs of each country on an invented map
+  (also in the CI). `--snapshot <folder>` saves every sign and panel of the catalogue, and `--compare <folder>` tells which ones a change
+  has altered.
 - **Stone guardrails** (`tools/stone_rails.py`, `STONE_GUARDRAILS`, on by default): rows of old granite blocks, loose and out of
   line, instead of the metal guardrail on the narrow, worn roads of mountain passes. They stand where the road is narrower than
   6.5 m, its bumpiness level is 2 or more and the ground gets more than 30 m below it within 60 m, on stretches of 200 m or longer:

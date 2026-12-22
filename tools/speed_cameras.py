@@ -1,4 +1,4 @@
-"""Warning signs for speed cameras (Spanish style): for fun, the cameras themselves are not modelled.
+"""Warning signs for speed cameras (the Spanish ones): for fun, the cameras themselves are not modelled.
 
 Where they come from (data/osm/speed_cameras.json, providers/osm.py speed_cameras()):
   - fixed cameras: nodes highway=speed_camera (the limit is maxspeed=*; without it, 90 on a primary road, 70 elsewhere);
@@ -12,7 +12,7 @@ has that much length behind it (a road that starts less than ADVANCE m before th
   - fixed camera: S-991d with an R-301 (radar:<speed>);
   - section: S-991a (radar_tramo) with an S-810 panel under it giving the length of the section (dist:16 km); only
     in the direction from `from` to `to`.
-Only in places with the Spanish sign style.
+Only in the countries with speed_camera_signs in their country.json (Spain).
 
 Config (optional): SPEED_CAMERAS = dict(advance=1000, fixed=True, sections=True), or None for none.
 """
@@ -23,7 +23,9 @@ import re
 
 import numpy as np
 
+import countries
 import mapcfg as _M
+import sign_text
 
 ADVANCE = 1000.0       # m: distance from the sign to the camera
 NEAR = 25.0            # m: a camera farther than this from every road of the map is not on it
@@ -99,16 +101,6 @@ def _limit(v, cls):
     return int(np.clip(round(v / 10.0) * 10, 20, 120))
 
 
-def _length_text(m):
-    """"800 m", "2,5 km", "16 km": the distance on the S-810 panel."""
-    if m < 950:
-        return f"{int(round(m / 100.0) * 100)} m"
-    km = m / 1000.0
-    if km < 3:
-        return f"{round(km * 2) / 2:.1f}".replace(".", ",") + " km"
-    return f"{int(round(km))} km"
-
-
 def _on_road(rds, q):
     """(road, sample) of the road of the map nearest to q (local), or None if none is within NEAR."""
     best = None
@@ -135,10 +127,11 @@ def signs(rds, town_of, style_at, log=print):
     if not fixed and not sections:
         return []
     adv = float(cfg["advance"])
-    out, st = [], dict(fixed=0, section=0, off=0, town=0, short=0, style=0, dup=0, drop=0)
+    out, st = [], dict(fixed=0, section=0, off=0, town=0, short=0, country=0, dup=0, drop=0)
     seen = []
 
-    def put(rd, s_cam, dr, key, sub, what):
+    def put(rd, s_cam, dr, what, limit=None, length=None):
+        """The sign of a camera at s_cam m of the road: its limit (km/h), or the length (m) of its section."""
         s = s_cam - dr * adv
         if not 0.0 <= s <= rd.s[-1]:
             st["short"] += 1
@@ -150,14 +143,19 @@ def signs(rds, town_of, style_at, log=print):
         if town_of[id(rd)][i]:
             st["town"] += 1
             return
-        if style_at(rd.xy[i])[0] != "es":
-            st["style"] += 1
+        country = style_at(rd.xy[i])[0]
+        if not countries.signs(country)["speed_camera_signs"]:
+            st["country"] += 1
             return
+        if length is None:
+            key, sub = f"radar:{sign_text.speed_text(limit, country)}", []
+        else:
+            key, sub = "radar_tramo", [f"dist:{sign_text.section_text(length, country)}"]
         if any(r is rd and d == dr and k == key and abs(s_ - s) < SAME_SIGN for r, d, k, s_ in seen):
             st["dup"] += 1
             return
         seen.append((rd, dr, key, s))
-        out.append(dict(kind="tri", key=key, st=rd, i=i, dir=dr, sub=list(sub)))
+        out.append(dict(kind="tri", key=key, st=rd, i=i, dir=dr, sub=sub))
         st[what] += 1
 
     if cfg["fixed"]:
@@ -168,7 +166,7 @@ def signs(rds, town_of, style_at, log=print):
                 continue
             rd, j = hit
             for dr in (1, -1):
-                put(rd, rd.s[j], dr, f"radar:{_limit(v, rd.cls)}", [], "fixed")
+                put(rd, rd.s[j], dr, "fixed", limit=_limit(v, rd.cls))
     if cfg["sections"]:
         for sec in sections:
             a = _on_road(rds, sec["frm"])
@@ -184,10 +182,10 @@ def signs(rds, town_of, style_at, log=print):
                 length = 1.2 * float(np.hypot(*(np.subtract(sec["to"], sec["frm"]))))
             if length < SECTION_MIN:
                 continue
-            put(rd, rd.s[j], dr, "radar_tramo", [f"dist:{_length_text(length)}"], "section")
+            put(rd, rd.s[j], dr, "section", length=length)
     log(f"speed cameras: {len(fixed)} fixed + {len(sections)} sections in OSM -> {st['fixed']} + {st['section']} signs"
         + "".join(f", {n} {why}" for n, why in ((st["off"], "not on a road of the map"),
                                                    (st["short"], f"without {adv:.0f} m of road before them"),
-                                                   (st["town"], "in a town"), (st["style"], "outside Spain"),
+                                                   (st["town"], "in a town"), (st["country"], "in a country without these signs"),
                                                    (st["drop"], "on a junction"), (st["dup"], "repeated")) if n))
     return out

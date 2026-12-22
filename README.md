@@ -37,7 +37,7 @@ press a button. It downloads the data, builds the track and installs it into Ass
 - Python 3.13.
 - About 2–10 GB of free disk per map. 16 GB of RAM is enough for maps of up to ~30 × 15 km.
 - Optional: Blender 4.2, only to re-render tree sprites or to make previews without opening AC.
-- Data sources: the built-in ones cover Spain (IGN), Italy (TINITALY + regional WMS) and Switzerland (swisstopo).
+- Data sources: the built-in ones cover Spain (IGN), Italy (TINITALY + regional WMS), Switzerland (swisstopo) and France (IGN).
   OpenStreetMap works everywhere. Other regions need a data source, often only a URL in the config (see
   [docs/data-sources.md](docs/data-sources.md)).
 

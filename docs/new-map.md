@@ -27,8 +27,9 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
    name, and press **Create map**. For an area, choose one that closes at least one loop of interesting road, for example
    a pass plus the valley below it, with the main villages a few hundred metres inside the edges. 10 × 10 km is a good
    start.
-2. **Outside Spain**, choose the data sources before downloading: `DEM_SOURCE` and `ORTHO` in **Advanced config**, and
-   **Save**. See [data-sources.md](data-sources.md).
+2. Read the note under the map: it says which sources of relief and photo the place brings (Spain, France, Italy and Switzerland have
+   them), and if the window **crosses a border**, those of each side. There is nothing to choose. In a country without sources, set `DEM_SOURCE` and `ORTHO` in **Advanced
+   config** before downloading, and **Save**. See [data-sources.md](data-sources.md).
 3. **Map data** and **Elevation**: click each step. The map data takes a few minutes, or more when the public servers are
    busy; lines such as `round 1/4, <server>: HTTP 504` are normal.
 4. **Roads.** In an area map, open the **Roads** tab, tick **show candidates** and click the roads you want. Village
@@ -84,6 +85,11 @@ window. `--size` is in km. The window is stored in metres, in the ETRS89 UTM zon
 (EPSG:258NN), unless you pass `--crs`. **In Spain the default is always EPSG:25830**, see
 [the CRS in Spain](#the-crs-in-spain).
 
+The country is detected from the centre of the window, with rough borders (1 or 2 km off in places). Near a border, check the `place:`
+lines, and choose it yourself if it is wrong: `--country ES` (`FR`, `IT`… any folder of
+[countries/](../countries/README.md#new-maps) with `new_map`), or the **Country** list in the app. The sources, signs,
+`COUNTRY` and CRS are then those of that country; `--crs` still wins over its CRS.
+
 The window is always in **whole km**: `new_map.py` rounds `--size` to whole km and puts the SW corner on a whole km.
 Keep it that way if you edit `WINDOW` by hand (`x0`, `y0`, `w` and `h` all multiples of 1000). Otherwise the build
 stops with `meshes outside the track's terrain … WALL_perimeter`.
@@ -99,31 +105,33 @@ Open the config and fill in the identity part:
   config uses ("© OpenStreetMap contributors" + relief + orthophoto). Give your own `ORTHO` or `CATASTRO_SOURCE`
   entries a `credit=`, or write the whole text here (see [licensing.md](licensing.md)).
 
-**Outside Spain**, choose the data sources now (see [data-sources.md](data-sources.md)):
+Check the data sources (see [data-sources.md](data-sources.md)). `new_map.py` writes them in Spain, France, Italy and Switzerland,
+and in the others you choose them now:
 
-- `DEM_SOURCE` for the elevation;
-- `ORTHO` for the orthophoto;
-- `SIGN_STYLE`: the automatic style (`"auto"`) takes the country from the OSM boundaries (Spain, Italy,
-  Switzerland). In another country, set `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the closest style; without it, the
-  signs use the Spanish style.
+- `DEM_SOURCE` for the elevation and `ORTHO` for the orthophoto. `"auto"`, which a window over a border gets, is the source of each country
+  on its side ([a map that crosses a border](data-sources.md#a-map-that-crosses-a-border));
+- `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (with signs: Spain, Italy, Switzerland, France, and San Marino
+  and the Vatican with those of Italy). In another country, set
+  `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the one with the closest signs, or [add its signs](../countries/README.md); without
+  it, the signs are the Spanish ones.
 
 ### The CRS in Spain
 
-The IGN elevation service (`DEM_SOURCE = "ign"`) only serves **EPSG:25830** (UTM zone 30), checked on 2026-12-09:
-with 25829 or 25831, `fetch_dem.py` fails with HTTP 404. So `new_map.py` uses 25830 for any point in Spain, also in
+The IGN elevation service (`DEM_SOURCE = "ign"`) only serves **EPSG:25830** (UTM zone 30), checked on 2026-12-09.
+So `new_map.py` uses 25830 for any point in Spain, also in
 Catalonia, the Balearic Islands and Galicia, and says so. In those regions the map's grid is a little off the
 local UTM zone: at 3.3° E (Cap de Creus) the scale is about 0.3 % off and the grid is turned about 4°. For driving
-this makes no difference. Coordinates such as x = 1 014 000 (more than 1 000 000 m east) work. If you pass
-`--crs EPSG:25829` or `25831` in Spain, `new_map.py` warns that the elevation download will fail. The other DEM
-sources reproject to the map's CRS.
+this makes no difference. Coordinates such as x = 1 014 000 (more than 1 000 000 m east) work. With
+`--crs EPSG:25829` or `25831`, or in a map that crosses into Spain, the relief is resampled to the map's CRS, as that of the other
+sources.
 
 ### Adapt the template to the region
 
-When you draw the window (in the app) or run `new_map.py`, the place of its centre fills in what depends on it
-(`tools/locale_defaults.py`): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the rest of Italy have
+When you draw the window (in the app) or run `new_map.py`, the place of its centre (and, for `DEM_SOURCE` and `ORTHO`, the whole window) fills in what depends on it
+(`new_map` of [`countries/<ISO>/country.json`](../countries/README.md#new-maps)): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the two halves of the rest of Italy have
 their own), `SIGN_STYLE_DEFAULT` and, in Álava and Navarre, `CATASTRO_SOURCE`. The log prints a `place:` line for each; the
-app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Places it does not know
-(outside Spain, Italy and Switzerland) get no source: set `DEM_SOURCE` and `ORTHO` yourself
+app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Countries without sources yet
+(all but Spain, Italy, Switzerland and France) and places outside every country get none: set `DEM_SOURCE` and `ORTHO` yourself
 ([data-sources.md](data-sources.md)). `BUILDINGS_SOURCE` stays `"osm"`: the cadastre is a long download, so you choose it.
 
 The template is made for inland Spain (Castilian houses); its trees come from the biome proposed for the place. Before the first build, decide each of
@@ -142,7 +150,7 @@ these for your region and write it in the config. Each option is described in
 | Water | `WATER` | lakes, rivers, streams, dams | on |
 | Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall, on the car parks by the road: up to `max_area` (2500 m²) in built-up areas, up to `max_area_open` (5000 m²) outside them or by a viewpoint | on |
 | Lighthouses | — | OSM `man_made=lighthouse` becomes an invented tower with a lantern, next to a 1-storey keeper's house; minor harbour lights without a `height` are a 5 m beacon on its own. Set `height` and `colour` in OpenStreetMap if the real one differs much from 15 m and white | on |
-| Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain only) | off |
+| Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain and France) | off |
 | Tree detection | `CANOPY` | `"dry"` for summer Mediterranean photos where the trees look brown rather than green (olive groves, cork oaks, maquis): otherwise the hills come out almost bare. Look at `out/trees_map.png` | `"green"` |
 | Distant forest | `TREES_FAR` | sparse trees up to about 2 km, so far slopes are not bare | off |
 | Corridor background | `CORRIDOR["mid"]` | corridor maps: a large value keeps the whole window at medium quality | small |
@@ -158,7 +166,7 @@ these for your region and write it in the config. Each option is described in
 | AI | `AI_LINE`, `LOOP` | an AI line to race against (needs a drivable loop; slower build) | off |
 | Traffic | `TRAFFIC` | CSP traffic on each layout | off |
 
-The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"` and `"tinitaly"` (not with
+The sea needs no choice: `fetch_dem.py` detects it with `DEM_SOURCE = "ign"`, `"tinitaly"` and `"rgealti"` (not with
 `"swiss+tinitaly"`) and writes `sea N %` in its last line; see [data-sources.md](data-sources.md#the-sea). Vineyards
 are detected in the photo when OSM has vineyard plots near the roads (`VINEYARDS = "auto"`, the template's default). Orchards come
 from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.md#crops). Farmland becomes cereal, maize or sunflower (GrassFX grass) near the roads (`FIELD_CROPS = "auto"`, [field crops](config-reference.md#field-crops)). Check `maps/_template/config.py` for the current defaults.
@@ -176,7 +184,8 @@ from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.
   - `barriers.json`: fences, hedges and walls, for the window + 200 m (`BARRIERS`);
   - `water_areas.json`: the lakes, reservoirs and wide rivers that OSM stores as a relation, for the window + 1 km;
   - `boundaries.json`: the administrative boundaries (regions, provinces, districts) whose border passes through
-    the window, and those that contain its centre. They are used by the automatic sign style and the region signs.
+    the window, and those that contain its centre; and the national boundary of a country without regions in OSM
+    (Portugal, Slovenia, San Marino...). They are used by the automatic sign style and the region signs.
     A window that lies entirely inside one region gets only the containing ones: there is no border to sign, but
     the sign style knows the country;
   - `buildings.json`: buildings, for the window + 300 m.

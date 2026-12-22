@@ -286,7 +286,7 @@ def mountain_roads():
     return [("P-1", "secondary", "Carretera del Puerto", p1, dict(bridge=[((1640, 2536), (1677, 2519))])),
             ("G-1", "tertiary", "Carretera de la Hoz", g1,
              dict(bridge=[((1700, 1925), (1700, 1980))], tunnel=[((1695, 2280), (1695, 2440))])),
-            ("H-1", "tertiary", "Camino de Bourg-d'Essai", h1, dict(bridge=[((1588, 2800), (1716, 2800))])),
+            ("D 45", "tertiary", "Camino de Bourg-d'Essai", h1, dict(bridge=[((1588, 2800), (1716, 2800))])),
             ("Q-1", "tertiary", "Camino de la Cantera", QUARRY, {})]       # T-junction on the traverse of the P-1
 
 
@@ -454,7 +454,7 @@ def village_ways():
 
 NAMES = {"T-1": "Carretera de circunvalación", "T-2": "Calle Mayor", "T-3": "Camino de la Loma", "RO-1": "Glorieta del Hayedo",
          "RO-2": "Glorieta del Polígono", "P-1": "Carretera del Puerto", "G-1": "Carretera de la Hoz",
-         "H-1": "Camino de Bourg-d'Essai", "Q-1": "Camino de la Cantera"}
+         "D 45": "Camino de Bourg-d'Essai", "Q-1": "Camino de la Cantera"}
 ROUTE_WAYS = (route_scene() if SCENE == "route" else islands_scene() if SCENE == "islands"
               else village_ways() if SCENE == "village" else [])
 if ROUTE_WAYS:
@@ -545,7 +545,7 @@ def buildings():
     # set back from the T-1 (y = 300, half-width 3 m), to test barriers.py: facades at (x, m from the edge of the asphalt)
     for x, dist in BARRIER_HOUSES:
         out.append((rect(x, 300 - 3 - dist - 4, 11, 8), {"building": "house", "building:levels": "2"}))
-    # the hamlet across the border, along the H-1 (y = 2800) on the east rim of the gorge, with a small chapel
+    # the hamlet across the border, along the D 45 (y = 2800) on the east rim of the gorge, with a small chapel
     hr = np.random.default_rng(8)
     for x in (1845, 1868, 1890, 1935, 1958, 1980):
         for side in (1, -1):
@@ -701,7 +701,7 @@ def mountain_areas():
             (dict(waterway="stream", name="Arroyo del Puerto"), STREAM),
             (dict(place="hamlet", name="Bourg-d'Essai"), [HAMLET]),
             (dict(landuse="residential"), hamlet),
-            (dict(mountain_pass="yes", natural="saddle", name="Puerto de Prueba", ele="715"), [SADDLE]),
+            (dict(mountain_pass="yes", natural="saddle", name="Puerto de Prueba", ele="715", **{"name:fr": "Col d'Essai"}), [SADDLE]),
             (dict(natural="peak", name="Pico Mayor", ele="839"), [PEAKS[0][0]]),
             (dict(natural="peak", name="Pico de la Hoz", ele="764"), [PEAKS[1][0]])]
 
@@ -734,7 +734,7 @@ def write_mountain_extras(geom, nid):
         rels.append(dict(type="relation", id=nid + 10 + k, members=[dict(type="way", ref=nid + 20 + k, role="outer", geometry=g)],
                          tags={"boundary": "administrative", "admin_level": "4", "ISO3166-2": iso, "name": name,
                                "type": "boundary"}))
-    (M.DATA / "osm" / "boundaries.json").write_text(json.dumps({"elements": rels}), encoding="utf-8")
+    (M.DATA / "osm" / "boundaries.json").write_text(json.dumps({"elements": rels, "national": True}), encoding="utf-8")
 
 
 # ------------------------------------------------------------------------------ power lines
@@ -958,8 +958,7 @@ def make_chm():
     if not CHM:
         return
     from scipy.spatial import cKDTree
-    import canopy as cnp
-    res = cnp.RES
+    res = 2.5
     x0, y1 = X0 - 200.0, Y0 + WIN["h"] + 200.0
     nx, ny = int((WIN["w"] + 400) / res), int((WIN["h"] + 400) / res)
     dx, dy = CHM.get("shift", (0.0, 0.0))
@@ -983,7 +982,7 @@ def make_chm():
     out = np.round(h).astype(np.int16)
     f = M.DATA / "canopy"
     f.mkdir(parents=True, exist_ok=True)
-    (f / "chm.json").write_text(json.dumps(dict(crs=cnp.NATIVE, x0=float(x0), y1=float(y1), res=res,
+    (f / "chm.json").write_text(json.dumps(dict(crs=M.CRS, x0=float(x0), y1=float(y1), res=res,
                                                 source="invented (synth_map.py)")), encoding="utf-8")
     np.save(f / "chm.npy", out)
     print(f"invented measured heights: {nx} x {ny} cells, moved {dx:+.1f} {dy:+.1f} m from the photo")

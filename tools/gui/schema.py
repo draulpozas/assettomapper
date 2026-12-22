@@ -2,7 +2,7 @@
 
 Kinds:
   bool, int, num, str          plain values
-  choice                       one of `choices` (None = the empty entry)
+  choice                       one of `choices` (None = the empty entry); `labels`: value -> text shown for it
   strlist                      list of text
   literal                      any plain Python value, edited as text (tuples, nested dicts…)
   dict                         dict(...) with known `fields`; `nullable`: None turns the layer off;
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import biomes
 import building_regions
+import countries
 import crops
 import field_crops
 import seasons
@@ -32,6 +33,15 @@ def F(key, type_, default=None, choices=None):
 
 
 _G = GROUPS
+# the countries with signs of their own, read when the app starts
+_SIGN_COUNTRIES = countries.own_signs()
+
+
+def _names(kind):
+    return ", ".join(repr(n) for n in countries.sources(kind))
+
+
+_SIGN_LABELS = {c: f"{name} ({c})" for c, name in _SIGN_COUNTRIES.items()}
 SCHEMA = [
     # identity
     O("TRACK_ID", _G[0], "str", "", "Folder of the track in AC's content/tracks. Fixed when the map is created", locked=True),
@@ -79,12 +89,12 @@ SCHEMA = [
     O("TREES_FAR", _G[3], "dict", None, "Sparse trees on far canopy",
       nullable=True, fields=[F("dist", "num", 2000.0), F("dens", "num", 0.001)]),
     # data sources
-    O("DEM_SOURCE", _G[4], "choice", "ign", "Elevation source", choices=["ign", "tinitaly", "swiss+tinitaly"]),
-    O("ORTHO", _G[4], "literal", None, "None = IGN PNOA; dict(url=, layer=, version=, credit=) for any WMS"),
+    O("DEM_SOURCE", _G[4], "choice", "ign", "Elevation source; auto = the one of each country, on its side of the border. It also gives the relief of HORIZON and the heights of TREE_HEIGHTS (only ign has them)", choices=["auto", *countries.sources("elevation")]),
+    O("ORTHO", _G[4], "literal", None, "None = 'pnoa'. 'auto' = the photo of each country, on its side of the border. Or one of " + _names("orthophoto") + ", or dict(url=, layer=, version=, credit=) for any WMS"),
     O("DESHADOW", _G[4], "bool", False, "Remove the relief shading baked into the orthophoto"),
     O("OVERPASS_URLS", _G[4], "literal", None, "Overpass servers to use"),
     O("BUILDINGS_SOURCE", _G[4], "choice", "osm", "Building footprints", choices=["osm", "catastro"]),
-    O("CATASTRO_SOURCE", _G[4], "literal", "dgc", "'dgc', 'araba', 'navarra', dict(...) or a list"),
+    O("CATASTRO_SOURCE", _G[4], "literal", "dgc", _names("buildings") + ", dict(...) or a list"),
     O("CATASTRO_AREAS", _G[4], "literal", None, "[(x0, y0, x1, y1)] UTM boxes: cadastre only there"),
     O("CATASTRO_NEAR_ROADS", _G[4], "bool", False, "With CATASTRO_AREAS, also the cells near the roads"),
     O("BUILDINGS_MAX_DIST", _G[4], "num", 200.0, "m from the roads within which cadastre buildings are used"),
@@ -136,9 +146,11 @@ SCHEMA = [
     O("VIEWPOINTS", _G[6], "dict", {}, "Drivable lay-bys on OSM car parks. Off = none", nullable=True,
       fields=[F("max_dist", "num", 25.0), F("min_area", "num", 30.0), F("max_area", "num", 2500.0), F("max_area_open", "num", 5000.0)]),
     # signs
-    O("SIGN_STYLE", _G[7], "choice", "auto", "'auto': from the country of the OSM boundaries", choices=["auto", "es", "it", "ch"]),
-    O("SIGN_STYLE_DEFAULT", _G[7], "choice", None, "With 'auto': style of points in an unknown country (empty = es)", choices=[None, "es", "it", "ch"]),
-    O("SIGN_VMAX", _G[7], "literal", None, "style -> maximum legal speed (km/h)"),
+    O("SIGN_STYLE", _G[7], "choice", "auto", "'auto': from the country of the OSM boundaries",
+      choices=["auto", *_SIGN_COUNTRIES], labels=_SIGN_LABELS),
+    O("SIGN_STYLE_DEFAULT", _G[7], "choice", None, "With 'auto': signs of the points in an unknown country (empty = es)",
+      choices=[None, *_SIGN_COUNTRIES], labels=_SIGN_LABELS),
+    O("SIGN_VMAX", _G[7], "literal", None, "country -> maximum legal speed (km/h) on the open road (90 if it is not here)"),
     O("SIGN_ATLAS_MAXH", _G[7], "literal", None, "px: maximum height of the sign atlas (None = 8192)"),
     O("DIRECTION_TOWNS", _G[7], "literal", None, "Towns on direction signs besides the next one"),
     O("PASSES", _G[7], "literal", {}, "road -> pass name"),
@@ -180,7 +192,7 @@ SCHEMA = [
       "bands (1 = 30 m beside a river, 12 m beside a stream). Off = the species of the biome everywhere", nullable=True,
       fields=[F("reach", "num", 1.0)]),
     O("TREE_HEIGHTS", _G[8], "dict", dict(),
-      "Tree heights measured by the IGN (Spain only; downloaded once into data/canopy). Elsewhere, or off, the heights "
+      "Measured tree heights (those of the IGN, Spain only; downloaded once into data/canopy). Elsewhere, or off, the heights "
       "of the tree sizes", nullable=True, fields=[]),
     O("TREE_SHADOW", _G[8], "dict", None, "Tree shadows baked into the terrain texture. Off = none", nullable=True,
       fields=[F("strength", "num", 0.35), F("size", "num", 0.8)]),

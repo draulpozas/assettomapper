@@ -13,6 +13,7 @@ import math
 import os
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -32,8 +33,10 @@ import biomes  # noqa: E402
 import building_regions  # noqa: E402
 import candidates  # noqa: E402
 import configio  # noqa: E402
+import countries  # noqa: E402
 import cover  # noqa: E402
 import crops  # noqa: E402
+import locale_defaults  # noqa: E402
 import loop  # noqa: E402
 import netinputs  # noqa: E402
 import previews  # noqa: E402
@@ -81,19 +84,16 @@ STEP_HELP = dict(
 
 
 # ------------------------------------------------------------------------------------------------ geometry
-def pick_crs(lat: float, lon: float) -> str:
-    """Same rule as new_map.py: the UTM zone of the longitude, EPSG:25830 in mainland Spain and the Balearic Islands."""
-    if -9.6 <= lon <= 4.5 and 35.8 <= lat <= 44.0:
-        return "EPSG:25830"
-    return f"EPSG:258{int((lon + 180) // 6) + 1:02d}"
-
-
 def propose_window(body: dict) -> dict:
-    """Window in whole km for a drawn rectangle ('area') or for the points of a stretch ('route')."""
+    """Window in whole km for a drawn rectangle ('area') or for the points of a stretch ('route'), and what a new map there
+    takes. body["country"]: the one the user chose; without it, the one detected. body["map_country"]: COUNTRY of the open
+    map when its window is redrawn, so that the CRS stays the one its sources serve."""
     from pyproj import Transformer
+    country = body.get("country") or next((c for c, s in countries.new_maps().items()
+                                           if s["name"] == body.get("map_country")), "")
     if body["mode"] == "area":
         w, s, e, n = (float(body[k]) for k in ("west", "south", "east", "north"))
-        crs = pick_crs((s + n) / 2, (w + e) / 2)
+        crs = locale_defaults.utm_crs((s + n) / 2, (w + e) / 2, country)
         tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
         xs, ys = tr.transform([w, e, e, w], [s, s, n, n])
         x0, x1 = (round(min(xs) / 1000) * 1000, round(max(xs) / 1000) * 1000)
@@ -104,7 +104,7 @@ def propose_window(body: dict) -> dict:
         pts = [(float(a), float(b)) for a, b in body["points"]]            # (lat, lon)
         if len(pts) < 2:
             raise ConfigError("mark at least two points (A and B)")
-        crs = pick_crs(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+        crs = locale_defaults.utm_crs(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts), country)
         tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
         margin = float(body.get("margin", 2)) * 1000
         xs, ys = tr.transform([p[1] for p in pts], [p[0] for p in pts])
@@ -117,16 +117,16 @@ def propose_window(body: dict) -> dict:
     poly = [list(reversed(inv.transform(x, y))) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
     km2 = (x1 - x0) * (y1 - y0) / 1e6
     note = f"{(x1 - x0) / 1000:.0f} x {(y1 - y0) / 1000:.0f} km ({km2:.0f} km²), {crs}"
-    import locale_defaults
     lon_c, lat_c = inv.transform((x0 + x1) / 2, (y0 + y1) / 2)
-    place = locale_defaults.propose(lat_c, lon_c)
+    place = locale_defaults.propose_window(x0, y0, x1 - x0, y1 - y0, crs, country)
     note += ". " + "; ".join(place["notes"][:1])
     if km2 > 600:
         note += ". Very large: the build will take hours and needs a lot of RAM"
     if body["mode"] == "route" and km2 > 600:
         note += "; corridor mode keeps full detail only near the road"
     return dict(mode=body["mode"], crs=crs, x0=float(x0), y0=float(y0), w=float(x1 - x0), h=float(y1 - y0),
-                polygon=poly, note=note, **extra)
+                polygon=poly, note=note, country=country, detected=locale_defaults.country_at(lat_c, lon_c),
+                countries=sorted([[c, s["name"]] for c, s in countries.new_maps().items()], key=lambda x: x[1]), **extra)
 
 
 def window_polygon(cfg: dict) -> list | None:
@@ -233,7 +233,8 @@ def map_payload(mid: str) -> dict:
         if not in_file and name not in schema.BY_NAME:
             continue
         opts.append(dict(name=name, group=o["group"], kind=o["kind"], help=o["help"], in_file=in_file, editable=editable,
-                         reason=why, value=enc, choices=o.get("choices"), nullable=o.get("nullable", False),
+                         reason=why, value=enc, choices=o.get("choices"), labels=o.get("labels"),
+                         nullable=o.get("nullable", False),
                          auto=o.get("auto", False), fields=o.get("fields"), preview=o.get("preview"),
                          locked=bool(o.get("locked")), default=schema.encode(o, o["default"])[0] if o.get("fields") is not None or o["kind"] != "literal" else None))
     funcs = [k for k, v in ns.items() if callable(v) and not k.startswith("_") and k.islower()]
@@ -344,7 +345,7 @@ def _crop_dem(src: Path, dst: Path, old: dict, new: dict) -> bool:
     c, r = int(round(c)), int(round(r))
     nx, ny = int((new["w"] + 2000) / res), int((new["h"] + 2000) / res)
     arrays = {}
-    for name in ("mdt05.npy", "sea.npy", "swiss_mask.npy"):
+    for name in ("mdt05.npy", "sea.npy", "swiss_mask.npy", "gaps.npy"):
         if (src / name).exists():
             a = np.load(src / name)[r:r + ny, c:c + nx].copy()
             if a.shape != (ny, nx):
@@ -373,6 +374,8 @@ def _carry_over(old_data: Path, data: Path, old: dict, new: dict) -> list[str]:
                      lambda o, m: ring(m) and (inside(o, obx, oby) or not inside(m, nbx, nby)))
     if n:
         kept.append(f"{n} photo blocks")
+        if (old_data / "pnoa" / "sources.json").exists():         # which sources they were made with (fetch_ortho.py)
+            shutil.copy2(old_data / "pnoa" / "sources.json", data / "pnoa" / "sources.json")
     n = _move_blocks(old_data / "catastro" / "tiles", data / "catastro" / "tiles", re.compile(r"^()(\d+)_(\d+)(\.json)$"),
                      shift, lambda o, m: inside(m, nbx, nby))
     if n:
@@ -1253,6 +1256,8 @@ def new_map(body: dict) -> dict:
     cmd = [sys.executable, str(TOOLS / "new_map.py"), mid, "--crs", win["crs"]]
     if name:
         cmd += ["--name", name]
+    if win.get("country"):
+        cmd += ["--country", win["country"]]
     if win["mode"] == "route":
         cmd += ["--route"] + [str(v) for p in body["points"] for v in p] + ["--margin", str(win.get("margin", 2))]
     else:
@@ -1535,6 +1540,9 @@ def to_latlon(ns: dict, pts: list) -> list[list[float]]:
     return [[round(a, 6), round(b, 6)] for a, b in zip(lat, lon)]
 
 
+DATA_WARNS = ("fetch_dem", "fetch_ortho")      # their warnings go on the map; that they failed is said where they were started
+
+
 def map_issues(mid: str) -> dict:
     """What went wrong, placed on the map. Two sources, each replaced only by its own next result: the last build (its
     log, so it also follows a build from a terminal and survives a restart of this server) and the last Network, Check
@@ -1546,7 +1554,7 @@ def map_issues(mid: str) -> dict:
     sources = []
     if f := progress.verdict_log(d):
         sources.append(("build", f.read_text(encoding="utf-8", errors="replace").splitlines(), f.stat().st_mtime))
-    for act in ("network", "check"):
+    for act in ("network", "check", *DATA_WARNS):
         done = [j for j in list(JOBS.values()) if j.title == f"{act} {mid}" and j.code is not None and not j.stopped]
         if done:
             sources.append((act, list(done[-1].lines), done[-1].ended))
@@ -1576,7 +1584,7 @@ def map_issues(mid: str) -> dict:
             slim = lambda items: [dict(text=i["text"], why=i["why"], step=i["step"]) for i in items]      # noqa: E731
             marks.append(dict(level=m["level"], x=m["x"], y=m["y"], lines=slim(m["lines"]), related=slim(m["related"]),
                               near=m["near"], source=source, old=old))
-        if (errors or nopos) and source != CHECK:
+        if (errors or nopos) and source != CHECK and source not in DATA_WARNS:
             failed.append(dict(source=source, old=old, errors=errors,
                                nopos=[dict(text=i["text"], step=i["step"]) for i in nopos]))
     for m, ll in zip(marks, to_latlon(ns, [(m.pop("x"), m.pop("y")) for m in marks])):
@@ -1661,7 +1669,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] in WRITES:
                 refuse_while_building(parts[1])
             if method == "GET" and parts == ["maps"]:
-                return self._json(dict(maps=list_maps(), workspace=str(WORKSPACE)))
+                return self._json(dict(maps=list_maps(), workspace=str(WORKSPACE), notices=countries.problems()))
             if method == "GET" and len(parts) == 2 and parts[0] == "map":
                 return self._json(map_payload(parts[1]))
             if method == "GET" and len(parts) == 4 and parts[0] == "map" and parts[2] == "img":
