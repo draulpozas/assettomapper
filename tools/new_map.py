@@ -1,7 +1,7 @@
 """Creates a new map in maps/<id>/ from maps/_template/config.py.
 
 Usage:  .venv\\Scripts\\python.exe tools\\new_map.py <id> --center <lat> <lon> --size <width_km> <height_km>
-                                                [--name "Name"] [--crs EPSG:258xx] [--activate]
+                                                [--name "Name"] [--country <ISO>] [--crs EPSG:258xx] [--activate]
   <id>      folder and AC track name (lower case, no spaces: e.g. picos_europa)
   --center  centre of the window in degrees (as Google Maps gives it: lat, lon)
   --size    size of the window in km (e.g. 27 x 13); rounded to whole km, and the window starts on a whole km
@@ -10,6 +10,9 @@ Usage:  .venv\\Scripts\\python.exe tools\\new_map.py <id> --center <lat> <lon> -
             whose elevation service only serves one (crs in its countries/<ISO>/country.json): in Spain EPSG:25830,
             the only one of the IGN (DEM_SOURCE "ign"). Eastern or western parts of Spain then get a slightly rotated
             and scaled grid (a few tenths of a percent), which is fine
+  --country  the country of the map (ES, IT, FR... : those with new_map in countries/<ISO>/country.json), if the one
+            detected at the centre is not the right one (near a border): sources, signs, COUNTRY and CRS are its own.
+            --crs still wins over its CRS
   --activate  makes it the active map in maps/active.txt
   --biome   vegetation biome (TREE_BIOME, tools/biomes.py); by default the one proposed for the centre of the window
 
@@ -70,19 +73,21 @@ def main():
         lat, lon = float(c[0]), float(c[1])
         w, h = float(s[0]) * 1000, float(s[1]) * 1000
     crs = (arg("--crs", 1) or [None])[0]
+    country = (arg("--country", 1) or [None])[0]             # None: the one detected
     import countries
     import locale_defaults
     countries.check()                                       # a mistake in a country.json: stop, as a build does
-    fixed = locale_defaults.country_crs(lat, lon)           # (country, the CRS it fixes) or None
-    if crs is None:
-        try:
-            crs = locale_defaults.utm_crs(lat, lon)
-        except ValueError as e:
-            raise SystemExit(str(e))
-        if fixed and crs != locale_defaults.zone_crs(lon):
-            print(f"{fixed[0]}: using {crs} instead of {locale_defaults.zone_crs(lon)}, the only zone its elevation "
-                  "service serves")
-    elif fixed and crs.startswith("EPSG:258") and crs != fixed[1]:
+    try:
+        fixed = locale_defaults.country_crs(lat, lon, country)          # (country, the CRS it fixes) or None
+        if crs is None:
+            crs = locale_defaults.utm_crs(lat, lon, country)
+            zone = f"EPSG:258{locale_defaults.utm_zone(lon):02d}"
+            if fixed and crs != zone:
+                print(f"{fixed[0]}: using {crs} instead of {zone}, the only zone its elevation service serves")
+            fixed = None
+    except ValueError as e:
+        raise SystemExit(str(e))
+    if fixed and crs.startswith("EPSG:258") and crs != fixed[1]:
         print(f"WARNING: the elevation service of {fixed[0]} only serves {fixed[1]}: fetch_dem.py will fail with {crs}. "
               f"Use {fixed[1]}, or another DEM_SOURCE.")
     from pyproj import Transformer
@@ -102,7 +107,7 @@ def main():
     import biomes
     biome = (arg("--biome", 1) or [None])[0]
     lon_c, lat_c = Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform(x0 + w / 2, y0 + h / 2)
-    place = locale_defaults.propose(lat_c, lon_c)
+    place = locale_defaults.propose(lat_c, lon_c, country)
     for note in place["notes"]:
         print(f"place: {note}")
     if biome is None:

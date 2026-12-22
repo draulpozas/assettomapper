@@ -26,7 +26,7 @@ let ctls = {};             // option name -> {get, set, orig, row}
 let notices = [];           // what is wrong in the installation (country.json), whatever the map
 let redraw = false;        // drawing a new window for the open (area) map
 let jobAct = null, logClosed = false;
-let proposal = null, proposalPoints = [];
+let proposal = null, proposalPoints = [], proposalBody = null;
 let job = null, jobRunning = false, tab = "map";   // tab: view of the left column ("map", "progress" or a picture)
 let side = null;                                      // tab of the right panel (null until the first map is opened)
 
@@ -106,14 +106,22 @@ map.on("click", (e) => {
 });
 const proposeRoute = () => propose({ mode: "route", points: proposalPoints, margin: +$("margin").value });
 
+// a country chosen by hand only counts for the window drawn: a new drawing detects it again
+$("newCountry").onchange = () => guard(() => propose({ ...proposalBody, country: $("newCountry").value }));
+
 async function propose(body) {
-  proposal = await api("/api/window", body);
+  proposal = await api("/api/window", cur ? { ...body, map_country: optValue("COUNTRY") } : body);
+  proposalBody = body;
+  const sel = $("newCountry");
+  sel.replaceChildren(...(proposal.detected ? [] : [el("option", { value: "", textContent: "Unknown country" })]),
+    ...proposal.countries.map(([code, name]) => el("option", { value: code, textContent: code === proposal.detected ? `${name} (detected)` : name })));
+  sel.value = proposal.country || proposal.detected;
   if (propPoly) map.removeLayer(propPoly);
   propPoly = L.polygon(proposal.polygon, { color: "#e80", fillOpacity: 0.08, interactive: false }).addTo(map);
   $("winInfo").textContent = proposal.note;
   $("newbar").hidden = false;
   $("btnUseWin").hidden = !(cur && proposal.mode === "area");
-  ["newId", "newName", "btnNew"].forEach((i) => ($(i).hidden = !!cur));
+  ["newCountryBox", "newId", "newName", "btnNew"].forEach((i) => ($(i).hidden = !!cur));
   $("newbar").querySelector("b").hidden = !!cur;
   status("");
 }
