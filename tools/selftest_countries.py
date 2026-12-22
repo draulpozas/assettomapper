@@ -23,7 +23,8 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_countries.py
  14. which national boundaries fetch_osm.py downloads (an invented Overpass);
  15. kilometre posts of a road that crosses a border and has another code there;
  16. Spain: the kilometre posts (S-572, S-574, S-575) and curve panels, against the official drawings, and where they go;
- 17. nothing twice in countries/: no colour in two files, nor a field that says what the country would have without it.
+ 17. nothing twice in countries/: no colour in two files, nor a field that says what the country would have without it;
+ 18. kilometre posts for both directions, each one on the right of its driver.
 
 Every sign as a picture, to prove that a change of the code does not change them:
   selftest_countries.py --snapshot <folder>   one PNG per sign and country and per panel of the catalogue, its back, and
@@ -346,7 +347,9 @@ def country_checks():
         check(of(c, "town") == [f"town:{sty}:Villa {c}"] * 2 and of(c, "townend") == [f"townend:{sty}:Villa {c}"] * 2,
               f"{c}: town entry and exit on both sides, {sty}")
         km = of(c, "km")
-        check(len(km) == (0 if sty == "ch" else 9) and all(k.startswith(f"km:{sty}:X-") for k in km), f"{c}: {len(km)} kilometre posts")
+        check(len(km) == (0 if sty == "ch" else 18) and all(k.startswith(f"km:{sty}:X-") for k in km), f"{c}: {len(km)} kilometre posts")
+        ways = [{(x["key"], x["i"]) for x in placed if x["st"] is rds[c] and x["kind"] == "km" and x["dir"] == dr} for dr in (1, -1)]
+        check(ways[0] == ways[1] and 2 * len(ways[0]) == len(km), f"{c}: the same ones at the same places for both directions")
         check(of(c, "radar") == (["radar:70"] * 2 if sty == "es" else []), f"{c}: speed camera signs {of(c, 'radar')}")
         got = {x["key"] for x in pass_signs.place([rds[c]], log=lambda *a: None)}
         name = "Puerto del Viento / Haizea mendatea" if sty == "es" else "Haizea mendatea"
@@ -882,7 +885,7 @@ def spain_checks():
         fr = straight(1000, 500, 1000, 9500, ref="D 45")
     A = signs.draw_atlas([x["key"] for x in km])
     plates, posts = signs.meshes(km, A, lambda x, y: (x, y))
-    check(len(km) == len(plates) / 2 == 8 or len(km) == len(plates) / 2 == 9, f"{len(km)} posts on 9 km")
+    check(len(km) == len(plates) / 2 == 18, f"{len(km)} posts on 9 km, for both directions")
     tall = [int(x["key"].split(":")[3]) % 10 == 0 for x in km]
     low = [float(plates[2 * k][0][:, 1].min()) for k in range(len(km))]
     check(any(tall) and all(lo == (-0.1 if t else 0.7) for lo, t in zip(low, tall)) and len(posts) == tall.count(False),
@@ -891,7 +894,7 @@ def spain_checks():
     with contextlib.redirect_stdout(None):
         km = [x for x in signs.place([fr], lambda *a: None) if x["kind"] == "km"]
     plates, posts = signs.meshes(km, signs.draw_atlas([x["key"] for x in km]), lambda x, y: (x, y))
-    check(len(km) >= 8 and not posts and all(p[0][:, 1].min() == 0 for p in plates), "in France, on the ground without post, as before")
+    check(len(km) == 18 and not posts and all(p[0][:, 1].min() == 0 for p in plates), "in France, on the ground without post, as before")
 
     def panels(region, wall=None, other=None):
         """[(key, point)] of the panels of a curve of 40 m; wall: m from the asphalt to a retaining wall; other: another road."""
@@ -1384,6 +1387,21 @@ def km_post_checks():
     check(got == ["primary"] * 9, f"in one country, that of the road, as before {got}")
 
 
+def km_side_checks():
+    print("18. kilometre posts on both sides of the road")
+    world((4, "ES-CT", box(-900, 10900)))
+    st = straight(500, 5000, 9600, 5000, ref="C-38")
+    st.keep = np.ones(len(st.xy), bool)
+    with contextlib.redirect_stdout(None):
+        km = [x for x in signs.place([st], lambda *a: None) if x["kind"] == "km"]
+        A = signs.draw_atlas({x["key"] for x in km})
+        signs.meshes(km, A, lambda x, y: (x, -y), signs.Clearance([st]))
+    y = {dr: np.array([x["p"][1] - 5000 for x in km if x["dir"] == dr]) for dr in (1, -1)}
+    check(len(km) == 18 and not any(x.get("dropped") for x in km), f"{len(km)} posts on 9 km, none left out")
+    check((y[1] < -st.hwv[0]).all() and (y[-1] > st.hwv[0]).all(), "each one on the right of its driver, off the asphalt")
+    check(all(x["face"] @ st.t[x["i"]] * x["dir"] < -0.99 for x in km), "with its face towards that driver")
+
+
 def fake_overpass(areas, asked):
     """fetch() of fetch_osm.py answering from invented areas {id: (level, code, outer[, holes])}."""
     from matplotlib.path import Path as MPath
@@ -1529,5 +1547,6 @@ if __name__ == "__main__":
             km_post_checks()
             spain_checks()
             nothing_twice_checks()
+            km_side_checks()
             print("FAILED" if bad else "all ok")
     sys.exit(1 if bad else 0)

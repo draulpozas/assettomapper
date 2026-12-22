@@ -8,6 +8,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Fixed
+- **Kilometre posts on both sides of the road.** There was one per kilometre, only for one of the two directions: the other driver saw its
+  grey back. Now each direction has its own, on its right. Existing maps get it when their signs are built again.
 - **Kilometre posts have the code of the road on each side of a border.** A `ROUTE` that follows `C-38` in Spain and `D 115` in France is
   one road for the build, named after the first one, and its posts in France said `C-38`. Past the border they now have the code that
   OpenStreetMap gives the road there. Inside one country nothing changes. Existing maps get it when their signs are built again.
