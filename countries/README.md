@@ -5,7 +5,8 @@ the code. In the options of a map the country is the same code in lower case (`"
 
 ```
 countries/ES/
-  country.json        name of the country, what its signs look like and what a new map there starts with
+  country.json        name of the country, what its signs look like, where its data comes from and what a new map there
+                      starts with
   entry.json          panel shown on entering the country
   regions/            panels of its regions and provinces (ES-CL.json, ES-AV.json) and their images
   ATTRIBUTION.txt     source and licence of every image of this folder
@@ -30,6 +31,7 @@ the country next to it.
 |---|---|---|---|
 | `name` | text | **required** | name of the country, in English |
 | `signs` | object | no signs of its own | what its signs look like: [the fields below](#fields-of-signs) |
+| `sources` | object | none | the services its elevation, orthophoto and buildings are downloaded from: [sources](#sources) |
 | `new_map` | object | no new maps of its own | where the country is and what a new map there starts with: [new maps](#new-maps) |
 
 The easiest way to write one is to copy the `country.json` of the country that looks most like it
@@ -163,6 +165,158 @@ What cannot be said with these fields (another drawing, another background for e
 The signs of a country are used where OpenStreetMap has a region (`admin_level=4`) of it with an `ISO3166-2` code; in the
 rest, choose the country with `SIGN_STYLE` or `SIGN_STYLE_DEFAULT` (its code in lower case: `"fr"`).
 
+## Sources
+
+`sources` lists the services that the data of a map is downloaded from, by kind: `elevation`, `orthophoto` and `buildings`. Each
+source has a name, and a map uses it by that name whatever its country: `DEM_SOURCE = "ign"`, `ORTHO = "pnoa"`,
+`CATASTRO_SOURCE = "dgc"` in its `config.py`. So an address that changes is corrected here once, for all the maps. A name can
+only be once per kind in all of `countries/`.
+
+A new service of one of the types below needs no code. Before adding one, check that its licence allows it, that it answers
+with a small box in the CRS of a map, and add its line to [licensing.md](../docs/licensing.md).
+
+### The address
+
+`url` is one of these two:
+
+- **the address of the service**, as its documentation gives it (`https://servicios.idee.es/wcs-inspire/mdt`). The standard request of
+  its type is added to it;
+- **a whole request**, for a service that needs another one, with the box in `{x0}`, `{y0}`, `{x1}`, `{y1}` (metres, in the CRS
+  of the source). It can also have `{w}` and `{h}` (pixels). `layer` is then not used, except in `buildings`, where `{layer}` is
+  replaced by it.
+
+In `url`, `layer` and `label`, `{epsg}` is the number of the CRS of the map (`25830`) and `{zone}` its UTM zone (`30`; not in
+`buildings`).
+
+`crs` is only needed if the service does not serve the CRS of the map. A map is in ETRS89 (`EPSG:258xx`); a service that only has
+WGS 84 needs `"EPSG:326{zone}"`: the coordinates are the same.
+
+### Elevation
+
+Bare ground, not a surface model with trees and houses. Any resolution is resampled to 5 m.
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `type` | `"wcs"`, `"wms"` or `"swisstopo"` | **required** | WCS 2.0.1 that gives GeoTIFF; WMS that gives GeoTIFF with the heights (`image/geotiff`), not a picture; or the STAC catalogue of swissALTI3D |
+| `url` | text | **required** | [the address](#the-address) |
+| `layer` | text | **required** with the address of a WCS or WMS | coverage or layer |
+| `crs` | text | that of the map | CRS of the service |
+| `res` | number | `5` | metres per pixel: that of the service |
+| `tile` | number | `5000` | metres per side of each request; the services have a maximum of pixels |
+| `sea` | `"nodata"`, `"zero"` or `"zero or less"` | no sea | how the sea is told apart (below). It becomes a generated sea floor with water |
+| `fallback` | text | the nearest pixel | name of the elevation source that fills what this one does not cover, blended over 200 m. Not together with `sea` |
+| `label` | text | **required** | name and resolution of the model, for `mdt05_meta.json` |
+| `credit` | text | **required** | attribution, for the description of the map |
+| `horizon` | object | no `HORIZON` | the coarse model of the ring of distant mountains, from the same service (below) |
+| `vegetation` | object | no measured heights | the model of the heights of the vegetation, for `TREE_HEIGHTS` (below) |
+
+The rules of `sea`:
+
+- `"nodata"`: every pixel without data is sea. Only for a service whose data ends at the coast;
+- `"zero"`: the pixels at exactly 0, where the land next to them is low and they reach the edge of the map. For a service
+  that gives 0 at sea and also outside its country;
+- `"zero or less"`: the same, with the pixels at 0 or below and those without data. For a service with a flat strip of sea
+  along the shore and nothing further out.
+
+`horizon` has `res` (metres per pixel to ask for, **required**), `label` (**required**), `layer` (by default, that of the source)
+and `tile` (by default, that of the source). It needs the address of the service in `url`, or a whole request with `{w}` and `{h}`.
+
+`vegetation` has `url` (a whole request that gives GeoTIFF, with nothing but the box in it), `crs`, `res`, `nodata` (the value of the
+pixels without data, or above it: the ones up to `nodata` + 0.5 are left out) and `label`, all **required**, and `tile` (`5000`). The
+heights are metres above the ground.
+
+A WCS with the three models, one in the CRS of the service with a fallback, and a WMS:
+
+```json
+"elevation": {
+  "ign": {
+    "type": "wcs",
+    "url": "https://servicios.idee.es/wcs-inspire/mdt",
+    "layer": "Elevacion{epsg}_5",
+    "sea": "zero",
+    "label": "IGN MDT05 (WCS Elevacion{epsg}_5), bare ground",
+    "credit": "Relief MDT05 © Instituto Geográfico Nacional (CC BY 4.0)",
+    "horizon": {"layer": "Elevacion{epsg}_25", "res": 25, "tile": 10000, "label": "IGN MDT25"},
+    "vegetation": {
+      "url": "https://wcs-mds.idee.es/mds?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=mdsn_v025&SUBSET=y({y0},{y1})&SUBSET=x({x0},{x1})&FORMAT=image/tiff",
+      "crs": "EPSG:25830", "res": 2.5, "tile": 2500, "nodata": -1, "label": "IGN mdsn_v025 (wcs-mds.idee.es)"
+    }
+  },
+  "alps": {
+    "type": "swisstopo",
+    "url": "https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swissalti3d/items",
+    "fallback": "tinitaly",
+    "label": "swissALTI3D and TINITALY",
+    "credit": "Relief swissALTI3D © swisstopo (OGD) and TINITALY/01 © INGV (CC BY 4.0)"
+  },
+  "example_wms": {
+    "type": "wms",
+    "url": "https://example.org/wms",
+    "layer": "DTM",
+    "crs": "EPSG:326{zone}",
+    "sea": "zero or less",
+    "label": "Example DTM, 5 m",
+    "credit": "Relief © Example (licence)"
+  }
+}
+```
+
+### Orthophoto
+
+A WMS that gives JPEG.
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `url` | text | **required** | [the address](#the-address) |
+| `layer` | text | **required** with the address of a service | layer, or several separated by commas |
+| `version` | text | `"1.3.0"` | version of the WMS; `"1.1.1"` for an old one |
+| `crs` | text | that of the map | CRS of the service. Only one with the same coordinates as that of the map: the photo is not reprojected |
+| `credit` | text | **required** | attribution |
+
+```json
+"orthophoto": {
+  "agea2012_east": {
+    "url": "http://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/raster/ortofoto_colore_12.map",
+    "layer": "OI.ORTOIMMAGINI.2012.32,OI.ORTOIMMAGINI.2012.33",
+    "crs": "EPSG:326{zone}",
+    "credit": "Ortofoto AGEA 2012 © Geoportale Nazionale (MASE)"
+  }
+}
+```
+
+### Buildings
+
+Cadastres with the outline of each building, in the CRS of the map (`BUILDINGS_SOURCE = "catastro"`).
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `type` | `"inspire"`, `"dgc"` or `"araba"` | **required** | how the answer is written: INSPIRE buildings (`bu-core2d`, WFS 2.0), which most countries have; or the ones of the Spanish Catastro and of Álava, that only they use |
+| `url` | text | **required** | [the address](#the-address) |
+| `layer` | text | `"BU:Building"` | type of feature |
+| `pause` | number | `0.5` | seconds between requests |
+| `label` | text | **required** | name, for the log |
+| `credit` | text | **required** | attribution |
+
+```json
+"buildings": {
+  "navarra": {
+    "type": "inspire",
+    "url": "https://inspire.navarra.es/services/BU/wfs",
+    "label": "Navarre cadastre",
+    "credit": "Buildings: Navarre cadastre (CC BY 4.0)"
+  }
+}
+```
+
+### In one map only
+
+The same fields work in the `config.py` of a map, as a dict instead of a name: a way to try a source before adding it here, or to
+use one that is only for that map ([data-sources.md](../docs/data-sources.md#adding-a-source)).
+
+```python
+DEM_SOURCE = dict(type="wms", url="https://example.org/wms", layer="DTM", crs="EPSG:326{zone}", sea="zero or less")
+```
+
 ## New maps
 
 `new_map` says where the country is and what a map created there starts with. It is only read when a map is created (in the
@@ -181,14 +335,33 @@ app or with `tools/new_map.py`); the values are written into its `config.py`, so
 | `area` | list of polygons, each a list of `[longitude, latitude]` | **required** | a map is of this country if the centre of its window is inside one of them |
 | `priority` | number | `0` | where the areas of two countries overlap, the higher one wins. Spain has `1`, for its enclave of Llívia inside France |
 | `crs` | text, `"EPSG:25830"` | the ETRS89 UTM zone of the longitude | projection of its new maps, when its elevation service serves only one |
-| `options` | object | none | values written into `config.py`: `DEM_SOURCE`, `ORTHO`, `CATASTRO_SOURCE` and `SIGN_STYLE_DEFAULT` ([config reference](../docs/config-reference.md)) |
+| `options` | object | none | names written into `config.py`: `DEM_SOURCE`, `ORTHO` and `CATASTRO_SOURCE` (a [source](#sources), of this country or of another) and `SIGN_STYLE_DEFAULT` (a country) |
 | `notes` | list of texts | a line saying that the sources have to be chosen | what was chosen and why. `new_map.py` prints them, the app shows the first one |
-| `zones` | list of objects with `name`, `area`, `options` and `notes` | none | parts of the country with other sources. The first zone that holds the place adds its `options` to those of the country (and wins over them), and its `notes` replace them |
+| `zones` | list of objects with `name`, `area`, `options` and `notes` | none | parts of the country with other sources. The first zone that holds the place adds its `options` to those of the country (and wins over them), and its `notes`, if any, replace them. An enclave with the sources of the country goes first, with only `name` and `area` |
 
 The areas of the countries are rough outlines, on land usually within 1 km of the border and in places 2 km or more off
 (mountains), and loose at sea: enough to propose, not a border. Neighbours have the same points on the border they share, so that there is no gap or overlap
 between them: move a point in both files. Near a border the user can choose the country (`new_map.py --country`, or the
 **Country** list of the app). A country with a folder and no sources has only its `area`.
+
+The areas of the zones are the same kind of outline, of the provinces. They do not need to follow the coast or the border of the
+country: only a place that is already of the country looks at them. For example, a region with its own orthophoto:
+
+```json
+"new_map": {
+  "area": [[[7.5, 43.8], [18.8, 40.0], [12.4, 47.0]]],
+  "options": {"DEM_SOURCE": "tinitaly", "ORTHO": "agea2012", "SIGN_STYLE_DEFAULT": "it"},
+  "notes": ["Italy: TINITALY elevation, national orthophoto"],
+  "zones": [
+    {
+      "name": "Sardinia",
+      "area": [[[8.1, 38.8], [9.9, 38.8], [9.9, 41.3], [8.1, 41.3]]],
+      "options": {"ORTHO": "sardegna"},
+      "notes": ["Italy: TINITALY elevation, Regione Sardegna orthophoto"]
+    }
+  ]
+}
+```
 
 ## Region sign panels
 

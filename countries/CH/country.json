@@ -7,6 +7,24 @@
     "direction": {"bg": "#1A67BB", "fg": "#F5F5F0", "border": "line"},
     "road_codes": {"outline": "#F5F5F0", "colors": [{"bg": "#1A67BB", "fg": "#F5F5F0"}]}
   },
+  "sources": {
+    "elevation": {
+      "swiss+tinitaly": {
+        "type": "swisstopo",
+        "url": "https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swissalti3d/items",
+        "fallback": "tinitaly",
+        "label": "swissALTI3D (swisstopo, OGD) 2 m + TINITALY 1.1 (INGV, CC BY 4.0) 10 m, resampled to 5 m",
+        "credit": "Relief swissALTI3D © swisstopo and TINITALY/01 © INGV (CC BY 4.0)"
+      }
+    },
+    "orthophoto": {
+      "swissimage": {
+        "url": "https://wms.geo.admin.ch/",
+        "layer": "ch.swisstopo.swissimage",
+        "credit": "Orthophoto SWISSIMAGE © swisstopo (OGD)"
+      }
+    }
+  },
   "new_map": {
     "area": [
       [[9.5475, 47.5345], [9.2732, 47.6501], [9.1969, 47.6561], [9.18, 47.6545], [9.155, 47.668], [9.0166, 47.6789],
@@ -73,17 +91,12 @@
     ],
     "options": {
       "DEM_SOURCE": "swiss+tinitaly",
-      "ORTHO": {
-        "url": "https://wms.geo.admin.ch/",
-        "layer": "ch.swisstopo.swissimage",
-        "version": "1.3.0",
-        "credit": "Orthophoto SWISSIMAGE © swisstopo (OGD)"
-      },
+      "ORTHO": "swissimage",
       "SIGN_STYLE_DEFAULT": "ch"
     },
     "notes": [
       "Switzerland: swissALTI3D elevation (TINITALY across the border) and SWISSIMAGE orthophoto, Swiss signs",
-      "an area that crosses into Italy: set ORTHO as a list by zone (see maps of gran_san_bernardo)"
+      "an area that crosses into Italy: set ORTHO as a list by zone (docs/data-sources.md)"
     ]
   }
 }

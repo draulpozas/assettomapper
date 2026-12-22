@@ -1,16 +1,15 @@
 """Building footprint sources (cadastres, WFS INSPIRE). OSM buildings are downloaded by fetch_osm.py instead;
 BUILDINGS_SOURCE = "osm" / "catastro" in config.py picks which ones villages.py uses.
 
-CATASTRO_SOURCE in config.py:
-  "dgc"       Spanish Dirección General del Catastro (INSPIRE BU WFS, map CRS, zone 29/30/31 ETRS89); default.
-  "araba"     foral cadastre of Álava (geo.araba.eus, CC BY 4.0; whole building with floors and height in m).
-  "navarra"   Registro de la Riqueza Territorial de Navarra (inspire.navarra.es, CC BY 4.0; floors, height, use, year).
-  dict(name=, url=, layer="BU:Building", credit=)   any other INSPIRE WFS 2.0 buildings service (bu-core2d) that serves the map
-              CRS, without touching code.
-Interface: resolve(source) -> service (None = "dgc"); fetch_cell(service, x0, y0, epsg) -> building parts of the
-1 km cell with SW corner (x0, y0): [{id, building, floors, use, rings, [height, year]}]; pause(service) -> s to wait
-between cells; label(service) -> name for the log.
-To add a known service: an entry in KNOWN (url template, layer, pause; parser if it is not bu-core2d).
+CATASTRO_SOURCE in config.py: the name of a buildings source of countries/<ISO>/country.json (default "dgc"; also "araba" and
+"navarra", the foral cadastres), or dict(name=, url=, layer="BU:Building", credit=) for any other INSPIRE WFS 2.0 buildings
+service (bu-core2d) that serves the map CRS.
+Types of service, one parser each (PARSERS):
+  inspire   buildings of the INSPIRE schema bu-core2d: floors, height, use, year
+  dgc       Spanish Dirección General del Catastro: parts of each building with their floors, and the use in another request
+  araba     foral cadastre of Álava: its own schema, whole building with floors and height in m
+Interface: resolve(source) -> service; fetch_cell(service, x0, y0, epsg) -> building parts of the 1 km cell with SW corner
+(x0, y0): [{id, building, floors, use, rings, [height, year]}].
 """
 from __future__ import annotations
 
@@ -20,36 +19,16 @@ import urllib.request
 
 import numpy as np
 
-URL = ("http://ovc.catastro.meh.es/INSPIRE/wfsBU.aspx?service=WFS&version=2.0.0&request=GetFeature"
-       "&typeNames={layer}&bbox={x0},{y0},{x1},{y1}&SRSname=EPSG::{epsg}")
+import countries
+from providers import request
+
 UA = {"User-Agent": "AssettoMapper-buildings-tool/0.1"}
-ARABA_URL = ("https://geo.araba.eus/WFS_INSPIRE_BU?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature"
-             "&TYPENAMES={layer}&BBOX={x0},{y0},{x1},{y1},urn:ogc:def:crs:EPSG::{epsg}&COUNT=20000")
 PAGE = 5000                                       # maximum buildings per request in the generic INSPIRE WFS
-
-
-def inspire_url(base):
-    """GetFeature template (WFS 2.0) of an INSPIRE buildings service with the box and the response in the map CRS."""
-    return (base + ("&" if "?" in base else "?") + "SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES={layer}"
-            "&BBOX={x0},{y0},{x1},{y1},urn:ogc:def:crs:EPSG::{epsg}&SRSNAME=urn:ogc:def:crs:EPSG::{epsg}"
-            f"&COUNT={PAGE}")
-
-
-# known building services besides the national cadastre ("dgc"): name -> url, layer, parser, pause between cells
-KNOWN = {
-    "araba": dict(label="foral cadastre of Álava", url=ARABA_URL, layer="INSPIRE_BU:BU.Building", pause=0.3,
-                  credit="Buildings © Diputación Foral de Álava (CC BY 4.0)"),
-    "navarra": dict(label="foral cadastre of Navarre", url=inspire_url("https://inspire.navarra.es/services/BU/wfs"),
-                    layer="BU:Building", pause=0.3, credit="Buildings © Gobierno de Navarra (CC BY 4.0)"),
-}
-DGC_CREDIT = "Buildings © Dirección General del Catastro"
 
 
 def credit(source):
     """Attribution of a CATASTRO_SOURCE source (name or dict with an optional credit=)."""
     svc = resolve(source)
-    if svc is None:
-        return DGC_CREDIT
     return svc.get("credit") or f"Buildings: {svc['label']}"
 
 
@@ -66,23 +45,24 @@ def get(url, tries=6):
     return None
 
 
-def fetch_box(layer, x0, y0, size, epsg, parse, url=URL):
+def fetch_box(svc, layer, x0, y0, size, epsg, parse):
     """Requests the layer in the box; if the server fails (error 500 in dense town centres), splits it in four down
     to 125 m a side."""
-    xml = get(url.format(layer=layer, x0=x0, y0=y0, x1=x0 + size, y1=y0 + size, epsg=epsg), tries=2 if size > 125 else 6)
+    url = request.fill(svc["url"], f"EPSG:{epsg}").format(layer=layer, x0=x0, y0=y0, x1=x0 + size, y1=y0 + size)
+    xml = get(url, tries=2 if size > 125 else 6)
     if xml is not None:
         r = parse(xml)
-        if not (url is not URL and len(r) >= PAGE and size > 125):   # full box: something may be missing, split it
+        if not (svc["type"] != "dgc" and len(r) >= PAGE and size > 125):   # full box: something may be missing, split it
             return r
         xml = None
     if size <= 125:
         raise SystemExit(f"the cadastre does not respond ({layer} {x0} {y0} {size} m)")
     h = size / 2
     print(f"  splitting {x0:.0f},{y0:.0f} ({size:.0f} m) in four", flush=True)
-    out = [] if parse in (parse_parts, parse_araba, parse_inspire) else {}
+    out = {} if parse is parse_uses else []
     for dx in (0, h):
         for dy in (0, h):
-            r = fetch_box(layer, x0 + dx, y0 + dy, h, epsg, parse, url)
+            r = fetch_box(svc, layer, x0 + dx, y0 + dy, h, epsg, parse)
             out = out + r if isinstance(out, list) else {**out, **r}
     return out
 
@@ -148,25 +128,18 @@ def parse_uses(xml):
         r'<bu-ext2d:Building gml:id="ES\.SDGC\.BU\.([^"]+)".*?<bu-ext2d:currentUse>([^<]+)<', xml, re.S)}
 
 
+PARSERS = {"dgc": parse_parts, "araba": parse_araba, "inspire": parse_inspire}
+
+
 def resolve(source):
-    """Service of a CATASTRO_SOURCE source (name or dict); None = national cadastre (dgc)."""
+    """Service of a CATASTRO_SOURCE source (name or dict)."""
     if isinstance(source, dict):                    # INSPIRE service given in the config
-        return dict(label=source.get("name", source["url"]), url=inspire_url(source["url"]),
-                    layer=source.get("layer", "BU:Building"), pause=source.get("pause", 0.5),
-                    credit=source.get("credit"))
-    if source == "dgc":
-        return None
-    if source in KNOWN:
-        return KNOWN[source]
-    raise SystemExit(f"CATASTRO_SOURCE: unknown source '{source}' (dgc, {', '.join(KNOWN)} or dict(url=, layer=))")
-
-
-def label(svc):
-    return svc['label'] if svc else 'Catastro'
-
-
-def pause(svc):
-    return svc["pause"] if svc else 4.0              # the national one cuts off (403) if asked too fast
+        svc = dict(type="inspire", label=source.get("name", source["url"]), layer="BU:Building", pause=0.5) | source
+        if svc["type"] not in PARSERS:
+            raise SystemExit(f"CATASTRO_SOURCE: unknown type {svc['type']!r} (known: {', '.join(PARSERS)})")
+    else:
+        svc = countries.source("buildings", source)
+    return svc | {"url": request.features(svc, PAGE)}
 
 
 def fetch_cell(svc, x0, y0, epsg):
@@ -175,14 +148,13 @@ def fetch_cell(svc, x0, y0, epsg):
     parts, uses = [], {}
     for dx in (0, 500):
         for dy in (0, 500):
-            if svc:
-                parts += fetch_box(svc["layer"], x0 + dx, y0 + dy, 500.0, epsg,
-                                   parse_araba if svc["url"] is ARABA_URL else parse_inspire, svc["url"])
+            if svc["type"] != "dgc":
+                parts += fetch_box(svc, svc["layer"], x0 + dx, y0 + dy, 500.0, epsg, PARSERS[svc["type"]])
                 continue
-            pp = fetch_box("BU:BuildingPart", x0 + dx, y0 + dy, 500.0, epsg, parse_parts)
+            pp = fetch_box(svc, "BU:BuildingPart", x0 + dx, y0 + dy, 500.0, epsg, parse_parts)
             parts += pp
             if pp:
-                uses.update(fetch_box("BU:Building", x0 + dx, y0 + dy, 500.0, epsg, parse_uses))
+                uses.update(fetch_box(svc, "BU:Building", x0 + dx, y0 + dy, 500.0, epsg, parse_uses))
     for p in parts:
         p["use"] = p.get("use") or uses.get(p["building"], "")
     return parts

@@ -35,6 +35,12 @@ def F(key, type_, default=None, choices=None):
 _G = GROUPS
 # the countries with signs of their own, read when the app starts
 _SIGN_COUNTRIES = countries.own_signs()
+
+
+def _names(kind):
+    return ", ".join(repr(n) for n in countries.sources(kind))
+
+
 _SIGN_LABELS = {c: f"{name} ({c})" for c, name in _SIGN_COUNTRIES.items()}
 SCHEMA = [
     # identity
@@ -83,12 +89,12 @@ SCHEMA = [
     O("TREES_FAR", _G[3], "dict", None, "Sparse trees on far canopy",
       nullable=True, fields=[F("dist", "num", 2000.0), F("dens", "num", 0.001)]),
     # data sources
-    O("DEM_SOURCE", _G[4], "choice", "ign", "Elevation source", choices=["ign", "tinitaly", "swiss+tinitaly"]),
-    O("ORTHO", _G[4], "literal", None, "None = IGN PNOA; dict(url=, layer=, version=, credit=) for any WMS"),
+    O("DEM_SOURCE", _G[4], "choice", "ign", "Elevation source. It also gives the relief of HORIZON and the heights of TREE_HEIGHTS (only ign has them)", choices=list(countries.sources("elevation"))),
+    O("ORTHO", _G[4], "literal", None, "None = 'pnoa'. One of " + _names("orthophoto") + ", or dict(url=, layer=, version=, credit=) for any WMS"),
     O("DESHADOW", _G[4], "bool", False, "Remove the relief shading baked into the orthophoto"),
     O("OVERPASS_URLS", _G[4], "literal", None, "Overpass servers to use"),
     O("BUILDINGS_SOURCE", _G[4], "choice", "osm", "Building footprints", choices=["osm", "catastro"]),
-    O("CATASTRO_SOURCE", _G[4], "literal", "dgc", "'dgc', 'araba', 'navarra', dict(...) or a list"),
+    O("CATASTRO_SOURCE", _G[4], "literal", "dgc", _names("buildings") + ", dict(...) or a list"),
     O("CATASTRO_AREAS", _G[4], "literal", None, "[(x0, y0, x1, y1)] UTM boxes: cadastre only there"),
     O("CATASTRO_NEAR_ROADS", _G[4], "bool", False, "With CATASTRO_AREAS, also the cells near the roads"),
     O("BUILDINGS_MAX_DIST", _G[4], "num", 200.0, "m from the roads within which cadastre buildings are used"),
@@ -186,7 +192,7 @@ SCHEMA = [
       "bands (1 = 30 m beside a river, 12 m beside a stream). Off = the species of the biome everywhere", nullable=True,
       fields=[F("reach", "num", 1.0)]),
     O("TREE_HEIGHTS", _G[8], "dict", dict(),
-      "Tree heights measured by the IGN (Spain only; downloaded once into data/canopy). Elsewhere, or off, the heights "
+      "Measured tree heights (those of the IGN, Spain only; downloaded once into data/canopy). Elsewhere, or off, the heights "
       "of the tree sizes", nullable=True, fields=[]),
     O("TREE_SHADOW", _G[8], "dict", None, "Tree shadows baked into the terrain texture. Off = none", nullable=True,
       fields=[F("strength", "num", 0.35), F("size", "num", 0.8)]),

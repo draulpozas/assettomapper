@@ -125,7 +125,7 @@ sources reproject to the map's CRS.
 ### Adapt the template to the region
 
 When you draw the window (in the app) or run `new_map.py`, the place of its centre fills in what depends on it
-(`new_map` of [`countries/<ISO>/country.json`](../countries/README.md#new-maps)): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the rest of Italy have
+(`new_map` of [`countries/<ISO>/country.json`](../countries/README.md#new-maps)): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the two halves of the rest of Italy have
 their own), `SIGN_STYLE_DEFAULT` and, in Álava and Navarre, `CATASTRO_SOURCE`. The log prints a `place:` line for each; the
 app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Countries without sources yet
 (all but Spain, Italy and Switzerland) and places outside every country get none: set `DEM_SOURCE` and `ORTHO` yourself

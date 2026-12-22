@@ -217,7 +217,7 @@ LUSH = lush.settings(getattr(_M.C, "TREE_LUSH", {}))
 # riverside species next to fresh water (tools/riverside.py); None = those of the biome everywhere
 RIVERS = riverside.settings(getattr(_M.C, "TREE_RIVERS", {}))
 RIVERSIDE = []                  # (x, y) of the trees that riverside_trees() changed
-HEIGHTS = getattr(_M.C, "TREE_HEIGHTS", {})     # measured heights (tools/canopy.py, Spain); None: off
+HEIGHTS = getattr(_M.C, "TREE_HEIGHTS", {})     # measured heights (tools/canopy.py); None: off
 # more places where nothing of the leafy edges goes: functions (x, y) local -> bool. The power lines (improvement 7),
 # the sidewalks (8) and the fences and walls (9) add theirs here when their branches are merged
 FREE_HOOKS = []
@@ -1144,7 +1144,7 @@ def roof_sides(roads, free):
         def height(x, y):
             return g(np.asarray(x) + W["x0"], np.asarray(y) + W["y0"])
         lines = [(r_[0], r_[3], r_[2]) for r_ in (lush.resample(p_, h_) for p_, h_, _ in roads)]  # as roof_sides
-        steps = np.arange(chm_.SHIFT[0], chm_.SHIFT[1] + 1e-6, chm_.RES / 2)          # across the road only: finer
+        steps = np.arange(chm_.SHIFT[0], chm_.SHIFT[1] + 1e-6, chm_.STEP / 2)          # across the road only: finer
         shifts, nst, moved, ds = lush.align(lines, height, block_shift, steps)
         mag = np.hypot(*np.vstack([d_ for d_ in shifts if len(d_)] or [np.zeros((1, 2))]).T)
         print(f"roof: measured heights moved onto the road in {moved} of {nst} stretches of {lush.ROAD_RUN:.0f} m "
@@ -1388,22 +1388,18 @@ def aspect_table(cells, order):
 
 def canopy_grid():
     """The measured heights of the window (chm_.Grid), or None with a line in the log saying why."""
-    if not chm_.available(_M.CRS):
-        print(f"measured heights: the IGN data covers Spain only ({_M.CRS}): heights of TREE_SIZES")
+    if not chm_.source(_M):
+        print("measured heights: the elevation source of this map (DEM_SOURCE) has none: heights of TREE_SIZES")
         return None
     folder = _M.DATA / "canopy"
     if not (folder / "chm.npy").exists():
-        print("measured heights: downloading the IGN vegetation heights of the window (tools/canopy.py)", flush=True)
+        print("measured heights: downloading the vegetation heights of the window (tools/canopy.py)", flush=True)
         ok, why = chm_.fetch_map(_M, safe=True)
         if not ok:
             print(f"measured heights: the download failed ({why}); the heights of TREE_SIZES, and it is tried "
                   "again at the next build")
             return None
-    to = None
-    if _M.CRS != chm_.NATIVE:
-        from pyproj import Transformer
-        to = Transformer.from_crs(_M.CRS, chm_.NATIVE, always_xy=True).transform
-    return chm_.Grid(folder, to)
+    return chm_.Grid(folder, _M.CRS)
 
 
 _GRID = []                      # the measured heights (chm_.Grid), once
@@ -1456,7 +1452,7 @@ def measured_heights(x, y, h, cls, h_mean, hmax, wide):
     h[ok] = np.clip(hm[ok], 0.3 * h_mean[ok], hmax[ok])
     cls[ok] = tree_sizes.class_of_height(h[ok], h_mean[ok])
     capped = ok & (hm > hmax)
-    print(f"measured heights (IGN): {int(ok.sum())} trees from the data (mean {h0[ok].mean() if ok.any() else 0:.1f} "
+    print(f"measured heights: {int(ok.sum())} trees from the data (mean {h0[ok].mean() if ok.any() else 0:.1f} "
           f"-> {h[ok].mean() if ok.any() else 0:.1f} m, {int(capped.sum())} at the cap of their species), "
           f"{int((~none & ~ok).sum())} where it sees no tree and {int(none.sum())} without data (heights of TREE_SIZES); "
           f"data moved onto the photo in {moved} of {blocks} blocks")

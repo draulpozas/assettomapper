@@ -1,18 +1,20 @@
-"""Elevation (DEM) sources. Each one returns the grid of the box (x0, y0, x1, y1) in the map CRS at RES m.
+"""Elevation (DEM) sources: one function per type of service. The services themselves (address, layer, CRS, credit...) are
+in sources.elevation of countries/<ISO>/country.json (fields: countries/README.md), and DEM_SOURCE in config.py names one
+(default "ign") or is a dict with its fields.
 
-DEM_SOURCE in config.py picks the entry of SOURCES (default "ign"):
-  "ign"             IGN MDT05 (WCS ElevacionEPSG_5, bare ground, 5 m; EPSG 25830). The WCS gives 0.0 both at sea
-                    and outside Spain: ign_sea() tells them apart by the height of the shore, and the sea gets the
-                    same generated floor as below.
-  "tinitaly"        TINITALY 1.1 by INGV (Italy, 10 m, WCS in EPSG:32632, CC BY 4.0), resampled to 5 m with a cubic
-                    spline. The sea has no data: those pixels become sea floor (SEA_DEPTH in the config: depth at
-                    the coast, slope and maximum) instead of being filled with the neighbour.
-  "swiss+tinitaly"  swissALTI3D by swisstopo (2 m, STAC, cache in data/dem/swissalti3d) in Switzerland and TINITALY
-                    in Italy, blended over 200 m along the border; leaves data/dem/swiss_mask.npy (Switzerland =
-                    True) for the orthophoto by zone (ORTHO with where="swiss").
-Interface: SOURCES[name](x0, y0, x1, y1) -> (grid, sea, label); grid float32 with row 0 = north, sea = bool mask
-(row 0 = north) or None, label = description stored as "source" in mdt05_meta.json.
-To add a source: write a function with that signature and add it to SOURCES.
+Types:
+  wcs, wms      GeoTIFF of the bare ground, asked by tiles in the CRS of the service; if its grid is not that of the map,
+                resampled with a cubic spline
+  swisstopo     the STAC catalogue of swissALTI3D (1 km tiles of 2 m, cache in data/dem/swissalti3d)
+Where the source has no data:
+  sea           rule that tells the sea: "nodata", "zero" or "zero or less" (water()). The sea becomes a generated floor
+                (SEA_DEPTH in the config: depth at the coast, slope and maximum)
+  fallback      another source fills it, blended over 200 m; leaves data/dem/swiss_mask.npy (True = the first source has
+                data) for the orthophoto by zone (ORTHO with where="swiss")
+  neither       the neighbour
+
+fetch(src, x0, y0, x1, y1) -> (grid, sea, label): float32 grid of the box (map CRS) at RES m with row 0 = north; sea =
+bool mask or None; label = text stored as "source" in mdt05_meta.json. src: a source of countries.source("elevation", ...).
 """
 import io
 import json
@@ -22,14 +24,11 @@ import urllib.request
 import numpy as np
 import tifffile
 
+import countries
 import mapcfg as _M
+from providers import request
 
-COVERAGE = "Elevacion" + _M.CRS.split(":")[1] + "_5"
-URL = ("https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage"
-       "&COVERAGEID={cov}&SUBSET=x({x0},{x1})&SUBSET=y({y0},{y1})&FORMAT=image/tiff")
-TIN_URL = ("https://tinitaly.pi.ingv.it/TINItaly_1_1/wcs?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage"
-           "&COVERAGEID=TINItaly_1_1__tinitaly_dem&SUBSET=E({x0},{x1})&SUBSET=N({y0},{y1})&FORMAT=image/tiff")
-RES, TILE = 5.0, 5000.0
+RES = 5.0
 # sea floor where the DEM has no data: depth (m) at the coast, descent per m of distance, maximum
 SEA_DEPTH = getattr(_M.C, "SEA_DEPTH", dict(coast=1.0, slope=0.04, max=40.0))
 
@@ -45,77 +44,136 @@ def get(url):
     raise SystemExit("could not download the DEM")
 
 
-def ign(x0, y0, x1, y1):
-    """IGN MDT05 (row 0 = north); gaps are filled with the neighbour."""
-    nx, ny = int((x1 - x0) / RES), int((y1 - y0) / RES)
-    out = np.zeros((ny, nx), np.float32)
-    for ty in np.arange(y0, y1, TILE):
-        for tx in np.arange(x0, x1, TILE):
-            tx1, ty1 = min(tx + TILE, x1), min(ty + TILE, y1)
-            a = get(URL.format(cov=COVERAGE, x0=tx, x1=tx1, y0=ty, y1=ty1))
-            r0 = int((y1 - ty1) / RES); c0 = int((tx - x0) / RES)
+def mosaic(src, x0, y0, x1, y1):
+    """The box, in the CRS of the service and aligned to its grid, asked by tiles: grid at its resolution (row 0 = north),
+    NaN = no data."""
+    res = src["res"]
+    url = (request.coverage(src, _M.CRS) if src["type"] == "wcs" else
+           request.getmap(src, _M.CRS, "image/geotiff", ("{w}", "{h}")))
+    out = np.full((int(round((y1 - y0) / res)), int(round((x1 - x0) / res))), np.nan, np.float32)
+    for ty in np.arange(y0, y1, src["tile"]):
+        for tx in np.arange(x0, x1, src["tile"]):
+            tx1, ty1 = min(tx + src["tile"], x1), min(ty + src["tile"], y1)
+            a = get(url.format(x0=tx, x1=tx1, y0=ty, y1=ty1, w=int(round((tx1 - tx) / res)), h=int(round((ty1 - ty) / res))))
+            r0, c0 = int(round((y1 - ty1) / res)), int(round((tx - x0) / res))
+            a = a[:out.shape[0] - r0, :out.shape[1] - c0]
             out[r0:r0 + a.shape[0], c0:c0 + a.shape[1]] = a
             print(f"  {tx:.0f},{ty:.0f}: {a.shape}", flush=True)
-    bad = out < -100
-    if bad.any():
-        print(f"  {bad.sum()} pixels without data: filled with the neighbour")
-        from scipy.ndimage import distance_transform_edt
-        idx = distance_transform_edt(bad, return_distances=False, return_indices=True)
-        out = out[tuple(idx)]
+    out[~(out > -100)] = np.nan
     return out
 
 
-def tinitaly(x0, y0, x1, y1):
-    """TINITALY 10 m (EPSG:32632) of the box (map CRS) -> 5 m grid with centres at x0 + 2.5... (row 0 = north);
-    NaN = no data (sea)."""
+def neighbour(out):
+    """The grid with its NaN filled with the nearest pixel that has data."""
+    from scipy.ndimage import distance_transform_edt
+    bad = np.isnan(out)
+    if not bad.any() or bad.all():
+        return out
+    return out[tuple(distance_transform_edt(bad, return_distances=False, return_indices=True))]
+
+
+def _filled(out):
+    if np.isnan(out).any():
+        print(f"  {np.isnan(out).sum()} pixels without data: filled with the neighbour")
+    return neighbour(out)
+
+
+# a shore pixel (land touching the water) higher than SHORE_MAX m, with no lower one within SHORE_REACH m, is not a coast
+SHORE_MAX, SHORE_REACH = 20.0, 100.0
+
+
+def coast(h, water, res=RES):
+    """The part of the mask `water` that is sea. A service gives the same value at sea and outside its country (0.0, or no
+    data). At a coast the land next to those pixels is low (about 1 m; only single pixels on cliffs are higher); at a land
+    border it is as high as the terrain. A pixel is sea if its nearest shore is a coast and its area reaches the edge of
+    the grid (a 0 m patch inland stays land)."""
+    from scipy.ndimage import binary_dilation, distance_transform_edt, label
+    if not water.any():
+        return water
+    water = water.copy()
+    shore = ~water & binary_dilation(water)
+    if shore.any():
+        border = shore
+        low = shore & (h <= SHORE_MAX)
+        if low.any():
+            border = shore & (distance_transform_edt(~low) * res > SHORE_REACH)
+        if border.any():                                # drop the pixels whose nearest shore is a land border
+            idx = distance_transform_edt(~shore, return_distances=False, return_indices=True)
+            water &= ~border[tuple(idx)]
+    lab, _ = label(water)
+    edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    return np.isin(lab, edge[edge > 0])
+
+
+def water(out, rule, res=RES):
+    """The grid of a service with NaN only at sea, by its rule (field sea); the other pixels without data take the height of
+    the neighbour.
+      nodata         every pixel without data is sea (TINITALY)
+      zero           the 0.0 pixels, where there is a coast (the IGN, that gives 0.0 at sea and outside Spain)
+      zero or less   the pixels at 0 or below and those without data, where there is a coast (a service with a flat strip
+                     of sea along the shore and nothing further out, as the French one)"""
+    if rule == "nodata":
+        return out
+    if rule == "zero":
+        out = _filled(out)
+        sea = coast(out, out == 0.0, res)
+    else:
+        sea = coast(out, ~(out > 0), res)
+        out = _filled(out)
+    out[sea] = np.nan
+    return out
+
+
+def _same_grid(crs, x, y):
+    """Are the coordinates in that CRS those of the map? (ETRS89 and WGS 84 UTM: the same within a millimetre.)"""
+    if crs == _M.CRS:
+        return True
     from pyproj import Transformer
-    from scipy.ndimage import distance_transform_edt, map_coordinates
-    tr = Transformer.from_crs(_M.CRS, "EPSG:32632", always_xy=True)
+    a, b = Transformer.from_crs(_M.CRS, crs, always_xy=True).transform(x, y)
+    return max(abs(a - x), abs(b - y)) < 0.01
+
+
+def grid(src, x0, y0, x1, y1, step=RES):
+    """A WCS or WMS source over the box (map CRS), at step m with centres at x0 + step / 2... (row 0 = north). NaN = sea (by its
+    rule) or, for a source without a rule, no data."""
+    rule, crs, r = src["sea"], request.crs_of(src, _M.CRS), src["res"]
+    if r == step and _same_grid(crs, x0, y0):
+        out = mosaic(src, x0, y0, x1, y1)
+        return water(out, rule, r) if rule else out
+    from pyproj import Transformer
+    from scipy.ndimage import map_coordinates
+    tr = Transformer.from_crs(_M.CRS, crs, always_xy=True)
     cx, cy = [np.array(v) for v in tr.transform([x0, x1, x0, x1], [y0, y0, y1, y1])]
-    # box in 32632 aligned to the 10 m grid, with a 30 m margin for the spline
-    ex0, ey0 = np.floor(cx.min() / 10) * 10 - 30, np.floor(cy.min() / 10) * 10 - 30
-    ex1, ey1 = np.ceil(cx.max() / 10) * 10 + 30, np.ceil(cy.max() / 10) * 10 + 30
-    T = 8000.0
-    src = np.full((int(round((ey1 - ey0) / 10)), int(round((ex1 - ex0) / 10))), np.nan, np.float32)  # row 0 = north
-    for ty in np.arange(ey0, ey1, T):
-        for tx in np.arange(ex0, ex1, T):
-            tx1, ty1 = min(tx + T, ex1), min(ty + T, ey1)
-            a = get(TIN_URL.format(x0=tx, x1=tx1, y0=ty, y1=ty1))
-            r0 = int(round((ey1 - ty1) / 10)); c0 = int(round((tx - ex0) / 10))
-            a = a[:src.shape[0] - r0, :src.shape[1] - c0]
-            src[r0:r0 + a.shape[0], c0:c0 + a.shape[1]] = a
-            print(f"  TINITALY {tx:.0f},{ty:.0f}: {a.shape}", flush=True)
-    src[~(src > -100)] = np.nan
-    sea = np.isnan(src)
-    filled = src
-    if sea.any():                                       # fill only for the spline: the sea is redone afterwards
-        idx = distance_transform_edt(sea, return_distances=False, return_indices=True)
-        filled = src[tuple(idx)]
-    nx, ny = int((x1 - x0) / RES), int((y1 - y0) / RES)
-    gx = x0 + RES / 2 + np.arange(nx) * RES
-    gy = y1 - RES / 2 - np.arange(ny) * RES
+    # box in the CRS of the service, aligned to its grid, with a margin of 3 pixels for the spline
+    ex0, ey0 = np.floor(cx.min() / r) * r - 3 * r, np.floor(cy.min() / r) * r - 3 * r
+    ex1, ey1 = np.ceil(cx.max() / r) * r + 3 * r, np.ceil(cy.max() / r) * r + 3 * r
+    raw = mosaic(src, ex0, ey0, ex1, ey1)
+    if rule:
+        raw = water(raw, rule, r)
+    gap = np.isnan(raw)
+    nx, ny = int((x1 - x0) / step), int((y1 - y0) / step)
+    gx = x0 + step / 2 + np.arange(nx) * step
+    gy = y1 - step / 2 - np.arange(ny) * step
     X, Y = np.meshgrid(gx, gy)
     sx, sy = tr.transform(X.ravel(), Y.ravel())
-    col = (np.asarray(sx) - (ex0 + 5)) / 10            # centre of pixel (0, 0) of the source = (ex0 + 5, ey1 - 5)
-    row = ((ey1 - 5) - np.asarray(sy)) / 10
-    out = map_coordinates(filled, [row, col], order=3, mode="nearest").reshape(ny, nx).astype(np.float32)
-    seam = map_coordinates(sea.astype(np.float32), [row, col], order=1, mode="nearest").reshape(ny, nx) > 0.5
+    col = (np.asarray(sx) - (ex0 + r / 2)) / r         # centre of pixel (0, 0) of the source = (ex0 + r / 2, ey1 - r / 2)
+    row = ((ey1 - r / 2) - np.asarray(sy)) / r
+    # filled with the neighbour only for the spline: the gaps are opened again afterwards
+    out = map_coordinates(neighbour(raw), [row, col], order=3, mode="nearest").reshape(ny, nx).astype(np.float32)
+    seam = map_coordinates(gap.astype(np.float32), [row, col], order=1, mode="nearest").reshape(ny, nx) > 0.5
     out[seam] = np.nan
     return out
 
 
-STAC = "https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swissalti3d/items"
-
-
-def swiss(x0, y0, x1, y1):
+def swisstopo(src, x0, y0, x1, y1):
     """swissALTI3D by swisstopo (2 m, bare ground, LV95 EPSG:2056, OGD open data) of the box (map CRS), in 1 km
-    tiles from the STAC catalogue (the newest version of each; saved in data/dem/swissalti3d so the download is not
-    repeated) -> 5 m grid (row 0 = north); NaN outside Switzerland."""
+    tiles from the STAC catalogue src["url"] (the newest version of each; saved in data/dem/swissalti3d so the download is not
+    repeated) -> 5 m grid (row 0 = north); NaN outside Switzerland, None if it has nothing there."""
     from pyproj import Transformer
     from scipy.ndimage import gaussian_filter, map_coordinates
     to_ll = Transformer.from_crs(_M.CRS, "EPSG:4326", always_xy=True)
     lon, lat = to_ll.transform([x0, x1, x0, x1], [y0, y0, y1, y1])
-    url = f"{STAC}?bbox={min(lon):.5f},{min(lat):.5f},{max(lon):.5f},{max(lat):.5f}&limit=100"
+    url = f"{src['url']}?bbox={min(lon):.5f},{min(lat):.5f},{max(lon):.5f},{max(lat):.5f}&limit=100"
     best = {}
     while url:
         req = urllib.request.Request(url, headers={"User-Agent": "AssettoMapper-terrain-tool/0.1"})
@@ -167,26 +225,28 @@ def swiss(x0, y0, x1, y1):
     return out
 
 
-def swiss_tinitaly(x0, y0, x1, y1, feather=200.0):
-    """Switzerland with swissALTI3D, Italy with TINITALY; they are blended over a strip of `feather` m inside Switzerland."""
+def _own(src, x0, y0, x1, y1):
+    """What the source itself has in the box (NaN = nothing), without its fallback; None if it has no tile there."""
+    return (swisstopo if src["type"] == "swisstopo" else grid)(src, x0, y0, x1, y1)
+
+
+def blended(src, x0, y0, x1, y1, feather=200.0):
+    """The source where it has data and its fallback elsewhere, blended over a strip of `feather` m inside the first."""
     from scipy.ndimage import distance_transform_edt
-    sw = swiss(x0, y0, x1, y1)
-    it = tinitaly(x0, y0, x1, y1)
-    if sw is None:
-        return it
-    ok = np.isfinite(sw)
+    first = _own(src, x0, y0, x1, y1)
+    second = _own(countries.source("elevation", src["fallback"]), x0, y0, x1, y1)
+    if first is None:
+        return second
+    ok = np.isfinite(first)
     _M.DEM.mkdir(parents=True, exist_ok=True)
     np.save(_M.DEM / "swiss_mask.npy", ok[::-1].copy())        # same grid as mdt05.npy (row 0 = south): orthophoto
     w = np.clip(distance_transform_edt(ok) * RES / feather, 0, 1)
-    out = np.where(ok, sw, it)
-    both = ok & np.isfinite(it)
-    out[both] = (w * sw + (1 - w) * it)[both]
-    print(f"  Switzerland {ok.mean() * 100:.0f} % of the box; difference at the seam: "
-          f"{np.nanmedian(np.abs(sw - it)[both & (w < 0.2)]):.1f} m (median)", flush=True)
-    if np.isnan(out).any():                                    # outside both sources: the neighbour
-        idx = distance_transform_edt(np.isnan(out), return_distances=False, return_indices=True)
-        out = out[tuple(idx)]
-    return out
+    out = np.where(ok, first, second)
+    both = ok & np.isfinite(second)
+    out[both] = (w * first + (1 - w) * second)[both]
+    print(f"  {ok.mean() * 100:.0f} % of the box from the source, the rest from {src['fallback']}; difference at the seam: "
+          f"{np.nanmedian(np.abs(first - second)[both & (w < 0.2)]):.1f} m (median)", flush=True)
+    return neighbour(out)                                      # outside both sources
 
 
 def sea_floor(out):
@@ -200,57 +260,17 @@ def sea_floor(out):
     return sea
 
 
-# a shore pixel (land touching 0.0) higher than SHORE_MAX m, with no lower one within SHORE_REACH m, is not a coast
-SHORE_MAX, SHORE_REACH = 20.0, 100.0
-
-
-def ign_sea(h):
-    """Sea mask of an IGN grid. The WCS gives exactly 0.0 at sea, but also outside Spain (no nodata value). At a
-    coast the land next to those pixels is low (about 1 m; only single pixels on cliffs are higher); at a land border
-    it is as high as the terrain. A 0.0 pixel is sea if its nearest shore is a coast and its area reaches the edge of
-    the grid (a 0 m patch inland stays land)."""
-    from scipy.ndimage import binary_dilation, distance_transform_edt, label
-    zero = h == 0.0
-    if not zero.any():
-        return zero
-    shore = ~zero & binary_dilation(zero)
-    if shore.any():
-        border = shore
-        low = shore & (h <= SHORE_MAX)
-        if low.any():
-            border = shore & (distance_transform_edt(~low) * RES > SHORE_REACH)
-        if border.any():                                # drop the 0.0 pixels whose nearest shore is a land border
-            idx = distance_transform_edt(~shore, return_distances=False, return_indices=True)
-            zero &= ~border[tuple(idx)]
-    lab, _ = label(zero)
-    edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
-    return np.isin(lab, edge[edge > 0])
-
-
-def src_ign(x0, y0, x1, y1):
-    out = ign(x0, y0, x1, y1)
-    source = f"IGN MDT05 (WCS {COVERAGE}), bare ground"
-    sea = ign_sea(out)
-    if not sea.any():
-        return out, None, source
-    out[sea] = np.nan
-    sea_floor(out)
-    return out, sea, source + "; sea = generated floor"
-
-
-def src_tinitaly(x0, y0, x1, y1):
-    out = tinitaly(x0, y0, x1, y1)
+def fetch(src, x0, y0, x1, y1):
+    """(grid, sea mask or None, label) of the box: see above."""
+    label = request.fill(src["label"], _M.CRS)
+    if src["fallback"]:
+        return blended(src, x0, y0, x1, y1), None, label
+    out = _own(src, x0, y0, x1, y1)
+    if out is None or (src["sea"] is None and np.isnan(out).all()):
+        raise SystemExit(f"{label}: no data in this window")
+    if src["sea"] is None:
+        return _filled(out), None, label
     sea = sea_floor(out)
-    return out, sea, "TINITALY 1.1 (INGV, CC BY 4.0), 10 m resampled to 5 m; sea = generated floor"
-
-
-def src_swiss_tinitaly(x0, y0, x1, y1):
-    return (swiss_tinitaly(x0, y0, x1, y1), None,
-            "swissALTI3D (swisstopo, OGD) 2 m + TINITALY 1.1 (INGV, CC BY 4.0) 10 m, resampled to 5 m")
-
-
-SOURCES = {"ign": src_ign, "tinitaly": src_tinitaly, "swiss+tinitaly": src_swiss_tinitaly}
-# attribution of each source (track description and reference map; providers.credits)
-CREDIT = {"ign": "Relief MDT05 © Instituto Geográfico Nacional (CC BY 4.0)",
-          "tinitaly": "Relief TINITALY/01 © INGV (CC BY 4.0)",
-          "swiss+tinitaly": "Relief swissALTI3D © swisstopo and TINITALY/01 © INGV (CC BY 4.0)"}
+    if src["sea"] != "nodata" and not sea.any():
+        return out, None, label
+    return out, sea, label + "; sea = generated floor"

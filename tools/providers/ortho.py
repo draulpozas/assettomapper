@@ -1,9 +1,10 @@
 """Orthophoto sources (WMS). The mapper asks for 1 km blocks in the map CRS as JPEG.
 
-ORTHO in config.py (default: IGN PNOA):
-IGN PNOA, or ORTHO = dict(url=, layer=, version=, credit=) in the config (any WMS that serves the map CRS as JPEG; e.g. that
-of Regione Toscana). With WMS 1.3.0 and a projected CRS the BBOX goes x, y.
-Several sources by zone: ORTHO = [dict(url=, layer=, where=...), dict(url=, layer=, match=True)] -> the first one
+ORTHO in config.py: the name of an orthophoto source of countries/<ISO>/country.json (default: "pnoa", of the IGN of Spain),
+or dict(url=, layer=, version=, crs=, credit=) for any other WMS that serves JPEG in the map CRS, or in one with the same
+coordinates (crs="EPSG:326{zone}").
+Several sources by zone: ORTHO = [dict(source=name, where=...), dict(source=name, match=True)], or with url= and layer=
+instead of source= -> the first one
 inside its zone, the other one elsewhere, blended over ~30 m. where = name of a boundary in boundaries.json (e.g.
 "Valais/Wallis": the real border) or "swiss" (swissALTI3D coverage, data/dem/swiss_mask.npy). match=True: the colour
 of that source is matched (mean and contrast per channel) to the other one, measured on blocks along the border.
@@ -15,24 +16,27 @@ To add a source that is not a WMS, give block() another branch (or a new entry t
 import io
 import urllib.request
 
+import countries
 import mapcfg as _M
+from providers import request
 
 _W = _M.WIN
 X0, Y0 = int(_W["x0"]), int(_W["y0"])
 NBX, NBY = int(-(-_W["w"] // 1000)), int(-(-_W["h"] // 1000))
-DEFAULT = dict(url="https://www.ign.es/wms-inspire/pnoa-ma", layer="OI.OrthoimageCoverage", version="1.3.0",
-               credit="Orthophoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)")
+DEFAULT = "pnoa"
+
+
+def _source(o):
+    """An entry of ORTHO (a name, dict(source=name, ...) or dict(url=, layer=, ...)) with the fields of its source."""
+    if isinstance(o, dict) and "source" not in o:
+        return o
+    name, own = (o["source"], o) if isinstance(o, dict) else (o, {})
+    return countries.source("orthophoto", name) | {k: v for k, v in own.items() if k != "source"}
+
+
 _O = getattr(_M.C, "ORTHO", None) or DEFAULT
-_OL = _O if isinstance(_O, (list, tuple)) else [_O]
-
-
-def _url(o):
-    return (o["url"] + ("&" if "?" in o["url"] else "?") + "SERVICE=WMS&VERSION=" + o.get("version", "1.3.0")
-            + "&REQUEST=GetMap&LAYERS=" + o["layer"] + "&STYLES=&" + ("CRS=" if o.get("version", "1.3.0") >= "1.3" else "SRS=")
-            + o.get("crs", _M.CRS) + "&BBOX={x0},{y0},{x1},{y1}&WIDTH={n}&HEIGHT={n}&FORMAT=image/jpeg")
-
-
-URLS = [_url(o) for o in _OL]
+_OL = [_source(o) for o in (_O if isinstance(_O, (list, tuple)) else [_O])]
+URLS = [request.getmap(o, _M.CRS) for o in _OL]
 
 
 def credit():

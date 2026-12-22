@@ -9,6 +9,7 @@
 | `docs/img/logo/`, and its copies in `tools/gui/static/` | same as the code | Original drawing of this project. The name is set in Liberation Sans Bold (SIL OFL 1.1), converted to paths |
 | `countries/*/country.json`, `countries/*/entry.json`, `countries/*/regions/*.json` | same as the code | signs and panels of each country |
 | the outlines of the countries (`new_map.area` of `countries/*/country.json`) | public domain | [Natural Earth](https://www.naturalearthdata.com) 1:10m Admin 0 – Countries, version 5.2.0-pre, simplified to about 500 m, with the coasts drawn by hand and some points of the borders corrected |
+| the outlines of their zones (`new_map.zones`: Álava, Navarre, Biscay and Gipuzkoa, Treviño, Tuscany) | public domain | [Natural Earth](https://www.naturalearthdata.com) 1:10m Admin 1 – States, Provinces, version 5.1.1, simplified in the same way, with the coasts and the border with France drawn loosely, and the Ebro, Orduña and some points of Tuscany drawn by hand between the towns of both sides |
 | the figures of the speed camera panel in `tools/sign_radar.py` | public domain | outline of the official drawing `Spain_traffic_signal_s991a.svg` on Wikimedia Commons (Spanish traffic sign catalogue) |
 | `countries/ES/regions/escudo_avila.png`, `escudo_alava.png` | public domain | Wikimedia Commons, see `countries/ES/ATTRIBUTION.txt`. Coats of arms are official insignia: their use may be restricted by law regardless of copyright |
 
