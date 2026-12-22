@@ -50,15 +50,15 @@ def _read():
 
 def load_regions(tags=False, data=None):
     """{id: (name, level, [rings in local coordinates])} from boundaries.json (or data, its content); with tags=True,
-    (name, level, rings, tags). A national boundary (level 2) also has its inner rings, the enclaves of other countries,
-    which the even-odd rule leaves out; regions, provinces and districts only have their outer ones."""
+    (name, level, rings, tags). The rings are the outer ones and then the inner ones, the enclaves of others (Treviño in
+    Álava, Llívia in Occitanie, the Vatican in Italy), which the even-odd rule leaves out."""
     tr, W = M.to_utm(), M.WIN
     d = _read() if data is None else data
     out = {}
     for rel in d["elements"]:
         t = rel.get("tags", {})
         rings = []
-        for roles in (("outer", ""), ("inner",)) if t.get("admin_level") == "2" else (("outer", ""),):
+        for roles in (("outer", ""), ("inner",)):
             segs = []
             for m in rel.get("members", []):
                 if m["type"] == "way" and m.get("role") in roles and "geometry" in m:
@@ -128,8 +128,8 @@ class Areas:
     """The region and the country of any point (local coordinates), from the content of boundaries.json.
 
     A code is the ISO3166-2 one of the level 4 region that holds the point ("ES-CL"). Where no region with a code holds
-    it, or it is inside the national boundary of another country (level 2, ISO3166-1: an enclave such as the Vatican, which
-    the outer rings of its region take in), it is the code of that country ("PT"). "" where neither is known. The file
+    it, or it is inside the national boundary of another country (level 2, ISO3166-1: an enclave such as the Vatican, if
+    its region takes it in), it is the code of that country ("PT"). "" where neither is known. The file
     only has the national boundaries that are needed (fetch_osm.py)."""
 
     def __init__(self, data):

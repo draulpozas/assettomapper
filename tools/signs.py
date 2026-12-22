@@ -522,15 +522,86 @@ def place(strokes, find_main, tz=None):
     out += narrow_signs.signs(rds, town_of)
     for x in out:
         x["st"], x["i"] = piece(x["st"], x["i"])
-    # kilometre posts every 1 km, on the right side of the increasing direction (not in the countries without posts)
+    return out + km_posts(strokes)
+
+
+REF_NEAR = 15.0      # m from a road to the OSM way that gives its code
+REF_ANGLE = 30.0     # degrees between both
+REF_ROUND = 50.0     # m of road on each side of a kilometre post that decide its code (not a road that crosses there)
+
+
+def _osm_codes():
+    """(tree, directions, codes) of points every 5 m or less along the roads of OSM that have a code, or None."""
+    if not OSM.exists():
+        return None
+    tr, W = _M.to_utm(), _M.WIN
+    P, T, R = [], [], []
+    for e in json.loads(OSM.read_text(encoding="utf-8"))["elements"]:
+        tg = e.get("tags", {})
+        code = _M.osm_ref(tg) if e["type"] == "way" and "highway" in tg and "geometry" in e else ""
+        if not code:
+            continue
+        x, y = tr.transform([g["lon"] for g in e["geometry"]], [g["lat"] for g in e["geometry"]])
+        p = np.column_stack([np.array(x) - W["x0"], np.array(y) - W["y0"]])
+        for a, b in zip(p[:-1], p[1:]):
+            L = float(np.hypot(*(b - a)))
+            if L > 0:
+                f = np.arange(0.0, L, 5.0)[:, None] / L
+                P.append(a + f * (b - a)); T.append(np.repeat([(b - a) / L], len(f), axis=0)); R += [code] * len(f)
+    return (cKDTree(np.vstack(P)), np.vstack(T), np.array(R, object)) if P else None
+
+
+def codes_abroad(st, areas, osm):
+    """{sample: code} for the samples of a stroke that crosses a border, every 10 m or so, in the countries where its road has
+    another code: a stroke has a single name (ROUTE without split_refs joins the roads it follows under the first one).
+    {} if it stays in one country, or if its name is not a code of OSM (given in the config)."""
+    land = areas.countries(st.xy)
+    if len(set(land) - {""}) < 2:
+        return {}
+    idx = np.arange(0, len(st.xy), max(1, int(round(10.0 / max(float(np.median(np.diff(st.s))), 0.1)))))
+    t = np.gradient(st.xy, axis=0)[idx]
+    t /= np.linalg.norm(t, axis=1)[:, None] + 1e-9
+    tree, along, code = osm
+    d, j = tree.query(st.xy[idx], k=min(8, tree.n), distance_upper_bound=REF_NEAR)
+    d, j = d.reshape(len(idx), -1), j.reshape(len(idx), -1)
+    lab = np.full(len(idx), "", object)
+    for n in range(len(idx)):
+        for q in j[n][np.isfinite(d[n])]:                   # the nearest one that goes the same way
+            if abs(along[q] @ t[n]) > np.cos(np.radians(REF_ANGLE)):
+                lab[n] = code[q]
+                break
+    own = land[idx][lab == _M.osm_ref(dict(ref=st.ref))]
+    if not len(own):
+        return {}
+    home = max(sorted(set(own)), key=list(own).count)
+    return {int(i): c for i, c, w in zip(idx, lab, land[idx]) if c and w and w != home}
+
+
+def km_posts(strokes):
+    """Kilometre posts every 1 km, on the right side of the increasing direction (not in the countries without posts), with
+    the name of the stroke; past a border, with the code that the road has there."""
+    import border_map
+    areas, osm = _ZONES[0] if _ZONES else border_map.areas(), None
+    if areas is not None and len({c[:2] for c, lvl, _ in areas.regions if lvl == 4} | {c for c, _ in areas.nations}) > 1:
+        osm = _osm_codes()
+    out = []
     rng = np.random.default_rng(5)
     for st in strokes:
         base = int(rng.integers(2, 40))
+        if st.s[-1] < 1000:
+            continue
+        abroad = codes_abroad(st, areas, osm) if osm else {}
+        land = areas.countries(st.xy) if abroad else None
         for km in range(1, int(st.s[-1] // 1000) + 1):
             i = int(np.argmin(np.abs(st.s - km * 1000)))
             country = style_at(st.xy[i])[0]
             if st.keep[i] and countries.signs(country)["km_post"]:
-                out.append(dict(kind="km", key=f"km:{country}:{st.ref}:{base + km}", st=st, i=i, dir=1))
+                ref = st.ref
+                here = [k for k in abroad if land[k] == land[i]]
+                if here:
+                    near = [abroad[k] for k in here if abs(st.s[k] - st.s[i]) <= REF_ROUND]
+                    ref = max(sorted(set(near)), key=near.count) if near else abroad[min(here, key=lambda k: abs(st.s[k] - st.s[i]))]
+                out.append(dict(kind="km", key=f"km:{country}:{ref}:{base + km}", st=st, i=i, dir=1))
     return out
 
 

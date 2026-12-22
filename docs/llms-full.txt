@@ -2430,11 +2430,12 @@ disk were made with.
 A window entirely inside one region gets only the boundaries that contain it: there are no region signs (no border
 to sign), but the automatic sign style still knows the country.
 
-The country of a point comes from the code of its level 4 region. The national boundary of a country is only downloaded
+The country of a point comes from the code of its level 4 region. An enclave (Treviño inside Álava, Petilla de Aragón
+inside Zaragoza, Llívia inside Occitanie) counts as the region and province it belongs to. The national boundary of a country is only downloaded
 where that is not enough (they are up to 6 MB each):
 
 - a country within 1 km of the window with no region with a code among those downloaded: Portugal, Slovenia, San
-  Marino, Andorra, Monaco, and also an enclave that a region takes in, such as the Vatican;
+  Marino, Andorra, Monaco, and also the Vatican, inside Lazio;
 - a country where a road (up to 500 m outside the window) or the centre of the window is in no region with a code: the
   script asks which country that point is in, once for each such country. A point at sea may have none.
 
@@ -2658,6 +2659,9 @@ whole map. When no boundary of a known country is found, the build log says
 
 ## What is placed automatically
 
+- **Kilometre posts**: one every km, with the code of the road (its name in the network). Where a road crosses into another
+  country and has another code there in OSM, the posts on that side have that one (`C-38`, then `D 115`), also in a `ROUTE`
+  without `split_refs`, which joins both under one name. A name given in the config that is not a code of OSM is kept.
 - **Town entry and exit**: per road, the stretch through each town is the union of its OSM `landuse=residential`
   areas, with gaps under 500 m filled. The entry sign is on one side and the exit sign of the same town is on the
   other side, at the same place.
