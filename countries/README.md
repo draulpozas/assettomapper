@@ -186,9 +186,10 @@ corrected. The app opens without that country and shows the message under the ma
 What cannot be said with these fields (another drawing, another background for each kind of destination) needs a new variant in
 `tools/sign_art.py`, with a name that any country can use.
 
-The signs of a country are used where OpenStreetMap has a region (`admin_level=4`) of it with an `ISO3166-2` code; in the
-rest, choose the country with `SIGN_STYLE` or `SIGN_STYLE_DEFAULT` (its code in lower case: `"fr"`). At a pass on a border, the sign
-on each side is of the country it stands in.
+The signs of a country are used where OpenStreetMap has a region (`admin_level=4`) of it with an `ISO3166-2` code. Where there
+is none (Portugal, Slovenia, San Marino, the Vatican...), its national boundary (`admin_level=2`, `ISO3166-1`) says the country.
+In a country without signs, or where neither is known, choose with `SIGN_STYLE` or `SIGN_STYLE_DEFAULT` (its code in lower case:
+`"fr"`). At a pass on a border, the sign on each side is of the country it stands in.
 
 ## Sources
 
@@ -394,8 +395,8 @@ country: only a place that is already of the country looks at them. For example,
 The automatic region signs (`tools/region_signs.py`, `REGION_AUTO`) put one sign where a road crosses a region
 (OSM `admin_level=4`, e.g. `ES-CL`) or province (`admin_level=6`, e.g. `ES-AV`) boundary. The code is the
 `ISO3166-2` tag of the OSM boundary, and the country is its first two letters: a crossing into another country shows
-`entry.json`. A boundary without that tag is not seen, so a country whose `admin_level=4` areas have no code gets no
-country sign.
+`entry.json`. A boundary without that tag is not seen. A country whose `admin_level=4` areas have no code is known by its
+national boundary instead (`admin_level=2`), so it gets its country sign, and no other: its districts give none.
 
 The code of `entry.json` is the name of its folder. The files of `regions/` are named `<code>.json`, with a code that
 starts with that of the folder.

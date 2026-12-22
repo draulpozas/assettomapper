@@ -108,7 +108,8 @@ Open the config and fill in the identity part:
 
 - `DEM_SOURCE` for the elevation;
 - `ORTHO` for the orthophoto;
-- `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (Spain, Italy, Switzerland, France). In another country, set
+- `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (with signs: Spain, Italy, Switzerland, France, and San Marino
+  and the Vatican with those of Italy). In another country, set
   `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the one with the closest signs, or [add its signs](../countries/README.md); without
   it, the signs are the Spanish ones.
 
@@ -181,7 +182,8 @@ from OSM too (`CROPS = "auto"`, also the default); see [crops](config-reference.
   - `barriers.json`: fences, hedges and walls, for the window + 200 m (`BARRIERS`);
   - `water_areas.json`: the lakes, reservoirs and wide rivers that OSM stores as a relation, for the window + 1 km;
   - `boundaries.json`: the administrative boundaries (regions, provinces, districts) whose border passes through
-    the window, and those that contain its centre. They are used by the automatic sign style and the region signs.
+    the window, and those that contain its centre; and the national boundary of a country without regions in OSM
+    (Portugal, Slovenia, San Marino...). They are used by the automatic sign style and the region signs.
     A window that lies entirely inside one region gets only the containing ones: there is no border to sign, but
     the sign style knows the country;
   - `buildings.json`: buildings, for the window + 300 m.

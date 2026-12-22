@@ -7,6 +7,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Fixed
+- **Portugal, Slovenia, San Marino and the Vatican are recognised** (and Andorra, Monaco, Liechtenstein and Gibraltar).
+  OpenStreetMap has no regions with a code there, so the country of their points was that of the neighbour and there was
+  no entry sign on crossing, in either direction. `fetch_osm.py` now also downloads the national boundary where it is
+  needed, so there are country signs both ways (into San Marino, the Vatican and the countries without a panel there is
+  only a line in the log). A map wholly inside San Marino could not be downloaded at all. Existing maps do not change; if
+  one reaches such a country, the build log says how to download its boundaries again.
+
 ### Changed
 - **The addresses that the data of a map is downloaded from are in `countries/<ISO>/country.json`** (`sources`), not in the code:
   elevation, orthophoto, cadastre, the relief of `HORIZON` and the heights of `TREE_HEIGHTS`. A new service of a known type needs no

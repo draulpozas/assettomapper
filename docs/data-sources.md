@@ -16,7 +16,7 @@ source. The licence and attribution of each source are in [licensing.md](licensi
 
 ## OpenStreetMap (Overpass)
 
-`fetch_osm.py` makes six queries:
+`fetch_osm.py` makes these queries:
 
 - fences, hedges and walls (`barrier=wall`, `fence`, `hedge`, `retaining_wall`), the `barrier=gate` nodes on them and
   the footways and paths, for the window + 200 m, written to `barriers.json` (`BARRIERS`);
@@ -28,16 +28,25 @@ source. The licence and attribution of each source are in [licensing.md](licensi
   does too if it is missing);
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
 - the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window
-  (in practice, a border crossing the window) or that contain the centre of the window (a temporary file
-  `boundaries_ids.json`);
-- those boundaries with full geometry, written to `boundaries.json`;
+  (in practice, a border crossing the window) or that contain the centre of the window, and of the national ones (level
+  2) with a member within 1 km of it;
+- those boundaries with full geometry, and the national ones of the countries that need it (below), all written to
+  `boundaries.json`;
 - buildings for the window + 300 m.
 
 A window entirely inside one region gets only the boundaries that contain it: there are no region signs (no border
 to sign), but the automatic sign style still knows the country.
 
+The country of a point comes from the code of its level 4 region. The national boundary of a country is only downloaded
+where that is not enough (they are up to 6 MB each):
+
+- a country within 1 km of the window with no region with a code among those downloaded: Portugal, Slovenia, San
+  Marino, Andorra, Monaco, and also an enclave that a region takes in, such as the Vatican;
+- a country where a road (up to 500 m outside the window) or the centre of the window is in no region with a code: the
+  script asks which country that point is in, once for each such country. A point at sea may have none.
+
 The script saves the queries (`*.overpassql`) next to the JSON files, so they can be repeated by hand. For the
-boundaries, the saved query is the second one, built from the ids. The public servers are often saturated: HTTP
+boundaries, `boundaries.overpassql` has all of them. The public servers are often saturated: HTTP
 429/502/504, or an empty answer (`Expecting value: line 1 column 1 (char 0)`). The script retries with growing
 pauses and alternates servers. To use other servers:
 
