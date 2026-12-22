@@ -1,7 +1,6 @@
 {
   "name": "Spain",
   "signs": {
-    "vmax": 90,
     "thousands": ".",
     "speed_camera_signs": true,
     "km_post": {"head": {"bg": "#C8141E", "fg": "#F5F5F0"}},

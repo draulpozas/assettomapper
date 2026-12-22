@@ -24,7 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 OSM = _M.OSM
 ADVANCE = {"primary": 150.0, "secondary": 100.0, "tertiary": 80.0}   # m: minimum advance distance by road class
 
-# dangerous curves: legal speed profile (see curve_signs()); the legal maximum is that of the country (legal_speeds())
+# dangerous curves: legal speed profile (see curve_signs())
+VMAX = 90.0                 # km/h: legal maximum on a conventional road, the same in every country (config: SIGN_VMAX)
+VMAX_TOWN = 50.0            # km/h: in a through-town stretch (a town's residential polygons)
 CURVE_RMAX = 250.0          # m: stretch with a radius below this = curve (if it turns at least CURVE_DEFL)
 CURVE_DEFL = 20.0           # minimum turn of a curve in degrees
 CURVE_SMOOTH = 4.5          # samples (2 m) of extra curvature smoothing (≈ 10 m with build_track's)
@@ -90,12 +92,11 @@ def style_at(xy):
     return out
 
 
-def legal_speeds(country):
-    """(on the open road, in a town) legal maximum in km/h. The one on the open road is that of the config's SIGN_VMAX for the
-    country or, if it is not there, for the one it inherits its signs from; otherwise, that of the country."""
+def legal_speed(country):
+    """Legal maximum on a conventional road (km/h): that of the config's SIGN_VMAX for the country or, if it is not there, for
+    the one it inherits its signs from; otherwise, VMAX."""
     own = getattr(_M.C, "SIGN_VMAX", None) or {}
-    s = countries.signs(country)
-    return next((own[c] for c in countries.lineage(country) if c in own), s["vmax"]), s["vmax_town"]
+    return next((own[c] for c in countries.lineage(country) if c in own), VMAX)
 
 
 def draw_atlas(keys):
@@ -255,7 +256,7 @@ def _hidden(st, tz, je, dr, d):
 def curve_signs(st, strokes, find_main, town, tz, stats):
     """Curve signs of a road, per direction. Legal speed profile: arrival speed at a curve =
     the one reached accelerating at ACC from the previous curve (or from the end of the road: 30 km/h if it arrives at a
-    junction as the secondary road), capped at the legal maximum (legal_speeds); curve speed
+    junction as the secondary road), capped at the legal maximum (legal_speed, VMAX_TOWN in towns); curve speed
     = v_curve(R). Series (curves_r / curves_l, P-14): from SERIES_MIN or more consecutive curves less than
     SERIES_GAP m apart, all at least DV_SERIES slower than the arrival at the stretch (not at each one) and some DV_SIGN;
     the sign goes before the first, on the side of the first, with a panel giving the length of the stretch (len:1,5 km),
@@ -270,11 +271,11 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
         return []
     n = len(st.xy)
     country = style_at(st.xy[(cs[0]["a"] + cs[0]["b"]) // 2])[0]
-    vmax_road, vmax_town = legal_speeds(country)
+    vmax_road = legal_speed(country)
     out = []
 
     def vmax(i):
-        return vmax_town if town[i] else vmax_road
+        return VMAX_TOWN if town[i] else vmax_road
 
     for dr in (1, -1):
         seq = cs if dr == 1 else cs[::-1]

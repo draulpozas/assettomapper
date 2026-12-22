@@ -133,7 +133,7 @@ SCHEMA = [
     # signs
     O("SIGN_STYLE", _G[7], "choice", "auto", "'auto': from the country of the OSM boundaries", choices=["auto", "es", "it", "ch"]),
     O("SIGN_STYLE_DEFAULT", _G[7], "choice", None, "With 'auto': signs of the points in an unknown country (empty = es)", choices=[None, "es", "it", "ch"]),
-    O("SIGN_VMAX", _G[7], "literal", None, "country -> maximum legal speed (km/h) on the open road, instead of that of its signs"),
+    O("SIGN_VMAX", _G[7], "literal", None, "country -> maximum legal speed (km/h) on the open road (90 if it is not here)"),
     O("SIGN_ATLAS_MAXH", _G[7], "literal", None, "px: maximum height of the sign atlas (None = 8192)"),
     O("DIRECTION_TOWNS", _G[7], "literal", None, "Towns on direction signs besides the next one"),
     O("PASSES", _G[7], "literal", {}, "road -> pass name"),

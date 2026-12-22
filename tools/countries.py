@@ -139,8 +139,6 @@ def _rules(v):
 # Fields of "signs": name -> (type, default). A type that is a dict is a group of fields; (word, group) admits also the
 # word alone. They are explained in countries/README.md.
 SIGNS = {
-    "vmax": (_number, REQUIRED),
-    "vmax_town": (_number, 50),
     "decimal": (_text, ","),
     "thousands": (_text, ""),
     "speed_camera_signs": (_flag, False),

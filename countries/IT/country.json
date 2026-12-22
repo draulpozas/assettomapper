@@ -1,7 +1,6 @@
 {
   "name": "Italy",
   "signs": {
-    "vmax": 90,
     "km_post": {"head": {"bg": "#C8141E", "fg": "#F5F5F0"}},
     "chevron": {"kind": "module", "bg": "#161616", "fg": "#F5F5F0", "size": [0.8, 0.8]},
     "town": {"bg": "#F5F5F0", "fg": "#161616", "frame": "#161616", "radius": 0.07, "bar": "#D40000", "end": "up"},

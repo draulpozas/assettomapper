@@ -13,7 +13,7 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
 | `sm`, `va` | San Marino, Vatican City | those of Italy |
 
-They are data, not code: `countries/<ISO>/country.json` has the colours, sizes, texts and legal speeds of a country, or says
+They are data, not code: `countries/<ISO>/country.json` has the colours, sizes and texts of a country, or says
 whose signs it uses. [countries/README.md](../countries/README.md) explains every field and how to add a country.
 
 `SIGN_STYLE = "auto"` (the default) takes the country of each point from the OSM boundary that contains
@@ -33,8 +33,8 @@ whole map. When no boundary of a known country is found, the build log says
 - **Dangerous curves**: computed from a legal speed profile. A warning goes where the approach speed is at least
   20 km/h above the curve speed (≈ 5·√R km/h). Advisory speed plates go under curves of 60 km/h or less. A
   "series of curves" sign with a length plate is used for groups of 3 or more curves. The legal speed is
-  the one of the country (`vmax` and, in towns, `vmax_town` of its `country.json`): 90 km/h in Spain and Italy, 80 in
-  Switzerland, and 50 in towns. `SIGN_VMAX = {"it": 80}` changes it for a map.
+  taken as 90 km/h on the open road in every country, and 50 in towns. `SIGN_VMAX = {"ch": 80}` changes the first one for a
+  country.
 - **Chevron panels** on the outside of curves with a radius under 90 m.
 - **Direction signs** at junctions of three or more roads where at least two branches lead to a town: an advance
   sign with the junction drawn at its angles, and arrows at the junction. Each branch shows the next town plus the

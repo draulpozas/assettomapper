@@ -47,8 +47,6 @@ Types used below:
 | Field | Type | Default | What it does |
 |---|---|---|---|
 | `inherit` | folder of a country, `"IT"` | none | takes the signs of that country; see [inheritance](#inheritance) |
-| `vmax` | number, km/h | **required** | legal limit on an ordinary open road. It decides where a curve needs a warning; the option `SIGN_VMAX` of a map wins over it |
-| `vmax_town` | number, km/h | `50` | the same inside a town |
 | `decimal` | text | `","` | decimal separator: `1,5 km` |
 | `thousands` | text | `""` | thousands separator of the altitudes: `"."` writes `1.773 m` |
 | `speed_camera_signs` | yes/no | `false` | warnings before the speed cameras of OpenStreetMap. They are the Spanish signs |
@@ -137,7 +135,7 @@ roads. A kilometre post with `"head": "road"` does not know the class of its roa
 With `inherit`, the country starts from the signs of another one, and its file only has what is different:
 
 ```json
-"signs": {"inherit": "IT", "vmax": 70, "town": {"bar": "#0000FF"}, "km_post": null}
+"signs": {"inherit": "IT", "town": {"bar": "#0000FF"}, "km_post": null}
 ```
 
 - An object (`town`, `pass`…) is mixed field by field: here only the colour of the bar changes, and the rest of the town sign
@@ -155,7 +153,7 @@ With `inherit`, the country starts from the signs of another one, and its file o
 ```
 
 Any mistake (an unknown or misspelt field, another type, something missing) is named with its file and field:
-`countries/FR/country.json: signs.vmax: must be a number from 0 to 1000`. No map can be built until it is corrected. The app
+`countries/FR/country.json: signs.town.radius: must be a number from 0 to 1000`. No map can be built until it is corrected. The app
 opens and shows the message under the map.
 
 What cannot be said with these fields (another drawing, another background for each kind of destination) needs a new variant in

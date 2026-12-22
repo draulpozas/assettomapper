@@ -319,15 +319,15 @@ def country_checks():
         return any(x["key"] in ("curve_l", "curve_r") for x in got)
 
     # a sign goes where the legal speed is 20 km/h over the one of the curve: 5 x sqrt(R)
-    check([curve(c, 166.0) for c in SIGNS_OF] == [True, True, False, True, True], "a curve of 65 km/h: at 90 km/h (es, it), not at 80 (ch)")
+    check([curve(c, 166.0) for c in SIGNS_OF] == [True] * 5, "a curve of 65 km/h: in all, at 90 km/h")
     check([curve(c, 128.0) for c in SIGNS_OF] == [True] * 5, "a curve of 57 km/h: in all")
     check([curve(c, 198.0) for c in SIGNS_OF] == [False] * 5, "a curve of 71 km/h: in none")
     check([curve(c, 41.0, True) for c in SIGNS_OF] == [False] * 5 and [curve(c, 31.0, True) for c in SIGNS_OF] == [True] * 5,
           "in a town, 50 km/h: not before a curve of 32 km/h, yes before one of 28")
-    with options(SIGN_VMAX={"it": 80, "ch": 90}):
-        check([curve(c, 166.0) for c in SIGNS_OF] == [True, False, True, False, True], "SIGN_VMAX wins, also for San Marino with that of Italy")
+    with options(SIGN_VMAX={"it": 80}):
+        check([curve(c, 166.0) for c in SIGNS_OF] == [True, False, True, False, True], "SIGN_VMAX = 80 in Italy: not there, nor in San Marino")
     with options(SIGN_VMAX={"it": 80, "sm": 90}):
-        check([curve(c, 166.0) for c in ("it", "sm")] == [False, True], "and for San Marino alone")
+        check([curve(c, 166.0) for c in ("it", "sm")] == [False, True], "and with 90 of its own, yes in San Marino")
     for c, want in (("es", "1.773 m"), ("it", "1773 m s.l.m."), ("sm", "1773 m s.l.m."), ("ch", "1773 m")):
         check(sign_text.altitude_text(1773, c) == want, f"{c}: altitude {sign_text.altitude_text(1773, c)!r}")
     check(sign_text.altitude_text(616, "es") == "616 m", "es: 616 m")
@@ -599,7 +599,7 @@ def folder_checks():
 # ------------------------------------------------------------------------------ country.json
 # a complete country with signs of its own, different from the ones there are
 WHOLE = {
-    "vmax": 80, "km_post": {"head": "road"},
+    "km_post": {"head": "road"},
     "chevron": {"kind": "tb", "bg": "#143C96", "fg": "#F5F5F0", "size": [1.2, 0.6]},
     "town": {"bg": "#F5F5F0", "fg": "#161616", "frame": "#C8141E", "frame_width": 0.05, "bar": "#C8141E", "end": "up"},
     "pass": {"bg": "#F5F5F0", "fg": "#161616"},
@@ -625,14 +625,14 @@ def country_file_checks():
     check(countries.problems() == [], f"those of countries/: no problems {countries.problems()}")
     check(countries.with_signs() == ["ch", "es", "it", "sm", "va"], f"countries with signs: {countries.with_signs()}")
     check(countries.signs("sm") == countries.signs("it") and countries.lineage("sm") == ["sm", "it"], "San Marino: the signs of Italy")
-    with country_files(XA=WHOLE, XB=dict(inherit="XA", vmax=70, km_post=None, town=dict(bar="#0000FF")),
+    with country_files(XA=WHOLE, XB=dict(inherit="XA", decimal=".", km_post=None, town=dict(bar="#0000FF")),
                        XC=dict(inherit="XB", km_post=dict(head=dict(bg="#000000", fg="#FFFFFF"))), XD='{"name": "Only a name"}'):
         a, b, c = map(countries.signs, ("xa", "xb", "xc"))
         check(countries.with_signs() == ["xa", "xb", "xc"] and countries.lineage("xc") == ["xc", "xb", "xa"], "inheritance in a chain")
-        check(a["vmax_town"] == 50 and a["town"]["radius"] == 0.03 and a["pass"]["names"] == ("name",) and a["decimal"] == ",",
+        check(a["town"]["radius"] == 0.03 and a["pass"]["names"] == ("name",) and a["thousands"] == "",
               "the defaults of what is left out")
         check(b["town"] == a["town"] | dict(bar=(0, 0, 255, 255)) and b["pass"] == a["pass"], "a field of a group changes only that field")
-        check((a["vmax"], b["vmax"], c["vmax"]) == (80, 70, 70) and b["km_post"] is None and c["km_post"]["head"]["fg"] == (255,) * 4,
+        check((a["decimal"], b["decimal"], c["decimal"]) == (",", ".", ".") and b["km_post"] is None and c["km_post"]["head"]["fg"] == (255,) * 4,
               "null takes off what is inherited, and another can put it again")
 
     def says(msg, files, field):
@@ -648,10 +648,10 @@ def country_file_checks():
                   and countries.with_signs() == ["xa"], f"{msg}: {got}")
 
     change = lambda **kw: dict(XX=dict(inherit="XA", **kw))
-    says("unknown field", change(vmaxx=90), "signs.vmaxx")
+    says("unknown field", change(decimals="."), "signs.decimals")
     says("unknown field in a group", change(town=dict(color="#000000")), "signs.town.color")
-    says("another type", change(vmax="90"), "signs.vmax")
-    says("true is not a number", change(vmax=True), "signs.vmax")
+    says("another type", change(town=dict(radius="0.03")), "signs.town.radius")
+    says("true is not a number", change(town=dict(radius=True)), "signs.town.radius")
     says("a colour with a name", change(chevron=dict(bg="blue")), "signs.chevron.bg")
     says("a group that is not one", change(**{"pass": "brown"}), "signs.pass")
     says("another word", change(km_post=dict(head="red")), "signs.km_post.head")
@@ -666,7 +666,7 @@ def country_file_checks():
     says("inherits from itself", dict(XX=dict(inherit="XX")), "signs.inherit")
     says("without a name", dict(XX='{"signs": {"inherit": "XA"}}'), "name")
     says("unknown block", dict(XX='{"name": "X", "sings": {}}'), "sings")
-    says("and one that inherits from it is left out too", dict(XX=dict(inherit="XA", vmax="90"), XB=dict(inherit="XX")), "signs.vmax")
+    says("and one that inherits from it is left out too", dict(XX=dict(inherit="XA", town=dict(radius="0.03")), XB=dict(inherit="XX")), "signs.town.radius")
     with country_files(XA=dict(inherit="XB"), XB=dict(inherit="XA"), XC=dict(inherit="XA")):
         got = countries.problems()
         check(len(got) == 2 and all("circle" in m for m in got) and countries.with_signs() == [], f"inheritance in a circle: {got}")
@@ -674,7 +674,7 @@ def country_file_checks():
         got = countries.problems()
         check(len(got) == 1 and "country.json" in got[0] and "JSON" in got[0], f"not JSON: {got}")
     print("   a mistake, in a build and in the app")
-    with country_files(XA=WHOLE, XX=dict(inherit="XA", vmax="90")):
+    with country_files(XA=WHOLE, XX=dict(inherit="XA", town=dict(radius="0.03"))):
         want = countries.problems()
         import relayout
         check(relayout.build_problem() == want[0], f"rebuild.ps1 and build_track.py stop before they start: {relayout.build_problem()}")
