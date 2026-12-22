@@ -84,7 +84,7 @@ window. `--size` is in km. The window is stored in metres, in the ETRS89 UTM zon
 (EPSG:258NN), unless you pass `--crs`. **In Spain the default is always EPSG:25830**, see
 [the CRS in Spain](#the-crs-in-spain).
 
-The country is detected from the centre of the window, with rough borders (about 1 km). Near a border, check the `place:`
+The country is detected from the centre of the window, with rough borders (1 or 2 km off in places). Near a border, check the `place:`
 lines, and choose it yourself if it is wrong: `--country ES` (`FR`, `IT`… any folder of
 [countries/](../countries/README.md#new-maps) with `new_map`), or the **Country** list in the app. The sources, signs,
 `COUNTRY` and CRS are then those of that country; `--crs` still wins over its CRS.

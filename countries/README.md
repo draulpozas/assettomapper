@@ -185,8 +185,8 @@ app or with `tools/new_map.py`); the values are written into its `config.py`, so
 | `notes` | list of texts | a line saying that the sources have to be chosen | what was chosen and why. `new_map.py` prints them, the app shows the first one |
 | `zones` | list of objects with `name`, `area`, `options` and `notes` | none | parts of the country with other sources. The first zone that holds the place adds its `options` to those of the country (and wins over them), and its `notes` replace them |
 
-The areas of the countries are rough outlines, within about 1 km of the border on land and loose at sea: enough to
-propose, not a border. Neighbours have the same points on the border they share, so that there is no gap or overlap
+The areas of the countries are rough outlines, on land usually within 1 km of the border and in places 2 km or more off
+(mountains), and loose at sea: enough to propose, not a border. Neighbours have the same points on the border they share, so that there is no gap or overlap
 between them: move a point in both files. Near a border the user can choose the country (`new_map.py --country`, or the
 **Country** list of the app). A country with a folder and no sources has only its `area`.
 
