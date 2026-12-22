@@ -82,6 +82,18 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   is enough) to get it.
 
 ### Added
+- **Maps that cross a border have the photo and the relief of each country on its side** (`DEM_SOURCE = "auto"`, `ORTHO = "auto"`), for any
+  countries with sources in `countries/`. Until now a map had those of one country, and the other side could come out white. A new
+  map whose window touches several sources gets it by itself, in the app and in `new_map.py`. The border is the one of OpenStreetMap; the
+  relief is joined over some 200 m, the photos are blended and, if it works, brought to the same tone; where a source has nothing, its
+  neighbour comes in ([how](docs/data-sources.md#a-map-that-crosses-a-border)). `tools/selftest_union.py` checks it. Existing maps do
+  not change; to use it in one, set both options and download **Elevation** and **Photo** again.
+- **A warning when there is no photo or no relief next to a road** (`tools/coverage.py`), after downloading either, with the road, the length and
+  the place; the app marks it on the map. It says so if `"auto"` would fix it. Snow, salt pans and the sea do not count, and the build
+  goes on.
+- **A source is asked for in a projection that it has, and brought to that of the map**: `crs` of a source can be a list of codes. The
+  French photo works in a map in EPSG:25830, and the Spanish relief in one in EPSG:25831 (it was an HTTP 404). The requests of the
+  existing maps are the same.
 - **France**: a new map there takes the elevation (RGE ALTI, 5 m, also for `HORIZON`) and the orthophoto (BD ORTHO) of IGN France, and its
   roads have French town, pass, direction and curve signs, road codes and kilometre posts. All of it is in `countries/FR/country.json`. In
   existing maps that reach into France, the French side changes from the signs of the other country to the French ones when they are built again; `SIGN_STYLE = "es"`

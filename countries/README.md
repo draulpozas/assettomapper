@@ -378,6 +378,10 @@ The areas of the countries are rough outlines, on land usually within 1 km of th
 between them: move a point in both files. Near a border the user can choose the country (`new_map.py --country`, or the
 **Country** list of the app). A country with a folder and no sources has only its `area`.
 
+If the window of the map, or the 2 km around it, touches places with other sources (another country, or another zone of the same one), its `DEM_SOURCE` or
+`ORTHO` is `"auto"` instead of a name: each place then takes the source that `options` and `zones` say here, inside the border of
+OpenStreetMap ([how](../docs/data-sources.md#a-map-that-crosses-a-border)). A new country gets this with its `sources` and `new_map`, and nothing else.
+
 The areas of the zones are the same kind of outline, of the provinces. They do not need to follow the coast or the border of the
 country: only a place that is already of the country looks at them. For example, a region with its own orthophoto:
 
