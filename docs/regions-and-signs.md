@@ -30,7 +30,8 @@ whole map. When no boundary of a known country is found, the build log says
 
 ## What is placed automatically
 
-- **Kilometre posts**: one every km, with the code of the road (its name in the network). Where a road crosses into another
+- **Kilometre posts**: every km, one on each side of the road, facing the driver of that direction, with the code of the road (its
+  name in the network). Where a road crosses into another
   country and has another code there in OSM, the posts on that side have that one (`C-38`, then `D 115`), also in a `ROUTE`
   without `split_refs`, which joins both under one name. A name given in the config that is not a code of OSM is kept.
 - **Town entry and exit**: per road, the stretch through each town is the union of its OSM `landuse=residential`

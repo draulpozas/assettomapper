@@ -522,7 +522,9 @@ def place(strokes, find_main, tz=None):
     out += narrow_signs.signs(rds, town_of)
     for x in out:
         x["st"], x["i"] = piece(x["st"], x["i"])
-    return out + km_posts(strokes)
+    # one kilometre post for each direction, on the right of its driver: those of km_posts() and, facing them, the others
+    km = km_posts(strokes)
+    return out + km + [dict(x, dir=-x["dir"]) for x in km]
 
 
 REF_NEAR = 15.0      # m from a road to the OSM way that gives its code
@@ -815,7 +817,7 @@ def meshes(signs, A, L, clear=None):
     (sg["moved"] / sg["dropped"])."""
     plates, posts = [], []
     puv = A.uv("post")
-    for sg in signs:
+    for sg in sorted(signs, key=lambda x: x["kind"] == "km"):   # the km posts last: they give way to the other signs
         st, i, dr = sg["st"], sg["i"], sg["dir"]
         side = -dr                                         # driver's right
         w, h = A.size[sg["key"]]
