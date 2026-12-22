@@ -23,6 +23,7 @@ async function guard(fn) { try { return await fn(); } catch (e) { status(e.messa
 // ------------------------------------------------------------------------------------------------ state
 let cur = null;            // payload of the open map
 let ctls = {};             // option name -> {get, set, orig, row}
+let notices = [];           // what is wrong in the installation (country.json), whatever the map
 let redraw = false;        // drawing a new window for the open (area) map
 let jobAct = null, logClosed = false;
 let proposal = null, proposalPoints = [];
@@ -494,6 +495,7 @@ $("btnSave").onclick = () => guard(async () => { if (cur) await saveAll({}); });
 async function loadMaps(select) {
   const r = await api("/api/maps");
   $("ws").textContent = "workspace: " + r.workspace;
+  notices = r.notices; renderWarns();
   const s = $("mapSel"); s.textContent = "";
   s.append(el("option", { value: "", textContent: "— open a map —" }));
   r.maps.forEach((m) => s.append(el("option", { value: m.id, textContent: m.id + (m.built ? " (built)" : "") })));
@@ -691,6 +693,7 @@ function renderWarns() {
   const box = $("warns"); box.textContent = "";
   const add = (...kids) => { const d = el("div", {}, ...kids); box.append(d); return d; };
   if (tool) add(`Tool active on the map: ${TOOL_NAMES[tool] || tool}`, el("button", { textContent: "Stop tool", onclick: () => setTool(null) }));
+  notices.forEach((n) => add(`${n} (no map can be built until it is corrected)`));
   if (!cur) return;
   if (typeof issueWarns === "function") issueWarns(add);
   if (building()) add(BUILDING_NOTE + ".");

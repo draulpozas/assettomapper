@@ -103,9 +103,9 @@ Open the config and fill in the identity part:
 
 - `DEM_SOURCE` for the elevation;
 - `ORTHO` for the orthophoto;
-- `SIGN_STYLE`: the automatic style (`"auto"`) takes the country from the OSM boundaries (Spain, Italy,
-  Switzerland). In another country, set `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the closest style; without it, the
-  signs use the Spanish style.
+- `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (Spain, Italy, Switzerland). In another country, set
+  `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the one with the closest signs, or [add its signs](../countries/README.md); without
+  it, the signs are the Spanish ones.
 
 ### The CRS in Spain
 

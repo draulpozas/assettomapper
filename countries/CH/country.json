@@ -1,0 +1,10 @@
+{
+  "name": "Switzerland",
+  "signs": {
+    "chevron": {"kind": "tb", "bg": "#F5F5F0", "fg": "#161616", "size": [1.2, 0.6], "outline": "#161616"},
+    "town": {"bg": "#1A67BB", "fg": "#F5F5F0", "frame": "#F5F5F0", "radius": 0.0, "bar": "#C8141E", "end": "up"},
+    "pass": {"bg": "#1A67BB", "fg": "#F5F5F0"},
+    "direction": {"bg": "#1A67BB", "fg": "#F5F5F0", "border": "line"},
+    "road_codes": {"outline": "#F5F5F0", "colors": [{"bg": "#1A67BB", "fg": "#F5F5F0"}]}
+  }
+}

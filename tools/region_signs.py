@@ -19,12 +19,12 @@ maps/<id>/out/region_signs.png and lists the automatic signs over network.json.
 from __future__ import annotations
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 import countries
 import mapcfg as _M
+import sign_text
 
-FONT = _M.FONT
 ATLAS = 2048
 PPM = 380                      # pixels per metre of panel
 SIGNS_DIR = _M.DIR / "signs"
@@ -43,14 +43,14 @@ LIFT = 1.4                     # m from the ground to the bottom edge of the pan
 GAP = 1.0                      # m free between the carriageway edge and the panel
 
 
-def _font(sz):
-    return ImageFont.truetype(FONT, int(sz))
+def _font(sz, country):
+    return sign_text.font(sz, country and country.lower())
 
 
-def _fit_text(d, text, max_w, size):
-    f = _font(size)
+def _fit_text(d, text, max_w, size, country):
+    f = _font(size, country)
     while d.textlength(text, font=f) > max_w and size > 10:
-        size *= 0.94; f = _font(size)
+        size *= 0.94; f = _font(size, country)
     return f
 
 
@@ -95,7 +95,7 @@ def draw_panel(img, box, spec):
         gap = int(0.08 * PPM) if len(rows) > 1 else 0
         rh = (H - gap * (len(rows) - 1)) / len(rows)
         pad0 = rh * 0.14; tw0 = W - (rh - 2 * pad0) - pad0 * 2.6
-        fsz = min(_fit_text(d, max(r_["top"], r_["bottom"], key=len), tw0 * 0.98, rh * 0.30).size
+        fsz = min(_fit_text(d, max(r_["top"], r_["bottom"], key=len), tw0 * 0.98, rh * 0.30, r_.get("country")).size
                   for r_ in rows if not r_.get("big_bottom")) if any(not r_.get("big_bottom") for r_ in rows) else 0
         for k, row in enumerate(rows):
             ry0 = y0 + k * (rh + gap); ry1 = ry0 + rh
@@ -112,12 +112,12 @@ def draw_panel(img, box, spec):
             tx0 = sx0 + sh + pad * 0.4; tx1 = x1 - pad
             tw = tx1 - tx0; cx = (tx0 + tx1) / 2
             if row.get("big_bottom"):                     # "COMUNIDAD DE" / "LA RIOJA" large
-                f1 = _fit_text(d, row["top"], tw * 0.98, rh * 0.25)
-                f2 = _fit_text(d, row["bottom"], tw * 0.98, rh * 0.42)
+                f1 = _fit_text(d, row["top"], tw * 0.98, rh * 0.25, row.get("country"))
+                f2 = _fit_text(d, row["bottom"], tw * 0.98, rh * 0.42, row.get("country"))
                 d.text((cx, ry0 + rh * 0.30), row["top"], font=f1, fill=WHITE, anchor="mm")
                 d.text((cx, ry0 + rh * 0.66), row["bottom"], font=f2, fill=WHITE, anchor="mm")
             else:                                          # bilingual with a rule between the two lines
-                f = _font(fsz)                             # same size in all rows
+                f = _font(fsz, row.get("country"))                       # same size in all rows
                 d.text((cx, ry0 + rh * 0.32), row["top"], font=f, fill=WHITE, anchor="mm")
                 d.text((cx, ry0 + rh * 0.70), row["bottom"], font=f, fill=WHITE, anchor="mm")
                 lw = max(d.textlength(row["top"], font=f), d.textlength(row["bottom"], font=f)) * 0.9
@@ -126,8 +126,8 @@ def draw_panel(img, box, spec):
         d.rectangle(box, fill=col)
         d.rectangle([x0, y0, x1, y0 + H * 0.035], fill=WHITE)            # top white border
         _paste_fit(img, spec["shield"], (x0, y0 + H * 0.08, x1, y0 + H * 0.40), spec.get("country"))
-        f1 = _fit_text(d, spec["title"], W * 0.85, H * 0.22)
-        f2 = _fit_text(d, spec["subtitle"], W * 0.6, H * 0.10)
+        f1 = _fit_text(d, spec["title"], W * 0.85, H * 0.22, spec.get("country"))
+        f2 = _fit_text(d, spec["subtitle"], W * 0.6, H * 0.10, spec.get("country"))
         d.text(((x0 + x1) / 2, y0 + H * 0.58), spec["title"], font=f1, fill=WHITE, anchor="mm")
         d.text(((x0 + x1) / 2, y0 + H * 0.78), spec["subtitle"], font=f2, fill=WHITE, anchor="mm")
     elif spec["style"] == "eu":                           # EU border: circle of 12 stars and the country
@@ -137,7 +137,7 @@ def draw_panel(img, box, spec):
         for k in range(12):
             a = -np.pi / 2 + k * np.pi / 6
             _star(d, cx + R * np.cos(a), cy + R * np.sin(a), R * 0.11, STAR)
-        f = _fit_text(d, spec["title"], R * 1.45, R * 0.42)
+        f = _fit_text(d, spec["title"], R * 1.45, R * 0.42, spec.get("country"))
         d.text((cx, cy), spec["title"], font=f, fill=WHITE, anchor="mm")
     elif spec["style"] == "ch":                           # Swiss border: flag and country name
         _plate(d, box, (190, 190, 190, 255), int(0.05 * PPM), b)
@@ -150,10 +150,10 @@ def draw_panel(img, box, spec):
         d.rectangle([cxf - a_ / 2, cyf - w_ / 2, cxf + a_ / 2, cyf + w_ / 2], fill=(255, 255, 255, 255))
         d.rectangle([cxf - w_ / 2, cyf - a_ / 2, cxf + w_ / 2, cyf + a_ / 2], fill=(255, 255, 255, 255))
         tx0 = fx0 + fs + H * 0.10; tcx = (tx0 + x1 - H * 0.08) / 2; tw = x1 - H * 0.08 - tx0
-        f1 = _fit_text(d, spec["title"], tw * 0.95, H * 0.34)
+        f1 = _fit_text(d, spec["title"], tw * 0.95, H * 0.34, spec.get("country"))
         d.text((tcx, y0 + H * 0.40), spec["title"], font=f1, fill=(30, 30, 30, 255), anchor="mm")
         if spec.get("subtitle"):
-            f2 = _fit_text(d, spec["subtitle"], tw * 0.95, H * 0.13)
+            f2 = _fit_text(d, spec["subtitle"], tw * 0.95, H * 0.13, spec.get("country"))
             d.text((tcx, y0 + H * 0.70), spec["subtitle"], font=f2, fill=(30, 30, 30, 255), anchor="mm")
     elif spec["style"] == "brown":
         _plate(d, box, col, int(0.07 * PPM), b)
@@ -161,7 +161,7 @@ def draw_panel(img, box, spec):
         ill = Image.open(_img(spec["image"], spec.get("country"))).convert("RGBA").resize((int(ix1 - ix0), int(iy1 - iy0)), Image.LANCZOS)
         d.rectangle([ix0 - b, iy0 - b, ix1 + b, iy1 + b], fill=WHITE)
         img.alpha_composite(ill, (int(ix0), int(iy0)))
-        f = _fit_text(d, max(spec["top"], spec["bottom"], key=len), W * 0.80, H * 0.12)
+        f = _fit_text(d, max(spec["top"], spec["bottom"], key=len), W * 0.80, H * 0.12, spec.get("country"))
         cx = (x0 + x1) / 2
         d.text((cx, y0 + H * 0.62), spec["top"], font=f, fill=WHITE, anchor="mm")
         d.text((cx, y0 + H * 0.84), spec["bottom"], font=f, fill=WHITE, anchor="mm")

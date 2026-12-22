@@ -1,5 +1,6 @@
 """Countries (countries/<ISO>/): the only module that knows where their files are (format: countries/README.md).
 
+  countries/<ISO>/country.json   name of the country and what its signs look like (signs(), with inheritance)
   countries/<ISO>/entry.json     panel of the entry to the country; its code is the name of the folder
   countries/<ISO>/regions/       panels <ISO>-<...>.json of its regions and provinces, and their images
 
@@ -9,6 +10,7 @@ is meant to be used without an active map too.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -52,6 +54,226 @@ def _read(path):
     return spec
 
 
+# ------------------------------------------------------------------------------ country.json
+# In the code a country is its ISO code in lower case (es), as in the options of a map and the keys of the signs.
+DEFAULT = "es"                          # signs of a place whose country is not known
+
+
+# Types of the fields: each takes the value of the JSON and returns the one the code uses, or raises ValueError with
+# what it should be.
+def _number(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1000:
+        raise ValueError("must be a number from 0 to 1000")
+    return v
+
+
+def _flag(v):
+    if not isinstance(v, bool):
+        raise ValueError("must be true or false")
+    return v
+
+
+def _text(v):
+    if not isinstance(v, str):
+        raise ValueError("must be a text")
+    return v
+
+
+def _words(v):
+    if not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v):
+        raise ValueError('must be a list of texts, like ["A-", "AP-"]')
+    return tuple(v)
+
+
+def _one_of(*names):
+    def check(v):
+        if v not in names:
+            raise ValueError("must be " + " or ".join(f'"{n}"' for n in names))
+        return v
+    return check
+
+
+def _colour(v):
+    if not isinstance(v, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
+        raise ValueError('must be a colour, like "#C8141E"')
+    return (*bytes.fromhex(v[1:]), 255)
+
+
+def _size(v):
+    if not isinstance(v, list) or len(v) != 2 or not all(_number(x) for x in v):
+        raise ValueError("must be [width, height] in metres")
+    return tuple(v)
+
+
+def _pattern(v):
+    try:
+        return re.compile(_text(v))
+    except re.error as e:
+        raise ValueError(f"is not a valid regular expression ({e})")
+
+
+def _ele_text(v):
+    if _text(v).count("{}") != 1 or re.search("[{}]", v.replace("{}", "")):
+        raise ValueError('must be a text with one {} for the number, like "{} m"')
+    return v
+
+
+REQUIRED = object()                     # the field has no default: it must be in the file or be inherited
+PLATE = dict(bg=(_colour, REQUIRED), fg=(_colour, REQUIRED))
+RULE = PLATE | {"prefix": (_words, None), "class": (_one_of("primary", "secondary", "tertiary"), None)}
+
+
+def _rules(v):
+    if not isinstance(v, list) or not v or not all(isinstance(r, dict) for r in v):
+        raise ValueError("must be a list of rules {...}")
+    bad = []
+    out = [_fields(r, RULE, f"rule {k + 1}: ", bad) for k, r in enumerate(v)]
+    plain = [not (r.keys() & {"prefix", "class"}) for r in v]
+    if any(plain[:-1]) or not plain[-1]:
+        bad.append("the last rule, and only that one, has neither prefix nor class")
+    if bad:
+        raise ValueError("; ".join(bad))
+    return out
+
+
+# Fields of "signs": name -> (type, default). A type that is a dict is a group of fields; (word, group) admits also the
+# word alone. They are explained in countries/README.md.
+SIGNS = {
+    "decimal": (_text, ","),
+    "thousands": (_text, ""),
+    "speed_camera_signs": (_flag, False),
+    "km_post": ({"head": (("road", PLATE), REQUIRED)}, None),
+    "chevron": (PLATE | {"kind": (_one_of("tb", "module"), REQUIRED), "size": (_size, REQUIRED), "outline": (_colour, None)},
+                REQUIRED),
+    "town": (PLATE | {"frame": (_colour, REQUIRED), "frame_width": (_number, 0.022), "radius": (_number, 0.03),
+                      "upper": (_flag, False), "bar": (_colour, REQUIRED), "end": (_one_of("down", "up"), REQUIRED)}, REQUIRED),
+    "pass": (PLATE | {"icon": (_flag, True), "radius": (_number, 0.04), "wrap": (_number, 0), "ele_size": (_number, 0.85),
+                      "ele_text": (_ele_text, "{} m"), "names": (_words, ("name",))}, REQUIRED),
+    "direction": (PLATE | {"border": (_one_of("edge", "line"), REQUIRED)}, REQUIRED),
+    "road_codes": ({"pattern": (_pattern, re.compile(r"[A-Z]{1,4}(-[A-Z]{1,3})?[- ]?\d")), "outline": (_colour, None),
+                    "colors": (_rules, REQUIRED)}, REQUIRED),
+}
+
+
+def _fields(raw, spec, where, bad, whole=True):
+    """The fields of an object of the JSON, converted and with the defaults of the ones left out. What is wrong goes to the
+    list bad, with `where` before the name of the field. whole=False: a file that inherits, where any field may be missing."""
+    bad += [f"{where}{k}: unknown field (known: {', '.join(spec)})" for k in raw if k not in spec]
+    out = {}
+    for k, (kind, default) in spec.items():
+        v = raw.get(k)
+        if v is None:
+            if k in raw and default is not None:
+                bad.append(f"{where}{k}: cannot be null")
+            elif default is REQUIRED and whole:
+                bad.append(f"{where}{k}: missing")
+            out[k] = default
+            continue
+        word, group = kind if isinstance(kind, tuple) else (None, kind)
+        if v == word:
+            out[k] = v
+        elif isinstance(group, dict):
+            if isinstance(v, dict):
+                out[k] = _fields(v, group, f"{where}{k}.", bad, whole)
+            else:
+                bad.append(f"{where}{k}: must be an object {{...}}" + (f' or "{word}"' if word else ""))
+        else:
+            try:
+                out[k] = group(v)
+            except ValueError as e:
+                bad.append(f"{where}{k}: {e}")
+    return out
+
+
+def _merge(base, over):
+    """The object `over` of a JSON on top of `base`: objects field by field, anything else replaced."""
+    return base | {k: _merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+                   for k, v in over.items()}
+
+
+@functools.lru_cache(maxsize=None)
+def _load(folder):
+    """({country: its signs}, {country: [itself, the one it inherits from, ...]}, [what is wrong]). A country with an error,
+    or that inherits from one, is left out."""
+    raw, bad, wrong = {}, [], set()
+    where = "countries/{}/country.json: ".format
+    for c in codes():
+        f = folder / c / "country.json"
+        if not f.is_file():
+            continue
+        try:
+            spec = _read(f)
+        except SystemExit as e:
+            bad.append(str(e))
+            wrong.add(c)
+            continue
+        mine = [f"{where(c)}{k}: unknown field (known: name, signs)" for k in spec if k not in ("name", "signs")]
+        if not isinstance(spec.get("name"), str) or not spec["name"]:
+            mine.append(f"{where(c)}name: must be the name of the country, in English")
+        if isinstance(spec.get("signs"), dict):
+            raw[c] = spec["signs"]
+            _fields({k: v for k, v in raw[c].items() if k != "inherit"}, SIGNS, where(c) + "signs.", mine, whole=False)
+        elif "signs" in spec:
+            mine.append(f"{where(c)}signs: must be an object {{...}}")
+        if mine:
+            bad += mine
+            wrong.add(c)
+    for c, s in raw.items():
+        up = s.get("inherit")
+        if "inherit" in s and (not isinstance(up, str) or up not in raw.keys() | wrong):
+            bad.append(f'{where(c)}signs.inherit: must be the folder of a country with signs, like "IT"')
+            wrong.add(c)
+    signs_, line = {}, {}
+    for c in raw.keys() - wrong:
+        chain = [c]
+        while (up := raw.get(chain[-1], {}).get("inherit")) and up not in wrong and up not in chain:
+            chain.append(up)
+        if up == c:
+            bad.append(f"{where(c)}signs.inherit: goes round in a circle ({' -> '.join([*chain, c])})")
+        if up:                                          # a circle, or an error in one of the others: said there
+            continue
+        merged, mine = {}, []
+        for x in reversed(chain):
+            merged = _merge(merged, {k: v for k, v in raw[x].items() if k != "inherit"})
+        got = _fields(merged, SIGNS, where(c) + "signs.", mine)
+        bad += mine
+        if not mine:
+            signs_[c.lower()], line[c.lower()] = got, [x.lower() for x in chain]
+    return signs_, line, sorted(bad)
+
+
+def problems():
+    """What is wrong in the country.json files, one line each with the file and the field. It reads them again, and does not
+    stop: the app shows it. A country with an error counts as one without signs."""
+    _load.cache_clear()
+    return _load(COUNTRIES_DIR)[2]
+
+
+def check():
+    """Stops if there is something wrong in a country.json."""
+    bad = _load(COUNTRIES_DIR)[2]
+    if bad:
+        raise SystemExit("\n".join(bad))
+
+
+def with_signs():
+    """Countries that have signs, their own or inherited, sorted."""
+    return sorted(_load(COUNTRIES_DIR)[0])
+
+
+def signs(country):
+    """Fields of the signs of a country (SIGNS) with its inheritance and defaults; colours as (r, g, b, a). Do not change
+    it: it is shared."""
+    check()
+    return _load(COUNTRIES_DIR)[0][country]
+
+
+def lineage(country):
+    """The country and those it inherits its signs from, the nearest first."""
+    return _load(COUNTRIES_DIR)[1][country]
+
+
+# ------------------------------------------------------------------------------ panels and images
 def _panel(spec, code):
     """A panel as the drawing code wants it, with the country of its code (to look for its images)."""
     country = code[:2]

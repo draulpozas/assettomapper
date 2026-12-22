@@ -32,6 +32,7 @@ import biomes  # noqa: E402
 import building_regions  # noqa: E402
 import candidates  # noqa: E402
 import configio  # noqa: E402
+import countries  # noqa: E402
 import cover  # noqa: E402
 import crops  # noqa: E402
 import loop  # noqa: E402
@@ -1661,7 +1662,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and len(parts) == 3 and parts[0] == "map" and parts[2] in WRITES:
                 refuse_while_building(parts[1])
             if method == "GET" and parts == ["maps"]:
-                return self._json(dict(maps=list_maps(), workspace=str(WORKSPACE)))
+                return self._json(dict(maps=list_maps(), workspace=str(WORKSPACE), notices=countries.problems()))
             if method == "GET" and len(parts) == 2 and parts[0] == "map":
                 return self._json(map_payload(parts[1]))
             if method == "GET" and len(parts) == 4 and parts[0] == "map" and parts[2] == "img":
