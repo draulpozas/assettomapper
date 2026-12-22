@@ -8,6 +8,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Fixed
+- **The terrain step no longer runs out of memory** (`_ArrayMemoryError` in `terrain_tex.py`, above all in winter with snow). It always
+  started 10 processes, of up to 1.4 GB each. Now each one needs about a third less (1.0 GB at most), and there are only as many as fit in the free
+  memory of the PC; the log says how many. The textures do not change.
 - **Kilometre posts on both sides of the road.** There was one per kilometre, only for one of the two directions: the other driver saw its
   grey back. Now each direction has its own, on its right. Existing maps get it when their signs are built again.
 - **Kilometre posts have the code of the road on each side of a border.** A `ROUTE` that follows `C-38` in Spain and `D 115` in France is
