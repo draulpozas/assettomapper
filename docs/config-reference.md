@@ -182,8 +182,8 @@ See [regions-and-signs.md](regions-and-signs.md).
 
 | Option | Default | What |
 |---|---|---|
-| `SIGN_STYLE` | `"auto"` | signs of each point from the country of the OSM boundary that contains it: the region, or the national one where the country has no regions with a code (`data/osm/boundaries.json`); or one fixed country for the whole map: `"es"`, `"it"`, `"ch"`, `"fr"` or any other with `signs` in its [`countries/<ISO>/country.json`](../countries/README.md) (`"sm"`, `"va"`) |
-| `SIGN_STYLE_DEFAULT` | `None` = `"es"` | with `SIGN_STYLE = "auto"`, the country whose signs are used at the points with no region of a known country (a country without signs of its own, or no boundary found). Not set: those points take the signs of the first point with a known country, or `"es"` when there is none. Only the country pieces change: direction signs, town entry and exit signs, km posts, curve chevrons, pass signs; the pictograms are common |
+| `SIGN_STYLE` | `"auto"` | signs of each point from the country of the OSM boundary that contains it: the region, or the national one where the country has no regions with a code (`data/osm/boundaries.json`); or one fixed country for the whole map: `"es"`, `"it"`, `"ch"`, `"fr"` or any other of [`countries/`](../countries/README.md). A country without signs of its own has the generic European ones |
+| `SIGN_STYLE_DEFAULT` | `None` | with `SIGN_STYLE = "auto"`, the country whose signs are used at the points whose country is not known (at sea, or no boundary found). Not set: those points take the signs of the first point with a known country, or the generic European ones when there is none |
 | `SIGN_VMAX` | `None` | country → maximum legal speed (km/h) on open road, for the curve warnings. Without it, 90 in every country: `{"ch": 80}`. It also counts for the countries that inherit the signs of that one |
 | `SIGN_ATLAS_MAXH` | `None` = 8192 | px: maximum height of the sign atlas |
 | `DIRECTION_TOWNS` | `None` | towns shown on direction signs besides the next town (choose with `direction_signs.py --candidates`) |

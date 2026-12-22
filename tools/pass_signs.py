@@ -206,7 +206,5 @@ if __name__ == "__main__":                       # quick check without a build: 
         st.tree = cKDTree(st.xy)
         st.keep = np.ones(len(s), bool)
         sts.append(st)
-    import signs
-    signs.style_at = lambda xy: (countries.DEFAULT,)
     for r in place(sts):
         print(r["key"], r["dir"])

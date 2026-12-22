@@ -50,46 +50,44 @@ _ZONES = None
 
 def _option(name, default):
     """A country with signs given by an option of the config (SIGN_STYLE, SIGN_STYLE_DEFAULT)."""
-    c = getattr(_M.C, name, None) or default
+    c = getattr(_M.C, name, None)
     countries.check()
+    if not c:
+        return default
     if c not in countries.with_signs():
         raise SystemExit(f"{name} = {c!r}: not a country with signs (known: {', '.join(countries.with_signs())})")
     return c
 
 
 def style_at(xy):
-    """Country (countries.with_signs()) whose signs each point (local) has. The config's SIGN_STYLE fixes it for the whole
-    map; "auto" (default) uses the country of the point in the OSM boundaries (border_map.Areas: the level 4 region,
-    "ES-MD" -> es, or the national boundary where the country has no regions), and where it is not known or that country
-    has no signs, SIGN_STYLE_DEFAULT if the config sets it; if not, that of the first point with a country (or
-    countries.DEFAULT)."""
+    """Country whose signs each point (local) has. The config's SIGN_STYLE fixes it for the whole map; "auto" (default) uses
+    the country of the point in the OSM boundaries (border_map.Areas: the level 4 region, "ES-MD" -> es, or the national
+    boundary where the country has no regions); a country without a folder in countries/ has the signs of the preset
+    (countries.signs). Where it is not known, SIGN_STYLE_DEFAULT if the config sets it; if not, that of the first point with
+    a country, or else of the first one of the boundaries, or the preset."""
     global _ZONES
     xy = np.atleast_2d(np.asarray(xy, float))
     if getattr(_M.C, "SIGN_STYLE", "auto") != "auto":
         return np.full(len(xy), _option("SIGN_STYLE", None), object)
     if _ZONES is None:
         countries.check()
-        areas, present = None, []                       # present: countries with signs in the boundaries of the map
+        areas, present = None, []                       # present: countries in the boundaries of the map
         if (_M.DATA / "osm" / "boundaries.json").exists():
             import border_map
             areas = border_map.areas()
             codes = [c for c, lvl, _ in areas.regions if lvl == 4] + [c for c, _ in areas.nations]
-            present = [c[:2].lower() for c in codes if c[:2].lower() in countries.with_signs()]
+            present = [c[:2].lower() for c in codes]
         _ZONES = (areas, present)
         if not present:
-            print(f'sign style: no country boundary found, using SIGN_STYLE_DEFAULT "{_option("SIGN_STYLE_DEFAULT", countries.DEFAULT)}"')
+            print(f'sign style: no country boundary found, using {_option("SIGN_STYLE_DEFAULT", "the generic signs")}')
     areas, present = _ZONES
     out = np.full(len(xy), None, object)
     if present:
-        has_signs = countries.with_signs()
-        for i, c in enumerate(areas.codes(xy, wanted=lambda c: c.lower() in has_signs)):
-            if c[:2].lower() in has_signs:
-                out[i] = c[:2].lower()
-    known = [v for v in out if v is not None]
-    if getattr(_M.C, "SIGN_STYLE_DEFAULT", None) or not present:       # set (or nothing else to go by): every point without one
-        out[out == None] = _option("SIGN_STYLE_DEFAULT", countries.DEFAULT)                          # noqa: E711
-    else:                                                               # not set: the first known country
-        out[out == None] = known[0] if known else present[0]            # noqa: E711
+        for i, c in enumerate(areas.countries(xy)):
+            if c:
+                out[i] = c.lower()
+    known = [v for v in out if v is not None] + present + [countries.PRESET]
+    out[out == None] = _option("SIGN_STYLE_DEFAULT", known[0])          # noqa: E711
     return out
 
 
@@ -438,11 +436,25 @@ def roads(strokes, rows=None):
     return out, {id(r): Road.join([rows[id(st)] for st in r.parts]) if isinstance(r, Road) else rows[id(r)] for r in out}
 
 
+def of_country(out):
+    """The fixed signs (countries.FIXED), which are asked for by their kind ("yield", "adv:40"), with the country of their point
+    in their key and in those of their panels ("yield:es", "adv:es:40"); without those that the country does not have."""
+    def full(k, country):
+        kind, _, rest = k.partition(":")
+        if kind not in countries.FIXED:
+            return k
+        return art.key(kind, country, *([rest] if rest else [])) if countries.signs(country)["designs"].get(kind) else None
+
+    land = style_at([x["st"].xy[x["i"]] for x in out]) if out else []
+    got = [dict(x, key=full(x["key"], c)) | ({"sub": [f for k in x["sub"] if (f := full(k, c))]} if x.get("sub") else {})
+           for x, c in zip(out, land)]
+    return [x for x in got if x["key"]]
+
+
 def place(strokes, find_main, tz=None):
     """List of signs: dict(kind, key, stroke, i, dir[, sub]) with i the sample index, dir = +1 / -1 (direction) and sub
-    = keys of the complementary panels under the plate (adv:40, len:1,5 km). The keys of the pieces that depend on
-    the country carry it (town:es:Name, townend:it:Name, km:es:REF:N). tz = terrain (visibility of the
-    curves); place.stats counts the curve signs."""
+    = keys of the complementary panels under the plate. Every key carries the country of its point (sign_art.key: yield:es,
+    adv:fr:40, town:es:Name, km:es:REF:N). tz = terrain (visibility of the curves); place.stats counts the curve signs."""
     from matplotlib.path import Path as MPath
     out = []
     rds = roads(strokes)
@@ -520,6 +532,7 @@ def place(strokes, find_main, tz=None):
     # P-17 before the places where the carriageway gets narrower (narrow_signs.py)
     import narrow_signs
     out += narrow_signs.signs(rds, town_of)
+    out = of_country(out)
     for x in out:
         x["st"], x["i"] = piece(x["st"], x["i"])
     # one kilometre post for each direction, on the right of its driver: those of km_posts() and, facing them, the others
@@ -615,8 +628,7 @@ def km_posts(strokes):
                 if here:
                     near = [abroad[k] for k in here if abs(st.s[k] - st.s[i]) <= REF_ROUND]
                     ref = max(sorted(set(near)), key=near.count) if near else abroad[min(here, key=lambda k: abs(st.s[k] - st.s[i]))]
-                lift = dict(plate=art.KM_LIFT, tall=-art.KM_SINK, post=0.0)[art.km_shape(country, base + km)]
-                out.append(dict(kind="km", key=art.km_key(country, ref, base + km, cls), st=st, i=i, dir=1, lift=lift))
+                out.append(dict(kind="km", key=art.km_key(country, ref, base + km, cls), st=st, i=i, dir=1))
     return out
 
 
@@ -769,7 +781,7 @@ def _spot(st, i, dr, side, extra, clear, w=0.0):
 
 
 # ------------------------------------------------------------------------------ meshes
-LIFT = {"tri": 1.5, "round": 1.5, "town": 1.6, "pre": 1.5, "pass": 1.6}     # m from the carriageway edge to the bottom edge of the plate (a km post brings its own)
+LIFT = {"town": 1.6, "pre": 1.5, "pass": 1.6}                  # m from the carriageway edge to the bottom edge of the plate; that of the others is in their design
 POST = 0.035                                                   # m: half-width of the post
 SMALL = 0.9 / 1.35                                             # small sign where the large one does not fit (road without hard shoulder)
 SUB_GAP = 0.05                                                 # m between the plate and its complementary panels
@@ -834,8 +846,8 @@ def meshes(signs, A, L, clear=None):
         st, i, dr = sg["st"], sg["i"], sg["dir"]
         side = -dr                                         # driver's right
         w, h = A.size[sg["key"]]
-        lift = sg["lift"] if sg["kind"] == "km" else LIFT[sg["kind"]]
-        ground = lift <= 0                                 # a km post that is the plate itself on the ground, without post
+        lift = LIFT[sg["kind"]] if sg["kind"] in LIFT else art.lift(sg["key"])
+        ground = lift <= 0                                 # the plate itself on the ground, without post
         s_here = _struct_rows(st)[i] if sg["kind"] in ("tri", "round", "km") else None
         kind_here = s_here.kind if s_here is not None else ""
         mount = None
@@ -925,20 +937,19 @@ def _clear_of_wall(st, i, side, off, w=0.0):
 # ------------------------------------------------------------------------------ chevron panels
 CHEV_R = 90.0        # radius below which there is a panel on the outside of the curve
 CHEV_SPACING, CHEV_MIN, CHEV_MAX, CHEV_N = 0.25, 5.0, 20.0, 6     # spacing = 0.25·R (5-20 m), up to 6 per direction
-CHEV_APART = 0.6     # m along the road between two long panels (Spain), those of the two directions and of two curves
-CHEV_LONG_MIN = 6.0  # m: CHEV_MIN of the long panels (Spanish norm 8.1-IC, 8.5)
+CHEV_LONG_MIN = 6.0  # m: CHEV_MIN of the panels with chevron.apart (Spanish norm 8.1-IC, 8.5)
 CHEV_GAP = 15        # samples (30 m) of non-tight stretch that do not split a curve (if it keeps turning the same way)
 
 
-def _panel_spots(st, rows, outer, w, clear, radius=None):
+def _panel_spots(st, rows, outer, w, clear, radius=None, apart=0.0):
     """[(row, direction, point, face)] of the panels of width w that fit at those rows of a curve. radius: that of the curve,
-    for the long panels (chevron.narrow). They go CHEV_APART from the one of the other direction and from those of other
+    for the long panels (chevron.apart). They go `apart` m from the one of the other direction and from those of other
     curves, with their ends clear of the asphalt too, and look at the driver who sees them along the tangent (Spanish norm
     8.1-IC, 8.5: each driver sees only their own); the others look at the driver 50 m before, wherever the road is there."""
     out = []
     half_gap, back = 0.8, 25
     if radius is not None:
-        half_gap = (w + CHEV_APART) / 2
+        half_gap = (w + apart) / 2
     for dr in (1, -1):
         for i in rows:
             # both directions, one next to the other along the road (not back to back: the posts of
@@ -949,7 +960,7 @@ def _panel_spots(st, rows, outer, w, clear, radius=None):
                 back = int(np.clip((radius * np.arccos(radius / (radius + off)) + half_gap) / 2.0, 3, 25))
             j = int(np.clip(i - dr * back, 0, len(st.xy) - 1))                     # the driver
             face = st.xy[j] - p; face /= np.linalg.norm(face) + 1e-9
-            if clear is not None and not clear.free(p, r=0.0 if radius is None else (w + CHEV_APART) / 2)[0]:
+            if clear is not None and not clear.free(p, r=0.0 if radius is None else (w + apart) / 2)[0]:
                 continue
             half = np.array([-face[1], face[0]]) * w / 2
             if radius is not None and clear is not None and not clear.free([p - half, p + half], PLATE_CLEAR).all():
@@ -993,8 +1004,12 @@ def chevron_panels(strokes, clear=None):
             outer = -np.sign(st.k[apex])                       # outer side (+1 left)
             r_s = 1.0 / max(float(np.abs(ks[g]).max()), 1e-4)  # radius from the smoothed curvature (not that of a vertex)
             s0, s1 = st.s[g[0]], st.s[g[-1]]
-            sizes = art.chevron_sizes(style_at(st.xy[apex])[0])
-            least = CHEV_MIN if len(sizes) == 1 else CHEV_LONG_MIN
+            country = style_at(st.xy[apex])[0]
+            sizes = art.chevron_sizes(country)
+            if not sizes:
+                continue
+            apart = countries.signs(country)["chevron"]["apart"]
+            least = CHEV_LONG_MIN if apart else CHEV_MIN
             sp = float(np.clip(max(CHEV_SPACING * r_s, (s1 - s0) / (CHEV_N - 1)), least, CHEV_MAX))
             n_p = int(np.clip((s1 - s0) // sp + 1, 1, CHEV_N))
             pos = (s0 + s1) / 2 + (np.arange(n_p) - (n_p - 1) / 2) * sp
@@ -1002,23 +1017,25 @@ def chevron_panels(strokes, clear=None):
             rows = [i for i in dict.fromkeys(rows) if st.keep[i] and not cov[i]]
             # one size for the whole curve: the one of which most panels fit and, of those, the widest
             size, room = 0, 0.7
-            if len(sizes) == 1:
+            if not apart:
                 spots = _panel_spots(st, rows, outer, 1.2, clear)
             else:
-                fits = [_panel_spots(st, rows, outer, w, clear, r_s) for w, _ in sizes.values()]
+                fits = [_panel_spots(st, rows, outer, w, clear, r_s, apart) for w, _ in sizes.values()]
                 size = max(range(len(fits)), key=lambda k: len(fits[k]))
                 spots = fits[size]
-                room = (list(sizes.values())[size][0] + CHEV_APART) / 2
+                room = (list(sizes.values())[size][0] + apart) / 2
             for i, dr, p, face in spots:
+                names = list(art.chevron_sizes(style_at(p)[0]))          # on a border, the country of each panel
+                if not names:
+                    continue
                 if clear is not None:
                     clear.take(p, room)
-                names = list(art.chevron_sizes(style_at(p)[0]))          # on a border, the country of each panel
                 out.append(dict(p=p, z=float(st.edge_z(i, outer)), face=face,
                                 key=("chev_l:" if st.k[apex] * dr > 0 else "chev_r:") + names[min(size, len(names) - 1)]))
     return out
 
 
-def panel_meshes(panels, A, L, lift=1.0):
+def panel_meshes(panels, A, L):
     """Plate (front from the atlas, back with the grey silhouette) on two posts, behind the plate; size of the
     cell (the size of the chevron of the country)."""
     plates, posts = [], []
@@ -1026,6 +1043,7 @@ def panel_meshes(panels, A, L, lift=1.0):
     for pn in panels:
         p, z, face = pn["p"], pn["z"], pn["face"]
         w, h = A.size[pn["key"]]
+        lift = art.lift(pn["key"])
         right = np.array([-face[1], face[0]])
         plates += _plate(A, pn["key"], p, face, w, h, z + lift, L)
         for sgn in ((-1, 1) if w > 0.9 else (0,)):

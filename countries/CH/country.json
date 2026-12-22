@@ -1,10 +1,17 @@
 {
   "name": "Switzerland",
   "signs": {
-    "colors": {"sign_blue": "#1A67BB"},
-    "chevron": {"kind": "tb", "bg": "white", "fg": "black", "size": [1.2, 0.6], "outline": "black"},
-    "town": {"bg": "sign_blue", "fg": "white", "frame": "white", "radius": 0.0, "bar": "red", "end": "up"},
-    "pass": {"bg": "sign_blue", "fg": "white"},
+    "colors": {"sign_blue": "#1A67BB", "chevron_bg": "white", "chevron_fg": "black"},
+    "shapes": {"chevron": [[0.162, 0.072], [0.264, 0.072], [0.396, 0.3], [0.264, 0.528], [0.162, 0.528], [0.294, 0.3]]},
+    "designs": {
+      "panel": {"size": [1.2, 0.6], "mount": {"on": "post", "height": 1.0}, "draw": [
+        {"fill": "chevron_bg", "outline": {"color": "chevron_fg", "width": 0.012}},
+        {"shape": "chevron", "every": 0.372, "fill": "chevron_fg"}]}
+    },
+    "km_post": null,
+    "chevron": {"kind": "panel"},
+    "town": {"upper": false, "bg": "sign_blue", "fg": "white", "frame": "white", "radius": 0.0, "end": "up"},
+    "pass": {"bg": "sign_blue", "icon": true, "radius": 0.04, "wrap": 0, "ele_size": 0.85},
     "direction": {"bg": "sign_blue", "fg": "white", "border": "line"},
     "road_codes": {"outline": "white", "colors": [{"bg": "sign_blue", "fg": "white"}]}
   },

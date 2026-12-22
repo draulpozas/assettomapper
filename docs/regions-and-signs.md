@@ -13,20 +13,19 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
 | `fr` | France | town names in capitals: red frame on entry (EB10), thin black one and a red bar on exit (EB20); blue square curve panels with one chevron (J4); black pass signs (E31); white direction signs with names in capitals (D21, D42); road codes and kilometre posts red for A and N, yellow for D, cyan for M and T, white for the rest. Not as the real ones: upright letters on the pass signs, the road code inside the direction signs and not above them, a town sign in every hamlet |
 | `sm`, `va` | San Marino, Vatican City | those of Italy |
+| any other | Portugal, Austria, Germany, Slovenia... | generic European signs: white town signs in capitals with a black frame, blue square curve panels with one chevron, white kilometre posts with the head of the colour of the road, white direction signs, brown pass signs |
 
-They are data, not code: `countries/<ISO>/country.json` has the colours, sizes and texts of a country, or says
-whose signs it uses; the colours that several countries share are in `countries/_europe/signs.json`. [countries/README.md](../countries/README.md) explains every field and how to add a country.
+They are data, not code, down to the drawing of each sign: `countries/_europe/signs.json` has the generic ones, with the warnings, stop and
+give-way signs, and `countries/<ISO>/country.json` only what is different in a country. [countries/README.md](../countries/README.md) explains every
+field, how to draw a sign and how to add a country. `python tools/sign_sheet.py ES` draws all the signs of a country in one picture, without a map.
 
 `SIGN_STYLE = "auto"` (the default) takes the country of each point from the OSM boundary that contains
 it, so a map across a border has the signs of both. That is the region (`admin_level=4`) with an `ISO3166-2` code; where
 there is none, or the point is in the national boundary of another country (an enclave such as the Vatican inside Lazio),
-the national boundary. Both are in `data/osm/boundaries.json`. Points in a country without signs of its own (or with no
-boundary at all) use
-`SIGN_STYLE_DEFAULT`: set it to the country with the closest ones. Without it, they take those of the other side of the border,
-or `"es"` when no point has a known country. A fixed country (`SIGN_STYLE = "it"`) applies to the
-whole map. When no boundary of a known country is found, the build log says
-`sign style: no country boundary found, using SIGN_STYLE_DEFAULT "es"`. To see every sign of the atlas, run
-`python tools/sign_art.py`; it writes `out/signs_atlas.png`.
+the national boundary. Both are in `data/osm/boundaries.json`. A point whose
+country is not known (at sea, or with no boundary at all) takes `SIGN_STYLE_DEFAULT` or, without it, the signs of the first point with a known
+country, and the generic ones if there is none. A fixed country (`SIGN_STYLE = "it"`) applies to the whole map. When no boundary is found, the build log
+says `sign style: no country boundary found, using the generic signs`.
 
 ## What is placed automatically
 
@@ -43,7 +42,6 @@ whole map. When no boundary of a known country is found, the build log says
   taken as 90 km/h on the open road in every country, and 50 in towns. `SIGN_VMAX = {"ch": 80}` changes the first one for a
   country.
 - **Chevron panels** on the outside of curves with a radius under 90 m.
-- **Kilometre posts** every km, on the right in the direction in which the kilometres grow. The first number of each road is invented.
 - **Direction signs** at junctions of three or more roads where at least two branches lead to a town: an advance
   sign with the junction drawn at its angles, and arrows at the junction. Each branch shows the next town plus the
   towns of `DIRECTION_TOWNS` for which it is the shortest way. Choose them with
@@ -63,7 +61,7 @@ whole map. When no boundary of a known country is found, the build log says
   `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. At a pass on a border, each sign has the look and
   the language of the country it stands in. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.
-- **Speed cameras** (Spain): a warning 1 km before each fixed camera of OSM (`highway=speed_camera`) in each direction,
+- **Speed cameras** (where the country has the signs: Spain): a warning 1 km before each fixed camera of OSM (`highway=speed_camera`) in each direction,
   with an R-301 of its limit, and before each average-speed section (`type=enforcement` relation) a radar sign with a
   distance panel giving the length of the section. Not inside a town. They are decoration: the cameras do not exist.
   `SPEED_CAMERAS = dict(advance=…, fixed=…, sections=…)` or `None`; `tools\selftest_speedcams.py` checks it without a build.

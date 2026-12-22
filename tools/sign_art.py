@@ -1,58 +1,32 @@
-"""Drawing of the signs (atlas with PIL): pictograms common to all countries and pieces that change with the
-country (curve panels, town entry and exit signs, kilometre posts, pass and direction signs).
+"""Signs of the atlas (PIL): their keys, the pieces whose size depends on what is written on them (town, pass and direction
+signs) and the atlas itself.
 
-Proportions taken from the official drawings (Wikimedia Commons, Spanish sign catalogue; figures of the
-Codice della strada; Swiss signage). Each sign is drawn at twice the resolution and reduced (smooth edges).
-Each atlas cell keeps its real size in metres and its back (the plate's silhouette in sheet-metal grey).
+What a sign looks like comes from countries.signs(country), that is, from countries/: the fixed signs, the curve panels and
+the kilometre posts are designs (sign_design.py); the others are drawn here with the colours, sizes and texts of the country. This
+module never asks which country it is. The country of each point: signs.style_at.
 
-What changes with the country (colours, borders, sizes, text) comes from countries.signs(country), that is, from
-countries/<ISO>/country.json: this module draws the variants (the "kind" of a chevron, the "border" of a direction sign)
-and never asks which country it is. The country of each point: signs.style_at.
+Each sign is drawn at twice the resolution and reduced (smooth edges). Each atlas cell keeps its real size in metres and its
+back (the plate's silhouette in sheet-metal grey).
 """
 from __future__ import annotations
+
+import hashlib
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 import countries
+import sign_design
+import sign_shapes
 import sign_text
+from sign_design import SS, canvas as _canvas, reduced as _done, text_width as probe_len
 
 AW = 4096                               # atlas width (the height grows by powers of 2)...
 ATLAS_MAXH = 8192                       # ...up to this (SIGN_ATLAS_MAXH in the config); if it does not fit, the large
 ATLAS_HARD = 16384                      # pieces are reduced. DirectX 11 limit: any higher and AC does not load the texture
-SS = 2                                  # drawing supersampling
-RED = (200, 20, 30, 255); WHITE = (245, 245, 240, 255); BLACK = (22, 22, 22, 255)
-BLUE = (20, 60, 150, 255); BACK = (150, 152, 150, 255)
+BACK = (150, 152, 150, 255)             # sheet-metal grey
 
-# P-14a (dangerous curves, the first to the right): outline of the black figure of the official drawing (public
-# domain), in fractions of the width and height of the outer triangle
-P14_SHAPE = [(0.5745, 0.3780), (0.5788, 0.3769), (0.5818, 0.3797), (0.6136, 0.4158), (0.6166, 0.4227), (0.6166,
-             0.6357), (0.6101, 0.6564), (0.6000, 0.6716), (0.5879, 0.6816), (0.5758, 0.6884), (0.5545, 0.6924),
-             (0.5364, 0.6884), (0.4818, 0.6678), (0.4727, 0.6621), (0.4152, 0.6418), (0.4135, 0.8454), (0.4121,
-             0.8487), (0.4091, 0.8470), (0.3758, 0.8093), (0.3697, 0.8065), (0.3333, 0.8487), (0.3318, 0.5945),
-             (0.3384, 0.5739), (0.3562, 0.5498), (0.3758, 0.5384), (0.4091, 0.5378), (0.5333, 0.5850), (0.5354,
-             0.4227), (0.5745, 0.3780)]
-
-# P-17 narrowing of the carriageway: the right bar of the black figure of the official drawing (Spain_traffic_signal_p17.svg,
-# Wikimedia Commons, public domain); the left one is its mirror
-P17_BAR = [(0.5839, 0.8546), (0.6563, 0.8546), (0.6563, 0.6269), (0.6079, 0.5221), (0.6079, 0.3901), (0.5358, 0.3901), (0.5358, 0.5541), (0.5839, 0.6587)]
-
-# P-13a (dangerous curve to the right) and P-1 (junction with priority): outline of the black figure of the
-# official drawings on Wikimedia Commons (Spain_traffic_signal_p13a.svg / _p1.svg, BOE 2025 revision, public domain)
-P13_SHAPE = [(0.3496, 0.8546), (0.3497, 0.7427), (0.3538, 0.6990), (0.3603, 0.6683), (0.3702, 0.6377), (0.3848,
-             0.6047), (0.3993, 0.5795), (0.4207, 0.5504), (0.4402, 0.5294), (0.4668, 0.5066), (0.4895, 0.4916),
-             (0.5159, 0.4781), (0.5462, 0.4675), (0.5761, 0.4612), (0.6082, 0.4589), (0.6504, 0.5066), (0.6082,
-             0.5545), (0.5742, 0.5583), (0.5494, 0.5659), (0.5260, 0.5779), (0.5044, 0.5934), (0.4850, 0.6125),
-             (0.4734, 0.6269), (0.4586, 0.6508), (0.4505, 0.6679), (0.4413, 0.6950), (0.4347, 0.7330), (0.4339,
-             0.8546), (0.3918, 0.8071)]
-P1_SHAPE = [(0.5002, 0.3359), (0.4221, 0.4245), (0.4221, 0.5577), (0.3200, 0.5577), (0.3200, 0.6321), (0.4221,
-            0.6321), (0.4221, 0.8540), (0.5002, 0.7655), (0.5784, 0.8540), (0.5784, 0.6321), (0.6806, 0.6321),
-            (0.6806, 0.5577), (0.5784, 0.5577), (0.5784, 0.4245)]
-
-# real size (m): 1.35 m triangle (P-, R-1 on a road with a hard shoulder), 0.9 m discs and STOP
-TRI_W, DISC_W, KM_W = 1.35, 0.9, 0.40
 TOWN_CAP, TOWN_PITCH, TOWN_VPAD, TOWN_HPAD = 0.16, 0.30, 0.18, 0.24    # m: letter, line spacing and margins
-PX_TRI = 512                            # px of width of a triangle in the atlas
 # Town entry / exit signs: larger letters than the pass signs (legibility from a car)
 TOWN_SIGN_CAP, TOWN_SIGN_PITCH, TOWN_SIGN_VPAD, TOWN_SIGN_HPAD = 0.30, 0.54, 0.26, 0.38
 PPM_TOWN = 300                          # px per metre of the town signs
@@ -60,7 +34,8 @@ PPM_TOWN = 300                          # px per metre of the town signs
 
 # ------------------------------------------------------------------------------ atlas
 class Atlas:
-    """Cells with their uv, their real size (m) and their back. img is closed with close().
+    """Cells with their uv, their real size (m) and their back. img is closed with close(). Two keys with the same picture (the
+    signs that two countries share) have one place.
 
     add() only stores the pieces; close() packs them (from the tallest to the shortest, in rows of AW px) into a
     power-of-2 height of at most maxh px (DirectX 11 does not load textures over 16384 px per side: AC left the
@@ -72,19 +47,24 @@ class Atlas:
     MIN_SCALE = 0.2
 
     def __init__(self, maxh=None):
-        self.items = []                    # (cell key, img)
+        self.items = []                    # (cell key, img) of the different pictures
+        self.first = {}                    # {picture: the first key with it}
+        self.same = {}                     # {key: the one whose place it uses}
         self.cells, self.size, self.back = {}, {}, {}
         self.maxh = min(int(maxh or ATLAS_MAXH), ATLAS_HARD)
         self.H = None
         self.scale = 1.0
         self.used_h = 0                    # height taken by the pieces (without the post cell)
 
-    def add(self, key, img, size_m, back):
+    def add(self, key, img, size_m, back=None):
         """img (RGBA, already at its final resolution), size_m = (width, height) in m, back = key of the back silhouette
-        (the first cell with that key creates it, in grey, from its alpha)."""
+        (the first cell with that key creates it, in grey, from its alpha); without it, one for each different silhouette."""
         if key not in self.size:
-            self.items.append((key, img))
+            self.same[key] = self.first.setdefault((img.size, img.tobytes()), key)
+            if self.same[key] == key:
+                self.items.append((key, img))
         self.size[key] = size_m
+        back = back or "plate:" + hashlib.sha256(repr(img.size).encode() + img.getchannel("A").tobytes()).hexdigest()[:12]
         bk = "back:" + back
         if not any(k == bk for k, _ in self.items):
             a = img.getchannel("A")
@@ -94,6 +74,11 @@ class Atlas:
             bimg = Image.new("RGBA", a.size, BACK); bimg.putalpha(a)
             self.items.append((bk, bimg))
         self.back[key] = bk
+
+    def pictures(self):
+        """{key: its picture before the packing: full size, wherever it is in the atlas}, also of the backs."""
+        got = dict(self.items)
+        return got | {key: got[k] for key, k in self.same.items()}
 
     @classmethod
     def _dims(cls, img, s):
@@ -139,6 +124,7 @@ class Atlas:
             self.img.alpha_composite(im, (x0, y0))
         x0, y0, x1, y1 = cells["post"]
         cells["post"] = (x0 + 4, y0 + 4, x1 - 4, y1 - 4)
+        cells |= {key: cells[k] for key, k in self.same.items()}
         self.cells = cells
         return self
 
@@ -147,208 +133,86 @@ class Atlas:
         return np.array([x0 / AW, y0 / self.H, x1 / AW, y1 / self.H], float)
 
 
-# ------------------------------------------------------------------------------ geometry
-def _rounded(pts, r, n=12):
-    """Convex polygon with rounded corners (radius r, in the units of pts)."""
-    pts = np.asarray(pts, float)
-    out = []
-    for k in range(len(pts)):
-        v, a, b = pts[k], pts[k - 1], pts[(k + 1) % len(pts)]
-        u1 = (a - v) / np.linalg.norm(a - v); u2 = (b - v) / np.linalg.norm(b - v)
-        th = np.arccos(np.clip(u1 @ u2, -1, 1)) / 2
-        if r <= 0:
-            out.append(tuple(v)); continue
-        d = r / np.tan(th)
-        c = v + (u1 + u2) / np.linalg.norm(u1 + u2) * r / np.sin(th)
-        p1, p2 = v + u1 * d, v + u2 * d
-        a1, a2 = np.arctan2(*(p1 - c)[::-1]), np.arctan2(*(p2 - c)[::-1])
-        da = (a2 - a1 + np.pi) % (2 * np.pi) - np.pi
-        for t in np.linspace(0, 1, n):
-            out.append(tuple(c + r * np.array([np.cos(a1 + da * t), np.sin(a1 + da * t)])))
-    return out
+# ------------------------------------------------------------------------------ keys and designs
+def key(kind, country, *rest):
+    """Key of a sign in the atlas and in out/signs.json: its kind, the country of the point and what is written on it."""
+    return ":".join(map(str, (kind, country, *rest)))
 
 
-def _inset(pts, b):
-    """Tangential convex polygon (triangle, regular octagon) inset by b on all its sides."""
-    pts = np.asarray(pts, float)
-    L = np.linalg.norm(np.roll(pts, -1, 0) - pts, axis=1)
-    opp = np.array([L[(k + 1) % len(pts)] for k in range(len(pts))])
-    if len(pts) == 3:                                         # incentre of a triangle
-        c = (pts * opp[:, None]).sum(0) / opp.sum()
-    else:
-        c = pts.mean(0)
-    e0, e1 = pts[0], pts[1]
-    t = (e1 - e0) / np.linalg.norm(e1 - e0)
-    inr = abs(t[0] * (c - e0)[1] - t[1] * (c - e0)[0])
-    return c + (pts - c) * (1 - b / inr)
+def split(k):
+    """(kind, country, rest) of a key; rest = "" if it has none."""
+    kind, country, rest = (k.split(":", 2) + ["", ""])[:3]
+    return kind, country, rest
 
 
-def _canvas(w, h):
-    im = Image.new("RGBA", (int(w * SS), int(h * SS)), (0, 0, 0, 0))
-    return im, ImageDraw.Draw(im)
+def design(k):
+    """Of the key of a sign that is a design (a fixed sign, a curve panel or a kilometre post): dict(design, values, road, width,
+    size (m), mirrored) or None if the country does not have that sign. None too for the other signs."""
+    kind, country, rest = split(k)
+    if k in SPECS or not country:
+        return None
+    sg = countries.signs(country)
+    if kind == "km":
+        ref, km, *cls = rest.split(":")
+        d = sg["designs"][km_kind(country, int(km))]
+        return dict(design=d, values=dict(ref=ref, km=km), road=road_colours(country, ref, *cls), width=None, size=d["size"])
+    if kind in ("chev_l", "chev_r"):                    # the panel to the right, and its mirror
+        cs = sg["chevron"]
+        d = cs and sg["designs"][cs["kind"]]
+        if not d:
+            return None
+        w, h = chevron_sizes(country)[f"{country}:{rest}" if rest else country]
+        return dict(design=dict(d, mirrored=d["mirrored"] != (kind == "chev_l")), values={}, road=None,
+                    width=w * d["size"][0] / (cs["size"] or d["size"])[0], size=(w, h))
+    d = sg["designs"].get(kind) if kind in countries.FIXED else None
+    return d and dict(design=d, values=dict.fromkeys(countries.FIXED[kind], rest), road=None, width=None, size=d["size"])
 
 
-def _done(im):
-    return im.resize((im.width // SS, im.height // SS), Image.LANCZOS)
+def lift(k):
+    """m from the carriageway to the bottom edge of the plate of a design; 0 or less: on the ground, without post."""
+    m = design(k)["design"]["mount"]
+    return -(m["sink"] or 0.0) if m["on"] == "ground" else m["height"] or 0.0
 
 
+def add_design(A, k):
+    d = design(k)
+    A.add(k, sign_design.draw(d["design"], split(k)[1], d["values"], d["road"], d["width"]), d["size"])
+
+
+def chevron_sizes(country):
+    """{end of the key: (width, height) in m} of the curve panels of a country, from the normal one to the narrowest; empty if
+    it has none."""
+    sg = countries.signs(country)
+    cs = sg["chevron"]
+    if not cs:
+        return {}
+    w, h = cs["size"] or sg["designs"][cs["kind"]]["size"]
+    return {country: (w, h)} | {f"{country}:{n + 1}": (x, h) for n, x in enumerate(cs["narrow"] or ())}
+
+
+def km_kind(country, km):
+    """The design that stands at a km: the first of km_post.every that fits it, or the usual one."""
+    kp = countries.signs(country)["km_post"]
+    return next((e["kind"] for e in kp["every"] or () if km % e["km"] == 0), kp["kind"])
+
+
+def km_key(country, ref, km, cls):
+    """Key of the kilometre post of a road; with the class of the road (None: not known) where the colour may depend on it."""
+    road = countries.signs(country)["designs"][km_kind(country, km)]["road"]
+    return key("km", country, ref, km, *([cls] if cls and road else []))
+
+
+# ------------------------------------------------------------------------------ pieces whose size depends on the text
 def _band(d, pts, w, col):
     """Thick filled stroke along a polyline (PIL's wide strokes leave streaks in the curves)."""
-    P = np.asarray(pts, float)
-    t = np.gradient(P, axis=0); t /= np.linalg.norm(t, axis=1)[:, None] + 1e-9
-    n = np.column_stack([-t[:, 1], t[:, 0]]) * w / 2
-    d.polygon([tuple(p) for p in np.vstack([P + n, (P - n)[::-1]])], fill=col)
-    return P[-1], t[-1]
-
-
-def _shape(d, shape, W, H, mirror=False, col=BLACK):
-    """Figure of an official drawing (outline in fractions of the outer triangle) over a triangle from _triangle."""
-    P = np.array(shape, float)
-    if mirror:
-        P[:, 0] = 1 - P[:, 0]
-    d.polygon([(u * W, v * H) for u, v in P], fill=col)
+    line, end, tg = sign_shapes.band(pts, w)
+    d.polygon(line, fill=col)
+    return end, tg
 
 
 def _head(d, tip, tg, w, col, head=2.3, length=1.4):
     """Arrowhead at tip (direction tg) for a stroke of width w."""
-    nr = np.array([tg[1], -tg[0]]); hw = w * head / 2
-    d.polygon([tuple(tip + tg * w * length), tuple(tip + nr * hw), tuple(tip - nr * hw)], fill=col)
-
-
-def _arrow_arc(d, c, R, a0, a1, w, col, head=2.3):
-    """Thick arc from a0 to a1 (rad, mathematical sense with y up) with an arrowhead at the end."""
-    a = np.linspace(a0, a1, 48)
-    end, tg = _band(d, [(c[0] + R * np.cos(t), c[1] - R * np.sin(t)) for t in a], w, col)
-    _head(d, end, tg, w, col, head)
-
-
-# ------------------------------------------------------------------------------ common signs
-def _triangle(inverted=False):
-    """P- triangle (or inverted R-1) with a red border and rounded corners: (canvas, draw, geometry)."""
-    W = PX_TRI * SS
-    r = 0.06 * W; b = 0.085 * W
-    S = W + 2 * 0.732 * r                     # side of the sharp-cornered triangle whose rounded version measures W
-    h = 0.866 * S
-    H = h - r
-    im, d = _canvas(W / SS, H / SS)
-    x0 = -0.732 * r
-    if not inverted:
-        sharp = [(x0 + S / 2, -r), (x0 + S, h - r), (x0, h - r)]
-    else:
-        sharp = [(x0, 0), (x0 + S, 0), (x0 + S / 2, h)]
-    d.polygon(_rounded(sharp, r), fill=RED)
-    d.polygon(_rounded(_inset(sharp, b), 0.03 * W), fill=WHITE)
-    return im, d, W, H
-
-
-def draw_common(A):
-    W_m = TRI_W
-    # P-13a / P-13b dangerous curve to the right / left (official drawing and its mirror)
-    for key, s in (("curve_r", 1), ("curve_l", -1)):
-        im, d, W, H = _triangle()
-        _shape(d, P13_SHAPE, W, H, mirror=s < 0)
-        A.add(key, _done(im), (W_m, W_m * H / W), "tri")
-    # P-14a / P-14b dangerous curves, the first to the right / left: the outline of the official drawing
-    # (P14_SHAPE), and its mirror for the left one
-    for key, s in (("curves_r", 1), ("curves_l", -1)):
-        im, d, W, H = _triangle()
-        _shape(d, P14_SHAPE, W, H, mirror=s < 0)
-        A.add(key, _done(im), (W_m, W_m * H / W), "tri")
-    # P-1 junction with priority (official drawing)
-    im, d, W, H = _triangle()
-    _shape(d, P1_SHAPE, W, H)
-    A.add("cross", _done(im), (W_m, W_m * H / W), "tri")
-    # P-17 narrowing of the carriageway on both sides (narrow_signs.py)
-    im, d, W, H = _triangle()
-    _shape(d, P17_BAR, W, H)
-    _shape(d, P17_BAR, W, H, mirror=True)
-    A.add("narrow", _done(im), (W_m, W_m * H / W), "tri")
-    # P-4 roundabout junction: three arrows in a circle (anticlockwise)
-    im, d, W, H = _triangle()
-    c = (W / 2, 0.665 * H); R = 0.15 * W
-    for k in range(3):
-        a0 = np.radians(100 + 120 * k)
-        _arrow_arc(d, c, R, a0, a0 + np.radians(72), 0.065 * W, BLACK)
-    A.add("roundabout", _done(im), (W_m, W_m * H / W), "tri")
-    # R-1 give way
-    im, d, W, H = _triangle(inverted=True)
-    A.add("yield", _done(im), (W_m, W_m * H / W), "yield")
-    # R-2 STOP: red octagon, white border and letters 1/3 of the height (narrowed like the official ones)
-    D = PX_TRI * SS
-    im, d = _canvas(D / SS, D / SS)
-    c = np.array([D / 2, D / 2]); ang = np.radians(22.5 + 45 * np.arange(8))
-    octo = [tuple(c + D / 2 / np.cos(np.radians(22.5)) * np.array([np.cos(a), np.sin(a)])) for a in ang]
-    d.polygon(octo, fill=WHITE)
-    d.polygon([tuple(p) for p in _inset(octo, 0.035 * D)], fill=RED)
-    t = Image.new("L", (D * 3, D), 0); td = ImageDraw.Draw(t)
-    td.text((10, 10), "STOP", font=sign_text.font(D * 0.6), fill=255)
-    t = t.crop(t.getbbox()).resize((int(0.80 * D), int(0.335 * D)), Image.LANCZOS)
-    im.paste(Image.new("RGBA", t.size, WHITE), (int(c[0] - t.width / 2), int(c[1] - t.height / 2)), t)
-    A.add("stop", _done(im), (DISC_W, DISC_W), "oct")
-    # R-402 mandatory roundabout: blue disc with border and three white arrows
-    im, d = _canvas(D / SS, D / SS)
-    d.ellipse([0, 0, D - 1, D - 1], fill=WHITE)
-    d.ellipse([0.035 * D, 0.035 * D, 0.965 * D, 0.965 * D], fill=BLUE)
-    for k in range(3):
-        a0 = np.radians(100 + 120 * k)
-        _arrow_arc(d, (D / 2, D / 2), 0.25 * D, a0, a0 + np.radians(72), 0.09 * D, WHITE)
-    A.add("round_ahead", _done(im), (DISC_W, DISC_W), "disc")
-
-
-# ------------------------------------------------------------------------------ pieces by country
-def chevron_sizes(country):
-    """{end of the key: (width, height) in m} of the curve panels of a country, from the normal one to the narrowest."""
-    cs = countries.signs(country)["chevron"]
-    return {country: cs["size"]} | {f"{country}:{k + 1}": size for k, size in enumerate(cs["narrow"])}
-
-
-def draw_chevrons(A, name):
-    """The two panels, to the left and to the right, of an end of key of chevron_sizes()."""
-    country = name.split(":")[0]
-    cs = countries.signs(country)["chevron"]
-    w_m, h_m = chevron_sizes(country)[name]
-    back = "rect"
-    for key, sgn in (("chev_l", -1), ("chev_r", 1)):
-        if cs["kind"] == "row":                    # chevrons at 45° from end to end, as wide as the gaps: one per height
-            n = max(1, round(w_m / h_m))
-            back = f"row{n}"
-            Hp = 160 * SS
-            Wp = n * Hp
-            im, d = _canvas(Wp / SS, Hp / SS)
-            box, r = [0, 0, Wp - 1, Hp - 1], 0.1 * Hp
-            d.rounded_rectangle(box, radius=r, fill=cs["bg"])
-            for k in range(n):
-                P = np.array([(0, 0), (0.5, 0), (1, 0.5), (0.5, 1), (0, 1), (0.5, 0.5)]) * Hp + (k * Hp, 0)
-                if sgn < 0:
-                    P[:, 0] = Wp - P[:, 0]
-                d.polygon([tuple(p) for p in P], fill=cs["fg"])
-            plate = Image.new("L", im.size, 0)
-            ImageDraw.Draw(plate).rounded_rectangle(box, radius=r, fill=255)
-            im.putalpha(plate)                     # the chevrons do not stick out of the rounded corners
-            if cs["outline"]:
-                d.rounded_rectangle(box, radius=r, outline=cs["outline"], width=int(0.02 * Hp))
-        elif cs["kind"] == "module":                 # square module with a chevron from side to side
-            S = 320 * SS
-            im, d = _canvas(S / SS, S / SS)
-            d.rectangle([0, 0, S, S], fill=cs["bg"])
-            P = np.array([(0, 0), (0.5, 0), (1, 0.5), (0.5, 1), (0, 1), (0.5, 0.5)]) * S
-            if sgn < 0:
-                P[:, 0] = S - P[:, 0]
-            d.polygon([tuple(p) for p in P], fill=cs["fg"])
-        else:                                      # 2:1 panel with three chevrons
-            Wp, Hp = 480 * SS, 240 * SS
-            im, d = _canvas(Wp / SS, Hp / SS)
-            d.rectangle([0, 0, Wp, Hp], fill=cs["bg"])
-            if cs["outline"]:
-                d.rectangle([0, 0, Wp - 1, Hp - 1], outline=cs["outline"], width=int(0.02 * Hp))
-            for k in range(3):
-                cx = Wp * (0.19 + 0.31 * k)
-                a, t_ = 0.11 * Wp, 0.085 * Wp     # chevron arrow and thickness
-                pts = [(cx - sgn * a / 2, Hp * 0.12), (cx + sgn * a / 2, Hp * 0.5), (cx - sgn * a / 2, Hp * 0.88),
-                       (cx - sgn * a / 2 + sgn * t_, Hp * 0.88), (cx + sgn * a / 2 + sgn * t_, Hp * 0.5),
-                       (cx - sgn * a / 2 + sgn * t_, Hp * 0.12)]
-                d.polygon(pts, fill=cs["fg"])
-        A.add(f"{key}:{name}", _done(im), (w_m, h_m), back)
+    d.polygon(sign_shapes.head(tip, tg, w, head, length), fill=col)
 
 
 def draw_town(A, country, name, end=False):
@@ -425,117 +289,6 @@ def draw_pass(A, country, name, ele):
                    (x0 + icon * 0.74, yb - hh * 0.75), (x0 + icon, yb)], fill=ps["fg"])
     d.text((x0 + icon + 0.08 * k, y), et, font=fe, fill=ps["fg"], anchor="lm")
     A.add(f"pass:{country}:{name}|{ele}", _done(im), (W / k, H / k), f"pass_{country}")
-
-
-KM_SINK = 0.10                          # m that a tall km post goes into the ground: the verge is lower than the asphalt
-KM_LIFT = 0.70                          # m from the carriageway to the bottom of a km plate on its post (Spanish norm 8.1-IC, 7.25)
-
-
-def km_key(country, ref, km, cls):
-    """Key of the kilometre post of a road; with the class of the road (None: not known) where the colour may depend on it."""
-    return f"km:{country}:{ref}:{km}" + (f":{cls}" if cls and countries.signs(country)["km_post"]["head"] == "road" else "")
-
-
-def km_every(country, km):
-    """The one of km_post.every that stands at a km instead of the usual post, or None."""
-    return next((e for e in countries.signs(country)["km_post"]["every"] or () if km % e["km"] == 0), None)
-
-
-def km_shape(country, km):
-    """What stands at a km: "post" (on the ground), "plate" (on a post of its own) or "tall" (every so many km, on the ground)."""
-    return (km_every(country, km) or countries.signs(country)["km_post"])["kind"]
-
-
-def _line(d, x, base, text, cap, wmax, col, country):
-    """A line of text centred on x, with its baseline at base and capitals of height cap (px), narrowed to wmax."""
-    f = sign_text.font(cap / 0.716, country)
-    while probe_len(text, f) > wmax and f.size > 8:
-        f = sign_text.font(f.size * 0.95, country)
-    d.text((x, base - (cap - 0.716 * f.size) / 2), text, font=f, fill=col, anchor="ms")
-
-
-def _km_plate(ref, km, bg, fg, country):
-    """Spanish S-572: plate of the colour of the road with its code, and a white one inside with "km" and the number.
-    Proportions of the official drawing (Spain_traffic_signal_S-572.svg, Wikimedia Commons, public domain)."""
-    W = 200 * SS
-    H = int(1.5 * W)
-    im, d = _canvas(W / SS, H / SS)
-    d.rounded_rectangle([0, 0, W - 1, H - 1], radius=0.10 * W, fill=bg)
-    d.rounded_rectangle([0.077 * W, 0.488 * W, 0.922 * W, 1.418 * W], radius=0.025 * W, fill=WHITE)
-    _line(d, W / 2, 0.348 * W, ref, 0.218 * W, 0.86 * W, fg, country)
-    _line(d, W / 2, 0.798 * W, "km", 0.19 * W, 0.76 * W, BLACK, country)
-    _line(d, W / 2, 1.272 * W, str(km), 0.282 * W, 0.76 * W, BLACK, country)
-    return im
-
-
-def _km_tall(ref, km, bg, fg, country, owner):
-    """Spanish S-574 (roads of the State, with its coat of arms) and S-575 (the others): tall post with a slanted top, all of
-    the colour of the road. Proportions of the official drawing (Spain_traffic_signal_S-574.svg, the same source)."""
-    W = 200 * SS
-    H = int(4.836 * W)
-    im, d = _canvas(W / SS, H / SS)
-    d.polygon([(0, 0.27 * W), (W - 1, 0), (W - 1, H - 1), (0, H - 1)], fill=bg)
-    _line(d, W / 2, 0.780 * W, ref, 0.216 * W, 0.90 * W, fg, country)
-    _line(d, W / 2, 1.316 * W, "km", 0.18 * W, 0.86 * W, fg, country)
-    _line(d, W / 2, 1.708 * W, str(km), 0.302 * W, 0.86 * W, fg, country)
-    if owner and ref.startswith(owner["prefix"]):
-        arms = Image.open(countries.image(owner["image"], country.upper())).convert("RGBA")
-        arms = arms.resize((int(0.542 * W), int(0.542 * W * arms.height / arms.width)), Image.LANCZOS)
-        im.alpha_composite(arms, (int((W - arms.width) / 2), int(2.236 * W)))
-        for k, text in enumerate(owner["text"]):
-            _line(d, W / 2, (3.114 + 0.189 * k) * W, text, 0.104 * W, 0.86 * W, fg, country)
-    return im
-
-
-def draw_km(A, country, ref, km, cls=None):
-    """Kilometre post, in the shape of km_shape(). The "post": white, with a coloured head, road and number."""
-    kp = countries.signs(country)["km_post"]
-    head, shape, other = kp["head"], km_shape(country, km), km_every(country, km)
-    bg, fg = road_colours(country, ref, cls) if head == "road" else (head["bg"], head["fg"])
-    if shape != "post":
-        im = _km_plate(ref, km, bg, fg, country) if shape == "plate" else _km_tall(ref, km, bg, fg, country, other["owner"])
-        h = other["height"] if shape == "tall" else KM_W * im.height / im.width
-        A.add(km_key(country, ref, km, cls), _done(im), (h * im.width / im.height, h), f"km_{shape}")
-        return
-    Wp, Hp = 160 * SS, 290 * SS
-    im, d = _canvas(Wp / SS, Hp / SS)
-    rr = 0.33 * Wp
-    d.rounded_rectangle([0, 0, Wp - 1, Hp - 1], radius=rr, fill=WHITE)
-    d.rounded_rectangle([0, 0, Wp - 1, 0.32 * Hp], radius=rr, fill=bg)
-    d.rectangle([0, 0.18 * Hp, Wp - 1, 0.32 * Hp], fill=bg)
-    f1 = sign_text.font(0.2 * Wp, country)
-    while probe_len(ref, f1) > 0.9 * Wp and f1.size > 8:
-        f1 = sign_text.font(f1.size * 0.92, country)
-    d.text((Wp / 2, 0.19 * Hp), ref, font=f1, fill=fg, anchor="mm")
-    f2 = sign_text.font(0.42 * Wp if km < 100 else 0.33 * Wp, country)
-    d.text((Wp / 2, 0.57 * Hp), str(km), font=f2, fill=BLACK, anchor="mm")
-    A.add(km_key(country, ref, km, cls), _done(im), (KM_W, KM_W * Hp / Wp), "km")
-
-
-ADV_W = TRI_W                           # m: advisory speed (S-7), the width of the triangle: stacked under it
-LEN_W, LEN_H = 0.90, 0.30               # m: complementary length panel (S-860)
-
-
-def draw_advise(A, text):
-    """S-7 maximum advisory speed: blue square with white border and number."""
-    S = 300 * SS
-    im, d = _canvas(S / SS, S / SS)
-    d.rounded_rectangle([0, 0, S - 1, S - 1], radius=0.06 * S, fill=WHITE)
-    d.rounded_rectangle([0.03 * S, 0.03 * S, 0.97 * S, 0.97 * S], radius=0.05 * S, fill=BLUE)
-    f = sign_text.font(0.56 * S if len(text) < 3 else 0.44 * S)
-    d.text((S / 2, S / 2), text, font=f, fill=WHITE, anchor="mm")
-    A.add(f"adv:{text}", _done(im), (ADV_W, ADV_W), "sq")
-
-
-def draw_length(A, text):
-    """Complementary length panel (S-860): white with a black border and "1,5 km"."""
-    Wp, Hp = int(LEN_W * 400) * SS, int(LEN_H * 400) * SS
-    im, d = _canvas(Wp / SS, Hp / SS)
-    d.rounded_rectangle([0, 0, Wp - 1, Hp - 1], radius=0.08 * Hp, fill=WHITE)
-    d.rounded_rectangle([0.05 * Hp, 0.05 * Hp, Wp - 1 - 0.05 * Hp, Hp - 1 - 0.05 * Hp], radius=0.06 * Hp,
-                        outline=BLACK, width=int(0.05 * Hp))
-    d.text((Wp / 2, Hp / 2), text, font=sign_text.font(0.58 * Hp), fill=BLACK, anchor="mm")
-    A.add(f"len:{text}", _done(im), (LEN_W, LEN_H), "len")
 
 
 # ------------------------------------------------------------------------------ direction signs
@@ -909,78 +662,20 @@ def draw_preavis(A, key, sp):
     A.add(key, _done(im), (W, H), f"pre_{key}")
 
 
-def probe_len(text, font):
-    return ImageDraw.Draw(Image.new("L", (8, 8))).textlength(text, font=font)
-
-
 def draw_atlas(keys, maxh=None):
-    """Atlas with the common signs and the pieces of each country asked for by the keys (town:es:Name,
-    townend:it:Name, km:it:REF:N, km:es:REF:N:class, chev_l:ch, chev_l:es:1...)."""
+    """Atlas with the signs of the keys (town:es:Name, km:es:REF:N:class, chev_l:es:1, yield:it, adv:fr:60, those of SPECS...)."""
     A = Atlas(maxh)
-    draw_common(A)
-    for name in sorted({k.split(":", 1)[1] for k in keys if k.startswith("chev_")}):
-        draw_chevrons(A, name)
-    for k in sorted(keys):
-        kind = k.split(":")[0]
-        if kind in ("town", "townend"):
-            _, c, name = k.split(":", 2)
-            draw_town(A, c, name, end=kind == "townend")
+    for k in sorted(set(keys)):
+        kind, country, rest = split(k)
+        if k in SPECS:
+            (draw_arrow if SPECS[k][0] == "arrow" else draw_preavis)(A, k, SPECS[k][1])
+        elif kind in ("town", "townend"):
+            draw_town(A, country, rest, end=kind == "townend")
         elif kind == "pass":
-            _, c, rest = k.split(":", 2)
             name, ele = rest.rsplit("|", 1)
-            draw_pass(A, c, name, int(ele))
-        elif kind == "km":
-            _, c, ref, km, *cls = k.split(":")
-            draw_km(A, c, ref, int(km), *cls)
-        elif k in SPECS and SPECS[k][0] == "arrow":
-            draw_arrow(A, k, SPECS[k][1])
-        elif k in SPECS and SPECS[k][0] == "pre":
-            draw_preavis(A, k, SPECS[k][1])
-        elif kind == "radar":                       # speed camera ahead (S-991d with R-301), sign_radar.py
-            import sign_radar
-            sign_radar.draw_fixed(A, k.split(":", 1)[1])
-        elif k == "radar_tramo":                    # average-speed section (S-991a)
-            import sign_radar
-            sign_radar.draw_section(A)
-        elif kind == "dist":                        # complementary distance panel (S-810)
-            import sign_radar
-            sign_radar.draw_dist(A, k.split(":", 1)[1])
-        elif kind == "adv":
-            draw_advise(A, k.split(":", 1)[1])
-        elif kind == "len":
-            draw_length(A, k.split(":", 1)[1])
+            draw_pass(A, country, name, int(ele))
+        elif design(k):
+            add_design(A, k)
+        else:
+            raise ValueError(f"sign atlas: {k!r}: the country does not have that sign")
     return A.close()
-
-
-if __name__ == "__main__":                      # sample of the signs of all the countries in out/signs_atlas.png
-    import sys
-    sys.argv += [] if "--map" in sys.argv else ["--map", "testbed"]
-    import mapcfg as M
-    keys = {"adv:30", "adv:40", "adv:60", "len:1,5 km", "len:3 km"}
-    for c in countries.with_signs():
-        keys |= {f"chev_l:{c}", f"chev_r:{c}", f"town:{c}:Villarejo del Monte", f"townend:{c}:Villarejo del Monte",
-                 f"town:{c}:Villafría / Ibarrondo", f"townend:{c}:Villafría / Ibarrondo", f"pass:{c}:Puerto del Collado Alto|1773",
-                 f"pass:{c}:Puerto de Peñarrubia / Harrigorriko mendatea|616"}
-        if countries.signs(c)["km_post"]:
-            keys |= {km_key(c, ref, km, cls) for km in (7, 123, 510) for ref, cls in
-                     (("N-123", "primary"), ("M-501", "primary"), ("AV-P-703", "secondary"), ("D 45", "tertiary"))}
-        for name in chevron_sizes(c):
-            keys |= {f"chev_l:{name}", f"chev_r:{name}"}
-        SPECS[f"arr:{c}:R"] = ("arrow", dict(country=c, side="R", ref="N-123", cls="primary",
-                                             lines=[("Fuentesauce", 12000), ("Ciudad del Valle", 45000)]))
-        SPECS[f"arr:{c}:L"] = ("arrow", dict(country=c, side="L", ref="Belvedere", lines=[("Poggiorosso", 3000)]))
-        SPECS[f"pre:{c}:t"] = ("pre", dict(country=c, branches=[
-            dict(th=-90, ref="M-456", cls="secondary", names=["Navalosa del Campo"]),
-            dict(th=0, ref="M-123", cls="primary", names=["Los Pinares", "Ciudad del Valle"]),
-            dict(th=80, ref="", names=["Santa María del Arroyo"])]))
-        SPECS[f"pre:{c}:r"] = ("pre", dict(country=c, ring=True, branches=[
-            dict(th=-100, ref="SP25", cls="primary", names=["La Fonte"]),
-            dict(th=10, ref="SP30b", cls="secondary", names=["Poggiorosso", "Porto Chiaro"]),
-            dict(th=110, ref="", names=["Marina di Valle"])]))
-        keys |= {f"arr:{c}:R", f"arr:{c}:L", f"pre:{c}:t", f"pre:{c}:r"}
-    A = draw_atlas(keys)
-    bb = A.img.getbbox()
-    bg = Image.new("RGBA", A.img.size, (120, 140, 120, 255)); bg.alpha_composite(A.img)
-    out = M.OUT / "signs_atlas.png"
-    bg.crop((0, 0, bb[2], A.used_h)).convert("RGB").save(out)
-    print(out)

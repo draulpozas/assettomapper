@@ -148,7 +148,7 @@ SCHEMA = [
     # signs
     O("SIGN_STYLE", _G[7], "choice", "auto", "'auto': from the country of the OSM boundaries",
       choices=["auto", *_SIGN_COUNTRIES], labels=_SIGN_LABELS),
-    O("SIGN_STYLE_DEFAULT", _G[7], "choice", None, "With 'auto': signs of the points in an unknown country (empty = es)",
+    O("SIGN_STYLE_DEFAULT", _G[7], "choice", None, "With 'auto': signs of the points in an unknown country (empty = those of the first known one)",
       choices=[None, *_SIGN_COUNTRIES], labels=_SIGN_LABELS),
     O("SIGN_VMAX", _G[7], "literal", None, "country -> maximum legal speed (km/h) on the open road (90 if it is not here)"),
     O("SIGN_ATLAS_MAXH", _G[7], "literal", None, "px: maximum height of the sign atlas (None = 8192)"),

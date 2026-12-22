@@ -11,20 +11,21 @@ countries/ES/
   regions/            panels of its regions and provinces (ES-CL.json, ES-AV.json) and their images
   ATTRIBUTION.txt     source and licence of every image of this folder
 countries/_europe/
-  signs.json          what the signs of several countries share: a preset, not a country
+  signs.json          the generic European signs, which every country starts from: a preset, not a country
+  ATTRIBUTION.txt     where its figures come from
 ```
 
 Every file is optional. Only `tools/countries.py` reads these folders.
 
 ## Adding a country, from start to finish
 
-1. **Look for its signs** in the regulations of the country, and note the source of each one: curve panel, town entry and exit, mountain
-   pass, direction signs, road codes and their colours, kilometre posts. The warning, stop and give-way signs are common to all the
-   countries and cannot be changed here.
-2. **Make the folder**, `countries/<ISO>/`, with a `country.json` that has `name` and [`signs`](#fields-of-signs), copied from the country
-   that looks most like it. `entry.json`, the [panel on entering the country](#region-sign-panels), can be there already.
-3. **Look at the signs**: `sign_art.py` ([below](#checking-it)) draws those of all the countries. What the fields cannot say is left as the
-   nearest thing they can.
+1. **Make the folder**, `countries/<ISO>/`, with a `country.json` that has only `name`: its roads already have the generic European signs.
+   `entry.json`, the [panel on entering the country](#region-sign-panels), can be there already.
+2. **Look at them**: `.venv\Scripts\python.exe tools\sign_sheet.py <ISO>` draws all of its signs in one picture, in seconds and without
+   any map. Look up in the regulations of the country what is different, and note the source of each sign: colours, curve panel, town entry and
+   exit, mountain pass, direction signs, road codes, kilometre posts, and the warnings.
+3. **Write only what is different** in [`signs`](#fields-of-signs), from the least to the most: another colour
+   ([`colors`](#colours-with-a-name)), another field of a sign, another [drawing](#drawings-shapes-and-designs). Draw the sheet again after each change.
 4. **Add its [sources](#sources)**, if there are free services, and try them first from the config of a map of 1 × 1 km: one inland, one on the
    coast and one in each UTM zone of the country.
 5. **Add [`new_map`](#new-maps)**: the area (drawn with the same points as the neighbours along the borders), the names of the sources,
@@ -39,9 +40,8 @@ Every file is optional. Only `tools/countries.py` reads these folders.
 
 ## `country.json`: a country
 
-A text file in [JSON](https://www.json.org/), with straight quotes and no comments. Only `name` is needed, and a country
-without `signs` is fine: on its roads the map puts the signs of `SIGN_STYLE_DEFAULT` or, without that option, those of
-the country next to it.
+A text file in [JSON](https://www.json.org/), with straight quotes and no comments. Only `name` is needed: a country
+without `signs`, or without a folder, has the generic European signs of [`_europe/signs.json`](_europe/signs.json).
 
 ```json
 {
@@ -53,7 +53,7 @@ the country next to it.
 | Field | Type | Default | What it is |
 |---|---|---|---|
 | `name` | text | **required** | name of the country, in English |
-| `signs` | object | no signs of its own | what its signs look like: [the fields below](#fields-of-signs) |
+| `signs` | object | the generic ones | what its signs look like: [the fields below](#fields-of-signs) |
 | `sources` | object | none | the services its elevation, orthophoto and buildings are downloaded from: [sources](#sources) |
 | `new_map` | object | no new maps of its own | where the country is and what a new map there starts with: [new maps](#new-maps) |
 
@@ -66,7 +66,8 @@ Types used below:
 - **number**: from 0 to 1000, without quotes, with a point for the decimals (`0.03`);
 - **yes/no**: `true` or `false`, without quotes.
 
-**Required** means that the file must have it, unless it inherits it from another country.
+The **generic** value of a field is the one of `_europe/signs.json`, which a country has if it says nothing. The defaults below are those of a
+file that has the object and leaves the field out, also in what it inherits.
 
 ### Fields of `signs`
 
@@ -74,82 +75,74 @@ Types used below:
 |---|---|---|---|
 | `inherit` | folder of a country, `"IT"`, or of a preset | `"_europe"` | takes the signs of that country, or what the preset has; see [inheritance](#inheritance) |
 | `colors` | `{name: colour}` | those inherited | [colours with a name](#colours-with-a-name) |
+| `shapes`, `designs` | objects | the generic ones | the [drawings](#drawings-shapes-and-designs) of the signs that do not depend on a text of any length: warnings, stop, curve panels, kilometre posts, speed cameras |
 | `decimal` | text | `","` | decimal separator: `1,5 km` |
 | `thousands` | text | `""` | thousands separator of the altitudes: `"."` writes `1.773 m` |
-| `speed_camera_signs` | yes/no | `false` | warnings before the speed cameras of OpenStreetMap. They are the Spanish signs |
-| `km_post` | object | `null`: no posts | kilometre posts, below |
-| `chevron` | object | **required** | curve panels, below |
-| `town` | object | **required** | town entry and exit signs, below |
-| `pass` | object | **required** | mountain pass signs, below |
-| `direction` | object | **required** | direction signs, below |
-| `road_codes` | object | **required** | road codes (`N-403`, `SP25`) and their colours, below |
+| `km_post` | object or `null` | `{"kind": "post"}` | kilometre posts, below; `null`: none |
+| `chevron` | object or `null` | `{"kind": "module"}` | curve panels, below; `null`: none |
+| `town` | object | the generic one | town entry and exit signs, below |
+| `pass` | object | the generic one | mountain pass signs, below |
+| `direction` | object | the generic one | direction signs, below |
+| `road_codes` | object | the generic one | road codes (`N-403`, `SP25`) and their colours, below |
 
-**`km_post`**: the road code and the number of the kilometre, in one of two shapes, and another one every so many km.
-
-| Field | Type | Default | What it does |
-|---|---|---|---|
-| `kind` | `"post"` or `"plate"` | `"post"` | `post`: a white post on the ground with a coloured head that carries the road code, and the number in black. `plate`: a plate on a small post, 70 cm above the road, with a coloured frame that carries the code, and "km" and the number in black on white (Spanish S-572) |
-| `head` | object or `"road"` | **required** | `{"bg": colour, "fg": colour}`: background and letters of the head or the frame, the same on every road. `"road"`: those of the code of each road in `road_codes.colors` |
-| `every` | list of objects | `null`: none | another shape every so many km, below. At a kilometre that fits several, the first one |
-
-Fields of each one of `every`:
+**`km_post`**: which drawing stands at each kilometre.
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `km` | whole number | **required** | at the kilometres that are a multiple of it |
-| `kind` | `"tall"` | **required** | a tall post on the ground, all of the colour of `head` and with a slanted top (Spanish S-574 and S-575) |
-| `height` | number, m | `1.8` | height of its highest side; the width goes with it (37 cm for 1.8 m) |
-| `owner` | object | `null`: none | `{"prefix": ["N-"], "image": "file.png", "text": ["Red de", "Carreteras"]}`: a coat of arms and some lines of text on the roads whose code starts with one of the prefixes. The image goes in the folder of the country, and in its `ATTRIBUTION.txt` |
+| `kind` | name of a design | **required** | the usual post. The generic one, `post`, is a white post on the ground with a coloured head |
+| `every` | list of `{"km": 10, "kind": "tall"}` | `null`: none | another drawing at the kilometres that are a multiple of `km` (a whole number). At one that fits several, the first of the list |
+
+The generic post has two colours of its own, `post_head` and `post_text`: those of the code of each road (`road.bg` and `road.fg`), unless the
+country gives them others in its `colors` (Italy: always red and white).
 
 **`chevron`**: the panels on the outside of tight curves.
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `kind` | `"tb"`, `"row"` or `"module"` | **required** | `tb`: a panel twice as wide as high, with three chevrons. `row`: chevrons at 45° from end to end, as wide as the gaps between them, as many as times the panel is wider than high (Spain). `module`: a square with a single one from side to side |
-| `bg`, `fg` | colour | **required** | background and chevrons |
-| `size` | `[width, height]` in m | **required** | real size. The drawing is stretched to it: keep 2:1 for `tb`, a square for `module` and a whole number of times the height for `row` |
-| `narrow` | list of `[width, height]` in m | none | smaller panels, from the widest to the narrowest, for the curves without room for the normal one. All the panels of a curve are the same size: the one of which most fit |
-| `outline` | colour | `null`: none | thin line around a `tb` or `row` panel |
+| `kind` | name of a design | **required** | the panel that points to the right; the one to the left is its mirror. The generic one, `module`, is a square with one chevron, of the colours `chevron_bg` and `chevron_fg` |
+| `size` | `[width, height]` in m | that of the design | real size, if it is another one. The drawing is stretched to it |
+| `narrow` | list of widths in m | `null`: none | narrower panels, from the widest to the narrowest, for the curves without room for the normal one: the same drawing, cut. All the panels of a curve are the same size: the one of which most fit |
+| `apart` | number, m | `null` | for long panels: m along the road between two of them. They are also turned each to its own driver, clear of the asphalt from end to end and at least 6 m from the next one |
 
 **`town`**: the sign with the name of the town, and the same one with a bar across it on leaving.
 
-| Field | Type | Default | What it does |
+| Field | Type | Generic value | What it does |
 |---|---|---|---|
-| `bg`, `fg` | colour | **required** | background and letters |
-| `frame` | colour | **required** | line around the sign, 2.5 cm from the edge |
+| `bg`, `fg` | colour | see `_europe` | background and letters |
+| `frame` | colour | see `_europe` | line around the sign, 2.5 cm from the edge |
 | `frame_width` | number, m | `0.022` | thickness of that line |
 | `end_frame` | colour | that of `frame` | the line on the exit sign, if it is another one |
 | `end_frame_width` | number, m | that of `frame_width` | and its thickness |
 | `radius` | number, m | `0.03` | rounding of the corners; `0.0` = square |
-| `upper` | yes/no | `false` | writes the name in capitals |
-| `bar` | colour | **required** | bar of the exit sign |
-| `end` | `"down"` or `"up"` | **required** | the bar goes from the top left corner `down` to the right, or from the bottom left one `up` |
+| `upper` | yes/no | `true` | writes the name in capitals |
+| `bar` | colour | see `_europe` | bar of the exit sign |
+| `end` | `"down"` or `"up"` | see `_europe` | the bar goes from the top left corner `down` to the right, or from the bottom left one `up` |
 
 **`pass`**: the sign at the top of a mountain pass, with its name and altitude.
 
-| Field | Type | Default | What it does |
+| Field | Type | Generic value | What it does |
 |---|---|---|---|
-| `bg`, `fg` | colour | **required** | background; letters, border and pictogram |
-| `icon` | yes/no | `true` | a small mountain before the altitude |
-| `radius` | number, m | `0.04` | rounding of the corners |
-| `wrap` | number | `0`: never | a name with more letters than this goes in two lines |
-| `ele_size` | number | `0.85` | size of the altitude compared with the name; `1.0` = the same |
+| `bg`, `fg` | colour | see `_europe` | background; letters, border and pictogram |
+| `icon` | yes/no | `false` | a small mountain before the altitude |
+| `radius` | number, m | `0.03` | rounding of the corners |
+| `wrap` | number | `20` | a name with more letters than this goes in two lines; `0` = never |
+| `ele_size` | number | `1.0` | size of the altitude compared with the name; `1.0` = the same |
 | `ele_text` | text with one `{}` | `"{} m"` | the altitude, with `{}` in the place of the number: `"{} m s.l.m."` |
 | `names` | list of texts | `["name"]` | OpenStreetMap tags with the name, in the order they are written. Those that exist and are different go joined with " / ": `["name:es", "name"]` writes `Puerto del Viento / Haizea mendatea`. There is no way to say "the second only if there is no first" |
 
 **`direction`**: the arrows at a junction and the advance sign before it. One background for all of them.
 
-| Field | Type | Default | What it does |
+| Field | Type | Generic value | What it does |
 |---|---|---|---|
-| `bg`, `fg` | colour | **required** | background; letters, arrows and border |
-| `border` | `"edge"` or `"line"` | **required** | `edge`: the border reaches the edge of the plate. `line`: a thin line a little inside it |
+| `bg`, `fg` | colour | see `_europe` | background; letters, arrows and border |
+| `border` | `"edge"` or `"line"` | see `_europe` | `edge`: the border reaches the edge of the plate. `line`: a thin line a little inside it |
 | `upper` | yes/no | `false` | writes the names of the towns in capitals |
 
 **`road_codes`**: the coloured box with the code of a road on the direction signs.
 
-| Field | Type | Default | What it does |
+| Field | Type | Generic value | What it does |
 |---|---|---|---|
-| `colors` | list of rules | **required** | background and letters of the box: the first rule that fits the road wins |
+| `colors` | list of rules | see `_europe` | background and letters of the box: the first rule that fits the road wins |
 | `outline` | colour | `null`: none | line around the box, the same on every road |
 | `pattern` | [regular expression](https://docs.python.org/3/library/re.html#regular-expression-syntax) | one to four capitals, and a number: `M-501`, `SP25`, `N 205`, `AV-P-703` | how a code starts. A road whose reference does not fit it has a name, not a code, and gets no box. In JSON a backslash is written twice: `"\\d"` |
 
@@ -166,9 +159,9 @@ roads.
 
 ```json
 "colors": [
-  {"prefix": ["A-", "AP-"], "bg": "#143C96", "fg": "#F5F5F0"},
-  {"class": "primary", "bg": "#F08214", "fg": "#161616"},
-  {"bg": "#FAC800", "fg": "#161616"}
+  {"prefix": ["A-", "AP-"], "bg": "blue", "fg": "white"},
+  {"class": "primary", "bg": "orange", "fg": "black"},
+  {"bg": "yellow", "fg": "black"}
 ]
 ```
 
@@ -184,10 +177,103 @@ roads.
 `colors` gives names to colours, and any field that takes a colour takes one of those names: lower case, digits and `_`. A colour is
 written once, and changing it there changes it in all the signs. A name can also stand for another name (`{"frame": "black"}`).
 
-`white`, `black`, `red` and `blue` come from [`_europe/signs.json`](_europe/signs.json), which every country inherits without asking. A country can
-change one of them for its own signs only, by giving it another value in its `colors`. A colour that two countries use goes in `_europe`, not in
-both: `selftest_countries.py` fails if a colour is in two files, if one is written without a name, or if a field says what the country would have
-without it.
+[`_europe/signs.json`](_europe/signs.json), which every country inherits without asking, has the common colours (`white`, `black`, `red`, `blue`…) and
+those of some parts of its drawings: `warning_bg`, `warning_frame` and `warning_fg` (all the warning triangles), `chevron_bg` and
+`chevron_fg`, `post_head` and `post_text`. A country can change any of them for its own signs only, by giving it another value in its
+`colors`: `"warning_bg": "yellow"` makes all its warnings yellow, and nothing else has to be written.
+
+A colour that two countries use goes in `_europe`, not in both: `selftest_countries.py` fails if a colour, a shape or a design is in two
+files, if a colour is written without a name, or if a field says what the country would have without it.
+
+### Drawings: shapes and designs
+
+A **design** is the drawing of a sign: a plate of a size in metres, how it stands, and a list of figures drawn one on top of another. A **shape** is a
+figure with a name, that the designs use. Neither needs any code. This is the Spanish kilometre plate (S-572):
+
+```json
+"designs": {
+  "plate": {"size": [0.4, 0.6], "px": 200, "mount": {"on": "post", "height": 0.7}, "draw": [
+    {"rect": [0, 0, 0.4, 0.6], "radius": 0.04, "fill": "post_head"},
+    {"rect": [0.0308, 0.1952, 0.3688, 0.5672], "radius": 0.01, "fill": "white"},
+    {"text": "{ref}", "at": [0.2, 0.1392], "cap": 0.0872, "max": 0.344, "fill": "post_text"},
+    {"text": "km", "at": [0.2, 0.3192], "cap": 0.076, "max": 0.304, "fill": "black"},
+    {"text": "{km}", "at": [0.2, 0.5088], "cap": 0.1128, "max": 0.304, "fill": "black"}]}
+},
+"km_post": {"kind": "plate"}
+```
+
+All the measures are metres on the real sign, from its **top left corner**: x to the right and y downwards. The official drawings usually give them
+in millimetres or centimetres.
+
+**These names are signs**: a design with one of them is what that sign looks like, and it is placed where it is needed. `null` takes the sign
+off in that country. The others are placed only if something names them (`km_post`, `chevron`, `base`, `mirror`).
+
+| Name | Sign | What can be written on it |
+|---|---|---|
+| `curve_r`, `curve_l`, `curves_r`, `curves_l` | dangerous curve, and series of curves, the first one to the right or to the left | |
+| `cross`, `roundabout`, `narrow` | junction, roundabout ahead, the road narrows | |
+| `yield`, `stop`, `round_ahead` | give way, stop, roundabout (at its entry) | |
+| `adv` | advisory speed, under a curve sign | `{speed}` |
+| `len` | length of a series of curves, under its sign | `{length}` |
+| `radar`, `radar_tramo` | speed camera, and average-speed section, 1 km before (only Spain has them) | `{speed}` in `radar` |
+| `dist` | length of that section, under its sign | `{length}` |
+| any in `km_post` | kilometre post | `{ref}`, `{km}` |
+
+Fields of a design:
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `size` | `[width, height]` in m | **required** | the plate |
+| `mount` | object | **required** | `{"on": "post", "height": 1.5}`: on a post, with its lower edge at that height. `{"on": "ground", "sink": 0.1}`: it stands on the ground by itself, that much of it buried |
+| `draw` | list | **required** | the figures, below, from the back to the front |
+| `radius` | number, m | `0` | rounded corners of the whole plate: nothing is drawn out of them |
+| `px` | whole number | 400 per metre | width of its picture. Only for a sign seen from close by, or a very large one |
+| `base` | name of a design | none | draws on top of that design, with its plate, instead of `size`. `"base": "triangle"` and one figure make a warning |
+| `mirror` | name of a design | none | the same as that one, seen in a mirror. It goes alone |
+
+Where there is no figure, there is no plate: the outline of a sign, and of its grey back, is that of what is drawn.
+
+Figures of `draw`. Each one has **one** of these fields, and `fill`, its colour:
+
+| Field | Figure | Other fields |
+|---|---|---|
+| none | the whole plate | `outline` |
+| `rect`: `[x0, y0, x1, y1]` | rectangle | `radius` of its corners, `outline` |
+| `circle`: `[x, y, radius]` | circle | `outline` |
+| `polygon`: list of `[x, y]` | polygon | `radius` of its corners, if it has no dents: they are rounded inwards, so the sharp ones can be outside the plate |
+| `shape`: name | a shape | `at`: `[x, y]`, how far it is moved; `scale`; `every`: repeats it to the right every so many m; `mirror`: `true` |
+| `arc`: `[x, y, radius, from, to]` | arc with an arrowhead at its end, in degrees from the right, anticlockwise | `width` of the stroke (**required**) |
+| `text`: `"{km}"`, `"STOP"` | a line of text | `at`: `[x, y]`, the middle of its baseline; `cap`: height of the capitals; `max`: it is made smaller to fit this width. Or `box`: `[x0, y0, x1, y1]`, letters stretched to fill it |
+| `image`: `"file.png"` | a picture, without `fill` | `box` it has to fit in (**required**). The file goes in the folder of the country, and in its `ATTRIBUTION.txt` |
+
+- `outline`: `{"color": …, "width": 0.01}`, a line inside the edge. With it, `fill` can be left out.
+- `only`: `["N-"]`: the figure is only on the roads whose code starts with one of these. In kilometre posts.
+- The colours `road.bg` and `road.fg` are those of the code of the road (`road_codes.colors`). In kilometre posts, also through another name, such as
+  `post_head`.
+
+A **shape** is a list of points `[[0, 0], [0.5, 0], …]`, or the text of the `d` of a path of an SVG file, in metres: `"M 0 0 h 0.5 v 0.2 Z"`, with the
+commands M, L, H, V, C and Z, in capitals or not. Where two parts of a path overlap there is a hole. Official drawings are often free on
+Wikimedia Commons: check the licence of each one, note it in the `ATTRIBUTION.txt` of the country, and convert its units to metres.
+
+**An example**: a country with its stop sign in another shape, the kilometres of the generic post and a post of its own every 10 km.
+
+```json
+{
+  "name": "Example",
+  "signs": {
+    "designs": {
+      "stop": {"size": [0.9, 0.9], "mount": {"on": "post", "height": 1.5}, "draw": [
+        {"circle": [0.45, 0.45, 0.45], "fill": "red"},
+        {"text": "STOP", "at": [0.45, 0.54], "cap": 0.2, "max": 0.7, "fill": "white"}]},
+      "big": {"size": [0.5, 1.6], "mount": {"on": "ground"}, "draw": [
+        {"fill": "road.bg", "outline": {"color": "road.fg", "width": 0.02}},
+        {"text": "{ref}", "at": [0.25, 0.3], "cap": 0.1, "max": 0.4, "fill": "road.fg"},
+        {"text": "{km}", "at": [0.25, 0.6], "cap": 0.18, "max": 0.4, "fill": "road.fg"}]}
+    },
+    "km_post": {"every": [{"km": 10, "kind": "big"}]}
+  }
+}
+```
 
 ### Inheritance
 
@@ -200,33 +286,36 @@ With `inherit`, the country starts from the signs of another one, and its file o
 - An object (`town`, `pass`…) is mixed field by field: here only the colour of the bar changes, and the rest of the town sign
   is the Italian one.
 - Anything else, also the whole list `road_codes.colors`, is replaced.
-- `null` takes off something optional: no kilometre posts here. It is accepted where the default above is `null`.
-- A country can inherit from one that inherits. The defaults are applied at the end, to what nobody says.
+- A design is replaced whole: to change part of the drawing of another one, use `base` or its colours.
+- `null` takes off something optional: no kilometre posts here. It is accepted in `km_post`, `chevron`, each design, and where the default above
+  is `null`.
+- A country can inherit from one that inherits.
 - A colour of `colors` that changes, changes in all the inherited signs that have it: `"colors": {"road_blue": "#1A67BB"}`.
 - Without `inherit`, a country starts from the preset `_europe`. A preset is a folder with a name like `_europe` and a `signs.json` with the
-  same fields as `signs`, any of them; it can inherit from another. For now `_europe` only has colours, so a country has to give the **required**
-  fields itself or inherit them from another country.
+  same fields as `signs`, any of them; it can inherit from another. Countries with signs of another family (those of America, say) can have
+  their own preset and name it in `inherit`: only what they share is written there, once.
 - The option `SIGN_VMAX = {"it": 80}` of a map also counts for the countries that inherit from Italy.
 
 ### Checking it
 
 ```
-.venv\Scripts\python.exe tools\selftest_countries.py       every country.json is well written
-.venv\Scripts\python.exe tools\sign_art.py --map testbed   draws the signs of all the countries in maps\testbed\out\signs_atlas.png
+.venv\Scripts\python.exe tools\selftest_countries.py            every country.json is well written
+.venv\Scripts\python.exe tools\sign_sheet.py ES FR --out .      all the signs of those countries: signs_es.png, signs_fr.png
 ```
 
 Any mistake (an unknown or misspelt field, another type, something missing) is named with its file and field:
 `countries/FR/country.json: signs.town.radius: must be a number from 0 to 1000`. No map can be built or created until it is
 corrected. The app opens without that country and shows the message under the map.
 
-What cannot be said with these fields (another drawing, another background for each kind of destination) needs a new variant in
-`tools/sign_art.py`, with a name that any country can use. The shapes (`kind`) are going to be data of `countries/` as well,
-so that a new one needs no code; the names used here will stay.
+Two more to compare the signs before and after a change: `selftest_countries.py --snapshot <folder>` and `--compare <folder>`.
+
+What cannot be said with these fields is how the signs with a text of any length are laid out (town, pass and direction signs):
+that is in `tools/sign_art.py`.
 
 The signs of a country are used where OpenStreetMap has a region (`admin_level=4`) of it with an `ISO3166-2` code. Where there
 is none (Portugal, Slovenia, San Marino, the Vatican...), its national boundary (`admin_level=2`, `ISO3166-1`) says the country.
-In a country without signs, or where neither is known, choose with `SIGN_STYLE` or `SIGN_STYLE_DEFAULT` (its code in lower case:
-`"fr"`). At a pass on a border, the sign on each side is of the country it stands in.
+Where neither is known, choose with `SIGN_STYLE_DEFAULT` (its code in lower case:
+`"fr"`), and `SIGN_STYLE` puts the signs of one country in the whole map. At a pass on a border, the sign on each side is of the country it stands in.
 
 ## Sources
 

@@ -222,8 +222,8 @@ blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cel
    Switzerland swisstopo. If it serves JPEG, `ORTHO = dict(url=, layer=)` is enough, with `crs=` if it does not have the map's CRS. Check the
    licence first.
 4. **Signs**: `es`, `it`, `ch` and `fr` have theirs ([regions-and-signs.md](regions-and-signs.md)).
-   Elsewhere, pick the closest one with `SIGN_STYLE` (whole map) or `SIGN_STYLE_DEFAULT` (points outside the
-   countries with signs), or write the `country.json` of the country ([countries/README.md](../countries/README.md)).
+   Elsewhere, the roads have generic European signs. Pick another country's with `SIGN_STYLE` (whole map), or write what is
+   different in the `country.json` of the country ([countries/README.md](../countries/README.md)).
 5. To have the new maps of a country start with its sources, write them in `sources` and `new_map` of that file
    ([sources](../countries/README.md#sources), [new maps](../countries/README.md#new-maps)).
 

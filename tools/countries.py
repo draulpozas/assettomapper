@@ -19,6 +19,8 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
+import sign_shapes
+
 ROOT = Path(__file__).resolve().parents[1]
 COUNTRIES_DIR = ROOT / "countries"
 LEGACY_DIR = ROOT / "signs" / "regions"
@@ -60,8 +62,8 @@ def _read(path):
 
 # ------------------------------------------------------------------------------ country.json
 # In the code a country is its ISO code in lower case (es), as in the options of a map and the keys of the signs.
-DEFAULT = "es"                          # signs of a place whose country is not known
-PRESET = "_europe"                      # what the signs of a country without "inherit" start from
+PRESET = "_europe"                      # what the signs of a country without "inherit" start from, and those of a place whose
+                                        # country is not known or has no folder
 
 
 # Types of the fields: each takes the value of the JSON and returns the one the code uses, or raises ValueError with
@@ -101,6 +103,9 @@ def _one_of(*names):
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
+ROAD = ("road.bg", "road.fg")           # names of the colours of the code of the road (road_codes.colors), for kilometre posts
+
+
 def _colour(v, palette=None):
     """palette: {name: (r, g, b, a)}; without it (a file read by itself), a name stays as it is."""
     if isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
@@ -111,7 +116,16 @@ def _colour(v, palette=None):
         return v
     if v not in palette:
         raise ValueError(f"unknown colour {v!r} (known: {', '.join(sorted(palette)) or 'none'})")
+    if palette[v] in ROAD:
+        raise ValueError(f"{v!r} is {palette[v]}, which is only for the drawing of a kilometre post")
     return palette[v]
+
+
+def _ink(v, palette=None):
+    """A colour of a drawing: it can also be one of ROAD, which stays as it is."""
+    if v in ROAD:
+        return v
+    return palette[v] if palette and isinstance(palette.get(v), str) else _colour(v, palette)
 
 
 def _colours(v, palette=None):
@@ -119,14 +133,15 @@ def _colours(v, palette=None):
         raise ValueError("must be an object {name: colour}, with names in lower case, digits and _")
     for k, x in v.items():
         try:
-            _colour(x)
+            _ink(x)
         except ValueError as e:
             raise ValueError(f"{k}: {e}")
     return v
 
 
 def _palette(colours):
-    """({name: (r, g, b, a)}, [what is wrong]) of the "colors" of a country with all it inherits: one may name another."""
+    """({name: (r, g, b, a) or one of ROAD}, [what is wrong]) of the "colors" of a country with all it inherits: one may
+    name another."""
     out, bad = {}, []
     for name in colours:
         seen, v = [name], colours[name]
@@ -135,6 +150,8 @@ def _palette(colours):
             v = colours[v]
         if v in seen:
             bad.append(f"{name}: goes round in a circle ({' -> '.join([*seen, v])})")
+        elif v in ROAD:
+            out[name] = v
         elif not v.startswith("#"):
             bad.append(f"{name}: unknown colour {v!r}")
         else:
@@ -148,22 +165,41 @@ def _size(v):
     return tuple(v)
 
 
-def _sizes(v):
-    if not isinstance(v, list) or not v:
-        raise ValueError("must be a list of [width, height] in metres")
-    return tuple(_size(x) for x in v)
+def _widths(v):
+    if not isinstance(v, list) or not v or not all(_number(x) for x in v) or sorted(v, reverse=True) != v:
+        raise ValueError("must be a list of widths in metres, from the widest to the narrowest")
+    return tuple(v)
 
 
-def _whole_km(v):
-    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 1000:
-        raise ValueError("must be a whole number of km, from 1 to 1000")
+def _whole(most):
+    def check(v):
+        if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= most:
+            raise ValueError(f"must be a whole number from 1 to {most}")
+        return v
+    return check
+
+
+def _named(v):
+    if not isinstance(v, str) or not _NAME.fullmatch(v):
+        raise ValueError("must be a name in lower case, digits and _")
     return v
 
 
-def _shipped_image(v):
-    if not image(_text(v)):
-        raise ValueError(f"there is no image {v!r} in countries/")
-    return v
+def _numbers(n, what):
+    def check(v):
+        if not isinstance(v, list) or len(v) != n or not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v):
+            raise ValueError(f"must be {what}")
+        return tuple(map(float, v))
+    return check
+
+
+_point = _numbers(2, "[x, y] in metres")
+
+
+def _points(v):
+    if not isinstance(v, list) or len(v) < 3:
+        raise ValueError("must be a list of 3 points [x, y] or more")
+    return [_point(p) for p in v]
 
 
 def _pattern(v):
@@ -184,11 +220,16 @@ PLATE = dict(bg=(_colour, REQUIRED), fg=(_colour, REQUIRED))
 RULE = PLATE | {"prefix": (_words, None), "class": (_one_of("primary", "secondary", "tertiary"), None)}
 
 
-def _rules(v, palette=None):
+def _list_of(v, spec, what, bad, palette=None):
+    """The objects of a list, each with the fields of spec."""
     if not isinstance(v, list) or not v or not all(isinstance(r, dict) for r in v):
-        raise ValueError("must be a list of rules {...}")
+        raise ValueError(f"must be a list of {what}s {{...}}")
+    return [_fields(r, spec, f"{what} {k + 1}: ", bad, palette=palette) for k, r in enumerate(v)]
+
+
+def _rules(v, palette=None):
     bad = []
-    out = [_fields(r, RULE, f"rule {k + 1}: ", bad, palette=palette) for k, r in enumerate(v)]
+    out = _list_of(v, RULE, "rule", bad, palette)
     plain = [not (r.keys() & {"prefix", "class"}) for r in v]
     if any(plain[:-1]) or not plain[-1]:
         bad.append("the last rule, and only that one, has neither prefix nor class")
@@ -197,39 +238,222 @@ def _rules(v, palette=None):
     return out
 
 
-EVERY = {"km": (_whole_km, REQUIRED), "kind": (_one_of("tall"), REQUIRED), "height": (_number, 1.8),
-         "owner": ({"prefix": (_words, REQUIRED), "image": (_shipped_image, REQUIRED), "text": (_words, REQUIRED)}, None)}
-
-
 def _every(v):
-    if not isinstance(v, list) or not v or not all(isinstance(x, dict) for x in v):
-        raise ValueError("must be a list of posts {...}")
     bad = []
-    out = [_fields(x, EVERY, f"post {k + 1}: ", bad) for k, x in enumerate(v)]
+    out = _list_of(v, {"km": (_whole(1000), REQUIRED), "kind": (_named, REQUIRED)}, "post", bad)
     if bad:
         raise ValueError("; ".join(bad))
     return out
 
 
+# ---- designs: the drawings of the signs (sign_design.py)
+# The signs whose drawing is that of the design with their name, and what can be written on each one between {}. The code puts
+# them where they are needed; a country without one of them does not have that sign.
+FIXED = {**dict.fromkeys(("curve_r", "curve_l", "curves_r", "curves_l", "cross", "narrow", "roundabout", "yield", "stop",
+                          "round_ahead", "radar_tramo"), ()),
+         "adv": ("speed",), "len": ("length",), "dist": ("length",), "radar": ("speed",)}
+KM_TEXT = ("ref", "km")
+ELEMENT = {"rect": (_numbers(4, "[x0, y0, x1, y1] in metres"), None), "circle": (_numbers(3, "[x, y, radius] in metres"), None),
+           "polygon": (_points, None), "arc": (_numbers(5, "[x, y, radius, from, to], in metres and degrees"), None),
+           "shape": (_named, None), "text": (_text, None), "image": (_text, None),
+           "fill": (_ink, None), "outline": ({"color": (_ink, REQUIRED), "width": (_number, REQUIRED)}, None),
+           "radius": (_number, 0), "width": (_number, None), "at": (_point, None), "cap": (_number, None), "max": (_number, None),
+           "box": (_numbers(4, "[x0, y0, x1, y1] in metres"), None), "every": (_number, None), "mirror": (_flag, False),
+           "scale": (_number, 1), "only": (_words, None)}
+# what goes with each figure (None: the whole plate), besides "only"; what it needs is after the bar
+_WITH = {"rect": "fill outline radius |", "circle": "fill outline |", "polygon": "radius | fill", "arc": "| width fill",
+         "shape": "at scale every mirror | fill", "text": "at cap max box | fill", "image": "| box", None: "fill outline |"}
+
+
+def _elements(v, palette=None):
+    if v == []:
+        return []
+    bad = []
+    out = _list_of(v, ELEMENT, "element", bad, palette)
+    for k, r in enumerate(v):
+        what = [f for f in _WITH if f in r]
+        if len(what) > 1:
+            bad.append(f"element {k + 1}: {what[0]} and {what[1]} in the same one")
+            continue
+        what = what[0] if what else None
+        free, needs = (s.split() for s in _WITH[what].split("|"))
+        bad += [f"element {k + 1}: {f}: does not go with {what or 'the whole plate'}" for f in r
+                if f in ELEMENT and f not in (what, "only", *free, *needs)]
+        bad += [f"element {k + 1}: {f}: missing" for f in needs if f not in r]
+        if what == "text" and ("box" in r) == ("at" in r and "cap" in r):
+            bad.append(f"element {k + 1}: a text needs at and cap, or box")
+        if what in ("rect", "circle", None) and not r.keys() & {"fill", "outline"}:
+            bad.append(f"element {k + 1}: needs fill or outline")
+    if bad:
+        raise ValueError("; ".join(bad))
+    return out
+
+
+DESIGN = {"base": (_named, None), "mirror": (_named, None), "size": (_size, None), "px": (_whole(2048), None), "radius": (_number, 0),
+          "mount": ({"on": (_one_of("post", "ground"), REQUIRED), "height": (_number, None), "sink": (_number, None)}, None),
+          "draw": (_elements, [])}
+
+
+def _designs(v, palette=None):
+    if not isinstance(v, dict) or not all(_NAME.fullmatch(k) for k in v):
+        raise ValueError("must be an object {name: design}, with names in lower case, digits and _")
+    bad, out = [], {}
+    for name, d in v.items():
+        if d is None:                                   # the country does not have that sign
+            out[name] = None
+            continue
+        if not isinstance(d, dict):
+            bad.append(f"{name}: must be an object {{...}}, or null")
+            continue
+        d, mine = {k: v for k, v in d.items() if v is not None}, []
+        out[name] = got = _fields(d, DESIGN, f"{name}: ", mine, palette=palette)
+        other = d.keys() & {"size", "px", "radius"}
+        if "mirror" in d and len(d) > 1:
+            mine.append(f"{name}: mirror goes alone")
+        elif "base" in d and other:
+            mine.append(f"{name}: {min(other)}: it has that of its base")
+        elif not d.keys() & {"base", "mirror"}:
+            mine += [f"{name}: {f}: missing" for f in ("size", "mount", "draw") if f not in d]
+        if not mine and got["mount"]:
+            wrong = "sink" if got["mount"]["on"] == "post" else "height"
+            if got["mount"][wrong] is not None:
+                mine.append(f"{name}: mount.{wrong}: does not go with {got['mount']['on']!r}")
+            if wrong == "sink" and not got["mount"]["height"]:
+                mine.append(f"{name}: mount.height: missing")
+        bad += mine
+    if bad:
+        raise ValueError("; ".join(bad))
+    return out
+
+
+def _shapes(v):
+    if not isinstance(v, dict) or not all(_NAME.fullmatch(k) for k in v):
+        raise ValueError("must be an object {name: shape}, with names in lower case, digits and _")
+    out = {}
+    for name, s in v.items():
+        try:
+            out[name] = sign_shapes.path(s) if isinstance(s, str) else [_points(s)]
+        except ValueError as e:
+            raise ValueError(f"{name}: {e}")
+    return out
+
+
+def _outside(e, w, h):
+    """Does an element of a drawing stick out of its plate (w x h m)? The arrowhead of an arc is not looked at."""
+    if e["polygon"]:
+        q = sign_shapes.rounded(e["polygon"], e["radius"]) if e["radius"] else e["polygon"]
+    elif e["shape"]:
+        x, y = e["at"] or (0, 0)
+        q = [(a * e["scale"] + x, b * e["scale"] + y) for s in e["shape"] for a, b in s]
+    elif e["circle"] or e["arc"]:
+        x, y, r = (e["circle"] or e["arc"])[:3]
+        q = [(x - r, y - r), (x + r, y + r)]
+    else:
+        box = e["rect"] or e["box"] or (e["at"] or (0, 0)) * 2
+        q = [box[:2], box[2:]]
+        if q[0][0] > q[1][0] or q[0][1] > q[1][1]:
+            return True
+    return any(not (-0.001 <= x <= w + 0.001 and -0.001 <= y <= h + 0.001) for x, y in q)
+
+
+def _solve_design(name, designs, shapes, find, seen=()):
+    """A design with that of its base under it, its shapes and its images, or None (it does not have it). It has size, px,
+    radius, mount, draw and mirrored. find(image) -> path or None. ValueError with what is wrong."""
+    if name in seen:
+        raise ValueError(f"goes round in a circle ({' -> '.join([*seen, name])})")
+    if name not in designs:
+        raise ValueError(f"there is no design {name!r}")
+    d = designs[name]
+    if d is None:
+        return None
+    if d["mirror"] or d["base"]:
+        under = _solve_design(d["mirror"] or d["base"], designs, shapes, find, (*seen, name))
+        if under is None or d["mirror"]:
+            return under and dict(under, mirrored=not under["mirrored"])
+    draw = []
+    for k, e in enumerate(d["draw"]):
+        e = dict(e)
+        if e["shape"]:
+            if e["shape"] not in shapes:
+                raise ValueError(f"element {k + 1}: there is no shape {e['shape']!r}")
+            e["shape"] = shapes[e["shape"]]
+        if e["image"]:
+            pic = find(e["image"])
+            if not pic:
+                raise ValueError(f"element {k + 1}: there is no image {e['image']!r} in the folder of the country")
+            e["image"] = pic
+        if _outside(e, *(under if d["base"] else d)["size"]):
+            raise ValueError(f"element {k + 1}: sticks out of the plate")
+        draw.append(e)
+    if d["base"]:
+        return dict(under, draw=under["draw"] + draw, mount=d["mount"] or under["mount"])
+    return dict(size=d["size"], px=d["px"] or round(400 * d["size"][0]), radius=d["radius"], mount=d["mount"], draw=draw, mirrored=False)
+
+
+def _used(d):
+    """What a solved design needs: (names between {} in its texts, has it the colours of the road?, has it parts "only" for
+    some roads?)."""
+    names = {n for e in d["draw"] if e["text"] is not None for n in re.findall(r"\{(.*?)\}", e["text"])}
+    inks = {c for e in d["draw"] for c in (e["fill"], e["outline"] and e["outline"]["color"])}
+    return names, bool(inks & set(ROAD)), any(e["only"] for e in d["draw"])
+
+
+def _solve_signs(got, own, find):
+    """The designs that the signs of a country use, solved, in got["designs"], and what is wrong. own: the names of those
+    written in its file: each one must be of some use."""
+    designs, shapes, bad, out = got["designs"], got["shapes"], [], {}
+    kinds = {}                                          # {design: (field that names it, what can be written)}
+    km, chevron = got["km_post"], got["chevron"]
+    for n, k in enumerate((km["every"] or []) if km else []):
+        kinds[k["kind"]] = (f"km_post.every: post {n + 1}: kind", KM_TEXT)
+    if km:
+        kinds[km["kind"]] = ("km_post.kind", KM_TEXT)
+    if chevron:
+        kinds[chevron["kind"]] = ("chevron.kind", ())
+    seen = set()                                        # the designs used, also as a base
+    for name, (field, text) in ({n: (f"designs.{n}", t) for n, t in FIXED.items() if n in designs} | kinds).items():
+        try:
+            d = _solve_design(name, designs, shapes, find)
+            if d is None and name in kinds:
+                raise ValueError(f"there is no design {name!r}")
+            if d:
+                names, road, only = _used(d)
+                if names - set(text):
+                    raise ValueError(f"{{{min(names - set(text))}}}: what can be written there is "
+                                     + (", ".join(f"{{{t}}}" for t in text) or "only fixed text"))
+                if (road or only) and text != KM_TEXT:
+                    raise ValueError(f"{'only' if only else 'road.bg and road.fg'}: just for kilometre posts")
+                d["road"] = road
+            out[name] = d
+        except ValueError as e:
+            bad.append(f"{field}: {e}")
+        while name and name not in seen:                # this one and those it comes from
+            seen.add(name)
+            name = (designs.get(name) or {}).get("base") or (designs.get(name) or {}).get("mirror")
+    bad += [f"designs.{n}: nothing uses it (the signs: {', '.join(FIXED)}; or name it in km_post.kind, chevron.kind, base or mirror)"
+            for n in own if n not in seen and n not in FIXED]
+    got["designs"] = out
+    return bad
+
+
 # Fields of "signs": name -> (type, default). A type that is a dict is a group of fields; (word, group) admits also the
 # word alone. They are explained in countries/README.md.
+# What nearly every country has is in the preset countries/_europe, not here.
 SIGNS = {
     "colors": (_colours, {}),
-    "decimal": (_text, ","),
-    "thousands": (_text, ""),
-    "speed_camera_signs": (_flag, False),
-    "km_post": ({"kind": (_one_of("post", "plate"), "post"), "head": (("road", PLATE), REQUIRED),
-                 "every": (_every, None)}, None),
-    "chevron": (PLATE | {"kind": (_one_of("tb", "row", "module"), REQUIRED), "size": (_size, REQUIRED),
-                         "narrow": (_sizes, ()), "outline": (_colour, None)}, REQUIRED),
-    "town": (PLATE | {"frame": (_colour, REQUIRED), "frame_width": (_number, 0.022), "end_frame": (_colour, None),
-                      "end_frame_width": (_number, None), "radius": (_number, 0.03), "upper": (_flag, False),
+    "shapes": (_shapes, {}),
+    "designs": (_designs, {}),
+    "decimal": (_text, REQUIRED),
+    "thousands": (_text, REQUIRED),
+    "km_post": ({"kind": (_named, REQUIRED), "every": (_every, None)}, None),
+    "chevron": ({"kind": (_named, REQUIRED), "size": (_size, None), "narrow": (_widths, None), "apart": (_number, None)}, None),
+    "town": (PLATE | {"frame": (_colour, REQUIRED), "frame_width": (_number, REQUIRED), "end_frame": (_colour, None),
+                      "end_frame_width": (_number, None), "radius": (_number, REQUIRED), "upper": (_flag, REQUIRED),
                       "bar": (_colour, REQUIRED), "end": (_one_of("down", "up"), REQUIRED)}, REQUIRED),
-    "pass": (PLATE | {"icon": (_flag, True), "radius": (_number, 0.04), "wrap": (_number, 0), "ele_size": (_number, 0.85),
-                      "ele_text": (_ele_text, "{} m"), "names": (_words, ("name",))}, REQUIRED),
-    "direction": (PLATE | {"border": (_one_of("edge", "line"), REQUIRED), "upper": (_flag, False)}, REQUIRED),
-    "road_codes": ({"pattern": (_pattern, re.compile(r"[A-Z]{1,4}(-[A-Z]{1,3})?[- ]?\d")), "outline": (_colour, None),
-                    "colors": (_rules, REQUIRED)}, REQUIRED),
+    "pass": (PLATE | {"icon": (_flag, REQUIRED), "radius": (_number, REQUIRED), "wrap": (_number, REQUIRED), "ele_size": (_number, REQUIRED),
+                      "ele_text": (_ele_text, REQUIRED), "names": (_words, REQUIRED)}, REQUIRED),
+    "direction": (PLATE | {"border": (_one_of("edge", "line"), REQUIRED), "upper": (_flag, REQUIRED)}, REQUIRED),
+    "road_codes": ({"pattern": (_pattern, REQUIRED), "outline": (_colour, None), "colors": (_rules, REQUIRED)}, REQUIRED),
 }
 
 
@@ -403,6 +627,9 @@ NEW_MAP = {"area": (_area, REQUIRED), "priority": (_number, 0), "crs": (_crs, No
            "notes": (_words, None), "zones": (_zones, ())}
 
 
+_PAINTED = (_colour, _ink, _rules, _elements, _designs)         # the types that take the colours with a name
+
+
 def _fields(raw, spec, where, bad, whole=True, palette=None):
     """The fields of an object of the JSON, converted and with the defaults of the ones left out. What is wrong goes to the
     list bad, with `where` before the name of the field. whole=False: a file that inherits, where any field may be missing.
@@ -428,15 +655,15 @@ def _fields(raw, spec, where, bad, whole=True, palette=None):
                 bad.append(f"{where}{k}: must be an object {{...}}" + (f' or "{word}"' if word else ""))
         else:
             try:
-                out[k] = group(v, palette) if group in (_colour, _rules) else group(v)
+                out[k] = group(v, palette) if group in _PAINTED else group(v)
             except ValueError as e:
                 bad.append(f"{where}{k}: {e}")
     return out
 
 
-def _merge(base, over):
-    """The object `over` of a JSON on top of `base`: objects field by field, anything else replaced."""
-    return base | {k: _merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+def _merge(base, over, deep=True):
+    """The object `over` of a JSON on top of `base`: objects field by field, anything else replaced. A design is replaced whole."""
+    return base | {k: _merge(base[k], v, k != "designs") if deep and isinstance(v, dict) and isinstance(base.get(k), dict) else v
                    for k, v in over.items()}
 
 
@@ -484,6 +711,8 @@ def _load(folder):
         if not isinstance(spec.get("name"), str) or not spec["name"]:
             mine.append(f"{where(c)}name: must be the name of the country, in English")
         names[c] = spec.get("name")
+        if PRESET in presets:                           # also a country that says nothing of its signs
+            raw[c] = {"inherit": PRESET}
         if isinstance(spec.get("sources"), dict):
             from_[c] = _sources(spec["sources"], where(c) + "sources.", mine)
             for kind, some in from_[c].items():
@@ -497,10 +726,8 @@ def _load(folder):
         elif "new_map" in spec:
             mine.append(f"{where(c)}new_map: must be an object {{...}}")
         if isinstance(spec.get("signs"), dict):
-            raw[c] = spec["signs"]
-            _fields({k: v for k, v in raw[c].items() if k != "inherit"}, SIGNS, where(c) + "signs.", mine, whole=False)
-            if PRESET in presets:
-                raw[c] = {"inherit": PRESET} | raw[c]
+            _fields({k: v for k, v in spec["signs"].items() if k != "inherit"}, SIGNS, where(c) + "signs.", mine, whole=False)
+            raw[c] = raw.get(c, {}) | spec["signs"]
         elif "signs" in spec:
             mine.append(f"{where(c)}signs: must be an object {{...}}")
         if mine:
@@ -534,13 +761,16 @@ def _load(folder):
         palette, unclear = _palette(merged.get("colors", {}))
         mine += [f"{at(c)}colors.{m}" for m in unclear]
         got = {} if mine else _fields(merged, SIGNS, at(c), mine, whole=c not in presets, palette=palette)
+        if not mine:
+            find = lambda name: next((f for x in chain if (f := folder / x / name).is_file()), None)
+            mine += [at(c) + m for m in _solve_signs(got, raw[c].get("designs", {}) if c not in presets else (), find)]
         if mine:
             bad += mine
             wrong.add(c)
-        elif c not in presets:
-            del got["colors"]                           # already in each field
+        else:
+            del got["colors"], got["shapes"]            # already in each field
             signs_[c.lower()], line[c.lower()] = got, [x.lower() for x in chain if x not in presets]
-    own = {c.lower(): names[c] for c, s in raw.items() if c.lower() in signs_ and s.keys() - {"inherit"}}
+    own = {c.lower(): names[c] for c, s in raw.items() if c in names and c.lower() in signs_ and s.keys() - {"inherit"}}
     new_maps_ = {c.lower(): dict(name=names[c], **new[c]) for c in new if c not in wrong}
     by_country = {c.lower(): kinds for c, kinds in from_.items() if c not in wrong}
     return _Loaded(signs_, line, sorted(bad), own, new_maps_, sources_, by_country)
@@ -561,8 +791,8 @@ def check():
 
 
 def with_signs():
-    """Countries that have signs, their own or inherited, sorted."""
-    return sorted(_load(COUNTRIES_DIR).signs)
+    """Countries with a country.json, sorted: all of them have signs, their own, those of another or those of the preset."""
+    return sorted(c for c in _load(COUNTRIES_DIR).signs if c[0] != "_")
 
 
 def own_signs():
@@ -610,15 +840,17 @@ def source(kind, value):
 
 
 def signs(country):
-    """Fields of the signs of a country (SIGNS) with its inheritance and defaults; colours as (r, g, b, a). Do not change
-    it: it is shared."""
+    """Fields of the signs of a country (SIGNS) with all it inherits; colours as (r, g, b, a). "designs": {name: what
+    sign_design.draw() takes, or None}, only those it uses. A country without a folder, or PRESET (place not known), has
+    those of the preset. Do not change it: it is shared."""
     check()
-    return _load(COUNTRIES_DIR).signs[country]
+    known = _load(COUNTRIES_DIR).signs
+    return known[country if country in known else PRESET]
 
 
 def lineage(country):
     """The country and those it inherits its signs from, the nearest first."""
-    return _load(COUNTRIES_DIR).lineage[country]
+    return _load(COUNTRIES_DIR).lineage.get(country, [country])
 
 
 # ------------------------------------------------------------------------------ panels and images

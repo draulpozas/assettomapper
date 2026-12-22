@@ -1,11 +1,10 @@
 {
   "name": "Italy",
   "signs": {
-    "colors": {"road_blue": "#005496", "pass_brown": "#784220", "bar_red": "#D40000"},
-    "km_post": {"head": {"bg": "red", "fg": "white"}},
-    "chevron": {"kind": "module", "bg": "black", "fg": "white", "size": [0.8, 0.8]},
-    "town": {"bg": "white", "fg": "black", "frame": "black", "radius": 0.07, "bar": "bar_red", "end": "up"},
-    "pass": {"bg": "pass_brown", "fg": "white", "ele_text": "{} m s.l.m."},
+    "colors": {"road_blue": "#005496", "pass_brown": "#784220", "bar_red": "#D40000", "chevron_bg": "black", "post_head": "red", "post_text": "white"},
+    "chevron": {"size": [0.8, 0.8]},
+    "town": {"upper": false, "radius": 0.07, "bar": "bar_red", "end": "up"},
+    "pass": {"bg": "pass_brown", "icon": true, "radius": 0.04, "wrap": 0, "ele_size": 0.85, "ele_text": "{} m s.l.m."},
     "direction": {"bg": "road_blue", "fg": "white", "border": "line"},
     "road_codes": {"outline": "white", "colors": [{"bg": "road_blue", "fg": "white"}]}
   },

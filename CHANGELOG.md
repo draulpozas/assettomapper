@@ -34,8 +34,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   at 45° from end to end; a curve without room for them gets those of 0.80 m (two chevrons) or 0.40 m (one). They are at least
   6 m apart, with 60 cm between those of the two directions, each turned to its own driver. Regional roads of
   the second level (`secondary`) are brown instead of green, also on the direction signs (S-440 of the 2025 regulation). Existing maps
-  get them when they are built again. Where a road crosses a border, each post has the colour of its class on its own side. The signs of the other countries do not change; a `country.json` can use the new shapes
-  (`km_post.kind`, `km_post.every`, `chevron.kind` `"row"`, `chevron.narrow`: `countries/README.md`).
+  get them when they are built again. Where a road crosses a border, each post has the colour of its class on its own side. The signs of the other countries do not change.
+- **The signs of a country are data down to their drawing** (`countries/README.md`): warnings, stop and give-way signs, curve panels, kilometre posts
+  and speed camera panels are `designs` in `countries/`, with their size, height, figures and colours, and no longer code. The generic
+  European ones are in `countries/_europe/signs.json`, once, and each country only has what is different. The signs look the same, but for
+  the edge of some figures. `out/signs.json` and `sign_views.py --kinds` write the country in every sign (`yield:es`).
+- **A country without signs of its own has the generic European ones** (Portugal, Austria, Germany, Slovenia and any without a folder), and
+  no longer those of its neighbour or the Spanish ones. `SIGN_STYLE_DEFAULT` is now only for the points whose country is not known; to
+  put the signs of one country in the whole map, use `SIGN_STYLE`. Existing maps get it when their signs are built again.
 - **The addresses that the data of a map is downloaded from are in `countries/<ISO>/country.json`** (`sources`), not in the code:
   elevation, orthophoto, cadastre, the relief of `HORIZON` and the heights of `TREE_HEIGHTS`. A new service of a known type needs no
   code (`countries/README.md`), and `DEM_SOURCE` can be a dict with the fields of your own. The type `wms` for elevation is new,
@@ -101,6 +107,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   is enough) to get it.
 
 ### Added
+- **`tools/sign_sheet.py`** draws all the signs of a country in one picture, in seconds and without building a map.
 - **Maps that cross a border have the photo and the relief of each country on its side** (`DEM_SOURCE = "auto"`, `ORTHO = "auto"`), for any
   countries with sources in `countries/`. Until now a map had those of one country, and the other side could come out white. A new
   map whose window touches several sources gets it by itself, in the app and in `new_map.py`. The border is the one of OpenStreetMap; the
