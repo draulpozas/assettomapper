@@ -37,8 +37,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   change, needs no code (`countries/README.md`). The signs of Spain, Italy and Switzerland look the same. A mistake in one of these files
   stops a build before it starts, with the file and the field; the app opens and shows it.
 - **A pass sign on a border is of the country it stands in**: with the summit on the border, each of the two signs has the look and the
-  language of its side. Until now both were of the country of the summit. A map with such a pass (the Great St Bernard, for example)
-  changes when its `build` step is run again.
+  language of its side. Until now both were of the country of the summit.
 - `country.json` can give the exit sign of a town another frame (`town.end_frame`, `town.end_frame_width`) and write the names of the
   direction signs in capitals (`direction.upper`). Without them, the signs are the same as before.
 - **Curve warnings in Switzerland**: the legal speed on the open road is now taken as 90 km/h in every country (it was 80 there), so
