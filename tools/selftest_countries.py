@@ -18,9 +18,10 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_countries.py
   12. what a new map takes from its place (new_map of country.json, locale_defaults.py): sources, zones, CRS, the towns
       and passes next to a border, a country chosen by hand, the same by command and in the app, the mistakes of a
       new_map and the countries the app offers for the signs;
- 13. countries without regions in OSM, known by their national boundary (border_map.Areas): signs both ways, enclaves,
-     parts of a country without a region, old boundaries.json, country of each point and of a grid;
- 14. which national boundaries fetch_osm.py downloads (an invented Overpass).
+ 13. countries without regions in OSM, known by their national boundary (border_map.Areas): signs both ways, enclaves
+     (also between regions, such as Treviño), parts of a country without a region, old boundaries.json, country of each point and of a grid;
+ 14. which national boundaries fetch_osm.py downloads (an invented Overpass);
+ 15. kilometre posts of a road that crosses a border and has another code there.
 
 Every sign as a picture, to prove that a change of the code does not change them:
   selftest_countries.py --snapshot <folder>   one PNG per sign and country and per panel of the catalogue, its back, and
@@ -1146,6 +1147,16 @@ def area_checks():
     world((4, "IT-62", box(-900, 10900)), (2, "VA", hole))
     check(at(1000, 5500, 9000) == ["it", "va", "it"], "and the Vatican inside Lazio")
 
+    print("    enclaves between regions")
+    for first in (0, 1):                                      # whatever the order of the file
+        lands = [((4, "ES-PV", box(-900, 10900), [hole]), (6, "ES-VI", box(-900, 10900), [hole])),
+                 ((4, "ES-CL", hole), (6, "ES-BU", hole))]
+        world(*lands[first], *lands[1 - first])
+        a = __import__("border_map").areas()
+        xy = [point(1000), point(5500), point(9000)]
+        check(list(a.codes(xy)) == ["ES-PV", "ES-CL", "ES-PV"] and list(a.provinces(xy)) == ["ES-VI", "ES-BU", "ES-VI"],
+              f"Treviño: {list(a.codes(xy))} {list(a.provinces(xy))}")
+
     print("    many points at once")
     world((4, "ES-CT", box(-900, 3001)), (4, "IT-62", box(3001, 20000)), (2, "VA", box(8000, 9000, 4000, 6000)),
           (2, "PT", box(20000, 31000), [box(22000, 25000, 3000, 9000)]), (2, "SM", box(22000, 25000, 3000, 9000)))
@@ -1158,6 +1169,37 @@ def area_checks():
           f"country_grid() of {nx * ny} cells = countries() of their centres ({', '.join(names[1:])})")
     check(list(a.codes([(1000, 100), (4000, 100), (8500, 5000), (23000, 5000), (26000, 5000), (40000, 100)]))
           == ["ES-CT", "IT-62", "VA", "SM", "PT", ""], "codes(): region, or country where there is none")
+
+
+def km_post_checks():
+    print("15. kilometre posts of a road that changes its code at the border")
+    line = lambda x0, x1, y=5000: lonlat([(x0, y), (x1, y)])
+    way = lambda i, ref, x0, x1, y=5000: dict(type="way", id=i, tags=dict(highway="tertiary", **({"ref": ref} if ref else {})), geometry=line(x0, x1, y))
+    cross = dict(type="way", id=90, tags=dict(highway="primary", ref="D 9"), geometry=lonlat([(7000, 3000), (7000, 7000)]))
+    both = ((4, "ES-CT", box(-900, 5001)), (4, "FR-OCC", box(5001, 10900)))
+
+    def posts(ref, ways, *areas, **opts):
+        world(*areas)
+        write_osm("osm.json", ways)
+        with options(**opts), contextlib.redirect_stdout(None):
+            return [":".join(x["key"].split(":")[1:3]) for x in signs.km_posts([straight(500, 5000, 9600, 5000, ref=ref)])]
+
+    es, fr = ["es:C-38"] * 4, lambda ref: [f"fr:{ref}"] * 5
+    joined = [way(1, "C-38", 0, 5000), way(2, "D 115;D 3", 5000, 10000), cross]
+    got = posts("C-38", joined, *both)
+    check(got == es + fr("D 115"), f"the code of each side, and not that of the road it crosses {got}")
+    got = posts("D 115", joined, *both)
+    check(got == es + fr("D 115"), f"also with the name of the other side {got}")
+    got = posts("C-38", [way(1, "C-38", 0, 5000), way(2, "", 5000, 8000), way(3, "D 115", 8000, 10000), cross], *both)
+    check(got[:4] == es and set(got[4:]) <= {"fr:D 115", "fr:C-38", "fr:D 9"} and "fr:D 9" not in got, f"without a code there, the nearest one of its country {got}")
+    got = posts("C-38", [way(1, "C-38", 0, 5000), way(2, "", 5000, 10000)], *both)
+    check(got == es + fr("C-38"), f"without any, its name {got}")
+    got = posts("Coll", joined, *both)
+    check(got == ["es:Coll"] * 4 + fr("Coll"), f"a name given in the config stays {got}")
+    got = posts("C-38", joined, (4, "ES-CT", box(-900, 5001)), (4, "ES-AR", box(5001, 10900)))
+    check(got == ["es:C-38"] * 9, f"in one country, the name of the road, as before {got}")
+    got = posts("C-38", joined, *both, SIGN_STYLE="es")
+    check(got == es + ["es:D 115"] * 5, f"with a single sign style too {got}")
 
 
 def fake_overpass(areas, asked):
@@ -1302,5 +1344,6 @@ if __name__ == "__main__":
             new_map_checks()
             area_checks()
             download_checks()
+            km_post_checks()
             print("FAILED" if bad else "all ok")
     sys.exit(1 if bad else 0)

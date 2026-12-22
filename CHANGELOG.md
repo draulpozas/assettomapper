@@ -8,6 +8,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Fixed
+- **Kilometre posts have the code of the road on each side of a border.** A `ROUTE` that follows `C-38` in Spain and `D 115` in France is
+  one road for the build, named after the first one, and its posts in France said `C-38`. Past the border they now have the code that
+  OpenStreetMap gives the road there. Inside one country nothing changes. Existing maps get it when their signs are built again.
+- **Enclaves belong to their own region and province.** The holes in the boundaries of OpenStreetMap were not read, so Treviño (Burgos)
+  could count as Álava and Petilla de Aragón (Navarre) as Zaragoza: no region sign on entering or leaving them, or the wrong one. The
+  holes are already in the downloaded `boundaries.json`.
 - **No false spikes along the edge of swissALTI3D** (`DEM_SOURCE = "swiss+tinitaly"`). The cells that touched its last data mixed them
   with the "no data" value. On the Great St Bernard, 201 cells of 5 m along the border change, by 32 m in the median and up to 73.5 m; the
   rest of the 200 m strip where the two models are blended changes by 0.1 m or less, except 28 cells next to those (1.3 m at most), and the

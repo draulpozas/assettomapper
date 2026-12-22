@@ -69,11 +69,12 @@ disk were made with.
 A window entirely inside one region gets only the boundaries that contain it: there are no region signs (no border
 to sign), but the automatic sign style still knows the country.
 
-The country of a point comes from the code of its level 4 region. The national boundary of a country is only downloaded
+The country of a point comes from the code of its level 4 region. An enclave (Treviño inside Álava, Petilla de Aragón
+inside Zaragoza, Llívia inside Occitanie) counts as the region and province it belongs to. The national boundary of a country is only downloaded
 where that is not enough (they are up to 6 MB each):
 
 - a country within 1 km of the window with no region with a code among those downloaded: Portugal, Slovenia, San
-  Marino, Andorra, Monaco, and also an enclave that a region takes in, such as the Vatican;
+  Marino, Andorra, Monaco, and also the Vatican, inside Lazio;
 - a country where a road (up to 500 m outside the window) or the centre of the window is in no region with a code: the
   script asks which country that point is in, once for each such country. A point at sea may have none.
 
