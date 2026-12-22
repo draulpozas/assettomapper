@@ -4,7 +4,7 @@ Common catalogue (CATALOG: countries/<ISO>/, read by countries.py; maps/<id>/sig
 countries, communities and provinces by their OSM ISO3166-2 code. With REGION_AUTO (default if the map has no hand-made
 REGION_SIGNS) a sign is placed at each crossing of a road with a level 4 (community, canton, region) or 6 (province)
 boundary of data/osm/boundaries.json, in both directions, with the panel of what is entered: country if the country
-changes; community (+ its province if it is in the catalogue) if the community changes; province alone if only the
+changes (a country without regions with a code is known by its national boundary: border_map.Areas); community (+ its province if it is in the catalogue) if the community changes; province alone if only the
 province changes. None is placed if the boundary runs alongside the road (it is crossed again within REGION_MIN_RUN m:
 a single sign at the final crossing) nor for what is not in the catalogue (the log says so).
 Nor if the image of its coat of arms is missing from maps/<id>/signs/ and countries/ (the log says so).
@@ -251,41 +251,24 @@ def draw_atlas(keys=None):
 
 
 # ------------------------------------------------------------------------------ boundary crossings (automatic)
-def _labels(xy, zones):
-    lab = np.full(len(xy), "", object)
-    for iso, paths in zones:
-        ins = np.zeros(len(xy), bool)
-        for pth in paths:
-            ins ^= pth.contains_points(xy)
-        lab[ins & (lab == "")] = iso
-    return lab
-
-
-def _zones():
-    """[(level, [(iso, [MPath])])] of the level 4 and 6 boundaries with an ISO3166-2 code."""
-    from matplotlib.path import Path as MPath
+def _areas():
+    """border_map.Areas of the map, or None without boundaries.json."""
     import border_map
-    if not (_M.DATA / "osm" / "boundaries.json").exists():
-        return None
-    z = {4: [], 6: []}
-    for name, lvl, rings, tg in border_map.load_regions(tags=True).values():
-        iso = tg.get("ISO3166-2")
-        if lvl in z and iso:
-            z[lvl].append((iso, [MPath(r) for r in rings]))
-    return z
+    return border_map.areas()
 
 
 def auto_crossings(strokes, log=print):
     """Signs at boundary crossings: list of dict(st, e, dr, panel, iso) (e = sample before the crossing in +s,
     dr = direction in which it is entered). strokes: objects with xy, s and ref (build_track strokes or network.json)."""
-    z = _zones()
+    z = _areas()
     if z is None:
         return []
     W = _M.WIN
     remove = [np.array(p_, float) - (W["x0"], W["y0"]) for p_ in getattr(_M.C, "REGION_SIGNS_REMOVE", None) or []]
     out, missing = [], set()
     for st in strokes:
-        l4, l6 = _labels(st.xy, z[4]), _labels(st.xy, z[6])
+        l4, l6 = z.codes(st.xy), z.provinces(st.xy)        # l4: region, or country alone where it has none
+        l6[[len(c) == 2 for c in l4]] = ""                  # without regions, only the country counts
         lab = np.array([a + "|" + b for a, b in zip(l4, l6)], object)
         cut = np.flatnonzero(lab[1:] != lab[:-1]) + 1
         runs = [(int(r[0]), int(r[-1])) for r in np.split(np.arange(len(lab)), cut)]
@@ -304,6 +287,10 @@ def auto_crossings(strokes, log=print):
                     continue
                 run = abs(st.s[b_] - st.s[a_])                   # the last stretch continues on the next road
                 if lab[a_] == lab[cur] or (run < MIN_RUN and k_ < len(seq) - 1):
+                    continue
+                if l4[a_][:2] == l4[cur][:2] and 2 in (len(l4[a_]), len(l4[cur])):
+                    if len(l4[a_]) > 2:                      # the same country, with and without a region: never a sign,
+                        cur = a_                             # and the last region stays the current one
                     continue
                 new, old = (a_, cur) if dr == 1 else (b_, cur)
                 cur = a_
@@ -352,10 +339,22 @@ def log_legacy(log=print):
         log("region signs: " + note)
 
 
+def log_no_nations(strokes, log=print):
+    """A boundaries.json downloaded before the national boundaries were asked for: how to get them, if a road goes where it
+    knows no region (a country without regions with a code in OSM)."""
+    z = _areas()
+    if z is not None and not z.asked and any((z.codes(st.xy) == "").any() for st in strokes):
+        log(f"region signs: some roads are in no region with a code and data/osm/boundaries.json is from before the national "
+            f"boundaries: a country without regions in OSM (Portugal, Slovenia, San Marino...) gets no entry sign nor its own "
+            f"signs there. To get them, delete maps/{_M.MAP_ID}/data/osm/boundaries.json and download the map data again "
+            f'(tools\\fetch_osm.py, or the step "Map data" of the app)')
+
+
 def place(strokes, log=print):
     """List of dict(p, face, key, w, h, dist): the config's REGION_SIGNS (UTM coordinates) and, with REGION_AUTO, one
     at each boundary crossing in the catalogue."""
     log_legacy(log)
+    log_no_nations(strokes, log)
     W = _M.WIN
     out = []
     manual = getattr(_M.C, "REGION_SIGNS", None) or []
@@ -437,6 +436,7 @@ if __name__ == "__main__":
         xy = np.array(st["pts"], float)
         sts.append(SimpleNamespace(xy=xy, ref=st["ref"],
                                    s=np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))])))
+    log_no_nations(sts)
     auto = auto_crossings(sts)
     W = _M.WIN
     for c in auto:

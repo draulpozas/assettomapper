@@ -734,7 +734,7 @@ def write_mountain_extras(geom, nid):
         rels.append(dict(type="relation", id=nid + 10 + k, members=[dict(type="way", ref=nid + 20 + k, role="outer", geometry=g)],
                          tags={"boundary": "administrative", "admin_level": "4", "ISO3166-2": iso, "name": name,
                                "type": "boundary"}))
-    (M.DATA / "osm" / "boundaries.json").write_text(json.dumps({"elements": rels}), encoding="utf-8")
+    (M.DATA / "osm" / "boundaries.json").write_text(json.dumps({"elements": rels, "national": True}), encoding="utf-8")
 
 
 # ------------------------------------------------------------------------------ power lines

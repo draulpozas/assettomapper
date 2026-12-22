@@ -59,36 +59,37 @@ def _option(name, default):
 
 def style_at(xy):
     """Country (countries.with_signs()) whose signs each point (local) has. The config's SIGN_STYLE fixes it for the whole
-    map; "auto" (default) uses the country of the OSM level 4 boundary containing the point (ISO3166-2 "ES-MD" -> es),
-    and where there is no boundary or that country has no signs, SIGN_STYLE_DEFAULT if the config sets it; if not, that of
-    the first point with a country (or countries.DEFAULT)."""
+    map; "auto" (default) uses the country of the point in the OSM boundaries (border_map.Areas: the level 4 region,
+    "ES-MD" -> es, or the national boundary where the country has no regions), and where it is not known or that country
+    has no signs, SIGN_STYLE_DEFAULT if the config sets it; if not, that of the first point with a country (or
+    countries.DEFAULT)."""
     global _ZONES
     xy = np.atleast_2d(np.asarray(xy, float))
     if getattr(_M.C, "SIGN_STYLE", "auto") != "auto":
         return np.full(len(xy), _option("SIGN_STYLE", None), object)
     if _ZONES is None:
         countries.check()
-        _ZONES = []
+        areas, present = None, []                       # present: countries with signs in the boundaries of the map
         if (_M.DATA / "osm" / "boundaries.json").exists():
             import border_map
-            from matplotlib.path import Path as MPath
-            for name, lvl, rings, tg in border_map.load_regions(tags=True).values():
-                c = tg.get("ISO3166-2", "")[:2].lower()
-                if lvl == 4 and c in countries.with_signs():
-                    _ZONES.append((c, [MPath(r) for r in rings]))
-        if not _ZONES:
+            areas = border_map.areas()
+            codes = [c for c, lvl, _ in areas.regions if lvl == 4] + [c for c, _ in areas.nations]
+            present = [c[:2].lower() for c in codes if c[:2].lower() in countries.with_signs()]
+        _ZONES = (areas, present)
+        if not present:
             print(f'sign style: no country boundary found, using SIGN_STYLE_DEFAULT "{_option("SIGN_STYLE_DEFAULT", countries.DEFAULT)}"')
+    areas, present = _ZONES
     out = np.full(len(xy), None, object)
-    for c, paths in _ZONES:
-        ins = np.zeros(len(xy), bool)
-        for pth in paths:
-            ins ^= pth.contains_points(xy)
-        out[ins & (out == None)] = c                                    # noqa: E711
+    if present:
+        has_signs = countries.with_signs()
+        for i, c in enumerate(areas.codes(xy, wanted=lambda c: c.lower() in has_signs)):
+            if c[:2].lower() in has_signs:
+                out[i] = c[:2].lower()
     known = [v for v in out if v is not None]
-    if getattr(_M.C, "SIGN_STYLE_DEFAULT", None) or not _ZONES:       # set (or nothing else to go by): every point without one
+    if getattr(_M.C, "SIGN_STYLE_DEFAULT", None) or not present:       # set (or nothing else to go by): every point without one
         out[out == None] = _option("SIGN_STYLE_DEFAULT", countries.DEFAULT)                          # noqa: E711
     else:                                                               # not set: the first known country
-        out[out == None] = known[0] if known else _ZONES[0][0]          # noqa: E711
+        out[out == None] = known[0] if known else present[0]            # noqa: E711
     return out
 
 
