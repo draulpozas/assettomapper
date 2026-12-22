@@ -1,12 +1,14 @@
 {
   "name": "Italy",
   "signs": {
-    "colors": {"road_blue": "#005496", "pass_brown": "#784220", "bar_red": "#D40000", "chevron_bg": "black", "post_head": "red", "post_text": "white"},
+    "colors": {"chevron_bg": "black", "post_head": "red", "post_text": "white", "code_line": "white", "town_bar": "#D40000", "pass_bg": "#784220",
+               "direction_bg": "#005496", "direction_fg": "white", "direction_edge": "direction_bg", "direction_line": "direction_fg"},
+    "measures": {"town_radius": 0.07, "pass_radius": 0.04},
+    "designs": {"townend": {"base": "townend_up"}, "pass": {"base": "pass_icon"}},
     "chevron": {"size": [0.8, 0.8]},
-    "town": {"upper": false, "radius": 0.07, "bar": "bar_red", "end": "up"},
-    "pass": {"bg": "pass_brown", "icon": true, "radius": 0.04, "wrap": 0, "ele_size": 0.85, "ele_text": "{} m s.l.m."},
-    "direction": {"bg": "road_blue", "fg": "white", "border": "line"},
-    "road_codes": {"outline": "white", "colors": [{"bg": "road_blue", "fg": "white"}]}
+    "town": {"upper": false},
+    "pass": {"wrap": 0, "ele_text": "{} m s.l.m."},
+    "road_codes": {"colors": [{"bg": "direction_bg", "fg": "direction_fg"}]}
   },
   "sources": {
     "elevation": {

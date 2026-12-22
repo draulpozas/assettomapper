@@ -36,6 +36,7 @@ The comparison is exact: only valid with the versions of Pillow, FreeType and Nu
 from __future__ import annotations
 
 import contextlib
+import gc
 import hashlib
 import importlib
 import io
@@ -456,7 +457,7 @@ def panel_pieces():
     names |= {"map_brown": "map_brown", "map_green": "map_green"}
     own = dict(map_brown=dict(style="brown", size=(2.0, 1.6), image="picture.png", top="CUADRILLA DE AQUÍ", bottom="HEMENGO KUADRILLA"),
                map_green=dict(style="green", size=(2.6, 2.3), rows=[
-                   dict(shield="escudo_madrid.png", top="ARRIBA", bottom="GOIAN", shield_bg=False),
+                   dict(shield="escudo_madrid.png", top="ARRIBA", bottom="GOIAN"),
                    dict(shield="escudo_navarra.png", top="COMARCA DE", bottom="AQUÍ", big_bottom=True)]))
     out = {}
     with options(REGION_PANELS=own):
@@ -464,7 +465,7 @@ def panel_pieces():
             if rs.missing_shields(key):               # not placed either; in a comparison, it comes out as missing
                 continue
             A = rs.draw_atlas([key])
-            out[f"panels/{name}"] = (A.img.crop(A.cells[key]), rs.spec_of(key)["size"], A.img.crop(A.cells[A.back[key]]))
+            out[f"panels/{name}"] = (A.img.crop(A.cells[key]), rs.size_of(rs.spec_of(key)), A.img.crop(A.cells[A.back[key]]))
     return out
 
 
@@ -595,6 +596,8 @@ def folder_checks():
         put(com / "FR" / "regions" / "a.png", b"of FR")
         put(com / "FR" / "regions" / "f.png", b"f")
         (com / "_base").mkdir()
+        for f in ("_europe/signs.json", "ES/country.json", "ES/escudo_estado_blanco.png"):          # the drawings of the panels
+            put(com / f, (countries.COUNTRIES_DIR / f).read_bytes())
         shipped = {"ES.json": '{"title": "old", "size": [1, 1], "style": "eu"}', "s.png": b"shipped"}
         hashes = {"ES.json": hashlib.sha256(json.dumps(json.loads(shipped["ES.json"]), sort_keys=True,
                                                        ensure_ascii=False).encode()).hexdigest(),
@@ -671,9 +674,10 @@ WHOLE = {
     "decimal": ",", "thousands": "",
     "km_post": {"kind": "stake"},
     "chevron": {"kind": "board"},
-    "town": {"bg": "#F5F5F0", "fg": "#161616", "frame": "#C8141E", "frame_width": 0.05, "radius": 0.03, "upper": False, "bar": "#C8141E", "end": "up"},
-    "pass": {"bg": "#F5F5F0", "fg": "#161616", "icon": True, "radius": 0.04, "wrap": 0, "ele_size": 0.85, "ele_text": "{} m", "names": ["name"]},
-    "direction": {"bg": "#F5F5F0", "fg": "#161616", "border": "edge", "upper": False},
+    "colors": {"town_frame": "#C8141E"}, "measures": {"town_line": 0.05},
+    "town": {"upper": False},
+    "pass": {"wrap": 0, "ele_text": "{} m", "names": ["name"]},
+    "direction": {"upper": False, "distance": "{}"},
     "road_codes": {"pattern": "[A-Z]+ ?\\d", "colors": [{"prefix": ["A", "N"], "bg": "#C8141E", "fg": "#F5F5F0"},
                               {"prefix": ["D"], "bg": "#FAC800", "fg": "#161616"}, {"bg": "#F5F5F0", "fg": "#161616"}]},
 }
@@ -709,34 +713,34 @@ def country_file_checks():
     plain = countries.signs(countries.PRESET)
     check(all((countries.signs(c) == plain) == (not raw_signs(c.upper())) for c in known), "those that say nothing of theirs have the generic ones")
     check(countries.signs("sm") == countries.signs("it") and countries.lineage("sm") == ["sm", "it"], "San Marino: the signs of Italy")
-    with country_files(XA=WHOLE, XB=dict(inherit="XA", decimal=".", km_post=None, town=dict(bar="#0000FF")),
+    with country_files(XA=WHOLE, XB=dict(inherit="XA", decimal=".", km_post=None, **{"pass": dict(wrap=9)}),
                        XC=dict(inherit="XB", km_post=dict(kind="post")), XD='{"name": "Only a name"}'):
         a, b, c = map(countries.signs, ("xa", "xb", "xc"))
         check(countries.with_signs() == ["xa", "xb", "xc", "xd"] and countries.lineage("xc") == ["xc", "xb", "xa"], "inheritance in a chain")
         check(countries.signs("xd") == countries.signs(countries.PRESET) and "yield" in a["designs"], "what is left out, from _europe")
-        check(b["town"] == a["town"] | dict(bar=(0, 0, 255, 255)) and b["pass"] == a["pass"], "a field of a group changes only that field")
+        check(b["pass"] == a["pass"] | dict(wrap=9) and b["town"] == a["town"], "a field of a group changes only that field")
         check((a["decimal"], b["decimal"], c["decimal"]) == (",", ".", ".") and b["km_post"] is None and c["km_post"]["kind"] == "post",
               "null takes off what is inherited, and another can put it again")
 
     with country_files(_base=dict(colors=dict(ink="#101010", paper="#F0F0F0")), _other=dict(inherit="_base", colors=dict(line="ink"), decimal="."),
                        XA={k: v for k, v in WHOLE.items() if k != "decimal"} | dict(inherit="_other", colors=dict(mine="line"),
-                                       town=WHOLE["town"] | dict(fg="ink", frame="line", bar="mine"),
-                                       road_codes=WHOLE["road_codes"] | dict(colors=[dict(bg="paper", fg="mine")])),
+                                       road_codes=WHOLE["road_codes"] | dict(colors=[dict(prefix=["A"], bg="paper", fg="ink"), dict(prefix=["B"], bg="paper", fg="line"),
+                                                                                     dict(bg="paper", fg="mine")])),
                        XB=dict(inherit="XA", colors=dict(ink="#0000FF"))):
         a, b = map(countries.signs, ("xa", "xb"))
-        inks = lambda s: [*(s["town"][k] for k in ("fg", "frame", "bar")), s["road_codes"]["colors"][0]["fg"]]
-        check(inks(a) == [(16, 16, 16, 255)] * 4 and inks(b) == [(0, 0, 255, 255)] * 4 and a["pass"] == b["pass"] and a["decimal"] == ".",
+        inks = lambda s: [r["fg"] for r in s["road_codes"]["colors"]]
+        check(inks(a) == [(16, 16, 16, 255)] * 3 and inks(b) == [(0, 0, 255, 255)] * 3 and a["pass"] == b["pass"] and a["decimal"] == ".",
               f"a colour with a name, also by another name: a country that changes it changes it everywhere {inks(b)}")
         check(countries.lineage("xb") == ["xb", "xa"] and countries.with_signs() == ["xa", "xb"], "a preset that inherits; none is a country")
-    with country_files(XA=WHOLE | dict(colors=dict(red="#0000FF"), town=WHOLE["town"] | dict(bg="red")),
-                       XB=WHOLE | dict(town=WHOLE["town"] | dict(bg="red"))):
-        a, b = (countries.signs(c)["town"]["bg"] for c in ("xa", "xb"))
+    rule = dict(colors=[dict(bg="red", fg="white")])
+    with country_files(XA=dict(colors=dict(red="#0000FF"), road_codes=rule), XB=dict(road_codes=rule)):
+        a, b = (countries.signs(c)["road_codes"]["colors"][0]["bg"] for c in ("xa", "xb"))
         check((a, b) == ((0, 0, 255, 255), (200, 20, 30, 255)), "without inherit, the colours of _europe; one can be changed, only there")
-    for what, files in (("a preset with a mistake", dict(_europe=dict(town=dict(radius="0.03")))),
-                        ("a preset that names a colour that is not there", dict(_europe=dict(town=dict(bg="purple"))))):
+    for what, files in (("a preset with a mistake", dict(_europe=dict(town=dict(upper="no")))),
+                        ("a preset that names a colour that is not there", dict(_europe=dict(road_codes=dict(colors=[dict(bg="purple", fg="#161616")]))))):
         with country_files(XA=WHOLE, XB=dict(inherit="XA"), **files):
             got = countries.problems()
-            check(len(got) == 1 and got[0].startswith("countries/_europe/signs.json: town.") and countries.with_signs() == [],
+            check(len(got) == 1 and got[0].startswith(f"countries/_europe/signs.json: {next(iter(files['_europe']))}.") and countries.with_signs() == [],
                   f"{what}: said once, of its file {got}")
 
     def says(msg, files, field):
@@ -754,15 +758,14 @@ def country_file_checks():
     change = lambda **kw: dict(XX=dict(inherit="XA", **kw))
     says("unknown field", change(decimals="."), "signs.decimals")
     says("unknown field in a group", change(town=dict(color="#000000")), "signs.town.color")
-    says("another type", change(town=dict(radius="0.03")), "signs.town.radius")
-    says("true is not a number", change(town=dict(radius=True)), "signs.town.radius")
-    says("a colour that is not in colors", change(direction=dict(bg="purple")), "signs.direction.bg")
-    says("nor in a rule", change(road_codes=dict(colors=[dict(bg="purple", fg="#161616")])), "signs.road_codes.colors")
+    says("another type", change(**{"pass": dict(wrap="20")}), "signs.pass.wrap")
+    says("true is not a number", change(**{"pass": dict(wrap=True)}), "signs.pass.wrap")
+    says("a colour that is not in colors", change(road_codes=dict(colors=[dict(bg="purple", fg="#161616")])), "signs.road_codes.colors")
     says("a colour that is not written as one", change(colors=dict(mine="C8141E")), "signs.colors")
     says("a name in capitals", change(colors=dict(Mine="#C8141E")), "signs.colors")
     says("a name for a colour that is not there", change(colors=dict(mine="purple")), "signs.colors.mine")
     says("names in a circle", change(colors=dict(mine="mine")), "signs.colors.mine")
-    says("said once, not in those that inherit", change(town=dict(bg="purple")) | dict(XB=dict(inherit="XX")), "signs.town.bg")
+    says("said once, not in those that inherit", change(town=dict(upper="no")) | dict(XB=dict(inherit="XX")), "signs.town.upper")
     says("a preset that is not there", dict(XX=dict(inherit="_nowhere")), "signs.inherit")
     says("a group that is not one", change(**{"pass": "brown"}), "signs.pass")
     says("every so many km, a whole number", change(km_post=dict(every=[dict(km=2.5, kind="stake")])), "signs.km_post.every")
@@ -770,10 +773,11 @@ def country_file_checks():
     says("nor the usual one", change(km_post=dict(kind="tall")), "signs.km_post.kind")
     says("nor the curve panel", change(chevron=dict(kind="tall")), "signs.chevron.kind")
     says("narrow panels: from the widest", change(chevron=dict(narrow=[0.4, 0.8])), "signs.chevron.narrow")
-    says("not one of the options", change(direction=dict(border="none")), "signs.direction.border")
+    says("not one of the options", change(road_codes=dict(colors=[{"class": "motorway", "bg": "red", "fg": "white"}, dict(bg="red", fg="white")])), "signs.road_codes.colors")
     says("a text instead of yes or no", change(direction=dict(upper="true")), "signs.direction.upper")
-    says("a frame of the exit sign that is not a colour", change(town=dict(end_frame="#000")), "signs.town.end_frame")
-    says("nor its width a number", change(town=dict(end_frame_width="0.03")), "signs.town.end_frame_width")
+    says("a measure with a name that is not there", change(measures=dict(town_radius="big")), "signs.measures.town_radius")
+    says("measures in a circle", change(measures=dict(a="a")), "signs.measures.a")
+    says("a letter that is not in the folder", change(font="letters.ttf"), "signs.font")
     says("null where it cannot be", change(town=None), "signs.town")
     says("a text without its place for the number", change(**{"pass": dict(ele_text="m")}), "signs.pass.ele_text")
     says("a bad regular expression", change(road_codes=dict(pattern="(")), "signs.road_codes.pattern")
@@ -785,7 +789,7 @@ def country_file_checks():
     says("inherits from itself", dict(XX=dict(inherit="XX")), "signs.inherit")
     says("without a name", dict(XX='{"signs": {"inherit": "XA"}}'), "name")
     says("unknown block", dict(XX='{"name": "X", "sings": {}}'), "sings")
-    says("and one that inherits from it is left out too", dict(XX=dict(inherit="XA", town=dict(radius="0.03")), XB=dict(inherit="XX")), "signs.town.radius")
+    says("and one that inherits from it is left out too", dict(XX=dict(inherit="XA", town=dict(upper="no")), XB=dict(inherit="XX")), "signs.town.upper")
     design_file_checks(says, change)
     with country_files(XA=dict(inherit="XB"), XB=dict(inherit="XA"), XC=dict(inherit="XA")):
         got = countries.problems()
@@ -794,7 +798,7 @@ def country_file_checks():
         got = countries.problems()
         check(len(got) == 1 and "country.json" in got[0] and "JSON" in got[0], f"not JSON: {got}")
     print("   a mistake, in a build and in the app")
-    with country_files(XA=WHOLE, XX=dict(inherit="XA", town=dict(radius="0.03"))):
+    with country_files(XA=WHOLE, XX=dict(inherit="XA", town=dict(upper="no"))):
         want = countries.problems()
         import relayout
         check(relayout.build_problem() == want[0], f"rebuild.ps1 and build_track.py stop before they start: {relayout.build_problem()}")
@@ -834,7 +838,7 @@ def design_file_checks(says, change):
     bad("a figure without colour", dict(rect=[0, 0, 1, 0.5]))
     bad("a colour that is not there", dict(fill="purple"))
     bad("a text without its place", dict(text="A", fill="red"))
-    bad("coordinates that are not numbers", dict(rect=[0, 0, "1", 0.5], fill="red"))
+    bad("coordinates that are not numbers", dict(rect=[0, 0, "one", 0.5], fill="red"))
     bad("a polygon of two points", dict(polygon=[[0, 0], [1, 0]], fill="red"))
     bad("a figure out of the plate", dict(circle=[0.5, 0.25, 0.3], fill="red"), field=solved)
     bad("a shape that is not there", dict(shape="star", fill="red"), field=solved)
@@ -849,7 +853,77 @@ def design_file_checks(says, change):
     says("a sign that nothing uses", change(designs=dict(stpo=plate | dict(draw=[dict(fill="red")]))), "signs.designs.stpo")
     says("a path with a letter that is not one", change(shapes=dict(tip="M 0 0 L 1 0 Q 1 1 0 1 Z")), "signs.shapes")
     says("a path that does not start with M", change(shapes=dict(tip="L 1 0 1 1 Z")), "signs.shapes")
-    says("the colour of the road in a town sign", change(town=dict(bg="road.bg")), "signs.town.bg")
+    says("the colour of the road in a pass sign", change(colors=dict(pass_bg="road.bg")), "signs.designs.pass")
+    print("   those that stretch")
+    name = dict(text="{name}", cap=0.3, fill="black")
+    grows = lambda sign="pass", content=name, **kw: change(designs={sign: dict(pad=[0.2, 0.2], mount=dict(on="post", height=1.5), draw=[dict(fill="red")], content=content) | kw})
+    says("a size and a content", grows(size=[1, 1]), "signs.designs")
+    says("a content without margins", grows(pad=None), "signs.designs")
+    says("margins from the width", grows(pad=["0.1w", 0.2]), "signs.designs")
+    says("a sign of a fixed size that stretches", grows("stop", dict(name, text="STOP")), "signs.designs.stop")
+    says("something to write that a pass does not have", grows(content=dict(name, text="{km}")), "signs.designs.pass")
+    says("a piece of two kinds", grows(content=dict(name, shape="arrow")), "signs.designs")
+    says("a field of another piece", grows(content=dict(name, scale=2)), "signs.designs")
+    says("a mistake deep inside", grows(content=dict(column=[name, dict(row=[name, dict(shape="arrow")])])), "signs.designs")
+    says("a shape that is not there, deep inside", grows(content=dict(column=[name, dict(row=[dict(shape="star", fill="red")])])), solved.replace("stop", "pass"))
+    says("a design inside itself", grows(content=dict(row=[dict(design="pass")])), "signs.designs.pass")
+    says("a junction in another sign", grows(content=dict(junction=raw_signs("_europe")["designs"]["advance"]["content"]["junction"], fill="red", label=name)), "signs.designs.pass")
+    says("an advance sign without one", grows("advance", dict(name, text="{names}")), "signs.designs.advance")
+
+
+def stretching_checks():
+    print("   the signs that stretch, in an invented country")
+    square = lambda *draw, content, **kw: dict(pad=[0.1, 0.1], mount=dict(on="post", height=3.0), draw=[dict(fill="blue"), *draw], content=content) | kw
+    line = lambda text, **kw: dict(text=text, cap=0.2, fill="white") | kw
+    mine = dict(town=square(content=dict(column=[line("{first}"), line("{others}", cap=0.1)], gap=0.1), ratio=3),
+                arrow_r=square(content=dict(gap=0.1, row=[line("{names}", pitch=0.5), line("{distances}", pitch=0.5)])))
+    with country_files(XX=dict(designs=mine | {"pass": None, "advance": None, "townend": None}, direction=dict(distance="{} km"))):
+        one, two = (art.picture(f"town:xx:{n}") for n in ("Villa", "Villa / Uri"))
+        check(one[1] == (3 * 0.4, 0.4) and np.allclose(two[1], (3 * 0.6, 0.6)) and one[0].size == (360, 120),
+              f"as high as its lines, at least 3 times as wide, and nothing for the one it does not have {one[1]} {two[1]}")
+        art.SPECS.update({s: ("arrow", dict(country="xx", side=s, ref="N-1", cls="primary", lines=[("Uno", 3000), ("Dos", 12000)])) for s in "RL"})
+        right, left = art.picture("R"), art.picture("L")
+        flip = np.asarray(left[0])[:, ::-1]
+        check(np.isclose(right[1][1], 0.9) and right[1] == left[1] == art.size("L") and not np.array_equal(flip, np.asarray(right[0])),
+              f"its own arrow of two lines; to the left, its mirror with the text the right way round {right[1]}")
+        art.SPECS["pre"] = ("pre", dict(country="xx", branches=[dict(th=0, ref="", names=["Uno"])]))
+        x = dict(kind="town", st=straight(500, 5000, 9600, 5000), i=5, dir=1)
+        with options(SIGN_STYLE="xx"):
+            got = [y["key"] for y in signs.of_country([dict(x, key="town:xx:Villa"), dict(x, key="townend:xx:Villa")])]
+        check(got == ["town:xx:Villa"] and art.lift(got[0]) == 3.0 and art.design("pre") is None and art.design("pass:xx:Col|7") is None,
+              f"without end of town, passes nor advance signs (null): they are not placed {got}")
+        art.SPECS.clear()
+        check(sign_text.distance_text(12000, "xx") == "12 km", "distances with their unit")
+        size = art.size("town:xx:Villa")
+        put(countries.COUNTRIES_DIR / "XX" / "own.ttf", Path(sign_text.FONT).read_bytes())
+        put(countries.COUNTRIES_DIR / "XX" / "country.json", json.dumps(dict(name="XX", signs=dict(font="own.ttf", designs=mine))).encode())
+        check(countries.problems() == [] and sign_text.font(20, "xx").path.endswith("own.ttf") and sign_text.font(20, "pt").path == sign_text.FONT
+              and np.allclose(art.size("town:xx:Villa"), size, atol=0.01), "letters of its own, only for its signs")
+        sign_text._font.cache_clear()                     # it keeps the file open, and the folder could not be deleted
+        gc.collect()
+    countries.problems()
+
+
+def panel_checks():
+    print("   the region signs are designs too")
+    mine = dict(designs=dict(panel_wide=dict(size=[3.0, 1.0], mount=dict(on="post", height=2.0), draw=[
+        dict(fill="red"), dict(text="{title}", at=[1.5, 0.6], cap=0.3, max=2.8, fill="white"), dict(text="{motto}", at=[1.5, 0.9], cap=0.1, max=2.8, fill="white")])))
+    panel_ = lambda **kw: json.dumps(dict(style="wide", title="EXAMPLE") | kw).encode()
+    with country_files(XX=mine, XY={}):
+        put(countries.COUNTRIES_DIR / "XX" / "entry.json", panel_())
+        put(countries.COUNTRIES_DIR / "XY" / "entry.json", panel_(motto="HELLO"))
+        check(countries.problems() == [], f"a style of its own, that another country can use {countries.problems()}")
+        with options(REGION_PANELS=dict(here=dict(style="wide", title="A"), rows=dict(rows=[dict(style="wide", title="A"), dict(style="eu", title="B")]), no=dict(style="wild"))):
+            check(rs.size_of(rs.spec_of("here")) == (3.0, 1.0) and rs.lift("here") == 2.0 and rs.colour("here") == "#c8141e" and
+                  rs.draw_panel(rs.spec_of("here")).size == (3 * rs.PPM, rs.PPM), "and a panel of a map, with its size, height and colour")
+            check(np.isclose(rs.size_of(rs.spec_of("rows"))[1], rs.STACKED * 2.2) and rs.lift("rows") == 1.4, "rows of two styles")
+            check(stops(lambda: rs.size_of(rs.spec_of("no")), "there is no style 'wild'"), "a style that nobody has stops, with the ones there are")
+        put(countries.COUNTRIES_DIR / "XX" / "entry.json", panel_(style="wild"))
+        put(countries.COUNTRIES_DIR / "XY" / "entry.json", panel_(subtitle="HELLO"))
+        got = countries.problems()
+        check(len(got) == 2 and "/XX/entry.json: " in got[0] and "'wild'" in got[0] and "/XY/entry.json: subtitle: " in got[1],
+              f"a style that is not there, or a text that it does not write: {got}")
+    countries.problems()
 
 
 def example_checks():
@@ -878,27 +952,27 @@ def own_signs_checks():
     it, sm = sign_pieces("it"), sign_pieces("sm")
     check(all(n.startswith("sm/") for n in sm) and changed(it, sm) == [], f"San Marino: the {len(sm)} pieces, as those of Italy {changed(it, sm)}")
     raw = raw_signs("IT")
-    with country_files(IT=raw, SM=dict(inherit="IT", town=dict(bar="#0000FF"))):
+    with country_files(IT=raw, SM=dict(inherit="IT", colors=dict(town_bar="#0000FF"))):
         got = changed(sm, sign_pieces("sm"))
         check(got == ["townend", "townend_short", "townend_two_lines"], f"its own colour of the bar of the end of town: changes {got}")
         check(changed(it, sign_pieces("it")) == [], "and nothing in Italy")
-    with country_files(IT=raw, SM=dict(inherit="IT", colors=dict(road_blue="#00AA00"))):
+    with country_files(IT=raw, SM=dict(inherit="IT", colors=dict(direction_bg="#00AA00"))):
         got = changed(sm, sign_pieces("sm"))
         check(got == sorted(n[3:] for n in sm if n[3:].startswith(("arrow", "advance"))),
               f"one colour with a name changed: in the {len(got)} signs that have it, and no other")
     raw = raw_signs("ES")
-    more = dict(XB=dict(town=dict(end_frame="#0000FF")), XC=dict(town=dict(end_frame_width=0.06)), XD=dict(direction=dict(upper=True)))
+    more = dict(XB=dict(colors=dict(townend_frame="#0000FF")), XC=dict(measures=dict(townend_line=0.06)), XD=dict(direction=dict(upper=True)))
     with country_files(XA=raw, **{c: dict(inherit="XA", **v) for c, v in more.items()}):
         new = ("xa", "xb", "xc", "xd")
         CODES.update(dict.fromkeys(new, CODES["es"]))
         plain, *others = [sign_pieces(c) for c in new]
         got = [changed(plain, p) for p in others]
-        check(got[0] == got[1] == ["townend", "townend_short", "townend_two_lines"], f"end_frame, end_frame_width: change the exit sign alone {got[:2]}")
+        check(got[0] == got[1] == ["townend", "townend_short", "townend_two_lines"], f"townend_frame, townend_line: change the exit sign alone {got[:2]}")
         check(got[2] == sorted(n[3:] for n in plain if n[3:].startswith(("arrow", "advance"))),
               f"direction.upper: changes the {len(got[2])} direction signs and nothing else")
         for c in new:
             del CODES[c]
-    with country_files(XX=WHOLE, XY=dict(inherit="XX", town=dict(frame_width=0.022))):
+    with country_files(XX=WHOLE, XY=dict(inherit="XX", measures=dict(town_line=0.022))):
         keys = [f"km:xx:{r}:7" for r in ("D 12", "N 205", "A40", "C 3")] + [f"town:{c}:Villa" for c in ("xx", "xy")]
         imgs = art.draw_atlas(set(keys)).pictures()
         top = [imgs[k].getpixel((80, 12)) for k in keys[:4]]          # head of the post, over the letters
@@ -909,6 +983,8 @@ def own_signs_checks():
         check(sign_text.altitude_text(1773, "xx") == "1773 m" and sign_text.osm_name({"name": "Col", "name:es": "Collado"}, "xx") == "Col",
               "altitude and name of a pass by default")
     generic_checks()
+    stretching_checks()
+    panel_checks()
     example_checks()
     countries.problems()
 
@@ -1044,7 +1120,7 @@ def nothing_twice_checks():
                     of.setdefault(x.upper(), []).append(f"{c} {name}")
             for kind in ("shapes", "designs"):
                 for name, x in s.get(kind, {}).items():
-                    if x is not None:
+                    if x is not None and not (isinstance(x, dict) and x.keys() == {"base"}):      # to name another is not a copy
                         of.setdefault(json.dumps(x, sort_keys=True), []).append(f"{c} {name}")
             loose = set(re.findall("#[0-9A-Fa-f]{6}", json.dumps({k: v for k, v in s.items() if k != "colors"})))
             out += [f"{c}: {x} without a name" for x in sorted(loose)]
@@ -1062,10 +1138,10 @@ def nothing_twice_checks():
     got = twice(raw)
     check(not got, f"{len(raw)} files, no colour or field twice {got}")
     bad = {k: raw[k] for k in ("_europe", "IT", "SM")}
-    bad["SM"] = dict(inherit="IT", shapes=dict(tip=raw["_europe"]["shapes"]["arrow"]), town=dict(radius=0.07), colors=dict(rosso="#D40000", other="#123456"), **{"pass": dict(fg="#FFFFFF")})
+    bad["SM"] = dict(inherit="IT", shapes=dict(tip=raw["_europe"]["shapes"]["arrow"]), measures=dict(town_radius=0.07), colors=dict(rosso="#D40000", other="#123456"), road_codes=dict(colors=[dict(bg="#FFFFFF", fg="black")]))
     got = twice(bad)
-    check(got == ["SM: #FFFFFF without a name", "[[0, 0], [0.5, 0], [1, 0.5], [0.5, 1], [: _europe arrow, SM tip", "#D40000: IT bar_red, SM rosso",
-                  "SM: shapes.tip: the same without it", "SM: town.radius: the same without it",
+    check(got == ["SM: #FFFFFF without a name", "[[0, 0], [0.5, 0], [1, 0.5], [0.5, 1], [: _europe arrow, SM tip", "#D40000: IT town_bar, SM rosso",
+                  "SM: shapes.tip: the same without it", "SM: measures.town_radius: the same without it",
                   "SM: colors.rosso: the same without it", "SM: colors.other: the same without it"], f"and it finds them {got}")
     countries.problems()
 

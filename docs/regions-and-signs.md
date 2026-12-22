@@ -15,8 +15,8 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `sm`, `va` | San Marino, Vatican City | those of Italy |
 | any other | Portugal, Austria, Germany, Slovenia... | generic European signs: white town signs in capitals with a black frame, blue square curve panels with one chevron, white kilometre posts, white direction signs, road codes in black on white on every road, brown pass signs |
 
-They are data, not code, down to the drawing of each sign: `countries/_europe/signs.json` has the generic ones, with the warnings, stop and
-give-way signs, and `countries/<ISO>/country.json` only what is different in a country. [countries/README.md](../countries/README.md) explains every
+They are data, not code, down to the drawing of each sign: `countries/_europe/signs.json` has the generic ones, and
+`countries/<ISO>/country.json` only what is different in a country. [countries/README.md](../countries/README.md) explains every
 field, how to draw a sign and how to add a country. `python tools/sign_sheet.py ES` draws all the signs of a country in one picture, without a map.
 
 `SIGN_STYLE = "auto"` (the default) takes the country of each point from the OSM boundary that contains
@@ -100,11 +100,13 @@ a change of the code has altered.
 The panels are in `countries/`, a folder per country: `countries/<ISO>/entry.json` for the entry to the country and
 `countries/<ISO>/regions/<code>.json` for its regions and provinces. The code is the `ISO3166-2` tag of the OSM
 boundary, for example `ES-AV`; the country is its first two letters. The format is described in
-[countries/README.md](../countries/README.md). Two kinds of panel:
+[countries/README.md](../countries/README.md#region-sign-panels). Two kinds of panel:
 
-- a green **row** with a coat of arms and two lines of text, stacked with the province row when both change;
-- a **complete panel** that stands alone: `style` is `red`, `brown`, `green`, `eu` (EU stars + country) or `ch`
-  (Swiss flag), with `size` in metres, a `title` and an optional `subtitle` and `shield`.
+- a **row**, stacked with that of the province when both change: in Spain, green, with a coat of arms and two lines of text;
+- a **complete panel** that stands alone.
+
+What each one looks like is its `style`, a drawing in `countries/` like those of the other signs: `eu` (blue with the EU stars), the common one;
+`ch`, only of Switzerland; and `green`, `green_big`, `red` and `brown`, of Spain. A country with another one draws its own there, without code.
 
 The catalogue comes with entries for Spain, several Spanish regions and provinces, and some European countries
 (AT, CH, DE, ES, FR, IT, PT, SI). Only two coats of arms are included, Ávila and Álava, because their licence allows

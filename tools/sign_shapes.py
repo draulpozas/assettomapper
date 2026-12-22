@@ -3,11 +3,64 @@
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 import numpy as np
 
 ARC_HEAD, ARC_LENGTH = 2.3, 1.4         # arrowhead of an arc: width and length, times the width of the stroke
 _TOK = re.compile(r"[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+class Of(NamedTuple):
+    """A measure that depends on the plate: a + w * its width + h * its height (m)."""
+    a: float
+    w: float
+    h: float
+
+
+_TERM = re.compile(r"([+-]?)(\d+\.?\d*|\.\d+)?([a-z][a-z0-9_]*)?(?:/(\d+\.?\d*|\.\d+))?")
+
+
+def measure(text, names=None):
+    """A measure written as a sum, like "w-0.05", "h/2" or "0.4h+margin": a number, or Of if it has w or h (the plate). names:
+    {name: its number or Of}; without it, only the way it is written is looked at. ValueError with what is wrong."""
+    t, i, out = re.sub(r"\s", "", text), 0, np.zeros(3)
+    while i < len(t) or not t:
+        m = _TERM.match(t, i)
+        sign, n, name, over = m.groups()
+        if (n is None and name is None) or (i and not sign) or (over and not float(over)):
+            raise ValueError('must be a number of metres, or a sum like "w-0.05" or "h/2", with w and h for the plate')
+        i = m.end()
+        if name in ("w", "h"):
+            v = np.array([0.0, name == "w", name == "h"])
+        elif name is None or names is None:
+            v = np.array([1.0, 0.0, 0.0])
+        elif name in names:
+            v = np.array(names[name] if isinstance(names[name], Of) else (names[name], 0.0, 0.0), float)
+        else:
+            raise ValueError(f"unknown measure {name!r} (known: w, h{''.join(', ' + k for k in sorted(names))})")
+        out += v * float(n or 1) / float(over or 1) * (-1 if sign == "-" else 1)
+    return Of(*map(float, out)) if out[1:].any() else float(out[0])
+
+
+def at(v, w, h):
+    """v (a measure, or lists and objects with some) with the numbers of a plate of w x h m."""
+    if isinstance(v, Of):
+        return v.a + v.w * w + v.h * h
+    if isinstance(v, dict):
+        return {k: at(x, w, h) for k, x in v.items()}
+    return type(v)(at(x, w, h) for x in v) if type(v) in (list, tuple) else v
+
+
+def inset(pts, d):
+    """A polygon with its sides moved inwards by d."""
+    P = np.asarray(pts, float)
+    e = np.roll(P, -1, 0) - P
+    n = np.column_stack([-e[:, 1], e[:, 0]]) / np.linalg.norm(e, axis=1)[:, None]
+    if (P[:, 0] * np.roll(P[:, 1], -1) - np.roll(P[:, 0], -1) * P[:, 1]).sum() < 0:
+        n = -n
+    c = (n * P).sum(1) + d                                 # n · x = c: each side, moved; a corner is where two of them meet
+    return [tuple(np.linalg.solve([n[k - 1], n[k]], [c[k - 1], c[k]])) for k in range(len(P))]
 
 
 def path(d, n=10):

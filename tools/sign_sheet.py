@@ -1,4 +1,4 @@
-"""Picture with all the signs of a country, at the same scale and with their names, without building any map: to see a sign while
+"""Picture with all the signs of a country, and its region signs, at the same scale and with their names, without building any map: to see a sign while
 you write it in countries/ (countries/README.md).
 
 Usage:  .venv\\Scripts\\python.exe tools\\sign_sheet.py ES [FR ...] [--out <folder>]
@@ -13,6 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 import countries
+import region_signs
 import sign_art as art
 import sign_text
 
@@ -53,13 +54,22 @@ def sheet(c):
     """The picture (RGB) of the signs of a country."""
     groups = keys(c)
     A = art.draw_atlas([k for g in groups for k in g])
-    pics = A.pictures()
+    pics, sizes = A.pictures(), dict(A.size)
+    panels = [k for k in region_signs.CATALOG if k[:2].lower() == c]
+    for k in panels:
+        spec = region_signs.spec_of(f"auto:{k}" if "row" in region_signs.CATALOG[k] else k)
+        lost = [n for n in region_signs.images_of(spec) if not n.exists()]
+        if lost:                                           # it is not placed either
+            print(f"{k}: left out, there is no image {', '.join(n.name for n in lost)}")
+            continue
+        pics[k], sizes[k] = region_signs.draw_panel(spec), region_signs.size_of(spec)
+    groups += [g for g in [[k for k in panels if k in pics]] if g]
     font = sign_text.font(TEXT, c)
     placed, y = [], GAP
     for g in groups:                                       # rows from left to right, on the same ground
         rows, x = [[]], GAP
         for k in g:
-            w, h = (max(1, round(v * PX)) for v in A.size[k])
+            w, h = (max(1, round(v * PX)) for v in sizes[k])
             label = k.replace(f":{c}", "", 1).split(":", 1)[-1] if k.startswith("km") else k.replace(f":{c}", "", 1)
             wide = max(w, int(art.probe_len(label, font)))
             if x + wide > WIDE - GAP and rows[-1]:

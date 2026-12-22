@@ -442,7 +442,7 @@ def of_country(out):
     def full(k, country):
         kind, _, rest = k.partition(":")
         if kind not in countries.FIXED:
-            return k
+            return k if art.design(k) else None
         return art.key(kind, country, *([rest] if rest else [])) if countries.signs(country)["designs"].get(kind) else None
 
     land = style_at([x["st"].xy[x["i"]] for x in out]) if out else []
@@ -781,7 +781,6 @@ def _spot(st, i, dr, side, extra, clear, w=0.0):
 
 
 # ------------------------------------------------------------------------------ meshes
-LIFT = {"town": 1.6, "pre": 1.5, "pass": 1.6}                  # m from the carriageway edge to the bottom edge of the plate; that of the others is in their design
 POST = 0.035                                                   # m: half-width of the post
 SMALL = 0.9 / 1.35                                             # small sign where the large one does not fit (road without hard shoulder)
 SUB_GAP = 0.05                                                 # m between the plate and its complementary panels
@@ -846,7 +845,7 @@ def meshes(signs, A, L, clear=None):
         st, i, dr = sg["st"], sg["i"], sg["dir"]
         side = -dr                                         # driver's right
         w, h = A.size[sg["key"]]
-        lift = LIFT[sg["kind"]] if sg["kind"] in LIFT else art.lift(sg["key"])
+        lift = art.lift(sg["key"])
         ground = lift <= 0                                 # the plate itself on the ground, without post
         s_here = _struct_rows(st)[i] if sg["kind"] in ("tri", "round", "km") else None
         kind_here = s_here.kind if s_here is not None else ""

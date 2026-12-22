@@ -131,12 +131,12 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   sprites and trees, no build); with `--map <id>` it checks the KN5 of a built map.
 - For changes to `tree_grow.py` or `proc_trees.py`, run `tools\selftest_trees.py` (grows every form; also checks the
   rendered sprites if they are there). `proc_trees.py <species> --quick` draws small previews in seconds.
-- For changes to `direction_signs.py` or the advance signs of `sign_art.py`, run `tools\selftest_signs.py` (invented roads,
+- For changes to `direction_signs.py`, `sign_junction.py` or the design `advance`, run `tools\selftest_signs.py` (invented roads,
   no build).
 - For changes to `speed_cameras.py`, run `tools\selftest_speedcams.py` (an invented road, a few seconds).
 - For changes to `sources` of `countries/`, `providers/`, `horizon.py` or `canopy.py`, run `tools\selftest_sources.py` (invented services, no
   downloads, a few seconds).
-- For changes to `countries.py`, `countries/`, `sign_text.py`, `region_signs.py`, `signs.style_at`, `sign_art.py`, `sign_design.py`, `sign_shapes.py` or anything that depends on the country, run
+- For changes to `countries.py`, `countries/`, `sign_text.py`, `region_signs.py`, `signs.style_at`, `sign_art.py`, `sign_design.py`, `sign_shapes.py`, `sign_junction.py` or anything that depends on the country, run
   `tools\selftest_countries.py` (an invented map, no build, about a minute). For a change that must not alter any sign, save them
   before with `--snapshot <folder>` and check them after with `--compare <folder>` (piece by piece, exact).
 - For changes to `stone_rails.py`, run `tools\selftest_stone_rails.py` (invented roads, a few seconds).
@@ -202,8 +202,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
 | `stone_rails.py` | Granite blocks instead of the metal guardrail (`STONE_GUARDRAILS`) on narrow, worn roads above a large drop: where, meshes, collision and texture. |
 | `ramps.py` | Large roundabouts with the entry and the exit of each access apart and an island between them (`ROUNDABOUT_ISLANDS`): ramps, fills, kerb, paint, signs and the way of the AI and the traffic. |
-| `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (its keys, and the town, pass and direction signs); direction signs; pass signs; region signs; border crossings and the region or country of any point or grid (`border_map.Areas`). |
-| `sign_design.py`, `sign_shapes.py`, `sign_sheet.py` | Draws the signs that are data (`designs` and `shapes` of `countries/`: warnings, stop, curve panels, kilometre posts, speed cameras) without knowing which sign or country it is; their geometry; one picture with all the signs of a country, without a map. A new sign or country goes in `countries/`, not in code. |
+| `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (its keys, and what is written on each sign); direction signs; pass signs; region signs; border crossings and the region or country of any point or grid (`border_map.Areas`). |
+| `sign_design.py`, `sign_shapes.py`, `sign_junction.py`, `sign_sheet.py` | Draws all the signs, which are data (`designs` and `shapes` of `countries/`, also the region signs), without knowing which sign or country it is: plates of a fixed size, and those that stretch to their text; their geometry and measures; where the arms and labels of an advance sign go; one picture with all the signs of a country, without a map. A new sign or country goes in `countries/`, not in code. |
 | `countries.py` | The only module that knows where the folders of `countries/` are: `country.json` (fields `SIGNS`, `SOURCES` and `NEW_MAP`, checks, inheritance; `signs(country)`, `source(kind, value)`, `new_maps()`), codes, panels and images of the region signs; what is left in the former `signs/regions/`. |
 | `locale_defaults.py` | What a new map takes from its place (`new_map` of `country.json`): the country detected or chosen, its sources and notes, and the CRS. Used by `new_map.py` and the app. |
 | `speed_cameras.py` | Warning signs 1 km before the speed cameras and average-speed sections of OSM (`SPEED_CAMERAS`), outside towns, in the countries with their designs (Spain). |

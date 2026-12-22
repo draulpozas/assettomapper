@@ -1,19 +1,31 @@
 {
   "name": "Switzerland",
   "signs": {
-    "colors": {"sign_blue": "#1A67BB", "chevron_bg": "white", "chevron_fg": "black"},
+    "colors": {"sign_blue": "#1A67BB", "chevron_bg": "white", "chevron_fg": "black", "code_line": "white", "town_bg": "sign_blue",
+               "town_fg": "white", "town_frame": "white", "pass_bg": "sign_blue", "direction_bg": "sign_blue", "direction_fg": "white",
+               "direction_edge": "direction_bg", "direction_line": "direction_fg", "panel_grey": "#BEBEBE", "flag_red": "#D52B1E"},
+    "measures": {"town_radius": 0, "pass_radius": 0.04},
     "shapes": {"chevron": [[0.162, 0.072], [0.264, 0.072], [0.396, 0.3], [0.264, 0.528], [0.162, 0.528], [0.294, 0.3]]},
     "designs": {
       "panel": {"size": [1.2, 0.6], "mount": {"on": "post", "height": 1.0}, "draw": [
         {"fill": "chevron_bg", "outline": {"color": "chevron_fg", "width": 0.012}},
-        {"shape": "chevron", "every": 0.372, "fill": "chevron_fg"}]}
+        {"shape": "chevron", "every": 0.372, "fill": "chevron_fg"}]},
+      "townend": {"base": "townend_up"},
+      "pass": {"base": "pass_icon"},
+      "panel_ch": {"size": [2.0, 1.1], "mount": {"on": "post", "height": 1.4}, "draw": [
+        {"radius": 0.05, "fill": "panel_grey"},
+        {"rect": [0.0337, 0.0337, "w-0.0337", "h-0.0337"], "radius": 0.0163, "fill": "white"},
+        {"rect": ["0.12h", "0.27h", "0.58h", "0.73h"], "fill": "flag_red"},
+        {"rect": ["0.304h", "0.362h", "0.396h", "0.638h"], "fill": "white"},
+        {"rect": ["0.212h", "0.454h", "0.488h", "0.546h"], "fill": "white"},
+        {"text": "{title}", "at": ["w/2+0.3h", "0.5178h"], "cap": "0.2434h", "max": "0.95w-0.722h", "fill": "black"},
+        {"text": "{subtitle}", "at": ["w/2+0.3h", "0.745h"], "cap": "0.0931h", "max": "0.95w-0.722h", "fill": "black"}]}
     },
     "km_post": null,
     "chevron": {"kind": "panel"},
-    "town": {"upper": false, "bg": "sign_blue", "fg": "white", "frame": "white", "radius": 0.0, "end": "up"},
-    "pass": {"bg": "sign_blue", "icon": true, "radius": 0.04, "wrap": 0, "ele_size": 0.85},
-    "direction": {"bg": "sign_blue", "fg": "white", "border": "line"},
-    "road_codes": {"outline": "white", "colors": [{"bg": "sign_blue", "fg": "white"}]}
+    "town": {"upper": false},
+    "pass": {"wrap": 0},
+    "road_codes": {"colors": [{"bg": "direction_bg", "fg": "direction_fg"}]}
   },
   "sources": {
     "elevation": {

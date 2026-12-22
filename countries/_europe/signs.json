@@ -2,8 +2,15 @@
   "colors": {"white": "#F5F5F0", "black": "#161616", "red": "#C8141E", "blue": "#143C96", "brown": "#8A3C0C", "orange": "#F08214", "yellow": "#FAC800",
              "warning_bg": "white", "warning_frame": "red", "warning_fg": "black",
              "chevron_bg": "blue", "chevron_fg": "white",
-             "post_head": "road.bg", "post_text": "road.fg"},
+             "post_head": "road.bg", "post_text": "road.fg", "code_line": "black",
+             "town_bg": "white", "town_fg": "black", "town_frame": "black", "townend_frame": "town_frame", "town_bar": "red",
+             "pass_bg": "brown", "pass_fg": "white",
+             "direction_bg": "white", "direction_fg": "black", "direction_edge": "direction_fg", "direction_line": "direction_bg",
+             "eu_blue": "#003399", "eu_yellow": "#FFCC00"},
+  "measures": {"town_radius": 0.03, "town_line": 0.022, "townend_line": "town_line", "pass_radius": 0.03},
   "shapes": {
+    "mountain": [[0, 0.176], [0.126, 0], [0.186, 0.0792], [0.222, 0.044], [0.3, 0.176]],
+    "eu_stars": "M 0 -1.11 L 0.0259 -1.0356 L 0.1046 -1.034 L 0.0418 -0.9864 L 0.0647 -0.911 L 0 -0.956 L -0.0647 -0.911 L -0.0418 -0.9864 L -0.1046 -1.034 L -0.0259 -1.0356 Z M 0.5 -0.976 L 0.5259 -0.9016 L 0.6046 -0.9 L 0.5418 -0.8524 L 0.5647 -0.777 L 0.5 -0.822 L 0.4353 -0.777 L 0.4582 -0.8524 L 0.3954 -0.9 L 0.4741 -0.9016 Z M 0.866 -0.61 L 0.8919 -0.5356 L 0.9706 -0.534 L 0.9079 -0.4864 L 0.9307 -0.411 L 0.866 -0.456 L 0.8014 -0.411 L 0.8242 -0.4864 L 0.7614 -0.534 L 0.8402 -0.5356 Z M 1 -0.11 L 1.0259 -0.0356 L 1.1046 -0.034 L 1.0418 0.0136 L 1.0647 0.089 L 1 0.044 L 0.9353 0.089 L 0.9582 0.0136 L 0.8954 -0.034 L 0.9741 -0.0356 Z M 0.866 0.39 L 0.8919 0.4644 L 0.9706 0.466 L 0.9079 0.5136 L 0.9307 0.589 L 0.866 0.544 L 0.8014 0.589 L 0.8242 0.5136 L 0.7614 0.466 L 0.8402 0.4644 Z M 0.5 0.756 L 0.5259 0.8304 L 0.6046 0.832 L 0.5418 0.8796 L 0.5647 0.955 L 0.5 0.91 L 0.4353 0.955 L 0.4582 0.8796 L 0.3954 0.832 L 0.4741 0.8304 Z M 0 0.89 L 0.0259 0.9644 L 0.1046 0.966 L 0.0418 1.0136 L 0.0647 1.089 L 0 1.044 L -0.0647 1.089 L -0.0418 1.0136 L -0.1046 0.966 L -0.0259 0.9644 Z M -0.5 0.756 L -0.4741 0.8304 L -0.3954 0.832 L -0.4582 0.8796 L -0.4353 0.955 L -0.5 0.91 L -0.5647 0.955 L -0.5418 0.8796 L -0.6046 0.832 L -0.5259 0.8304 Z M -0.866 0.39 L -0.8402 0.4644 L -0.7614 0.466 L -0.8242 0.5136 L -0.8014 0.589 L -0.866 0.544 L -0.9307 0.589 L -0.9079 0.5136 L -0.9706 0.466 L -0.8919 0.4644 Z M -1 -0.11 L -0.9741 -0.0356 L -0.8954 -0.034 L -0.9582 0.0136 L -0.9353 0.089 L -1 0.044 L -1.0647 0.089 L -1.0418 0.0136 L -1.1046 -0.034 L -1.0259 -0.0356 Z M -0.866 -0.61 L -0.8402 -0.5356 L -0.7614 -0.534 L -0.8242 -0.4864 L -0.8014 -0.411 L -0.866 -0.456 L -0.9307 -0.411 L -0.9079 -0.4864 L -0.9706 -0.534 L -0.8919 -0.5356 Z M -0.5 -0.976 L -0.4741 -0.9016 L -0.3954 -0.9 L -0.4582 -0.8524 L -0.4353 -0.777 L -0.5 -0.822 L -0.5647 -0.777 L -0.5418 -0.8524 L -0.6046 -0.9 L -0.5259 -0.9016 Z",
     "arrow": [[0, 0], [0.5, 0], [1, 0.5], [0.5, 1], [0, 1], [0.5, 0.5]],
     "curve": [
       [0.472, 1.0177], [0.4721, 0.8844], [0.4776, 0.8324], [0.4864, 0.7958], [0.4998, 0.7594], [0.5195, 0.7201], [0.5391, 0.6901],
@@ -69,18 +76,64 @@
       {"text": "{km}", "at": [0.2, 0.4715], "cap": 0.1203, "max": 0.224, "fill": "black"}]},
     "module": {"size": [0.6, 0.6], "px": 320, "mount": {"on": "post", "height": 1.0}, "draw": [
       {"fill": "chevron_bg"},
-      {"shape": "arrow", "scale": 0.6, "fill": "chevron_fg"}]}
+      {"shape": "arrow", "scale": 0.6, "fill": "chevron_fg"}]},
+    "town_plate": {"pad": [0.38, 0.26], "ratio": 1.6, "mount": {"on": "post", "height": 1.6},
+      "draw": [{"radius": "town_radius", "fill": "town_bg"}],
+      "content": {"text": "{name}", "cap": 0.3, "pitch": 0.54, "fill": "town_fg"}},
+    "town": {"base": "town_plate", "draw": [
+      {"rect": [0.025, 0.025, "w-0.025", "h-0.025"], "radius": "town_radius-0.025", "outline": {"color": "town_frame", "width": "town_line"}}]},
+    "townend_plate": {"base": "town_plate", "draw": [
+      {"rect": [0.025, 0.025, "w-0.025", "h-0.025"], "radius": "town_radius-0.025", "outline": {"color": "townend_frame", "width": "townend_line"}}]},
+    "townend_down": {"base": "townend_plate", "draw": [
+      {"line": [["townend_line+0.025", "townend_line+0.025"], ["w-townend_line-0.025", "h-townend_line-0.025"]], "width": 0.075, "fill": "town_bar"}]},
+    "townend_up": {"base": "townend_plate", "draw": [
+      {"line": [["townend_line+0.025", "h-townend_line-0.025"], ["w-townend_line-0.025", "townend_line+0.025"]], "width": 0.075, "fill": "town_bar"}]},
+    "townend": {"base": "townend_down"},
+    "pass_plate": {"pad": [0.24, 0.18], "ratio": 1.4, "mount": {"on": "post", "height": 1.6},
+      "draw": [
+        {"radius": "pass_radius", "fill": "pass_bg"},
+        {"rect": [0.025, 0.025, "w-0.025", "h-0.025"], "radius": "pass_radius-0.025", "outline": {"color": "pass_fg", "width": 0.022}}],
+      "content": {"pitch": 0.3, "column": [
+        {"text": "{name}", "cap": 0.16, "pitch": 0.3, "fill": "pass_fg"},
+        {"text": "{altitude}", "cap": 0.16, "fill": "pass_fg"}]}},
+    "pass_icon": {"base": "pass_plate", "content": {"pitch": 0.3, "column": [
+      {"text": "{name}", "cap": 0.16, "pitch": 0.3, "fill": "pass_fg"},
+      {"gap": 0.08, "row": [{"shape": "mountain", "height": 0.16, "fill": "pass_fg"}, {"text": "{altitude}", "cap": 0.136, "fill": "pass_fg"}]}]}},
+    "pass": {"base": "pass_plate"},
+    "code": {"pad": [0.0459, 0.0536],
+      "draw": [{"radius": 0.0306, "fill": "road.bg", "outline": {"color": "code_line", "width": 0.0123}}],
+      "content": {"text": "{ref}", "cap": 0.153, "fill": "road.fg"}},
+    "arrow_r": {"pad": [0.119, 0.17, "0.45h+0.119", 0.17], "mount": {"on": "post", "height": 1.4},
+      "draw": [
+        {"polygon": [[0, 0], ["w-0.45h", 0], ["w", "h/2"], ["w-0.45h", "h"], [0, "h"]], "fill": "direction_edge"},
+        {"polygon": [[0, 0], ["w-0.45h", 0], ["w", "h/2"], ["w-0.45h", "h"], [0, "h"]], "inset": "0.05h", "fill": "direction_bg",
+         "outline": {"color": "direction_line", "width": 0.012}}],
+      "content": {"gap": 0.1632, "row": [
+        {"design": "code", "height": 0.17},
+        {"text": "{names}", "cap": 0.17, "pitch": 0.34, "align": "left", "fill": "direction_fg"},
+        {"text": "{distances}", "cap": 0.17, "pitch": 0.34, "align": "right", "fill": "direction_fg"}]}},
+    "arrow_l": {"mirror": "arrow_r"},
+    "advance": {"pad": [0.238, 0.238], "mount": {"on": "post", "height": 1.5},
+      "draw": [
+        {"radius": 0.04, "fill": "direction_edge"},
+        {"rect": [0.025, 0.025, "w-0.025", "h-0.025"], "radius": 0.03, "fill": "direction_bg", "outline": {"color": "direction_line", "width": 0.015}}],
+      "content": {"junction": {"width": 0.14, "arm": 0.7, "stem": 0.6, "ring": 0.28, "gap": 0.102, "clear": 0.051}, "fill": "direction_fg",
+        "label": {"pitch": 0.2975, "column": [{"design": "code", "height": 0.17}, {"text": "{names}", "cap": 0.17, "pitch": 0.2975, "fill": "direction_fg"}]}}},
+    "panel_eu": {"size": [1.5, 1.2], "mount": {"on": "post", "height": 1.4}, "draw": [
+      {"radius": 0.05, "fill": "eu_blue"},
+      {"rect": [0.0337, 0.0337, "w-0.0337", "h-0.0337"], "radius": 0.0163, "outline": {"color": "white", "width": 0.0211}},
+      {"shape": "eu_stars", "at": ["w/2", "h/2"], "scale": "0.4h", "fill": "eu_yellow"},
+      {"text": "{title}", "at": ["w/2", "0.5582h"], "cap": "0.1203h", "max": "0.58h", "fill": "white"}]}
   },
   "decimal": ",",
   "thousands": "",
   "km_post": {"kind": "post"},
   "chevron": {"kind": "module"},
-  "town": {"upper": true, "bg": "white", "fg": "black", "frame": "black", "frame_width": 0.022, "radius": 0.03, "bar": "red", "end": "down"},
-  "pass": {"bg": "brown", "fg": "white", "icon": false, "radius": 0.03, "wrap": 20, "ele_size": 1.0, "ele_text": "{} m", "names": ["name"]},
-  "direction": {"bg": "white", "fg": "black", "border": "edge", "upper": false},
+  "town": {"upper": true},
+  "pass": {"wrap": 20, "ele_text": "{} m", "names": ["name"]},
+  "direction": {"upper": false, "distance": "{}"},
   "road_codes": {
     "pattern": "[A-Z]{1,4}(-[A-Z]{1,3})?[- ]?\\d",
-    "outline": "black",
     "colors": [{"bg": "white", "fg": "black"}]
   }
 }

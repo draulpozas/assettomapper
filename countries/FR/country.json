@@ -1,10 +1,12 @@
 {
   "name": "France",
   "signs": {
-    "colors": {"road_yellow": "#FAB400", "road_cyan": "#0091D2"},
-    "town": {"frame": "red", "frame_width": 0.06, "end_frame": "black", "end_frame_width": 0.022, "radius": 0.08, "end": "up"},
-    "pass": {"bg": "black", "radius": 0.06, "ele_text": "alt. {} m", "names": ["name:fr", "name"]},
-    "direction": {"border": "line", "upper": true},
+    "colors": {"road_yellow": "#FAB400", "road_cyan": "#0091D2", "town_frame": "red", "townend_frame": "black", "pass_bg": "black",
+               "direction_edge": "direction_bg", "direction_line": "direction_fg"},
+    "measures": {"town_radius": 0.08, "town_line": 0.06, "townend_line": 0.022, "pass_radius": 0.06},
+    "designs": {"townend": {"base": "townend_up"}},
+    "pass": {"ele_text": "alt. {} m", "names": ["name:fr", "name"]},
+    "direction": {"upper": true},
     "road_codes": {
       "colors": [
         {"prefix": ["A", "N"], "bg": "red", "fg": "white"},

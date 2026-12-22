@@ -194,7 +194,7 @@ See [regions-and-signs.md](regions-and-signs.md).
 | `REGION_AUTO` | on unless `REGION_SIGNS` is set | automatic region signs at every country / region / province border crossing |
 | `REGION_MIN_RUN` | `400.0` | m the road must stay inside the new region for a sign |
 | `REGION_SIGNS_REMOVE` | `None` | `[(x, y)]`: remove automatic region signs within 150 m |
-| `REGION_PANELS` | `{}` | the map's own panels (district, wine route…): key → panel dict (same format as the catalogue JSON) |
+| `REGION_PANELS` | `{}` | the map's own panels (district, wine route…): key → panel dict, in the format of the catalogue: `dict(style="eu", title="ITALIA")` ([styles](../countries/README.md#region-sign-panels)) |
 | `REGION_SIGNS` | `[]` | placed by hand: `[dict(road=, at=(x, y), toward=(x, y), panel=key, after=m)]`; turns `REGION_AUTO` off |
 
 ## Vegetation and look
