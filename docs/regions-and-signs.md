@@ -13,7 +13,7 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
 | `fr` | France | town names in capitals: red frame on entry (EB10), thin black one and a red bar on exit (EB20); blue square curve panels with one chevron (J4); black pass signs (E31); white direction signs with names in capitals (D21, D42); road codes and kilometre posts red for A and N, yellow for D, cyan for M and T, white for the rest. Not as the real ones: upright letters on the pass signs, the road code inside the direction signs and not above them, a town sign in every hamlet |
 | `sm`, `va` | San Marino, Vatican City | those of Italy |
-| any other | Portugal, Austria, Germany, Slovenia... | generic European signs: white town signs in capitals with a black frame, blue square curve panels with one chevron, white kilometre posts with the head of the colour of the road, white direction signs, brown pass signs |
+| any other | Portugal, Austria, Germany, Slovenia... | generic European signs: white town signs in capitals with a black frame, blue square curve panels with one chevron, white kilometre posts, white direction signs, road codes in black on white on every road, brown pass signs |
 
 They are data, not code, down to the drawing of each sign: `countries/_europe/signs.json` has the generic ones, with the warnings, stop and
 give-way signs, and `countries/<ISO>/country.json` only what is different in a country. [countries/README.md](../countries/README.md) explains every

@@ -6,7 +6,6 @@
     "pass": {"bg": "black", "radius": 0.06, "ele_text": "alt. {} m", "names": ["name:fr", "name"]},
     "direction": {"border": "line", "upper": true},
     "road_codes": {
-      "outline": "black",
       "colors": [
         {"prefix": ["A", "N"], "bg": "red", "fg": "white"},
         {"prefix": ["D"], "bg": "road_yellow", "fg": "black"},

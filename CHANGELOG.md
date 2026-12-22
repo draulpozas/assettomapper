@@ -40,7 +40,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   European ones are in `countries/_europe/signs.json`, once, and each country only has what is different. The signs look the same, but for
   the edge of some figures. `out/signs.json` and `sign_views.py --kinds` write the country in every sign (`yield:es`).
 - **A country without signs of its own has the generic European ones** (Portugal, Austria, Germany, Slovenia and any without a folder), and
-  no longer those of its neighbour or the Spanish ones. `SIGN_STYLE_DEFAULT` is now only for the points whose country is not known; to
+  no longer those of its neighbour or the Spanish ones. Their road codes are black on white on every road: the colours of the Spanish
+  networks are now only in Spain. `SIGN_STYLE_DEFAULT` is now only for the points whose country is not known; to
   put the signs of one country in the whole map, use `SIGN_STYLE`. Existing maps get it when their signs are built again.
 - **The addresses that the data of a map is downloaded from are in `countries/<ISO>/country.json`** (`sources`), not in the code:
   elevation, orthophoto, cadastre, the relief of `HORIZON` and the heights of `TREE_HEIGHTS`. A new service of a known type needs no

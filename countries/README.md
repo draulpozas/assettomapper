@@ -142,8 +142,8 @@ country gives them others in its `colors` (Italy: always red and white).
 
 | Field | Type | Generic value | What it does |
 |---|---|---|---|
-| `colors` | list of rules | see `_europe` | background and letters of the box: the first rule that fits the road wins |
-| `outline` | colour | `null`: none | line around the box, the same on every road |
+| `colors` | list of rules | one: white, black letters | background and letters of the box: the first rule that fits the road wins. The kilometre posts use them too |
+| `outline` | colour | `black` | line around the box, the same on every road; `null`: none, as in Spain |
 | `pattern` | [regular expression](https://docs.python.org/3/library/re.html#regular-expression-syntax) | one to four capitals, and a number: `M-501`, `SP25`, `N 205`, `AV-P-703` | how a code starts. A road whose reference does not fit it has a name, not a code, and gets no box. In JSON a backslash is written twice: `"\\d"` |
 
 Fields of each rule of `colors`:

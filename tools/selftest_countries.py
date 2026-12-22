@@ -938,6 +938,9 @@ def generic_checks():
         with options(SIGN_STYLE="xc"):
             got = [y["key"] for y in signs.of_country([dict(x, key="cross"), dict(x, key="yield"), dict(x, key="radar:70")])]
         check(got == ["yield:xc"], f"a sign that the country does not have (null) is not placed {got}")
+        got = {art.road_colours(c, r, k) for c in ("pt", "de", "at", "si") for r in ("A 23", "A-1", "N-338", "B 107")
+               for k in ("primary", "secondary", "tertiary", None)}
+        check(got == {((245, 245, 240, 255), (22, 22, 22, 255))}, f"generic road codes: black on white on every road {got}")
     for c in ("pt", "de", "at", "si", "xa", "xb", "xc"):
         del CODES[c]
 
