@@ -107,6 +107,24 @@ def _size(v):
     return tuple(v)
 
 
+def _sizes(v):
+    if not isinstance(v, list) or not v:
+        raise ValueError("must be a list of [width, height] in metres")
+    return tuple(_size(x) for x in v)
+
+
+def _every(v):
+    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 1000:
+        raise ValueError("must be a whole number of km, from 1 to 1000")
+    return v
+
+
+def _shipped_image(v):
+    if not image(_text(v)):
+        raise ValueError(f"there is no image {v!r} in countries/")
+    return v
+
+
 def _pattern(v):
     try:
         return re.compile(_text(v))
@@ -144,9 +162,12 @@ SIGNS = {
     "decimal": (_text, ","),
     "thousands": (_text, ""),
     "speed_camera_signs": (_flag, False),
-    "km_post": ({"head": (("road", PLATE), REQUIRED)}, None),
-    "chevron": (PLATE | {"kind": (_one_of("tb", "module"), REQUIRED), "size": (_size, REQUIRED), "outline": (_colour, None)},
-                REQUIRED),
+    "km_post": ({"kind": (_one_of("post", "plate"), "post"), "head": (("road", PLATE), REQUIRED),
+                 "tall": ({"every": (_every, REQUIRED), "height": (_number, 1.8),
+                           "owner": ({"prefix": (_words, REQUIRED), "image": (_shipped_image, REQUIRED),
+                                      "text": (_words, REQUIRED)}, None)}, None)}, None),
+    "chevron": (PLATE | {"kind": (_one_of("tb", "row", "module"), REQUIRED), "size": (_size, REQUIRED),
+                         "narrow": (_sizes, ()), "outline": (_colour, None)}, REQUIRED),
     "town": (PLATE | {"frame": (_colour, REQUIRED), "frame_width": (_number, 0.022), "end_frame": (_colour, None),
                       "end_frame_width": (_number, None), "radius": (_number, 0.03), "upper": (_flag, False),
                       "bar": (_colour, REQUIRED), "end": (_one_of("down", "up"), REQUIRED)}, REQUIRED),

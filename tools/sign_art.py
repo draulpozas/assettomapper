@@ -296,11 +296,38 @@ def draw_common(A):
 
 
 # ------------------------------------------------------------------------------ pieces by country
-def draw_chevrons(A, country):
+def chevron_sizes(country):
+    """{end of the key: (width, height) in m} of the curve panels of a country, from the normal one to the narrowest."""
     cs = countries.signs(country)["chevron"]
-    w_m, h_m = cs["size"]
+    return {country: cs["size"]} | {f"{country}:{k + 1}": size for k, size in enumerate(cs["narrow"])}
+
+
+def draw_chevrons(A, name):
+    """The two panels, to the left and to the right, of an end of key of chevron_sizes()."""
+    country = name.split(":")[0]
+    cs = countries.signs(country)["chevron"]
+    w_m, h_m = chevron_sizes(country)[name]
+    back = "rect"
     for key, sgn in (("chev_l", -1), ("chev_r", 1)):
-        if cs["kind"] == "module":                 # square module with a chevron from side to side
+        if cs["kind"] == "row":                    # chevrons at 45° from end to end, as wide as the gaps: one per height
+            n = max(1, round(w_m / h_m))
+            back = f"row{n}"
+            Hp = 160 * SS
+            Wp = n * Hp
+            im, d = _canvas(Wp / SS, Hp / SS)
+            box, r = [0, 0, Wp - 1, Hp - 1], 0.1 * Hp
+            d.rounded_rectangle(box, radius=r, fill=cs["bg"])
+            for k in range(n):
+                P = np.array([(0, 0), (0.5, 0), (1, 0.5), (0.5, 1), (0, 1), (0.5, 0.5)]) * Hp + (k * Hp, 0)
+                if sgn < 0:
+                    P[:, 0] = Wp - P[:, 0]
+                d.polygon([tuple(p) for p in P], fill=cs["fg"])
+            plate = Image.new("L", im.size, 0)
+            ImageDraw.Draw(plate).rounded_rectangle(box, radius=r, fill=255)
+            im.putalpha(plate)                     # the chevrons do not stick out of the rounded corners
+            if cs["outline"]:
+                d.rounded_rectangle(box, radius=r, outline=cs["outline"], width=int(0.02 * Hp))
+        elif cs["kind"] == "module":                 # square module with a chevron from side to side
             S = 320 * SS
             im, d = _canvas(S / SS, S / SS)
             d.rectangle([0, 0, S, S], fill=cs["bg"])
@@ -321,7 +348,7 @@ def draw_chevrons(A, country):
                        (cx - sgn * a / 2 + sgn * t_, Hp * 0.88), (cx + sgn * a / 2 + sgn * t_, Hp * 0.5),
                        (cx - sgn * a / 2 + sgn * t_, Hp * 0.12)]
                 d.polygon(pts, fill=cs["fg"])
-        A.add(f"{key}:{country}", _done(im), (w_m, h_m), "rect")
+        A.add(f"{key}:{name}", _done(im), (w_m, h_m), back)
 
 
 def draw_town(A, country, name, end=False):
@@ -400,10 +427,72 @@ def draw_pass(A, country, name, ele):
     A.add(f"pass:{country}:{name}|{ele}", _done(im), (W / k, H / k), f"pass_{country}")
 
 
-def draw_km(A, country, ref, km):
-    """Kilometre post: white plate with a coloured head, road and number."""
-    head = countries.signs(country)["km_post"]["head"]
-    bg, fg = road_colours(country, ref) if head == "road" else (head["bg"], head["fg"])
+KM_SINK = 0.10                          # m that a tall km post goes into the ground: the verge is lower than the asphalt
+KM_LIFT = 0.70                          # m from the carriageway to the bottom of a km plate on its post (Spanish norm 8.1-IC, 7.25)
+
+
+def km_key(country, ref, km, cls):
+    """Key of the kilometre post of a road; with the class of the road (None: not known) where the colour may depend on it."""
+    return f"km:{country}:{ref}:{km}" + (f":{cls}" if cls and countries.signs(country)["km_post"]["head"] == "road" else "")
+
+
+def km_shape(country, km):
+    """What stands at a km: "post" (on the ground), "plate" (on a post of its own) or "tall" (every so many km, on the ground)."""
+    kp = countries.signs(country)["km_post"]
+    return "tall" if kp["tall"] and km % kp["tall"]["every"] == 0 else kp["kind"]
+
+
+def _line(d, x, base, text, cap, wmax, col, country):
+    """A line of text centred on x, with its baseline at base and capitals of height cap (px), narrowed to wmax."""
+    f = sign_text.font(cap / 0.716, country)
+    while probe_len(text, f) > wmax and f.size > 8:
+        f = sign_text.font(f.size * 0.95, country)
+    d.text((x, base - (cap - 0.716 * f.size) / 2), text, font=f, fill=col, anchor="ms")
+
+
+def _km_plate(ref, km, bg, fg, country):
+    """Spanish S-572: plate of the colour of the road with its code, and a white one inside with "km" and the number.
+    Proportions of the official drawing (Spain_traffic_signal_S-572.svg, Wikimedia Commons, public domain)."""
+    W = 200 * SS
+    H = int(1.5 * W)
+    im, d = _canvas(W / SS, H / SS)
+    d.rounded_rectangle([0, 0, W - 1, H - 1], radius=0.10 * W, fill=bg)
+    d.rounded_rectangle([0.077 * W, 0.488 * W, 0.922 * W, 1.418 * W], radius=0.025 * W, fill=WHITE)
+    _line(d, W / 2, 0.348 * W, ref, 0.218 * W, 0.86 * W, fg, country)
+    _line(d, W / 2, 0.798 * W, "km", 0.19 * W, 0.76 * W, BLACK, country)
+    _line(d, W / 2, 1.272 * W, str(km), 0.282 * W, 0.76 * W, BLACK, country)
+    return im
+
+
+def _km_tall(ref, km, bg, fg, country, owner):
+    """Spanish S-574 (roads of the State, with its coat of arms) and S-575 (the others): tall post with a slanted top, all of
+    the colour of the road. Proportions of the official drawing (Spain_traffic_signal_S-574.svg, the same source)."""
+    W = 200 * SS
+    H = int(4.836 * W)
+    im, d = _canvas(W / SS, H / SS)
+    d.polygon([(0, 0.27 * W), (W - 1, 0), (W - 1, H - 1), (0, H - 1)], fill=bg)
+    _line(d, W / 2, 0.780 * W, ref, 0.216 * W, 0.90 * W, fg, country)
+    _line(d, W / 2, 1.316 * W, "km", 0.18 * W, 0.86 * W, fg, country)
+    _line(d, W / 2, 1.708 * W, str(km), 0.302 * W, 0.86 * W, fg, country)
+    if owner and ref.startswith(owner["prefix"]):
+        arms = Image.open(countries.image(owner["image"], country.upper())).convert("RGBA")
+        arms = arms.resize((int(0.542 * W), int(0.542 * W * arms.height / arms.width)), Image.LANCZOS)
+        im.alpha_composite(arms, (int((W - arms.width) / 2), int(2.236 * W)))
+        for k, text in enumerate(owner["text"]):
+            _line(d, W / 2, (3.114 + 0.189 * k) * W, text, 0.104 * W, 0.86 * W, fg, country)
+    return im
+
+
+def draw_km(A, country, ref, km, cls=None):
+    """Kilometre post, in the shape of km_shape(). The "post": white, with a coloured head, road and number."""
+    kp = countries.signs(country)["km_post"]
+    head, shape = kp["head"], km_shape(country, km)
+    bg, fg = road_colours(country, ref, cls) if head == "road" else (head["bg"], head["fg"])
+    if shape != "post":
+        im = _km_plate(ref, km, bg, fg, country) if shape == "plate" else _km_tall(ref, km, bg, fg, country, kp["tall"]["owner"])
+        h = kp["tall"]["height"] if shape == "tall" else KM_W * im.height / im.width
+        A.add(km_key(country, ref, km, cls), _done(im), (h * im.width / im.height, h), f"km_{shape}")
+        return
     Wp, Hp = 160 * SS, 290 * SS
     im, d = _canvas(Wp / SS, Hp / SS)
     rr = 0.33 * Wp
@@ -416,7 +505,7 @@ def draw_km(A, country, ref, km):
     d.text((Wp / 2, 0.19 * Hp), ref, font=f1, fill=fg, anchor="mm")
     f2 = sign_text.font(0.42 * Wp if km < 100 else 0.33 * Wp, country)
     d.text((Wp / 2, 0.57 * Hp), str(km), font=f2, fill=BLACK, anchor="mm")
-    A.add(f"km:{country}:{ref}:{km}", _done(im), (KM_W, KM_W * Hp / Wp), "km")
+    A.add(km_key(country, ref, km, cls), _done(im), (KM_W, KM_W * Hp / Wp), "km")
 
 
 ADV_W = TRI_W                           # m: advisory speed (S-7), the width of the triangle: stacked under it
@@ -822,11 +911,11 @@ def probe_len(text, font):
 
 def draw_atlas(keys, maxh=None):
     """Atlas with the common signs and the pieces of each country asked for by the keys (town:es:Name,
-    townend:it:Name, km:es:REF:N, chev_l:ch...)."""
+    townend:it:Name, km:it:REF:N, km:es:REF:N:class, chev_l:ch, chev_l:es:1...)."""
     A = Atlas(maxh)
     draw_common(A)
-    for c in sorted({k.split(":")[1] for k in keys if k.startswith("chev_")}):
-        draw_chevrons(A, c)
+    for name in sorted({k.split(":", 1)[1] for k in keys if k.startswith("chev_")}):
+        draw_chevrons(A, name)
     for k in sorted(keys):
         kind = k.split(":")[0]
         if kind in ("town", "townend"):
@@ -837,8 +926,8 @@ def draw_atlas(keys, maxh=None):
             name, ele = rest.rsplit("|", 1)
             draw_pass(A, c, name, int(ele))
         elif kind == "km":
-            _, c, ref, km = k.split(":", 3)
-            draw_km(A, c, ref, int(km))
+            _, c, ref, km, *cls = k.split(":")
+            draw_km(A, c, ref, int(km), *cls)
         elif k in SPECS and SPECS[k][0] == "arrow":
             draw_arrow(A, k, SPECS[k][1])
         elif k in SPECS and SPECS[k][0] == "pre":
@@ -869,7 +958,10 @@ if __name__ == "__main__":                      # sample of the signs of all the
                  f"town:{c}:Villafría / Ibarrondo", f"townend:{c}:Villafría / Ibarrondo", f"pass:{c}:Puerto del Collado Alto|1773",
                  f"pass:{c}:Puerto de Peñarrubia / Harrigorriko mendatea|616"}
         if countries.signs(c)["km_post"]:
-            keys |= {f"km:{c}:N-123:23", f"km:{c}:D 45:7"}
+            keys |= {km_key(c, ref, km, cls) for km in (7, 123, 510) for ref, cls in
+                     (("N-123", "primary"), ("M-501", "primary"), ("AV-P-703", "secondary"), ("D 45", "tertiary"))}
+        for name in chevron_sizes(c):
+            keys |= {f"chev_l:{name}", f"chev_r:{name}"}
         SPECS[f"arr:{c}:R"] = ("arrow", dict(country=c, side="R", ref="N-123", cls="primary",
                                              lines=[("Fuentesauce", 12000), ("Ciudad del Valle", 45000)]))
         SPECS[f"arr:{c}:L"] = ("arrow", dict(country=c, side="L", ref="Belvedere", lines=[("Poggiorosso", 3000)]))

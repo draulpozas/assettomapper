@@ -21,7 +21,8 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_countries.py
  13. countries without regions in OSM, known by their national boundary (border_map.Areas): signs both ways, enclaves
      (also between regions, such as Treviño), parts of a country without a region, old boundaries.json, country of each point and of a grid;
  14. which national boundaries fetch_osm.py downloads (an invented Overpass);
- 15. kilometre posts of a road that crosses a border and has another code there.
+ 15. kilometre posts of a road that crosses a border and has another code there;
+ 16. Spain: the kilometre posts (S-572, S-574, S-575) and curve panels, against the official drawings, and where they go.
 
 Every sign as a picture, to prove that a change of the code does not change them:
   selftest_countries.py --snapshot <folder>   one PNG per sign and country and per panel of the catalogue, its back, and
@@ -405,6 +406,10 @@ def sign_pieces(c):
              "pass_long_name": f"pass:{c}:Puerto de la Peña del Águila|2469"}
     if c != "ch":                                     # no kilometre posts in Switzerland
         keys |= {"km_7": f"km:{c}:{'N-1' if c == 'es' else 'SP25'}:7", "km_123_long_code": f"km:{c}:AV-P-703:123"}
+        keys |= {f"km_{km}_short_code": f"km:{c}:T-1:{km}" for km in (7, 43, 510)} | {"km_510_long_code": f"km:{c}:AV-P-703:510"}
+    if c == "es":                                     # S-572, S-574 (State) and S-575, of the colour of the road; narrow panels
+        keys |= {f"km_{what}_{km}": f"km:es:{ref}:{km}:{cls}" for what, (ref, cls) in CODES["es"].items() for km in (7, 510)}
+        keys |= {f"chev_{side}_narrow_{k}": f"chev_{side}:es:{k}" for side in "lr" for k in (1, 2)}
     if c == "fr":                                     # the head of the post is of the colour of the road
         keys |= {f"km_{what}": f"km:fr:{ref}:23" for what, (ref, _) in CODES["fr"].items()}
     keys |= {f"advise_{v}": f"adv:{v}" for v in (30, 60, 100)}
@@ -658,11 +663,14 @@ WHOLE = {
 
 @contextlib.contextmanager
 def country_files(**specs):
-    """A folder of countries with these country.json (their "signs", or the text of the file), for a while."""
+    """A folder of countries with these country.json (their "signs", or the text of the file) and the images that those of
+    countries/ name, for a while."""
+    arms = countries.COUNTRIES_DIR / "ES" / "escudo_estado_blanco.png"
     with tempfile.TemporaryDirectory(prefix="assettomapper_countries_") as td:
         for c, spec in specs.items():
             put(Path(td) / c / "country.json",
                 spec.encode() if isinstance(spec, str) else json.dumps(dict(name=c, signs=spec)).encode())
+        put(Path(td) / "ZZ" / arms.name, arms.read_bytes())
         with folders(COUNTRIES_DIR=Path(td)):
             yield
 
@@ -702,6 +710,10 @@ def country_file_checks():
     says("a colour with a name", change(chevron=dict(bg="blue")), "signs.chevron.bg")
     says("a group that is not one", change(**{"pass": "brown"}), "signs.pass")
     says("another word", change(km_post=dict(head="red")), "signs.km_post.head")
+    says("every so many km, a whole number", change(km_post=dict(tall=dict(every=2.5))), "signs.km_post.tall.every")
+    says("an image that is not there", change(km_post=dict(tall=dict(every=10, owner=dict(prefix=["N-"], image="no.png", text=["A"])))),
+         "signs.km_post.tall.owner.image")
+    says("narrow panels: a list of sizes", change(chevron=dict(narrow=[0.8, 0.4])), "signs.chevron.narrow")
     says("not one of the options", change(direction=dict(border="none")), "signs.direction.border")
     says("a text instead of yes or no", change(direction=dict(upper="true")), "signs.direction.upper")
     says("a frame of the exit sign that is not a colour", change(town=dict(end_frame="black")), "signs.town.end_frame")
@@ -786,6 +798,85 @@ def own_signs_checks():
         check(sign_text.altitude_text(1773, "xx") == "1773 m" and sign_text.osm_name({"name": "Col", "name:es": "Collado"}, "xx") == "Col",
               "altitude and name of a pass by default")
     countries.problems()
+
+
+def spain_checks():
+    print("16. Spain: kilometre posts and curve panels")
+    white, black = (245, 245, 240, 255), (22, 22, 22, 255)
+    red, orange, brown, yellow = (200, 20, 30, 255), (240, 130, 20, 255), (153, 94, 52, 255), (250, 200, 0, 255)
+    roads = {"N-204": ("primary", red), "NA-666": ("primary", orange), "ZA-320": ("secondary", brown), "CV-400": ("tertiary", yellow)}
+    A = art.draw_atlas({art.km_key("es", r, km, cls) for r, (cls, _) in roads.items() for km in (43, 510)}
+                       | {f"chev_{d}:{n}" for d in "lr" for n in art.chevron_sizes("es")} | {"chev_l:it", "chev_l:ch", "chev_l:fr"})
+    pics = dict(A.items)
+    for r, (cls, bg) in roads.items():
+        plate, tall = (art.km_key("es", r, km, cls) for km in (43, 510))
+        im, big = pics[plate], pics[tall]
+        W = im.width
+        check(A.size[plate] == (0.4, 0.6) and im.getpixel((W // 2, 8)) == im.getpixel((6, im.height // 2)) == bg
+              and im.getpixel((W // 2, int(0.55 * W))) == white, f"{r} km 43: plate with a frame of its colour, white inside")
+        check(big.getpixel((3, 3))[3] == 0 and big.getpixel((W - 4, 12)) == big.getpixel((W // 2, big.height - 9)) == bg
+              and A.size[tall][1] == 1.8 and 0.36 < A.size[tall][0] < 0.38, f"{r} km 510: tall post with a slanted top, all of its colour")
+        arms = np.asarray(big)[int(2.2 * W):int(3.6 * W), :, :3]
+        check(bool((arms != bg[:3]).any()) == r.startswith("N-"), "   with the coat of arms" if r.startswith("N-") else "   without coat of arms")
+    check([art.km_shape("es", k) for k in (9, 10, 11, 100)] == ["plate", "tall", "plate", "tall"]
+          and {art.km_shape(c, k) for c in ("it", "fr") for k in (9, 10)} == {"post"}, "tall every 10 km in Spain; in Italy and France, all as before")
+
+    check(art.chevron_sizes("es") == {"es": (1.6, 0.4), "es:1": (0.8, 0.4), "es:2": (0.4, 0.4)}, "panels of 1.6, 0.8 and 0.4 m")
+    blue = (0, 63, 255)
+    for n, name in ((4, "es"), (2, "es:1"), (1, "es:2")):
+        for d in "lr":
+            a = np.asarray(pics[f"chev_{d}:{name}"])[..., :3].astype(int)
+            mid = np.abs(a[a.shape[0] // 2] - blue).sum(1) > 200                   # white along the middle and near the top
+            top = np.abs(a[a.shape[0] // 8] - blue).sum(1) > 200
+            shift = np.flatnonzero(np.diff(mid.astype(int)) > 0), np.flatnonzero(np.diff(top.astype(int)) > 0)
+            inner = np.diff(np.r_[0, mid.astype(int), 0])
+            ahead = np.flatnonzero(mid).mean() - np.flatnonzero(top).mean()          # the tips are ahead of the arms
+            check((inner == 1).sum() == n and abs(mid.mean() - 0.5) < 0.02 and (ahead > 0) == (d == "r"),
+                  f"chev_{d}:{name}: {n} chevrons, half of it white, pointing {dict(l='left', r='right')[d]}")
+
+    print("   where they go")
+    borders([(-900, 10900, "ES-MD", "")])
+    st = straight(1000, 500, 1000, 9500, ref="M-501")
+    with contextlib.redirect_stdout(None):
+        km = [x for x in signs.place([st], lambda *a: None) if x["kind"] == "km"]
+        fr = straight(1000, 500, 1000, 9500, ref="D 45")
+    A = signs.draw_atlas([x["key"] for x in km])
+    plates, posts = signs.meshes(km, A, lambda x, y: (x, y))
+    check(len(km) == len(plates) / 2 == 8 or len(km) == len(plates) / 2 == 9, f"{len(km)} posts on 9 km")
+    tall = [int(x["key"].split(":")[3]) % 10 == 0 for x in km]
+    low = [float(plates[2 * k][0][:, 1].min()) for k in range(len(km))]
+    check(any(tall) and all(lo == (-0.1 if t else 0.7) for lo, t in zip(low, tall)) and len(posts) == tall.count(False),
+          f"bottom edge at 0.70 m on a post, the tall one 10 cm into the ground {low}")
+    borders([(-900, 10900, "FR-OCC", "")])
+    with contextlib.redirect_stdout(None):
+        km = [x for x in signs.place([fr], lambda *a: None) if x["kind"] == "km"]
+    plates, posts = signs.meshes(km, signs.draw_atlas([x["key"] for x in km]), lambda x, y: (x, y))
+    check(len(km) >= 8 and not posts and all(p[0][:, 1].min() == 0 for p in plates), "in France, on the ground without post, as before")
+
+    def panels(region, wall=None, other=None):
+        """[(key, point)] of the panels of a curve of 40 m; wall: m from the asphalt to a retaining wall; other: another road."""
+        borders([(-900, 10900, region, "")])
+        st = bend(1000, 1000, 40.0, 120.0)
+        if wall is not None:
+            st.wall = {s: np.full(len(st.xy), wall) for s in (1, -1)}
+            st.wall_up = {s: np.ones(len(st.xy), bool) for s in (1, -1)}
+        got = signs.chevron_panels([st], signs.Clearance([st] + ([other(st)] if other else [])))
+        return [x["key"] for x in got], got, st
+    keys, got, st = panels("ES-MD")
+    check(keys and {k.split(":", 1)[1] for k in keys} == {"es"} and len({k[:6] for k in keys}) == 2, f"with room: {len(keys)} of 1.6 m, both ways")
+    ends = [np.asarray(x["p"]) + s * 0.8 * np.array([-x["face"][1], x["face"][0]]) for x in got for s in (-1, 1)]
+    check(min(st.tree.query(e)[0] for e in ends) >= 3.0 + signs.PLATE_CLEAR, "no end of a panel over the asphalt")
+    P, F = (np.array([x[k] for x in got]) for k in ("p", "face"))
+    pairs = [(i, j) for i in range(len(got)) for j in range(i) if keys[i][:6] != keys[j][:6] and np.hypot(*(P[i] - P[j])) < 3]
+    apart = [np.hypot(*(P[i] - P[j])) for i, j in pairs]
+    check(len(pairs) == len(keys) / 2 and min(apart) >= 2.15 and max(F[i] @ F[j] for i, j in pairs) < 0,
+          f"those of the two directions, {min(apart):.2f} m between centres and turned away from each other")
+    n = len(keys)
+    for wall, size in ((1.8, "es:1"), (1.5, "es:2")):
+        keys, *_ = panels("ES-MD", wall)
+        check(len(keys) == n and {k.split(":", 1)[1] for k in keys} == {size}, f"a wall {wall} m from the asphalt: {len(keys)} of {art.chevron_sizes('es')[size][0]} m {set(keys)}")
+    keys, *_ = panels("IT-25")
+    check(keys and {k.split(":", 1)[1] for k in keys} == {"it"}, f"in Italy, its own: {len(keys)}")
 
 
 def france_checks():
@@ -1174,15 +1265,15 @@ def area_checks():
 def km_post_checks():
     print("15. kilometre posts of a road that changes its code at the border")
     line = lambda x0, x1, y=5000: lonlat([(x0, y), (x1, y)])
-    way = lambda i, ref, x0, x1, y=5000: dict(type="way", id=i, tags=dict(highway="tertiary", **({"ref": ref} if ref else {})), geometry=line(x0, x1, y))
+    way = lambda i, ref, x0, x1, hw="tertiary": dict(type="way", id=i, tags=dict(highway=hw, **({"ref": ref} if ref else {})), geometry=line(x0, x1))
     cross = dict(type="way", id=90, tags=dict(highway="primary", ref="D 9"), geometry=lonlat([(7000, 3000), (7000, 7000)]))
     both = ((4, "ES-CT", box(-900, 5001)), (4, "FR-OCC", box(5001, 10900)))
 
-    def posts(ref, ways, *areas, **opts):
+    def posts(ref, ways, *areas, parts=slice(1, 3), **opts):
         world(*areas)
         write_osm("osm.json", ways)
         with options(**opts), contextlib.redirect_stdout(None):
-            return [":".join(x["key"].split(":")[1:3]) for x in signs.km_posts([straight(500, 5000, 9600, 5000, ref=ref)])]
+            return [":".join(x["key"].split(":")[parts]) for x in signs.km_posts([straight(500, 5000, 9600, 5000, ref=ref)])]
 
     es, fr = ["es:C-38"] * 4, lambda ref: [f"fr:{ref}"] * 5
     joined = [way(1, "C-38", 0, 5000), way(2, "D 115;D 3", 5000, 10000), cross]
@@ -1200,6 +1291,13 @@ def km_post_checks():
     check(got == ["es:C-38"] * 9, f"in one country, the name of the road, as before {got}")
     got = posts("C-38", joined, *both, SIGN_STYLE="es")
     check(got == es + ["es:D 115"] * 5, f"with a single sign style too {got}")
+
+    # the stroke is "primary", the highest class of both sides: the colour of a post goes by that of its own side
+    for a, b, want in (("tertiary", "trunk", ("tertiary", "primary")), ("primary_link", "secondary", ("primary", "secondary"))):
+        got = posts("C-38", [way(1, "C-38", 0, 5000, a), way(2, "D 115", 5000, 10000, b), cross], *both, parts=slice(4, 5))
+        check(got == [want[0]] * 4 + [want[1]] * 5, f"{a} and {b}: the class of each side {got}")
+    got = posts("C-38", [way(1, "C-38", 0, 5000), way(2, "C-38", 5000, 10000, "primary")], (4, "ES-CT", box(-900, 10900)), parts=slice(4, 5))
+    check(got == ["primary"] * 9, f"in one country, that of the road, as before {got}")
 
 
 def fake_overpass(areas, asked):
@@ -1345,5 +1443,6 @@ if __name__ == "__main__":
             area_checks()
             download_checks()
             km_post_checks()
+            spain_checks()
             print("FAILED" if bad else "all ok")
     sys.exit(1 if bad else 0)
