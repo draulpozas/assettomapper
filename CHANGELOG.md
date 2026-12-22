@@ -8,6 +8,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Fixed
+- **No false spikes along the edge of swissALTI3D** (`DEM_SOURCE = "swiss+tinitaly"`). The cells that touched its last data mixed them
+  with the "no data" value. On the Great St Bernard, 201 cells of 5 m along the border change, by 32 m in the median and up to 73.5 m; the
+  rest of the 200 m strip where the two models are blended changes by 0.1 m or less, except 28 cells next to those (1.3 m at most), and the
+  ground under the roads by 0.02 m at most. An existing map gets it when its elevation is downloaded again.
 - **Portugal, Slovenia, San Marino and the Vatican are recognised** (and Andorra, Monaco, Liechtenstein and Gibraltar).
   OpenStreetMap has no regions with a code there, so the country of their points was that of the neighbour and there was
   no entry sign on crossing, in either direction. `fetch_osm.py` now also downloads the national boundary where it is
@@ -78,6 +82,18 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   is enough) to get it.
 
 ### Added
+- **Maps that cross a border have the photo and the relief of each country on its side** (`DEM_SOURCE = "auto"`, `ORTHO = "auto"`), for any
+  countries with sources in `countries/`. Until now a map had those of one country, and the other side could come out white. A new
+  map whose window touches several sources gets it by itself, in the app and in `new_map.py`. The border is the one of OpenStreetMap; the
+  relief is joined over some 200 m, the photos are blended and, if it works, brought to the same tone; where a source has nothing, its
+  neighbour comes in ([how](docs/data-sources.md#a-map-that-crosses-a-border)). `tools/selftest_union.py` checks it. Existing maps do
+  not change; to use it in one, set both options and generate it «from dem».
+- **A warning when there is no photo or no relief next to a road** (`tools/coverage.py`), after downloading either, with the road, the length and
+  the place; the app marks it on the map. It says so if `"auto"` would fix it. Snow, salt pans and the sea do not count, and the build
+  goes on.
+- **A source is asked for in a projection that it has, and brought to that of the map**: `crs` of a source can be a list of codes. The
+  French photo works in a map in EPSG:25830, and the Spanish relief in one in EPSG:25831 (it was an HTTP 404). The requests of the
+  existing maps are the same.
 - **France**: a new map there takes the elevation (RGE ALTI, 5 m, also for `HORIZON`) and the orthophoto (BD ORTHO) of IGN France, and its
   roads have French town, pass, direction and curve signs, road codes and kilometre posts. All of it is in `countries/FR/country.json`. In
   existing maps that reach into France, the French side changes from the signs of the other country to the French ones when they are built again; `SIGN_STYLE = "es"`

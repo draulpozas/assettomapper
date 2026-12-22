@@ -16,7 +16,8 @@ config.py, as before:
                  or cadastre in villages.py)
 
 The option names a source of any country (countries.source()), or is a dict with the fields of one. request.py writes the
-addresses.
+addresses. DEM_SOURCE and ORTHO can also be "auto": each country's own on its side of the border (tools/sources_union.py; the
+joining is in dem.union() and ortho_union.py).
 
 Interface of each module:
     dem         fetch(source, x0, y0, x1, y1) -> (grid, sea, label): grid at RES m, row 0 = north, in the map CRS;
@@ -42,7 +43,13 @@ def credits(sep="; "):
         return own
     import countries
     from providers import ortho, osm
-    parts = [osm.CREDIT, countries.source("elevation", getattr(M.C, "DEM_SOURCE", "ign"))["credit"], ortho.credit()]
+    relief = getattr(M.C, "DEM_SOURCE", "ign")
+    if relief == "auto":
+        import sources_union
+        relief = " and ".join(dict.fromkeys(countries.source("elevation", n)["credit"] for n in sources_union.used("elevation")))
+    else:
+        relief = countries.source("elevation", relief)["credit"]
+    parts = [osm.CREDIT, relief, ortho.credit()]
     if getattr(M.C, "BUILDINGS_SOURCE", "osm") == "catastro":
         from providers import buildings
         src = getattr(M.C, "CATASTRO_SOURCE", "dgc")

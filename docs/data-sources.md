@@ -5,14 +5,46 @@ A map needs four kinds of data, all for the map's window in its UTM CRS:
 | Data | Script | Config option | Built-in sources |
 |---|---|---|---|
 | Roads, land use, places, boundaries, buildings | `fetch_osm.py` | `OVERPASS_URLS` | OpenStreetMap through the Overpass API (worldwide) |
-| Elevation (DEM) | `fetch_dem.py` | `DEM_SOURCE` | `"ign"` Spain, `"tinitaly"` Italy, `"swiss+tinitaly"` Switzerland + Italy, `"rgealti"` France |
-| Orthophoto | `fetch_ortho.py` | `ORTHO` | `"pnoa"` Spain (default), `"agea2012"` and others in Italy, `"swissimage"` Switzerland, `"bdortho"` France; any WMS by URL; several mixed by zone |
+| Elevation (DEM) | `fetch_dem.py` | `DEM_SOURCE` | `"ign"` Spain, `"tinitaly"` Italy, `"swiss+tinitaly"` Switzerland + Italy, `"rgealti"` France; `"auto"`: each country's own |
+| Orthophoto | `fetch_ortho.py` | `ORTHO` | `"pnoa"` Spain (default), `"agea2012"` and others in Italy, `"swissimage"` Switzerland, `"bdortho"` France; any WMS by URL; `"auto"`: each country's own |
 | Buildings (optional) | `fetch_buildings.py` | `BUILDINGS_SOURCE`, `CATASTRO_SOURCE` | OSM (default); Spanish Catastro `"dgc"`, Álava `"araba"`, Navarra `"navarra"`; any INSPIRE buildings WFS |
 
 The services are data: `sources` in `countries/<ISO>/country.json` ([fields](../countries/README.md#sources)). The code that
 talks to each type of service is in `tools/providers/` (`osm.py`, `dem.py`, `ortho.py`, `buildings.py`).
 Each provider writes the same files under `maps/<id>/data/`, so the rest of the pipeline does not depend on the
 source. The licence and attribution of each source are in [licensing.md](licensing.md).
+
+## A map that crosses a border
+
+The services of a country stop at its border, or a little beyond: a map of the Coll d'Ares with only the Spanish photo is
+white on the French side. With `"auto"`, each country gives its own part:
+
+```python
+DEM_SOURCE = "auto"
+ORTHO = "auto"
+```
+
+A new map gets them by itself when its window (or the 2 km around it) touches countries with different sources; the note under the map in the
+app, or the `place:` line of `new_map.py`, says which ones. Each option is separate: a window over two photos of Italy only gets
+`ORTHO = "auto"`. It works for any countries that have sources in `countries/`, two or more, and in any projection:
+
+- **Whose each place is**: the source that a new map of that country would take there. The border is the one of OpenStreetMap
+  (`boundaries.json`). If it cannot be downloaded, a rough outline is used, which may be kilometres off, and the log says so: generate the map again later «from osm». A country without sources takes those of the nearest one that has them. Where the window
+  touches two photos of the same country, the one with more area is used, and the other where that one ends.
+- **Relief**: the step between the two models is spread over some 200 m. The log gives it: it was 0.3–0.4 m between Spain, France
+  and Switzerland, and 4–6 m (over 20 m on steep ground) with TINITALY.
+- **Photo**: blended over some 60 m. If the photos have a different tone, the others are brought to that of the country with more road, but only if that works
+  at the border and away from it: with snow, or in doubt, they are left alone and the log says why.
+- **Where a source has nothing on its own side**, that of the neighbour comes in if it has it. If nobody has a photo, the ground takes the colour
+  of its surroundings, and there is a [warning](troubleshooting.md#downloads).
+- `HORIZON` uses the coarse model of each country that has one. If more than 10 % of the ring is in one that does not, and the
+  neighbour does not reach it, it stops and says so.
+- `TREE_HEIGHTS` only applies on the side of the country with measured heights, and a cadastre is only asked for its country: the
+  other side gets the buildings of OSM.
+
+To change an existing map, set both options and build it from the elevation: in the app, **Advanced config**, **Save**, and **Generate…** with «from dem»
+chosen under the map; or `rebuild.ps1 <id> -From dem`. The photo is asked for again when `ORTHO` changes to or from `"auto"`; in the other cases, delete `data/pnoa` first. `data/pnoa/sources.json` says what the blocks on
+disk were made with.
 
 ## OpenStreetMap (Overpass)
 
@@ -61,9 +93,10 @@ possible.
 
 | Value | Source | Resolution | Notes |
 |---|---|---|---|
-| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; **only EPSG:25830** (zone 30), also for Catalonia, the Balearic Islands and Galicia. With 25829 or 25831 the service answers 404 (checked on 2026-12-09). See [the CRS in Spain](new-map.md#the-crs-in-spain). The sea comes as 0.0: see [the sea](#the-sea) |
+| `"ign"` (default) | IGN MDT05, WCS of `servicios.idee.es` | 5 m, bare earth | Spain; the service only has **EPSG:25830** (zone 30), also for Catalonia, the Balearic Islands and Galicia (checked on 2026-12-09); a map in another CRS is resampled. See [the CRS in Spain](new-map.md#the-crs-in-spain). The sea comes as 0.0: see [the sea](#the-sea) |
 | `"tinitaly"` | TINITALY 1.1 (INGV), WCS | 10 m → resampled to 5 m | Italy; served in EPSG:32632 and reprojected to the map's CRS; the sea has no data and becomes a sea floor (`SEA_DEPTH`) |
 | `"swiss+tinitaly"` | swissALTI3D (swisstopo, STAC) + TINITALY | 2 m / 10 m | blended over 200 m at the border; writes `data/dem/swiss_mask.npy` for `ORTHO` by zone |
+| `"auto"` | the ones above, each in its country | | [a map that crosses a border](#a-map-that-crosses-a-border) |
 | `"rgealti"` | RGE ALTI, IGN France, WMS of the Géoplateforme | 5 m, bare earth | France, only in the UTM zone of the place: see [France](#france) |
 
 The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05_meta.json`. The horizon ring
@@ -101,9 +134,8 @@ That runs `terrain_tex.py`, `trees.py`, `vineyards.py` (with `VINEYARDS`) and th
 `"rgealti"` and `"bdortho"` come from the same service of IGN France, which has two limits:
 
 - **It only answers in the UTM zone of the place**, and a little beyond its edges. Far from it, the photo comes white and the relief without data,
-  with no error. So a map in EPSG:25830 in Catalonia (what a map of Spain gets there) cannot use the French sources by changing
-  `DEM_SOURCE` and `ORTHO`: create it as a map of France (`new_map.py --country fr`, or the **Country** list of the app), which gives
-  EPSG:25831.
+  with no error. A map in another projection (EPSG:25830 in Catalonia, what a map of Spain gets there) is asked for in the zone of the
+  place and brought to that of the map.
 - **Outside France**, a few km into Spain, there may be relief but the photo is white.
 
 The sea is what is at 0 or below, or has no data, next to low ground, and reaches the edge of the map. In the **Camargue** the large
@@ -130,18 +162,21 @@ ORTHO = None
 # a source of countries/, by its name (table below)
 ORTHO = "toscana"
 
+# the photo of each country on its side of the border (see "A map that crosses a border")
+ORTHO = "auto"
+
 # any WMS that serves the map's CRS as JPEG (here: Regione Toscana, AGEA 2022)
 ORTHO = dict(url="https://www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc",
              layer="rt_ofc.5k22.32bit", version="1.3.0", credit="Orthophoto © Regione Toscana (CC BY 4.0)")
 
-# two sources by zone: the first inside its zone, the second elsewhere, blended over ~30 m
+# two sources by zone, by hand: the first inside its zone, the second elsewhere, blended over ~30 m
 ORTHO = [dict(source="swissimage", where="Valais/Wallis"), dict(source="agea2012", match=True)]
 ```
 
 | Name | Source | Where |
 |---|---|---|
 | `"pnoa"` | PNOA, IGN | Spain |
-| `"agea2012"` | AGEA 2012, Geoportale Nazionale | northern Italy west of 12° E (only maps in EPSG:25832; white further south) |
+| `"agea2012"` | AGEA 2012, Geoportale Nazionale | northern Italy west of 12° E (white further south) |
 | `"agea2012_east"` | the same photo, with the layers of both halves of the country | Italy east of 12° E, Umbria and Lazio. Not east of 18° E: the service does not serve that zone |
 | `"toscana"` | OFC 2022, Regione Toscana, 20 cm | Tuscany |
 | `"sardegna"` | 2022, Regione Sardegna | Sardinia |
@@ -149,8 +184,8 @@ ORTHO = [dict(source="swissimage", where="Valais/Wallis"), dict(source="agea2012
 | `"bdortho"` | BD ORTHO, IGN France | France, in the UTM zone of the place ([France](#france)) |
 
 - An entry of the list is `dict(source=name, …)`, or a `dict(url=, layer=, …)` of your own.
-- `crs="EPSG:326{zone}"` in a dict of your own: for a WMS that does not serve ETRS89 (`EPSG:258xx`) but does WGS 84.
-
+- `crs` in a dict of your own: what the WMS serves, if that of the map is not in it. `"EPSG:326{zone}"` for one that only has WGS 84; a code, or a
+  list of them, for the others: the photo is then reprojected ([fields](../countries/README.md#the-address)).
 - `where`: the name of a boundary in `data/osm/boundaries.json`, or `"swiss"` (the swissALTI3D coverage).
 - `match=True`: that source's colours are matched to the other source's, measured on blocks along the border.
 - `DESHADOW = True` removes the relief shading baked into the photo, which helps on dark north slopes. Cast
@@ -183,7 +218,7 @@ blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cel
 2. **Elevation**: look for a national DEM (lidar, 1–5 m) served by WCS or as downloadable tiles. If there is none,
    use Copernicus GLO-30 or EU-DEM.
 3. **Orthophoto**: most national mapping agencies have a WMS: Portugal DGT, Italy PCN,
-   Switzerland swisstopo. If it serves JPEG in the map's CRS or in `EPSG:326xx`, `ORTHO = dict(url=, layer=)` is enough. Check the
+   Switzerland swisstopo. If it serves JPEG, `ORTHO = dict(url=, layer=)` is enough, with `crs=` if it does not have the map's CRS. Check the
    licence first.
 4. **Signs**: `es`, `it`, `ch` and `fr` have theirs ([regions-and-signs.md](regions-and-signs.md)).
    Elsewhere, pick the closest one with `SIGN_STYLE` (whole map) or `SIGN_STYLE_DEFAULT` (points outside the

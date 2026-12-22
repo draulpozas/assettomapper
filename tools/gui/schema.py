@@ -89,8 +89,8 @@ SCHEMA = [
     O("TREES_FAR", _G[3], "dict", None, "Sparse trees on far canopy",
       nullable=True, fields=[F("dist", "num", 2000.0), F("dens", "num", 0.001)]),
     # data sources
-    O("DEM_SOURCE", _G[4], "choice", "ign", "Elevation source. It also gives the relief of HORIZON and the heights of TREE_HEIGHTS (only ign has them)", choices=list(countries.sources("elevation"))),
-    O("ORTHO", _G[4], "literal", None, "None = 'pnoa'. One of " + _names("orthophoto") + ", or dict(url=, layer=, version=, credit=) for any WMS"),
+    O("DEM_SOURCE", _G[4], "choice", "ign", "Elevation source; auto = the one of each country, on its side of the border. It also gives the relief of HORIZON and the heights of TREE_HEIGHTS (only ign has them)", choices=["auto", *countries.sources("elevation")]),
+    O("ORTHO", _G[4], "literal", None, "None = 'pnoa'. 'auto' = the photo of each country, on its side of the border. Or one of " + _names("orthophoto") + ", or dict(url=, layer=, version=, credit=) for any WMS"),
     O("DESHADOW", _G[4], "bool", False, "Remove the relief shading baked into the orthophoto"),
     O("OVERPASS_URLS", _G[4], "literal", None, "Overpass servers to use"),
     O("BUILDINGS_SOURCE", _G[4], "choice", "osm", "Building footprints", choices=["osm", "catastro"]),

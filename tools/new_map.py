@@ -88,8 +88,7 @@ def main():
     except ValueError as e:
         raise SystemExit(str(e))
     if fixed and crs.startswith("EPSG:258") and crs != fixed[1]:
-        print(f"WARNING: the elevation service of {fixed[0]} only serves {fixed[1]}: fetch_dem.py will fail with {crs}. "
-              f"Use {fixed[1]}, or another DEM_SOURCE.")
+        print(f"{fixed[0]}: its elevation service only serves {fixed[1]}; with {crs} the relief is resampled")
     from pyproj import Transformer
     tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
     if route is not None:
@@ -107,7 +106,7 @@ def main():
     import biomes
     biome = (arg("--biome", 1) or [None])[0]
     lon_c, lat_c = Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform(x0 + w / 2, y0 + h / 2)
-    place = locale_defaults.propose(lat_c, lon_c, country)
+    place = locale_defaults.propose_window(x0, y0, w, h, crs, country)
     for note in place["notes"]:
         print(f"place: {note}")
     if biome is None:

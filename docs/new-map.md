@@ -27,8 +27,9 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
    name, and press **Create map**. For an area, choose one that closes at least one loop of interesting road, for example
    a pass plus the valley below it, with the main villages a few hundred metres inside the edges. 10 × 10 km is a good
    start.
-2. **Outside Spain**, choose the data sources before downloading: `DEM_SOURCE` and `ORTHO` in **Advanced config**, and
-   **Save**. See [data-sources.md](data-sources.md).
+2. Read the note under the map: it says which sources of relief and photo the place brings (Spain, France, Italy and Switzerland have
+   them), and if the window **crosses a border**, those of each side. There is nothing to choose. In a country without sources, set `DEM_SOURCE` and `ORTHO` in **Advanced
+   config** before downloading, and **Save**. See [data-sources.md](data-sources.md).
 3. **Map data** and **Elevation**: click each step. The map data takes a few minutes, or more when the public servers are
    busy; lines such as `round 1/4, <server>: HTTP 504` are normal.
 4. **Roads.** In an area map, open the **Roads** tab, tick **show candidates** and click the roads you want. Village
@@ -104,10 +105,11 @@ Open the config and fill in the identity part:
   config uses ("© OpenStreetMap contributors" + relief + orthophoto). Give your own `ORTHO` or `CATASTRO_SOURCE`
   entries a `credit=`, or write the whole text here (see [licensing.md](licensing.md)).
 
-**Outside Spain**, choose the data sources now (see [data-sources.md](data-sources.md)):
+Check the data sources (see [data-sources.md](data-sources.md)). `new_map.py` writes them in Spain, France, Italy and Switzerland,
+and in the others you choose them now:
 
-- `DEM_SOURCE` for the elevation;
-- `ORTHO` for the orthophoto;
+- `DEM_SOURCE` for the elevation and `ORTHO` for the orthophoto. `"auto"`, which a window over a border gets, is the source of each country
+  on its side ([a map that crosses a border](data-sources.md#a-map-that-crosses-a-border));
 - `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (with signs: Spain, Italy, Switzerland, France, and San Marino
   and the Vatican with those of Italy). In another country, set
   `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the one with the closest signs, or [add its signs](../countries/README.md); without
@@ -115,17 +117,17 @@ Open the config and fill in the identity part:
 
 ### The CRS in Spain
 
-The IGN elevation service (`DEM_SOURCE = "ign"`) only serves **EPSG:25830** (UTM zone 30), checked on 2026-12-09:
-with 25829 or 25831, `fetch_dem.py` fails with HTTP 404. So `new_map.py` uses 25830 for any point in Spain, also in
+The IGN elevation service (`DEM_SOURCE = "ign"`) only serves **EPSG:25830** (UTM zone 30), checked on 2026-12-09.
+So `new_map.py` uses 25830 for any point in Spain, also in
 Catalonia, the Balearic Islands and Galicia, and says so. In those regions the map's grid is a little off the
 local UTM zone: at 3.3° E (Cap de Creus) the scale is about 0.3 % off and the grid is turned about 4°. For driving
-this makes no difference. Coordinates such as x = 1 014 000 (more than 1 000 000 m east) work. If you pass
-`--crs EPSG:25829` or `25831` in Spain, `new_map.py` warns that the elevation download will fail. The other DEM
-sources reproject to the map's CRS.
+this makes no difference. Coordinates such as x = 1 014 000 (more than 1 000 000 m east) work. With
+`--crs EPSG:25829` or `25831`, or in a map that crosses into Spain, the relief is resampled to the map's CRS, as that of the other
+sources.
 
 ### Adapt the template to the region
 
-When you draw the window (in the app) or run `new_map.py`, the place of its centre fills in what depends on it
+When you draw the window (in the app) or run `new_map.py`, the place of its centre (and, for `DEM_SOURCE` and `ORTHO`, the whole window) fills in what depends on it
 (`new_map` of [`countries/<ISO>/country.json`](../countries/README.md#new-maps)): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the two halves of the rest of Italy have
 their own), `SIGN_STYLE_DEFAULT` and, in Álava and Navarre, `CATASTRO_SOURCE`. The log prints a `place:` line for each; the
 app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Countries without sources yet

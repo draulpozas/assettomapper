@@ -6,11 +6,13 @@ Inside the window: 2048 px (0.49 m/px). Outer ring: 512 px (1.95 m/px).
 Corridor mode (CORRIDOR in the config, see corridor.py): the resolution of each block depends on the distance to the
 roads of network.json (2048 / 1024 / CORRIDOR["far_px"]), so network.py has to be run first. The blocks beyond the cut of
 the corridor (with HORIZON) are not downloaded.
-Source: ORTHO in the config (default: IGN PNOA); the sources are in tools/providers/ortho.py.
+Source: ORTHO in the config (default: IGN PNOA; "auto": the one of each country on its side); the sources are in
+tools/providers/ortho.py. It ends with a warning if a road goes through a place without photo or relief (coverage.py).
 """
 import time
 
 import corridor
+import coverage
 import mapcfg as _M
 from providers import ortho as _P
 
@@ -29,7 +31,7 @@ def fetch(bx, by):
         n = corridor.block_px(bx, by, inside)
     else:                                               # area: 2048 inside, 512 outside; all sea: SEA_PX
         n = corridor.SEA_PX if corridor.sea_frac(bx, by) >= 0.995 else 2048 if inside else 512
-    if f.exists() and f.stat().st_size > 2000:
+    if f.exists() and f.stat().st_size > 2000 and _P.fresh(f):
         from PIL import Image
         try:
             if Image.open(f).size[0] >= n:
@@ -56,8 +58,7 @@ def main():
     todo = [(bx, by) for by in range(-1, NBY + 1) for bx in range(-1, NBX + 1) if corridor.kept(bx, by)]
     if corridor.CUT is not None:
         print(f"corridor cut at {corridor.CUT:.0f} m: {len(todo)} blocks of {(NBX + 2) * (NBY + 2)}")
-    if _P.needs_match():
-        _P.colour_match()
+    _P.prepare()
     res = {}
     if True:                                            # summary of resolutions
         px = [corridor.block_px(bx, by, 0 <= bx < NBX and 0 <= by < NBY) if corridor.ON else
@@ -82,6 +83,7 @@ def main():
         print(f"round {rnd + 2}:", res, flush=True)
     if res.get("failed"):
         raise SystemExit(f"{res['failed']} blocks not downloaded: run fetch_ortho.py again")
+    coverage.report()
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@
       "swissimage": {
         "url": "https://wms.geo.admin.ch/",
         "layer": "ch.swisstopo.swissimage",
+        "crs": ["EPSG:25832", "EPSG:25833"],
         "credit": "Orthophoto SWISSIMAGE © swisstopo (OGD)"
       }
     }
@@ -95,8 +96,7 @@
       "SIGN_STYLE_DEFAULT": "ch"
     },
     "notes": [
-      "Switzerland: swissALTI3D elevation (TINITALY across the border) and SWISSIMAGE orthophoto, Swiss signs",
-      "an area that crosses into Italy: set ORTHO as a list by zone (docs/data-sources.md)"
+      "Switzerland: swissALTI3D elevation (TINITALY across the border) and SWISSIMAGE orthophoto, Swiss signs"
     ]
   }
 }

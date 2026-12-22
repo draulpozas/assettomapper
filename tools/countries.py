@@ -197,6 +197,13 @@ def _source_crs(v):
     return v
 
 
+def _served_crs(v):
+    """The CRS of a service, or the list of those it serves."""
+    if isinstance(v, list) and v:
+        return tuple(_source_crs(c) for c in v)
+    return _source_crs(v)
+
+
 def _request(v):
     if "{x0}" not in _address_with()(v):
         raise ValueError("must be a whole request, with {x0}, {y0}, {x1} and {y1}")
@@ -209,12 +216,12 @@ HORIZON = {"layer": (_text, None), "res": (_metres, REQUIRED), "tile": (_metres,
 SOURCES = {
     "elevation": {
         "type": (_one_of("wcs", "wms", "swisstopo"), REQUIRED), "url": (_address, REQUIRED), "layer": (_text, None),
-        "crs": (_source_crs, None), "res": (_metres, 5.0), "tile": (_metres, 5000.0),
+        "crs": (_served_crs, None), "res": (_metres, 5.0), "tile": (_metres, 5000.0),
         "sea": (_one_of("nodata", "zero", "zero or less"), None), "fallback": (_text, None),
         "label": (_text, REQUIRED), "credit": (_text, REQUIRED),
         "horizon": (HORIZON, None), "vegetation": (VEGETATION, None)},
     "orthophoto": {
-        "url": (_address, REQUIRED), "layer": (_text, None), "version": (_text, "1.3.0"), "crs": (_source_crs, None),
+        "url": (_address, REQUIRED), "layer": (_text, None), "version": (_text, "1.3.0"), "crs": (_served_crs, None),
         "credit": (_text, REQUIRED)},
     "buildings": {
         "type": (_one_of("inspire", "dgc", "araba"), REQUIRED), "url": (_address_with("layer", "epsg"), REQUIRED),
@@ -364,6 +371,7 @@ class _Loaded(NamedTuple):
     own: dict                           # {country: name} of those with signs of their own, not only inherited
     new_maps: dict                      # {country: its new_map block, with its name}
     sources: dict                       # {kind: {name: source}} of all the countries
+    by_country: dict                    # {country: {kind: {name: source}}}
 
 
 @functools.lru_cache(maxsize=None)
@@ -436,7 +444,8 @@ def _load(folder):
             signs_[c.lower()], line[c.lower()] = got, [x.lower() for x in chain]
     own = {c.lower(): names[c] for c, s in raw.items() if c.lower() in signs_ and s.keys() - {"inherit"}}
     new_maps_ = {c.lower(): dict(name=names[c], **new[c]) for c in new if c not in wrong}
-    return _Loaded(signs_, line, sorted(bad), own, new_maps_, sources_)
+    by_country = {c.lower(): kinds for c, kinds in from_.items() if c not in wrong}
+    return _Loaded(signs_, line, sorted(bad), own, new_maps_, sources_, by_country)
 
 
 def problems():
@@ -473,6 +482,11 @@ def sources(kind):
     """{name: source} of a kind ("elevation", "orthophoto", "buildings") of all the countries, by name. Do not change them:
     they are shared."""
     return dict(sorted(_load(COUNTRIES_DIR).sources[kind].items()))
+
+
+def sources_of(code, kind):
+    """Names of the sources of a kind in the file of a country (code "es")."""
+    return sorted(_load(COUNTRIES_DIR).by_country.get(code, {}).get(kind, {}))
 
 
 def source(kind, value):
