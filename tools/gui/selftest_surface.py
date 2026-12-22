@@ -21,6 +21,7 @@ TOOLS = HERE.parent
 sys.path[:0] = [str(HERE), str(TOOLS)]
 import configio  # noqa: E402
 import surface  # noqa: E402
+import widthmap  # noqa: E402
 import widths_view as V  # noqa: E402
 
 bad = 0
@@ -82,10 +83,15 @@ def main():
         print("3. the same as the build")
         ns = configio.load(cfg)[1]
         st = V._network(d, ns)
-        res, _ = surface.resolve_levels([s["xy"] for s in st], [s["cls"] for s in st], [np.full(len(s["xy"]), s["hw"]) for s in st],
-                                        ns["SURFACE_OVERRIDES"], np.array([ns["WINDOW"]["x0"], ns["WINDOW"]["y0"]]))
+        origin = np.array([ns["WINDOW"]["x0"], ns["WINDOW"]["y0"]])
+        # with the corrections of testbed: the G-1 narrows to 5 m, and its default level changes there
+        hws = [widthmap.resolve(s["xy"], s["hw"], None, ns["WIDTH_OVERRIDES"], origin)[0] for s in st]
+        res, _ = surface.resolve_levels([s["xy"] for s in st], [s["cls"] for s in st], hws, ns["SURFACE_OVERRIDES"], origin)
         runs = [[float(v) for i, v in enumerate(lv) if i == 0 or lv[i - 1] != v] for lv, _ in res]
-        check(all(runs[i] == levels(info(), i) for i in range(len(st))), "levels along every road")
+        r = info()
+        check(all(runs[i] == levels(r, i) for i in range(len(st))), "levels along every road")
+        g1 = next(i for i, s in enumerate(r["strokes"]) if s["ref"] == "G-1")
+        check(levels(r, g1) == [2, 3], "G-1 (6.0 m, secondary) 2, and 3 where it is 5 m wide")
 
         edit(op="level", pieces=[dict(k=i, frm=g[0], to=g[-1]) for i, g in ((k, p), (kk, q))], level="")
         check(over() == [], "default everywhere leaves no correction")
@@ -95,7 +101,7 @@ def main():
         print("4. widths, deleting and refusals")
         edit(op="add", pieces=[dict(k=k, frm=p[10], to=p[50]), dict(k=kk, frm=q[10], to=q[60])], width="8.2")
         r = info()
-        check(len(r["corrections"]) == 2 and levels(r, k) == [2, 1, 2] and levels(r, kk) == [3, 2, 3], "two widths at once; the default level follows the width")
+        check(len(r["corrections"]) == len(base["WIDTH_OVERRIDES"]) + 2 and levels(r, k) == [2, 1, 2] and levels(r, kk) == [3, 2, 3], "two widths at once; the default level follows the width")
         edit(op="level", k=k, frm=p[100], to=p[160], level=6)
         edit(op="level_del", i=0)
         check(over() == [], "level_del")
