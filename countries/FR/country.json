@@ -1,5 +1,50 @@
 {
   "name": "France",
+  "signs": {
+    "km_post": {"head": "road"},
+    "chevron": {"kind": "module", "bg": "#143C96", "fg": "#F5F5F0", "size": [0.6, 0.6]},
+    "town": {"upper": true, "bg": "#F5F5F0", "fg": "#161616", "frame": "#C8141E", "frame_width": 0.06,
+             "end_frame": "#161616", "end_frame_width": 0.022, "radius": 0.08, "bar": "#C8141E", "end": "up"},
+    "pass": {"bg": "#161616", "fg": "#F5F5F0", "icon": false, "radius": 0.06, "wrap": 20, "ele_size": 1.0,
+             "ele_text": "alt. {} m", "names": ["name:fr", "name"]},
+    "direction": {"bg": "#F5F5F0", "fg": "#161616", "border": "line", "upper": true},
+    "road_codes": {
+      "outline": "#161616",
+      "colors": [
+        {"prefix": ["A", "N"], "bg": "#C8141E", "fg": "#F5F5F0"},
+        {"prefix": ["D"], "bg": "#FAB400", "fg": "#161616"},
+        {"prefix": ["M", "T"], "bg": "#0091D2", "fg": "#F5F5F0"},
+        {"bg": "#F5F5F0", "fg": "#161616"}
+      ]
+    }
+  },
+  "sources": {
+    "elevation": {
+      "rgealti": {
+        "type": "wms",
+        "url": "https://data.geopf.fr/wms-r/wms",
+        "layer": "RGEALTI-MNT_PYR-ZIP_FXX_LAMB93_WMS",
+        "crs": "EPSG:326{zone}",
+        "sea": "zero or less",
+        "label": "IGN RGE ALTI (Géoplateforme), 5 m",
+        "credit": "Relief RGE ALTI © IGN France (Licence Ouverte)",
+        "horizon": {
+          "layer": "RGEALTI-MNT_PYR-ZIP_FXX_LAMB93_WMS",
+          "res": 25,
+          "tile": 10000,
+          "label": "IGN RGE ALTI (Géoplateforme), 25 m"
+        }
+      }
+    },
+    "orthophoto": {
+      "bdortho": {
+        "url": "https://data.geopf.fr/wms-r/wms",
+        "layer": "ORTHOIMAGERY.ORTHOPHOTOS",
+        "crs": "EPSG:326{zone}",
+        "credit": "Orthophoto BD ORTHO © IGN France (Licence Ouverte)"
+      }
+    }
+  },
   "new_map": {
     "area": [
       [[-1.79, 43.386], [-1.785, 43.362], [-1.783, 43.35], [-1.76, 43.342], [-1.7558, 43.3185], [-1.7474, 43.291],
@@ -100,6 +145,8 @@
        [2.5218, 51.0875], [1.8, 51.05], [1.45, 50.85], [0.0, 49.9], [-2.0, 49.8], [-1.97, 49.5], [-1.95, 49.2],
        [-2.2, 48.95], [-3.0, 49.0], [-5.5, 48.9], [-5.5, 48.0], [-3.0, 46.5], [-1.8, 44.0]],
       [[8.4, 41.31], [9.65, 41.31], [9.65, 43.2], [8.4, 43.2]]
-    ]
+    ],
+    "options": {"DEM_SOURCE": "rgealti", "ORTHO": "bdortho", "SIGN_STYLE_DEFAULT": "fr"},
+    "notes": ["France: IGN elevation (RGE ALTI) and BD ORTHO orthophoto, French signs; no cadastre (buildings from OSM)"]
   }
 }

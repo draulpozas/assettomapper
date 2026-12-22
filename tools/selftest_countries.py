@@ -14,7 +14,8 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_countries.py
      signs/regions/, with what the log says of it; and every image of countries/ is in an ATTRIBUTION.txt;
   9. country.json: what is accepted, inheritance, and what each mistake says;
   10. a country that inherits its signs (San Marino) and an invented one are drawn as their files say;
-  11. what a new map takes from its place (new_map of country.json, locale_defaults.py): sources, zones, CRS, the towns
+  11. the signs of France, against the drawings they were agreed with: colours of the road codes and posts, frames, capitals;
+  12. what a new map takes from its place (new_map of country.json, locale_defaults.py): sources, zones, CRS, the towns
       and passes next to a border, a country chosen by hand, the same by command and in the app, the mistakes of a
       new_map and the countries the app offers for the signs.
 
@@ -46,7 +47,7 @@ import PIL
 from PIL import Image, ImageDraw, features
 from scipy.spatial import cKDTree
 
-COUNTRIES = ("es", "it", "ch")                        # those with signs of their own
+COUNTRIES = ("es", "it", "ch", "fr")                      # those with signs of their own
 X0, Y0, W, H = 500000.0, 4400000.0, 30000.0, 12000.0  # window of the invented map (EPSG:25830)
 MAP = "countries"
 # coats of arms of the catalogue that are not in the repository: invented ones, in the map's folder
@@ -285,8 +286,8 @@ def style_checks():
 
 
 # ------------------------------------------------------------------------------ signs of each country
-STRIPS = dict(es=("ES-CT", 0), it=("IT-23", 1), ch=("CH-VS", 2), sm=("SM-07", 3), pt=("PT-11", 4))     # 5 km each, in this order
-SIGNS_OF = dict(es="es", it="it", ch="ch", sm="sm", pt="es")          # country of a point asked alone
+STRIPS = dict(es=("ES-CT", 0), it=("IT-23", 1), ch=("CH-VS", 2), sm=("SM-07", 3), pt=("PT-11", 4), fr=("FR-ARA", 5))  # 5 km each, in this order
+SIGNS_OF = dict(es="es", it="it", ch="ch", sm="sm", pt="es", fr="fr")          # country of a point asked alone
 
 
 def border_passes():
@@ -353,16 +354,16 @@ def country_checks():
         return any(x["key"] in ("curve_l", "curve_r") for x in got)
 
     # a sign goes where the legal speed is 20 km/h over the one of the curve: 5 x sqrt(R)
-    check([curve(c, 166.0) for c in SIGNS_OF] == [True] * 5, "a curve of 65 km/h: in all, at 90 km/h")
-    check([curve(c, 128.0) for c in SIGNS_OF] == [True] * 5, "a curve of 57 km/h: in all")
-    check([curve(c, 198.0) for c in SIGNS_OF] == [False] * 5, "a curve of 71 km/h: in none")
-    check([curve(c, 41.0, True) for c in SIGNS_OF] == [False] * 5 and [curve(c, 31.0, True) for c in SIGNS_OF] == [True] * 5,
+    check([curve(c, 166.0) for c in SIGNS_OF] == [True] * 6, "a curve of 65 km/h: in all, at 90 km/h")
+    check([curve(c, 128.0) for c in SIGNS_OF] == [True] * 6, "a curve of 57 km/h: in all")
+    check([curve(c, 198.0) for c in SIGNS_OF] == [False] * 6, "a curve of 71 km/h: in none")
+    check([curve(c, 41.0, True) for c in SIGNS_OF] == [False] * 6 and [curve(c, 31.0, True) for c in SIGNS_OF] == [True] * 6,
           "in a town, 50 km/h: not before a curve of 32 km/h, yes before one of 28")
     with options(SIGN_VMAX={"it": 80}):
-        check([curve(c, 166.0) for c in SIGNS_OF] == [True, False, True, False, True], "SIGN_VMAX = 80 in Italy: not there, nor in San Marino")
+        check([curve(c, 166.0) for c in SIGNS_OF] == [True, False, True, False, True, True], "SIGN_VMAX = 80 in Italy: not there, nor in San Marino")
     with options(SIGN_VMAX={"it": 80, "sm": 90}):
         check([curve(c, 166.0) for c in ("it", "sm")] == [False, True], "and with 90 of its own, yes in San Marino")
-    for c, want in (("es", "1.773 m"), ("it", "1773 m s.l.m."), ("sm", "1773 m s.l.m."), ("ch", "1773 m")):
+    for c, want in (("es", "1.773 m"), ("it", "1773 m s.l.m."), ("sm", "1773 m s.l.m."), ("ch", "1773 m"), ("fr", "alt. 1773 m")):
         check(sign_text.altitude_text(1773, c) == want, f"{c}: altitude {sign_text.altitude_text(1773, c)!r}")
     check(sign_text.altitude_text(616, "es") == "616 m", "es: 616 m")
     for m, want in ((100, "0,5 km"), (1500, "1,5 km"), (3100, "3 km"), (9900, "10 km")):
@@ -378,7 +379,10 @@ def country_checks():
 CODES = dict(es=dict(motorway=("A-6", "primary"), toll=("AP-7", "primary"), national=("N-403", "primary"),
                      primary=("M-501", "primary"), secondary=("M-501", "secondary"), tertiary=("M-501", "tertiary")),
              it=dict(primary=("SS 26", "primary"), secondary=("SP25", "secondary")),
-             ch=dict(primary=("A9", "primary"), secondary=("H21", "secondary")))
+             ch=dict(primary=("A9", "primary"), secondary=("H21", "secondary")),
+             fr=dict(motorway=("A 9", "primary"), national=("N 116", "primary"), departmental=("D 914", "secondary"),
+                     metropolitan=("M 6", "secondary"), corsica=("T 10", "primary"), communal=("C 5", "tertiary"),
+                     primary=("N 20", "primary")))
 CODES["sm"] = CODES["it"]
 TOWN, TWO = "Peñaranda del Río", "Villafría / Ibarrondo"
 
@@ -394,6 +398,8 @@ def sign_pieces(c):
              "pass_long_name": f"pass:{c}:Puerto de la Peña del Águila|2469"}
     if c != "ch":                                     # no kilometre posts in Switzerland
         keys |= {"km_7": f"km:{c}:{'N-1' if c == 'es' else 'SP25'}:7", "km_123_long_code": f"km:{c}:AV-P-703:123"}
+    if c == "fr":                                     # the head of the post is of the colour of the road
+        keys |= {f"km_{what}": f"km:fr:{ref}:23" for what, (ref, _) in CODES["fr"].items()}
     keys |= {f"advise_{v}": f"adv:{v}" for v in (30, 60, 100)}
     keys |= {f"length_{m}m": f"len:{sign_text.length_text(m, c)}" for m in (1500, 3000)}
     keys |= {f"camera_{v}": f"radar:{v}" for v in (70, 100)} | {"camera_section": "radar_tramo"}
@@ -513,7 +519,7 @@ def piece_checks():
     check(not empty, f"{len(got)} pieces drawn {empty}")
     for c in COUNTRIES:                               # where capitals are the rule, a name in capitals is the same drawing
         equal = np.array_equal(*(np.asarray(got[f"{c}/{k}"][0]) for k in ("town", "town_capitals")))
-        check(equal == (c == "es"), f"{c}: town names {'in capitals' if equal else 'as written'}")
+        check(equal == (c in ("es", "fr")), f"{c}: town names {'in capitals' if equal else 'as written'}")
 
 
 # ------------------------------------------------------------------------------ the folders
@@ -657,7 +663,7 @@ def country_files(**specs):
 def country_file_checks():
     print("9. country.json")
     check(countries.problems() == [], f"those of countries/: no problems {countries.problems()}")
-    check(countries.with_signs() == ["ch", "es", "it", "sm", "va"], f"countries with signs: {countries.with_signs()}")
+    check(countries.with_signs() == ["ch", "es", "fr", "it", "sm", "va"], f"countries with signs: {countries.with_signs()}")
     check(countries.signs("sm") == countries.signs("it") and countries.lineage("sm") == ["sm", "it"], "San Marino: the signs of Italy")
     with country_files(XA=WHOLE, XB=dict(inherit="XA", decimal=".", km_post=None, town=dict(bar="#0000FF")),
                        XC=dict(inherit="XB", km_post=dict(head=dict(bg="#000000", fg="#FFFFFF"))), XD='{"name": "Only a name"}'):
@@ -775,6 +781,30 @@ def own_signs_checks():
     countries.problems()
 
 
+def france_checks():
+    print("11. France")
+    red, yellow, cyan, white, black = (200, 20, 30, 255), (250, 180, 0, 255), (0, 145, 210, 255), (245, 245, 240, 255), (22, 22, 22, 255)
+    want = {"A 9": red, "N 116": red, "D 914": yellow, "D19A": yellow, "M 6": cyan, "T 10": cyan, "C 5": white, "VC 12": white}
+    got = {ref: art.road_colours("fr", ref, "secondary") for ref in want}
+    check(all(got[r] == (bg, white if bg in (red, cyan) else black) for r, bg in want.items()), "road codes: A and N red, D yellow, M and T cyan, the rest white")
+    pics = dict(art.draw_atlas({f"km:fr:{r}:7" for r in want} | {f"{k}:fr:Céret" for k in ("town", "townend")} | {"chev_l:fr"}).items)
+    check(all(pics[f"km:fr:{r}:7"].getpixel((80, 12)) == bg for r, bg in want.items()), "and the head of the kilometre posts")
+    px = {k: pics[f"{k}:fr:Céret"].getpixel((300, 10)) for k in ("town", "townend")}      # the frame, 3.3 cm from the edge
+    check(px == dict(town=red, townend=black), f"town signs: red frame on entry, black on exit {px}")
+    one = dict(country="fr", ref="D 45", cls="tertiary")
+    for what, kind, spec in (("arrows", "arrow", lambda n: one | dict(side="R", lines=[(n, 3000)])),
+                             ("advance signs", "pre", lambda n: dict(country="fr", branches=[dict(one, th=0, names=[n]), dict(th=90, ref="", cls="", names=[n])]))):
+        art.SPECS.update(a=(kind, spec("Bourg-d'Essai")), b=(kind, spec("BOURG-D'ESSAI")))
+        two = dict(art.draw_atlas({"a", "b"}).items)
+        check(np.array_equal(np.asarray(two["a"]), np.asarray(two["b"])), f"{what}: names in capitals")
+    art.SPECS.clear()
+    A = art.draw_atlas({"chev_l:fr", "pass:fr:Col d'Essai|715"})
+    check(A.size["chev_l:fr"] == (0.6, 0.6) and dict(A.items)["pass:fr:Col d'Essai|715"].getpixel((60, 60)) == black, "curve panel of 60 cm, black pass sign")
+    name = lambda **t: sign_text.osm_name(t, "fr")
+    check(name(**{"name:fr": "Col d'Essai", "name": "Puerto de Prueba"}) == "Col d'Essai / Puerto de Prueba" and name(name="Col") == "Col",
+          "name of a pass: name:fr and name")
+
+
 # ------------------------------------------------------------------------------ new maps
 # name, lat, lon, country, CRS, DEM_SOURCE, cadastre, orthophoto, sign style
 PLACES = [
@@ -788,6 +818,9 @@ PLACES = [
     ("Florence", 43.77, 11.26, "Italy", 25832, "tinitaly", None, "toscana", "it"),
     ("Cagliari", 39.22, 9.12, "Italy", 25832, "tinitaly", None, "sardegna", "it"),
     ("Rome", 41.90, 12.50, "Italy", 25833, "tinitaly", None, "agea2012_east", "it"),
+    ("Perpignan", 42.70, 2.89, "France", 25831, "rgealti", None, "bdortho", "fr"),
+    ("Chamonix", 45.924, 6.869, "France", 25832, "rgealti", None, "bdortho", "fr"),
+    ("Nice", 43.70, 7.26, "France", 25832, "rgealti", None, "bdortho", "fr"),
     ("London", 51.51, -0.13, "", 25830, None, None, None, None),
 ]
 
@@ -863,7 +896,7 @@ def refused(f):
 
 
 def new_map_checks():
-    print("11. what a new map takes from its place")
+    print("12. what a new map takes from its place")
     for name, lat, lon, *want in PLACES:
         got = list(proposed(lat, lon))
         check(got == want, f"{name}: {got}")
@@ -947,7 +980,7 @@ def new_map_checks():
     check(redrawn["crs"] == "EPSG:25830" and moved["crs"] == "EPSG:25831",
           f"redrawing the window of a map: its COUNTRY decides the CRS ({redrawn['crs']} Spain, {moved['crs']} Italy)")
 
-    for k, (lat, lon) in enumerate(((42.85, -2.67), (46.95, 7.45), (43.77, 11.26))):
+    for k, (lat, lon) in enumerate(((42.85, -2.67), (46.95, 7.45), (43.77, 11.26), (42.70, 2.89), (45.924, 6.869), (43.70, 7.26))):
         body = dict(mode="area", west=lon - 0.02, south=lat - 0.02, east=lon + 0.02, north=lat + 0.02)
         win = server.propose_window(body)
         mid = f"place{k}"
@@ -994,7 +1027,7 @@ def new_map_checks():
 
     import schema
     importlib.reload(schema)                 # it read the countries when section 9 imported the app, with invented ones
-    want = {"it": "Italy (it)", "es": "Spain (es)", "ch": "Switzerland (ch)"}      # not those that only inherit
+    want = {"fr": "France (fr)", "it": "Italy (it)", "es": "Spain (es)", "ch": "Switzerland (ch)"}      # not those that only inherit
     for name, first in (("SIGN_STYLE", "auto"), ("SIGN_STYLE_DEFAULT", None)):
         o = schema.option(name)
         check(o["choices"] == [first, *want] and o["labels"] == want, f"the app offers for {name}: {o['choices']}")
@@ -1034,6 +1067,7 @@ if __name__ == "__main__":
             folder_checks()
             country_file_checks()
             own_signs_checks()
+            france_checks()
             new_map_checks()
             print("FAILED" if bad else "all ok")
     sys.exit(1 if bad else 0)

@@ -25,7 +25,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   Viterbo get the national orthophoto of Italy, and Giannutri that of Tuscany. Existing maps do not change.
 - **The country of a new map is detected with rough outlines instead of boxes**: Perpignan, Toulouse, Andorra and Lisbon no
   longer come out as Spain, Chamonix, Annecy and Como as Switzerland, nor Nice, Ajaccio and Ljubljana as Italy. A place in a
-  country without sources yet (France, Portugal, Germany, Austria, Slovenia) or outside every country gets the UTM zone of its
+  country without sources yet (Portugal, Germany, Austria, Slovenia) or outside every country gets the UTM zone of its
   longitude and a note to choose the sources. Existing maps do not change, and redrawing the window of one keeps the CRS of
   its `COUNTRY`. What a new map takes from its country is in `new_map` of `countries/<ISO>/country.json`
   (`countries/README.md`). The sign style lists of the app show the names of the countries.
@@ -70,6 +70,10 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   is enough) to get it.
 
 ### Added
+- **France**: a new map there takes the elevation (RGE ALTI, 5 m, also for `HORIZON`) and the orthophoto (BD ORTHO) of IGN France, and its
+  roads have French town, pass, direction and curve signs, road codes and kilometre posts. All of it is in `countries/FR/country.json`. In
+  existing maps that reach into France, the French side changes from the signs of the other country to the French ones when they are built again; `SIGN_STYLE = "es"`
+  keeps the Spanish ones in the whole map.
 - **The country of a new map can be chosen** when the one detected is wrong: the **Country** list under the map in the app, or
   `new_map.py --country <ISO>`. It brings its sources, signs, `COUNTRY` and projection.
 - `tools/selftest_countries.py` checks the region signs, the country of each point and the signs of each country on an invented map

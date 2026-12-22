@@ -11,6 +11,7 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `es` | Spain | white town signs with a black border (S-500; exits with a red stripe), blue curve panels with white chevrons, kilometre posts, direction signs in white/black with coloured road-code boxes |
 | `it` | Italy | black curve modules with white chevrons, "centro abitato" with rounded frame, blue direction signs |
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
+| `fr` | France | town names in capitals: red frame on entry (EB10), thin black one and a red bar on exit (EB20); blue square curve panels with one chevron (J4); black pass signs (E31); white direction signs with names in capitals (D21, D42); road codes and kilometre posts red for A and N, yellow for D, cyan for M and T, white for the rest. Not as the real ones: upright letters on the pass signs, the road code inside the direction signs and not above them, a town sign in every hamlet |
 | `sm`, `va` | San Marino, Vatican City | those of Italy |
 
 They are data, not code: `countries/<ISO>/country.json` has the colours, sizes and texts of a country, or says

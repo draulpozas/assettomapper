@@ -14,6 +14,27 @@ countries/ES/
 
 Every file is optional. Only `tools/countries.py` reads these folders.
 
+## Adding a country, from start to finish
+
+1. **Look for its signs** in the regulations of the country, and note the source of each one: curve panel, town entry and exit, mountain
+   pass, direction signs, road codes and their colours, kilometre posts. The warning, stop and give-way signs are common to all the
+   countries and cannot be changed here.
+2. **Make the folder**, `countries/<ISO>/`, with a `country.json` that has `name` and [`signs`](#fields-of-signs), copied from the country
+   that looks most like it. `entry.json`, the [panel on entering the country](#region-sign-panels), can be there already.
+3. **Look at the signs**: `sign_art.py` ([below](#checking-it)) draws those of all the countries. What the fields cannot say is left as the
+   nearest thing they can.
+4. **Add its [sources](#sources)**, if there are free services, and try them first from the config of a map of 1 × 1 km: one inland, one on the
+   coast and one in each UTM zone of the country.
+5. **Add [`new_map`](#new-maps)**: the area (drawn with the same points as the neighbours along the borders), the names of the sources,
+   `SIGN_STYLE_DEFAULT` with the country itself, and a note.
+6. **Region panels**, only with images whose licence allows it. Without them, the regions have no signs.
+7. **Check it**: `selftest_countries.py` and `selftest_sources.py`. Both have lists of the countries and sources that there are, which need the
+   new ones, and a list of places with what a new map there takes (`PLACES`, `BORDERS`): add some towns of the country.
+8. **To share it with everyone** (a pull request): its line in [licensing.md](../docs/licensing.md) for each source, the tables of
+   [data-sources.md](../docs/data-sources.md) and [regions-and-signs.md](../docs/regions-and-signs.md), and the changelog.
+
+[`FR`](FR/country.json) was made this way, with data only.
+
 ## `country.json`: a country
 
 A text file in [JSON](https://www.json.org/), with straight quotes and no comments. Only `name` is needed, and a country
@@ -35,7 +56,7 @@ the country next to it.
 | `new_map` | object | no new maps of its own | where the country is and what a new map there starts with: [new maps](#new-maps) |
 
 The easiest way to write one is to copy the `country.json` of the country that looks most like it
-([`ES`](ES/country.json), [`IT`](IT/country.json), [`CH`](CH/country.json)) and change what is different.
+([`ES`](ES/country.json), [`IT`](IT/country.json), [`CH`](CH/country.json), [`FR`](FR/country.json)) and change what is different.
 
 Types used below:
 
@@ -99,7 +120,7 @@ Types used below:
 | `wrap` | number | `0`: never | a name with more letters than this goes in two lines |
 | `ele_size` | number | `0.85` | size of the altitude compared with the name; `1.0` = the same |
 | `ele_text` | text with one `{}` | `"{} m"` | the altitude, with `{}` in the place of the number: `"{} m s.l.m."` |
-| `names` | list of texts | `["name"]` | OpenStreetMap tags with the name, in the order they are written. Those that exist and are different go joined with " / ": `["name:es", "name"]` writes `Puerto del Viento / Haizea mendatea` |
+| `names` | list of texts | `["name"]` | OpenStreetMap tags with the name, in the order they are written. Those that exist and are different go joined with " / ": `["name:es", "name"]` writes `Puerto del Viento / Haizea mendatea`. There is no way to say "the second only if there is no first" |
 
 **`direction`**: the arrows at a junction and the advance sign before it. One background for all of them.
 
@@ -114,7 +135,7 @@ Types used below:
 | Field | Type | Default | What it does |
 |---|---|---|---|
 | `colors` | list of rules | **required** | background and letters of the box: the first rule that fits the road wins |
-| `outline` | colour | `null`: none | line around the box |
+| `outline` | colour | `null`: none | line around the box, the same on every road |
 | `pattern` | [regular expression](https://docs.python.org/3/library/re.html#regular-expression-syntax) | one to four capitals, and a number: `M-501`, `SP25`, `N 205`, `AV-P-703` | how a code starts. A road whose reference does not fit it has a name, not a code, and gets no box. In JSON a backslash is written twice: `"\\d"` |
 
 Fields of each rule of `colors`:
@@ -193,7 +214,8 @@ In `url`, `layer` and `label`, `{epsg}` is the number of the CRS of the map (`25
 `buildings`).
 
 `crs` is only needed if the service does not serve the CRS of the map. A map is in ETRS89 (`EPSG:258xx`); a service that only has
-WGS 84 needs `"EPSG:326{zone}"`: the coordinates are the same.
+WGS 84 needs `"EPSG:326{zone}"`: the coordinates are the same. A service may give an empty answer, without an error, far from the zone that
+each place belongs to: try it there too.
 
 ### Elevation
 
