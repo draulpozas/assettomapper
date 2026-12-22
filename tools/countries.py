@@ -4,6 +4,7 @@
                                  its data is downloaded from (source()) and what a new map there takes (new_maps())
   countries/<ISO>/entry.json     panel of the entry to the country; its code is the name of the folder
   countries/<ISO>/regions/       panels <ISO>-<...>.json of its regions and provinces, and their images
+  countries/_<name>/signs.json   preset: what the signs of several countries share, with the same fields as "signs"
 
 A map's own signs/ folder (map_dir/signs/) wins over them. The former common folder signs/regions/ is still read for
 what AssettoMapper did not ship there (legacy_notes() says what to do with it). This module does not import mapcfg: it
@@ -22,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COUNTRIES_DIR = ROOT / "countries"
 LEGACY_DIR = ROOT / "signs" / "regions"
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
+_PRESET = re.compile(r"^_[a-z]+$")
 _CODE = re.compile(r"^[A-Z]{2}(-[A-Z0-9]{1,3})?$")
 _IMAGES = (".png", ".jpg", ".jpeg")
 # SHA-256 of what was shipped in signs/regions/; delete together with the reading of that folder.
@@ -59,6 +61,7 @@ def _read(path):
 # ------------------------------------------------------------------------------ country.json
 # In the code a country is its ISO code in lower case (es), as in the options of a map and the keys of the signs.
 DEFAULT = "es"                          # signs of a place whose country is not known
+PRESET = "_europe"                      # what the signs of a country without "inherit" start from
 
 
 # Types of the fields: each takes the value of the JSON and returns the one the code uses, or raises ValueError with
@@ -95,10 +98,48 @@ def _one_of(*names):
     return check
 
 
-def _colour(v):
-    if not isinstance(v, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
-        raise ValueError('must be a colour, like "#C8141E"')
-    return (*bytes.fromhex(v[1:]), 255)
+_NAME = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def _colour(v, palette=None):
+    """palette: {name: (r, g, b, a)}; without it (a file read by itself), a name stays as it is."""
+    if isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
+        return (*bytes.fromhex(v[1:]), 255)
+    if not isinstance(v, str) or not _NAME.fullmatch(v):
+        raise ValueError('must be a colour, like "#C8141E", or the name of one of "colors"')
+    if palette is None:
+        return v
+    if v not in palette:
+        raise ValueError(f"unknown colour {v!r} (known: {', '.join(sorted(palette)) or 'none'})")
+    return palette[v]
+
+
+def _colours(v, palette=None):
+    if not isinstance(v, dict) or not all(_NAME.fullmatch(k) for k in v):
+        raise ValueError("must be an object {name: colour}, with names in lower case, digits and _")
+    for k, x in v.items():
+        try:
+            _colour(x)
+        except ValueError as e:
+            raise ValueError(f"{k}: {e}")
+    return v
+
+
+def _palette(colours):
+    """({name: (r, g, b, a)}, [what is wrong]) of the "colors" of a country with all it inherits: one may name another."""
+    out, bad = {}, []
+    for name in colours:
+        seen, v = [name], colours[name]
+        while v in colours and v not in seen:
+            seen.append(v)
+            v = colours[v]
+        if v in seen:
+            bad.append(f"{name}: goes round in a circle ({' -> '.join([*seen, v])})")
+        elif not v.startswith("#"):
+            bad.append(f"{name}: unknown colour {v!r}")
+        else:
+            out[name] = _colour(v)
+    return out, bad
 
 
 def _size(v):
@@ -113,7 +154,7 @@ def _sizes(v):
     return tuple(_size(x) for x in v)
 
 
-def _every(v):
+def _whole_km(v):
     if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 1000:
         raise ValueError("must be a whole number of km, from 1 to 1000")
     return v
@@ -143,11 +184,11 @@ PLATE = dict(bg=(_colour, REQUIRED), fg=(_colour, REQUIRED))
 RULE = PLATE | {"prefix": (_words, None), "class": (_one_of("primary", "secondary", "tertiary"), None)}
 
 
-def _rules(v):
+def _rules(v, palette=None):
     if not isinstance(v, list) or not v or not all(isinstance(r, dict) for r in v):
         raise ValueError("must be a list of rules {...}")
     bad = []
-    out = [_fields(r, RULE, f"rule {k + 1}: ", bad) for k, r in enumerate(v)]
+    out = [_fields(r, RULE, f"rule {k + 1}: ", bad, palette=palette) for k, r in enumerate(v)]
     plain = [not (r.keys() & {"prefix", "class"}) for r in v]
     if any(plain[:-1]) or not plain[-1]:
         bad.append("the last rule, and only that one, has neither prefix nor class")
@@ -156,16 +197,29 @@ def _rules(v):
     return out
 
 
+EVERY = {"km": (_whole_km, REQUIRED), "kind": (_one_of("tall"), REQUIRED), "height": (_number, 1.8),
+         "owner": ({"prefix": (_words, REQUIRED), "image": (_shipped_image, REQUIRED), "text": (_words, REQUIRED)}, None)}
+
+
+def _every(v):
+    if not isinstance(v, list) or not v or not all(isinstance(x, dict) for x in v):
+        raise ValueError("must be a list of posts {...}")
+    bad = []
+    out = [_fields(x, EVERY, f"post {k + 1}: ", bad) for k, x in enumerate(v)]
+    if bad:
+        raise ValueError("; ".join(bad))
+    return out
+
+
 # Fields of "signs": name -> (type, default). A type that is a dict is a group of fields; (word, group) admits also the
 # word alone. They are explained in countries/README.md.
 SIGNS = {
+    "colors": (_colours, {}),
     "decimal": (_text, ","),
     "thousands": (_text, ""),
     "speed_camera_signs": (_flag, False),
     "km_post": ({"kind": (_one_of("post", "plate"), "post"), "head": (("road", PLATE), REQUIRED),
-                 "tall": ({"every": (_every, REQUIRED), "height": (_number, 1.8),
-                           "owner": ({"prefix": (_words, REQUIRED), "image": (_shipped_image, REQUIRED),
-                                      "text": (_words, REQUIRED)}, None)}, None)}, None),
+                 "every": (_every, None)}, None),
     "chevron": (PLATE | {"kind": (_one_of("tb", "row", "module"), REQUIRED), "size": (_size, REQUIRED),
                          "narrow": (_sizes, ()), "outline": (_colour, None)}, REQUIRED),
     "town": (PLATE | {"frame": (_colour, REQUIRED), "frame_width": (_number, 0.022), "end_frame": (_colour, None),
@@ -349,9 +403,10 @@ NEW_MAP = {"area": (_area, REQUIRED), "priority": (_number, 0), "crs": (_crs, No
            "notes": (_words, None), "zones": (_zones, ())}
 
 
-def _fields(raw, spec, where, bad, whole=True):
+def _fields(raw, spec, where, bad, whole=True, palette=None):
     """The fields of an object of the JSON, converted and with the defaults of the ones left out. What is wrong goes to the
-    list bad, with `where` before the name of the field. whole=False: a file that inherits, where any field may be missing."""
+    list bad, with `where` before the name of the field. whole=False: a file that inherits, where any field may be missing.
+    palette: the colours with a name (_palette())."""
     bad += [f"{where}{k}: unknown field (known: {', '.join(spec)})" for k in raw if k not in spec]
     out = {}
     for k, (kind, default) in spec.items():
@@ -368,12 +423,12 @@ def _fields(raw, spec, where, bad, whole=True):
             out[k] = v
         elif isinstance(group, dict):
             if isinstance(v, dict):
-                out[k] = _fields(v, group, f"{where}{k}.", bad, whole)
+                out[k] = _fields(v, group, f"{where}{k}.", bad, whole, palette)
             else:
                 bad.append(f"{where}{k}: must be an object {{...}}" + (f' or "{word}"' if word else ""))
         else:
             try:
-                out[k] = group(v)
+                out[k] = group(v, palette) if group in (_colour, _rules) else group(v)
             except ValueError as e:
                 bad.append(f"{where}{k}: {e}")
     return out
@@ -402,6 +457,18 @@ def _load(folder):
     raw, names, new, from_, bad, wrong = {}, {}, {}, {}, [], set()
     known = {kind: {} for kind in SOURCES}              # {name: country} of the sources
     where = "countries/{}/country.json: ".format
+    at = lambda c: f"countries/{c}/signs.json: " if _PRESET.match(c) else where(c) + "signs."
+    presets = sorted(d.name for d in folder.glob("_*") if _PRESET.match(d.name) and (d / "signs.json").is_file())
+    for p in presets:
+        mine = []
+        try:
+            raw[p] = _read(folder / p / "signs.json")
+            _fields({k: v for k, v in raw[p].items() if k != "inherit"}, SIGNS, at(p), mine, whole=False)
+        except SystemExit as e:
+            mine.append(str(e))
+        if mine:
+            bad += mine
+            wrong.add(p)
     for c in codes():
         f = folder / c / "country.json"
         if not f.is_file():
@@ -432,6 +499,8 @@ def _load(folder):
         if isinstance(spec.get("signs"), dict):
             raw[c] = spec["signs"]
             _fields({k: v for k, v in raw[c].items() if k != "inherit"}, SIGNS, where(c) + "signs.", mine, whole=False)
+            if PRESET in presets:
+                raw[c] = {"inherit": PRESET} | raw[c]
         elif "signs" in spec:
             mine.append(f"{where(c)}signs: must be an object {{...}}")
         if mine:
@@ -445,24 +514,32 @@ def _load(folder):
     for c, s in raw.items():
         up = s.get("inherit")
         if "inherit" in s and (not isinstance(up, str) or up not in raw.keys() | wrong):
-            bad.append(f'{where(c)}signs.inherit: must be the folder of a country with signs, like "IT"')
+            bad.append(f'{at(c)}inherit: must be the folder of a country with signs, like "IT", or of a preset, like "{PRESET}"')
             wrong.add(c)
-    signs_, line = {}, {}
+    signs_, line, chains = {}, {}, {}
     for c in raw.keys() - wrong:
         chain = [c]
         while (up := raw.get(chain[-1], {}).get("inherit")) and up not in wrong and up not in chain:
             chain.append(up)
         if up == c:
-            bad.append(f"{where(c)}signs.inherit: goes round in a circle ({' -> '.join([*chain, c])})")
-        if up:                                          # a circle, or an error in one of the others: said there
+            bad.append(f"{at(c)}inherit: goes round in a circle ({' -> '.join([*chain, c])})")
+        if not up:                                      # else, a circle, or an error in one of the others: said there
+            chains[c] = chain
+    for c, chain in sorted(chains.items(), key=lambda kv: len(kv[1])):          # the ones inherited from, first
+        if wrong & set(chain):
             continue
         merged, mine = {}, []
         for x in reversed(chain):
             merged = _merge(merged, {k: v for k, v in raw[x].items() if k != "inherit"})
-        got = _fields(merged, SIGNS, where(c) + "signs.", mine)
-        bad += mine
-        if not mine:
-            signs_[c.lower()], line[c.lower()] = got, [x.lower() for x in chain]
+        palette, unclear = _palette(merged.get("colors", {}))
+        mine += [f"{at(c)}colors.{m}" for m in unclear]
+        got = {} if mine else _fields(merged, SIGNS, at(c), mine, whole=c not in presets, palette=palette)
+        if mine:
+            bad += mine
+            wrong.add(c)
+        elif c not in presets:
+            del got["colors"]                           # already in each field
+            signs_[c.lower()], line[c.lower()] = got, [x.lower() for x in chain if x not in presets]
     own = {c.lower(): names[c] for c, s in raw.items() if c.lower() in signs_ and s.keys() - {"inherit"}}
     new_maps_ = {c.lower(): dict(name=names[c], **new[c]) for c in new if c not in wrong}
     by_country = {c.lower(): kinds for c, kinds in from_.items() if c not in wrong}

@@ -15,7 +15,7 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 | `sm`, `va` | San Marino, Vatican City | those of Italy |
 
 They are data, not code: `countries/<ISO>/country.json` has the colours, sizes and texts of a country, or says
-whose signs it uses. [countries/README.md](../countries/README.md) explains every field and how to add a country.
+whose signs it uses; the colours that several countries share are in `countries/_europe/signs.json`. [countries/README.md](../countries/README.md) explains every field and how to add a country.
 
 `SIGN_STYLE = "auto"` (the default) takes the country of each point from the OSM boundary that contains
 it, so a map across a border has the signs of both. That is the region (`admin_level=4`) with an `ISO3166-2` code; where
@@ -32,7 +32,7 @@ whole map. When no boundary of a known country is found, the build log says
 
 - **Kilometre posts**: one every km, with the code of the road (its name in the network). Where a road crosses into another
   country and has another code there in OSM, the posts on that side have that one (`C-38`, then `D 115`), also in a `ROUTE`
-  without `split_refs`, which joins both under one name. A name given in the config that is not a code of OSM is kept.
+  without `split_refs`, which joins both under one name; and its colour is that of the class of the road on that side. A name given in the config that is not a code of OSM is kept.
 - **Town entry and exit**: per road, the stretch through each town is the union of its OSM `landuse=residential`
   areas, with gaps under 500 m filled. The entry sign is on one side and the exit sign of the same town is on the
   other side, at the same place.

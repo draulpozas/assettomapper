@@ -10,6 +10,8 @@ countries/ES/
   entry.json          panel shown on entering the country
   regions/            panels of its regions and provinces (ES-CL.json, ES-AV.json) and their images
   ATTRIBUTION.txt     source and licence of every image of this folder
+countries/_europe/
+  signs.json          what the signs of several countries share: a preset, not a country
 ```
 
 Every file is optional. Only `tools/countries.py` reads these folders.
@@ -60,7 +62,7 @@ The easiest way to write one is to copy the `country.json` of the country that l
 
 Types used below:
 
-- **colour**: `"#RRGGBB"`, for example `"#C8141E"`;
+- **colour**: `"#RRGGBB"`, for example `"#C8141E"`, or the name of one of [`colors`](#colours-with-a-name), for example `"red"`;
 - **number**: from 0 to 1000, without quotes, with a point for the decimals (`0.03`);
 - **yes/no**: `true` or `false`, without quotes.
 
@@ -70,7 +72,8 @@ Types used below:
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `inherit` | folder of a country, `"IT"` | none | takes the signs of that country; see [inheritance](#inheritance) |
+| `inherit` | folder of a country, `"IT"`, or of a preset | `"_europe"` | takes the signs of that country, or what the preset has; see [inheritance](#inheritance) |
+| `colors` | `{name: colour}` | those inherited | [colours with a name](#colours-with-a-name) |
 | `decimal` | text | `","` | decimal separator: `1,5 km` |
 | `thousands` | text | `""` | thousands separator of the altitudes: `"."` writes `1.773 m` |
 | `speed_camera_signs` | yes/no | `false` | warnings before the speed cameras of OpenStreetMap. They are the Spanish signs |
@@ -87,13 +90,14 @@ Types used below:
 |---|---|---|---|
 | `kind` | `"post"` or `"plate"` | `"post"` | `post`: a white post on the ground with a coloured head that carries the road code, and the number in black. `plate`: a plate on a small post, 70 cm above the road, with a coloured frame that carries the code, and "km" and the number in black on white (Spanish S-572) |
 | `head` | object or `"road"` | **required** | `{"bg": colour, "fg": colour}`: background and letters of the head or the frame, the same on every road. `"road"`: those of the code of each road in `road_codes.colors` |
-| `tall` | object | `null`: none | every so many km, a tall post on the ground instead, all of the colour of `head` and with a slanted top (Spanish S-574 and S-575), below |
+| `every` | list of objects | `null`: none | another shape every so many km, below. At a kilometre that fits several, the first one |
 
-Fields of `tall`:
+Fields of each one of `every`:
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `every` | whole number, km | **required** | at the kilometres that are a multiple of it |
+| `km` | whole number | **required** | at the kilometres that are a multiple of it |
+| `kind` | `"tall"` | **required** | a tall post on the ground, all of the colour of `head` and with a slanted top (Spanish S-574 and S-575) |
 | `height` | number, m | `1.8` | height of its highest side; the width goes with it (37 cm for 1.8 m) |
 | `owner` | object | `null`: none | `{"prefix": ["N-"], "image": "file.png", "text": ["Red de", "Carreteras"]}`: a coat of arms and some lines of text on the roads whose code starts with one of the prefixes. The image goes in the folder of the country, and in its `ATTRIBUTION.txt` |
 
@@ -168,6 +172,23 @@ roads.
 ]
 ```
 
+### Colours with a name
+
+```json
+"signs": {
+  "colors": {"road_blue": "#005496"},
+  "direction": {"bg": "road_blue", "fg": "white", "border": "line"}
+}
+```
+
+`colors` gives names to colours, and any field that takes a colour takes one of those names: lower case, digits and `_`. A colour is
+written once, and changing it there changes it in all the signs. A name can also stand for another name (`{"frame": "black"}`).
+
+`white`, `black`, `red` and `blue` come from [`_europe/signs.json`](_europe/signs.json), which every country inherits without asking. A country can
+change one of them for its own signs only, by giving it another value in its `colors`. A colour that two countries use goes in `_europe`, not in
+both: `selftest_countries.py` fails if a colour is in two files, if one is written without a name, or if a field says what the country would have
+without it.
+
 ### Inheritance
 
 With `inherit`, the country starts from the signs of another one, and its file only has what is different:
@@ -178,9 +199,13 @@ With `inherit`, the country starts from the signs of another one, and its file o
 
 - An object (`town`, `pass`…) is mixed field by field: here only the colour of the bar changes, and the rest of the town sign
   is the Italian one.
-- Anything else, also the whole list of `colors`, is replaced.
+- Anything else, also the whole list `road_codes.colors`, is replaced.
 - `null` takes off something optional: no kilometre posts here. It is accepted where the default above is `null`.
 - A country can inherit from one that inherits. The defaults are applied at the end, to what nobody says.
+- A colour of `colors` that changes, changes in all the inherited signs that have it: `"colors": {"road_blue": "#1A67BB"}`.
+- Without `inherit`, a country starts from the preset `_europe`. A preset is a folder with a name like `_europe` and a `signs.json` with the
+  same fields as `signs`, any of them; it can inherit from another. For now `_europe` only has colours, so a country has to give the **required**
+  fields itself or inherit them from another country.
 - The option `SIGN_VMAX = {"it": 80}` of a map also counts for the countries that inherit from Italy.
 
 ### Checking it
@@ -195,7 +220,8 @@ Any mistake (an unknown or misspelt field, another type, something missing) is n
 corrected. The app opens without that country and shows the message under the map.
 
 What cannot be said with these fields (another drawing, another background for each kind of destination) needs a new variant in
-`tools/sign_art.py`, with a name that any country can use.
+`tools/sign_art.py`, with a name that any country can use. The shapes (`kind`) are going to be data of `countries/` as well,
+so that a new one needs no code; the names used here will stay.
 
 The signs of a country are used where OpenStreetMap has a region (`admin_level=4`) of it with an `ISO3166-2` code. Where there
 is none (Portugal, Slovenia, San Marino, the Vatican...), its national boundary (`admin_level=2`, `ISO3166-1`) says the country.

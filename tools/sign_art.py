@@ -436,10 +436,14 @@ def km_key(country, ref, km, cls):
     return f"km:{country}:{ref}:{km}" + (f":{cls}" if cls and countries.signs(country)["km_post"]["head"] == "road" else "")
 
 
+def km_every(country, km):
+    """The one of km_post.every that stands at a km instead of the usual post, or None."""
+    return next((e for e in countries.signs(country)["km_post"]["every"] or () if km % e["km"] == 0), None)
+
+
 def km_shape(country, km):
     """What stands at a km: "post" (on the ground), "plate" (on a post of its own) or "tall" (every so many km, on the ground)."""
-    kp = countries.signs(country)["km_post"]
-    return "tall" if kp["tall"] and km % kp["tall"]["every"] == 0 else kp["kind"]
+    return (km_every(country, km) or countries.signs(country)["km_post"])["kind"]
 
 
 def _line(d, x, base, text, cap, wmax, col, country):
@@ -486,11 +490,11 @@ def _km_tall(ref, km, bg, fg, country, owner):
 def draw_km(A, country, ref, km, cls=None):
     """Kilometre post, in the shape of km_shape(). The "post": white, with a coloured head, road and number."""
     kp = countries.signs(country)["km_post"]
-    head, shape = kp["head"], km_shape(country, km)
+    head, shape, other = kp["head"], km_shape(country, km), km_every(country, km)
     bg, fg = road_colours(country, ref, cls) if head == "road" else (head["bg"], head["fg"])
     if shape != "post":
-        im = _km_plate(ref, km, bg, fg, country) if shape == "plate" else _km_tall(ref, km, bg, fg, country, kp["tall"]["owner"])
-        h = kp["tall"]["height"] if shape == "tall" else KM_W * im.height / im.width
+        im = _km_plate(ref, km, bg, fg, country) if shape == "plate" else _km_tall(ref, km, bg, fg, country, other["owner"])
+        h = other["height"] if shape == "tall" else KM_W * im.height / im.width
         A.add(km_key(country, ref, km, cls), _done(im), (h * im.width / im.height, h), f"km_{shape}")
         return
     Wp, Hp = 160 * SS, 290 * SS

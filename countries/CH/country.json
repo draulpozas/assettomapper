@@ -1,11 +1,12 @@
 {
   "name": "Switzerland",
   "signs": {
-    "chevron": {"kind": "tb", "bg": "#F5F5F0", "fg": "#161616", "size": [1.2, 0.6], "outline": "#161616"},
-    "town": {"bg": "#1A67BB", "fg": "#F5F5F0", "frame": "#F5F5F0", "radius": 0.0, "bar": "#C8141E", "end": "up"},
-    "pass": {"bg": "#1A67BB", "fg": "#F5F5F0"},
-    "direction": {"bg": "#1A67BB", "fg": "#F5F5F0", "border": "line"},
-    "road_codes": {"outline": "#F5F5F0", "colors": [{"bg": "#1A67BB", "fg": "#F5F5F0"}]}
+    "colors": {"sign_blue": "#1A67BB"},
+    "chevron": {"kind": "tb", "bg": "white", "fg": "black", "size": [1.2, 0.6], "outline": "black"},
+    "town": {"bg": "sign_blue", "fg": "white", "frame": "white", "radius": 0.0, "bar": "red", "end": "up"},
+    "pass": {"bg": "sign_blue", "fg": "white"},
+    "direction": {"bg": "sign_blue", "fg": "white", "border": "line"},
+    "road_codes": {"outline": "white", "colors": [{"bg": "sign_blue", "fg": "white"}]}
   },
   "sources": {
     "elevation": {

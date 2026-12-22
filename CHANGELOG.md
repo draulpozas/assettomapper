@@ -32,8 +32,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   at 45° from end to end; a curve without room for them gets those of 0.80 m (two chevrons) or 0.40 m (one). They are at least
   6 m apart, with 60 cm between those of the two directions, each turned to its own driver. Regional roads of
   the second level (`secondary`) are brown instead of green, also on the direction signs (S-440 of the 2025 regulation). Existing maps
-  get them when they are built again. The signs of the other countries do not change; a `country.json` can use the new shapes
-  (`km_post.kind`, `km_post.tall`, `chevron.kind` `"row"`, `chevron.narrow`: `countries/README.md`).
+  get them when they are built again. Where a road crosses a border, each post has the colour of its class on its own side. The signs of the other countries do not change; a `country.json` can use the new shapes
+  (`km_post.kind`, `km_post.every`, `chevron.kind` `"row"`, `chevron.narrow`: `countries/README.md`).
 - **The addresses that the data of a map is downloaded from are in `countries/<ISO>/country.json`** (`sources`), not in the code:
   elevation, orthophoto, cadastre, the relief of `HORIZON` and the heights of `TREE_HEIGHTS`. A new service of a known type needs no
   code (`countries/README.md`), and `DEM_SOURCE` can be a dict with the fields of your own. The type `wms` for elevation is new,
@@ -62,6 +62,9 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   whether it has kilometre posts and speed camera warnings. A new country, or one that uses the signs of another with some
   change, needs no code (`countries/README.md`). The signs of Spain, Italy and Switzerland look the same. A mistake in one of these files
   stops a build before it starts, with the file and the field; the app opens and shows it.
+- **The colours of the signs have names** (`signs.colors` of `country.json`), and any field takes them: a colour is written once, and changing it
+  changes it in all the signs. Those that several countries share are in `countries/_europe/signs.json`, which every country inherits. No sign
+  changes, and a colour written as `"#C8141E"` still works.
 - **A pass sign on a border is of the country it stands in**: with the summit on the border, each of the two signs has the look and the
   language of its side. Until now both were of the country of the summit.
 - `country.json` can give the exit sign of a town another frame (`town.end_frame`, `town.end_frame_width`) and write the names of the

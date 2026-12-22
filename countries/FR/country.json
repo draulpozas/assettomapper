@@ -1,20 +1,21 @@
 {
   "name": "France",
   "signs": {
+    "colors": {"road_yellow": "#FAB400", "road_cyan": "#0091D2"},
     "km_post": {"head": "road"},
-    "chevron": {"kind": "module", "bg": "#143C96", "fg": "#F5F5F0", "size": [0.6, 0.6]},
-    "town": {"upper": true, "bg": "#F5F5F0", "fg": "#161616", "frame": "#C8141E", "frame_width": 0.06,
-             "end_frame": "#161616", "end_frame_width": 0.022, "radius": 0.08, "bar": "#C8141E", "end": "up"},
-    "pass": {"bg": "#161616", "fg": "#F5F5F0", "icon": false, "radius": 0.06, "wrap": 20, "ele_size": 1.0,
+    "chevron": {"kind": "module", "bg": "blue", "fg": "white", "size": [0.6, 0.6]},
+    "town": {"upper": true, "bg": "white", "fg": "black", "frame": "red", "frame_width": 0.06,
+             "end_frame": "black", "end_frame_width": 0.022, "radius": 0.08, "bar": "red", "end": "up"},
+    "pass": {"bg": "black", "fg": "white", "icon": false, "radius": 0.06, "wrap": 20, "ele_size": 1.0,
              "ele_text": "alt. {} m", "names": ["name:fr", "name"]},
-    "direction": {"bg": "#F5F5F0", "fg": "#161616", "border": "line", "upper": true},
+    "direction": {"bg": "white", "fg": "black", "border": "line", "upper": true},
     "road_codes": {
-      "outline": "#161616",
+      "outline": "black",
       "colors": [
-        {"prefix": ["A", "N"], "bg": "#C8141E", "fg": "#F5F5F0"},
-        {"prefix": ["D"], "bg": "#FAB400", "fg": "#161616"},
-        {"prefix": ["M", "T"], "bg": "#0091D2", "fg": "#F5F5F0"},
-        {"bg": "#F5F5F0", "fg": "#161616"}
+        {"prefix": ["A", "N"], "bg": "red", "fg": "white"},
+        {"prefix": ["D"], "bg": "road_yellow", "fg": "black"},
+        {"prefix": ["M", "T"], "bg": "road_cyan", "fg": "white"},
+        {"bg": "white", "fg": "black"}
       ]
     }
   },
