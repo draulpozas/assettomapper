@@ -6,5 +6,24 @@
     "pass": {"bg": "#1A67BB", "fg": "#F5F5F0"},
     "direction": {"bg": "#1A67BB", "fg": "#F5F5F0", "border": "line"},
     "road_codes": {"outline": "#F5F5F0", "colors": [{"bg": "#1A67BB", "fg": "#F5F5F0"}]}
+  },
+  "new_map": {
+    "area": [
+      [[5.95, 45.8], [10.5, 45.8], [10.5, 47.8], [5.95, 47.8]]
+    ],
+    "options": {
+      "DEM_SOURCE": "swiss+tinitaly",
+      "ORTHO": {
+        "url": "https://wms.geo.admin.ch/",
+        "layer": "ch.swisstopo.swissimage",
+        "version": "1.3.0",
+        "credit": "Orthophoto SWISSIMAGE © swisstopo (OGD)"
+      },
+      "SIGN_STYLE_DEFAULT": "ch"
+    },
+    "notes": [
+      "Switzerland: swissALTI3D elevation (TINITALY across the border) and SWISSIMAGE orthophoto, Swiss signs",
+      "an area that crosses into Italy: set ORTHO as a list by zone (see maps of gran_san_bernardo)"
+    ]
   }
 }

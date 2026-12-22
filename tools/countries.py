@@ -1,6 +1,7 @@
 """Countries (countries/<ISO>/): the only module that knows where their files are (format: countries/README.md).
 
-  countries/<ISO>/country.json   name of the country and what its signs look like (signs(), with inheritance)
+  countries/<ISO>/country.json   name of the country, what its signs look like (signs(), with inheritance) and what a
+                                 new map there takes (new_maps())
   countries/<ISO>/entry.json     panel of the entry to the country; its code is the name of the folder
   countries/<ISO>/regions/       panels <ISO>-<...>.json of its regions and provinces, and their images
 
@@ -15,6 +16,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 COUNTRIES_DIR = ROOT / "countries"
@@ -81,7 +83,7 @@ def _text(v):
 
 def _words(v):
     if not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v):
-        raise ValueError('must be a list of texts, like ["A-", "AP-"]')
+        raise ValueError('must be a list of texts, like ["a", "b"]')
     return tuple(v)
 
 
@@ -155,6 +157,57 @@ SIGNS = {
 }
 
 
+# ---- new_map: what a new map takes from the country of the place (tools/locale_defaults.py)
+# the options of config.py that a country may set, with the types of JSON of each
+OPTIONS = {"DEM_SOURCE": str, "ORTHO": (dict, list), "CATASTRO_SOURCE": (str, dict), "SIGN_STYLE_DEFAULT": str}
+
+
+def _options(v):
+    if not isinstance(v, dict):
+        raise ValueError("must be an object {...}")
+    for k, x in v.items():
+        if k not in OPTIONS:
+            raise ValueError(f"{k}: unknown option (known: {', '.join(OPTIONS)})")
+        if not isinstance(x, OPTIONS[k]):
+            raise ValueError(f"{k}: is not of the type of that option (docs/config-reference.md)")
+    return v                            # as it is: its order is that of the lines of config.py
+
+
+def _lonlat(q):
+    return (isinstance(q, list) and len(q) == 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in q)
+            and -180 <= q[0] <= 180 and -90 <= q[1] <= 90)
+
+
+def _area(v):
+    if not (isinstance(v, list) and v
+            and all(isinstance(p, list) and len(p) >= 3 and all(_lonlat(q) for q in p) for p in v)):
+        raise ValueError("must be a list of polygons [[[longitude, latitude], ...], ...], each with 3 points or more")
+    return [[tuple(q) for q in p] for p in v]
+
+
+def _crs(v):
+    if not re.fullmatch(r"EPSG:\d{4,6}", _text(v)):
+        raise ValueError('must be a code like "EPSG:25830"')
+    return v
+
+
+ZONE = {"name": (_text, REQUIRED), "area": (_area, REQUIRED), "options": (_options, {}), "notes": (_words, None)}
+
+
+def _zones(v):
+    if not isinstance(v, list) or not all(isinstance(z, dict) for z in v):
+        raise ValueError("must be a list of zones {...}")
+    bad = []
+    out = [_fields(z, ZONE, f"zone {k + 1}: ", bad) for k, z in enumerate(v)]
+    if bad:
+        raise ValueError("; ".join(bad))
+    return out
+
+
+NEW_MAP = {"area": (_area, REQUIRED), "crs": (_crs, None), "options": (_options, {}), "notes": (_words, None),
+           "zones": (_zones, ())}
+
+
 def _fields(raw, spec, where, bad, whole=True):
     """The fields of an object of the JSON, converted and with the defaults of the ones left out. What is wrong goes to the
     list bad, with `where` before the name of the field. whole=False: a file that inherits, where any field may be missing."""
@@ -191,11 +244,19 @@ def _merge(base, over):
                    for k, v in over.items()}
 
 
+class _Loaded(NamedTuple):
+    signs: dict                         # {country: its signs}
+    lineage: dict                       # {country: [itself, the one it inherits from, ...]}
+    problems: list                      # what is wrong
+    own: dict                           # {country: name} of those with signs of their own, not only inherited
+    new_maps: dict                      # {country: its new_map block, with its name}
+
+
 @functools.lru_cache(maxsize=None)
 def _load(folder):
-    """({country: its signs}, {country: [itself, the one it inherits from, ...]}, [what is wrong]). A country with an error,
-    or that inherits from one, is left out."""
-    raw, bad, wrong = {}, [], set()
+    """What the country.json of the folder say. A country with an error is left out; so are the signs of one that inherits
+    from it."""
+    raw, names, new, bad, wrong = {}, {}, {}, [], set()
     where = "countries/{}/country.json: ".format
     for c in codes():
         f = folder / c / "country.json"
@@ -207,9 +268,15 @@ def _load(folder):
             bad.append(str(e))
             wrong.add(c)
             continue
-        mine = [f"{where(c)}{k}: unknown field (known: name, signs)" for k in spec if k not in ("name", "signs")]
+        mine = [f"{where(c)}{k}: unknown field (known: name, signs, new_map)" for k in spec
+                if k not in ("name", "signs", "new_map")]
         if not isinstance(spec.get("name"), str) or not spec["name"]:
             mine.append(f"{where(c)}name: must be the name of the country, in English")
+        names[c] = spec.get("name")
+        if isinstance(spec.get("new_map"), dict):
+            new[c] = _fields(spec["new_map"], NEW_MAP, where(c) + "new_map.", mine)
+        elif "new_map" in spec:
+            mine.append(f"{where(c)}new_map: must be an object {{...}}")
         if isinstance(spec.get("signs"), dict):
             raw[c] = spec["signs"]
             _fields({k: v for k, v in raw[c].items() if k != "inherit"}, SIGNS, where(c) + "signs.", mine, whole=False)
@@ -239,38 +306,51 @@ def _load(folder):
         bad += mine
         if not mine:
             signs_[c.lower()], line[c.lower()] = got, [x.lower() for x in chain]
-    return signs_, line, sorted(bad)
+    own = {c.lower(): names[c] for c, s in raw.items() if c.lower() in signs_ and s.keys() - {"inherit"}}
+    new_maps_ = {c.lower(): dict(name=names[c], **new[c]) for c in new if c not in wrong}
+    return _Loaded(signs_, line, sorted(bad), own, new_maps_)
 
 
 def problems():
     """What is wrong in the country.json files, one line each with the file and the field. It reads them again, and does not
-    stop: the app shows it. A country with an error counts as one without signs."""
+    stop: the app shows it. A country with an error counts as one without signs and without new_map."""
     _load.cache_clear()
-    return _load(COUNTRIES_DIR)[2]
+    return _load(COUNTRIES_DIR).problems
 
 
 def check():
     """Stops if there is something wrong in a country.json."""
-    bad = _load(COUNTRIES_DIR)[2]
+    bad = _load(COUNTRIES_DIR).problems
     if bad:
         raise SystemExit("\n".join(bad))
 
 
 def with_signs():
     """Countries that have signs, their own or inherited, sorted."""
-    return sorted(_load(COUNTRIES_DIR)[0])
+    return sorted(_load(COUNTRIES_DIR).signs)
+
+
+def own_signs():
+    """{country: name} of those with signs of their own, not only those of another, by name."""
+    return dict(sorted(_load(COUNTRIES_DIR).own.items(), key=lambda kv: kv[1]))
+
+
+def new_maps():
+    """{country: dict(name, area, crs, options, notes, zones)} of those with a new_map block, in alphabetical order. An
+    area is a list of polygons [(longitude, latitude)]. Do not change it: it is shared."""
+    return _load(COUNTRIES_DIR).new_maps
 
 
 def signs(country):
     """Fields of the signs of a country (SIGNS) with its inheritance and defaults; colours as (r, g, b, a). Do not change
     it: it is shared."""
     check()
-    return _load(COUNTRIES_DIR)[0][country]
+    return _load(COUNTRIES_DIR).signs[country]
 
 
 def lineage(country):
     """The country and those it inherits its signs from, the nearest first."""
-    return _load(COUNTRIES_DIR)[1][country]
+    return _load(COUNTRIES_DIR).lineage[country]
 
 
 # ------------------------------------------------------------------------------ panels and images
