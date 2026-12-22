@@ -8,6 +8,21 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Changed
+- **The addresses that the data of a map is downloaded from are in `countries/<ISO>/country.json`** (`sources`), not in the code:
+  elevation, orthophoto, cadastre, the relief of `HORIZON` and the heights of `TREE_HEIGHTS`. A new service of a known type needs no
+  code (`countries/README.md`), and `DEM_SOURCE` can be a dict with the fields of your own. The type `wms` for elevation is new,
+  and so are `crs="EPSG:326{zone}"` and a rule for the sea of services that give 0 or less along the shore. Existing maps ask for the
+  same data as before.
+- **`ORTHO` can be a name** (`"pnoa"`, `"agea2012"`, `"agea2012_east"`, `"toscana"`, `"sardegna"`, `"swissimage"`), and a new map gets the
+  name instead of the address. A config with the address works the same. `None` is still PNOA.
+- **`HORIZON` and `TREE_HEIGHTS` depend on the elevation source of the map.** The built-in ones do the same as before in their
+  country, but a map in a Spanish UTM zone with another `DEM_SOURCE` no longer downloads the vegetation heights of the IGN: its
+  trees take the heights of `TREE_SIZES`. If you had added an elevation source or a cadastre to `tools/providers/`, move it to a
+  `country.json` or to the config of the map.
+- **A new map takes the source of its province**, with real outlines instead of boxes. Logroño, Calahorra, Haro, Miranda de Ebro,
+  Treviño, Ejea and Castro Urdiales get the Spanish Catastro; Oyón the one of Álava; Bera, Cortes and Petilla de Aragón the one of
+  Navarre; Tolosa, Hondarribia, Otxandio and Orduña the note that they have none. Bologna, Ravenna, La Spezia, Perugia, Orvieto and
+  Viterbo get the national orthophoto of Italy, and Giannutri that of Tuscany. Existing maps do not change.
 - **The country of a new map is detected with rough outlines instead of boxes**: Perpignan, Toulouse, Andorra and Lisbon no
   longer come out as Spain, Chamonix, Annecy and Como as Switzerland, nor Nice, Ajaccio and Ljubljana as Italy. A place in a
   country without sources yet (France, Portugal, Germany, Austria, Slovenia) or outside every country gets the UTM zone of its
