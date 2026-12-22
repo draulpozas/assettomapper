@@ -3,14 +3,15 @@
 The normal terrain ends 1 km outside the window (in corridor mode, where corridor.py cuts it: then network.py has to be
 run first); from a pass you would see the edge and the void behind it. With
 HORIZON in the config a ring of HORIZON["km"] km further out is added, visual only (no physics or trees):
-    relief    IGN MDT25 (WCS Elevacion<EPSG>_25), meshes at HORIZON["res"] m, skirts going down
+    relief    a coarse DEM, that of `horizon` in the elevation source of the map (DEM_SOURCE; countries/<ISO>/country.json):
+              the MDT25 of the IGN for Spain. Meshes at HORIZON["res"] m, skirts going down
     colour    orthophoto (the same source as fetch_ortho) at HORIZON["px"] px/km in 4 km pieces, with the same
               colour grading as the rest of the terrain (terrain_tex.py)
 
 Config (maps/<id>/config.py):
     HORIZON = dict(km=15, res=50.0, px=128)     # None (or absent) = no ring
 
-Usage:  .venv\\Scripts\\python.exe tools\\horizon.py [--map <id>]     downloads MDT25 and the orthophoto of the ring
+Usage:  .venv\\Scripts\\python.exe tools\\horizon.py [--map <id>]     downloads the relief and the orthophoto of the ring
 Output: maps/<id>/data/dem/horizon.npy (row 0 = south) + horizon_meta.json, maps/<id>/data/pnoa/horizon/hz_<bx>_<by>.jpg
 Then: terrain_tex.py (textures hz_*_d.dds) and build_track.py (meshes HORIZON_*).
 """
@@ -24,6 +25,7 @@ import urllib.request
 import numpy as np
 
 import corridor
+import countries
 import mapcfg as M
 
 CFG = getattr(M.C, "HORIZON", None) or None
@@ -79,14 +81,11 @@ def sampler():
     return _S
 
 
-def get(url, tiff=True, tries=6, fatal=True):
+def get(url, tries=6, fatal=True):
     for attempt in range(tries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "AssettoMapper-terrain-tool/0.1"})
             data = urllib.request.urlopen(req, timeout=180).read()
-            if tiff:
-                import tifffile
-                return tifffile.imread(io.BytesIO(data)).astype(np.float32)
             if data[:2] != bytes([0xFF, 0xD8]):
                 raise ValueError("response is not JPEG")
             return data
@@ -100,34 +99,26 @@ def get(url, tiff=True, tries=6, fatal=True):
 def fetch_dem():
     if DEM_NPY.exists():
         print(f"{DEM_NPY.name}: already there"); return
-    src = getattr(M.C, "DEM_SOURCE", "ign")
-    if src != "ign":
-        raise SystemExit(f"HORIZON: there is only a ring DEM for DEM_SOURCE='ign' (this map: {src})")
-    r, T = 25.0, 10000.0
-    url = ("https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage"
-           "&COVERAGEID=Elevacion" + M.CRS.split(":")[1] + "_25&SUBSET=x({x0},{x1})&SUBSET=y({y0},{y1})&FORMAT=image/tiff")
+    from providers import dem
+    name = getattr(M.C, "DEM_SOURCE", "ign")
+    src = countries.source("elevation", name)
+    if not src["horizon"]:
+        have = [n for n, s in countries.sources("elevation").items() if s["horizon"]]
+        raise SystemExit(f"HORIZON: the elevation source of this map ({name if isinstance(name, str) else src['label']}) has no "
+                         f"ring DEM (horizon in its fields); with one: {', '.join(have)}")
+    src = src | {k: v for k, v in src["horizon"].items() if v is not None} | {"sea": None}
+    r = src["res"]
     x0, y0 = WIN["x0"] + B0X * 1000, WIN["y0"] + B0Y * 1000
     x1, y1 = WIN["x0"] + (B1X + 1) * 1000, WIN["y0"] + (B1Y + 1) * 1000
-    nx, ny = int((x1 - x0) / r), int((y1 - y0) / r)
-    out = np.full((ny, nx), np.nan, np.float32)            # row 0 = north
-    for ty in np.arange(y0, y1, T):
-        for tx in np.arange(x0, x1, T):
-            tx1, ty1 = min(tx + T, x1), min(ty + T, y1)
-            a = get(url.format(x0=tx, x1=tx1, y0=ty, y1=ty1))
-            r0 = int(round((y1 - ty1) / r)); c0 = int(round((tx - x0) / r))
-            a = a[:ny - r0, :nx - c0]
-            out[r0:r0 + a.shape[0], c0:c0 + a.shape[1]] = a
-            print(f"  MDT25 {tx:.0f},{ty:.0f}: {a.shape}", flush=True)
-    bad = ~(out > -100)
-    if bad.any():                                          # no data (outside Spain, sea): the neighbour
-        from scipy.ndimage import distance_transform_edt
-        print(f"  {bad.sum()} pixels without data: filled with the neighbour")
-        out = out[tuple(distance_transform_edt(bad, return_distances=False, return_indices=True))]
+    out = dem.grid(src, x0, y0, x1, y1, step=r)
+    if np.isnan(out).any():                                # no data (outside the country, sea): the neighbour
+        print(f"  {np.isnan(out).sum()} pixels without data: filled with the neighbour")
+        out = dem.neighbour(out)
     out = out[::-1].copy()                                 # row 0 = south
     DEM_NPY.parent.mkdir(parents=True, exist_ok=True)
     np.save(DEM_NPY, out)
     DEM_META.write_text(json.dumps(dict(crs=M.CRS, x0=x0 + r / 2, y0=y0 + r / 2, res=r, shape=list(out.shape),
-                                        source="IGN MDT25 (WCS)"), indent=1), encoding="utf-8")
+                                        source=dem.request.fill(src["label"], M.CRS)), indent=1), encoding="utf-8")
     print(f"ring DEM: {out.shape}, {out.min():.0f}-{out.max():.0f} m")
 
 
@@ -143,8 +134,7 @@ def fetch_ortho():
         if f.exists() and f.stat().st_size > 2000:
             return "present"
         x0, y0 = WIN["x0"] + bx0 * 1000, WIN["y0"] + by0 * 1000
-        data = get(ortho.URL.format(x0=x0, y0=y0, x1=x0 + CHUNK * 1000, y1=y0 + CHUNK * 1000, n=n), tiff=False,
-                   fatal=False)
+        data = get(ortho.URL.format(x0=x0, y0=y0, x1=x0 + CHUNK * 1000, y1=y0 + CHUNK * 1000, n=n), fatal=False)
         if data is None:                  # the IGN WMS gives 502 with big pieces: in 2×2 parts that are joined
             from PIL import Image
             h = CHUNK * 500; m = n // 2
@@ -152,7 +142,7 @@ def fetch_ortho():
             for j in range(2):
                 for i in range(2):
                     sx, sy = x0 + i * h, y0 + j * h
-                    part = get(ortho.URL.format(x0=sx, y0=sy, x1=sx + h, y1=sy + h, n=m), tiff=False, tries=10)
+                    part = get(ortho.URL.format(x0=sx, y0=sy, x1=sx + h, y1=sy + h, n=m), tries=10)
                     img.paste(Image.open(io.BytesIO(part)).convert("RGB"), (i * m, (1 - j) * m))   # row 0 = north
             img.save(f.with_suffix(".part"), "JPEG", quality=90); f.with_suffix(".part").replace(f)
             return "new (2×2)"
@@ -173,7 +163,7 @@ def meshes(L):
     """Meshes of the ring: [(name, KN5 pos, uv of the piece, tris, (bx0, by0) of the piece)]. L = local -> KN5 (X, Z).
     One mesh per 1 km block outside the normal terrain (AC discards meshes of more than ~800 m radius; if the height
     range of the block exceeds that, 4 of 500 m), with the UV of its 4 km piece (one material per piece) and a
-    vertical skirt on the sides that face the normal terrain (it covers the crack between MDT05 and MDT25)."""
+    vertical skirt on the sides that face the normal terrain (it covers the crack between the two DEMs)."""
     import math
     from meshutil import orient_up, strip_tris
     sample = sampler()

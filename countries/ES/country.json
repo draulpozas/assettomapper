@@ -19,6 +19,55 @@
       ]
     }
   },
+  "sources": {
+    "elevation": {
+      "ign": {
+        "type": "wcs",
+        "url": "https://servicios.idee.es/wcs-inspire/mdt",
+        "layer": "Elevacion{epsg}_5",
+        "sea": "zero",
+        "label": "IGN MDT05 (WCS Elevacion{epsg}_5), bare ground",
+        "credit": "Relief MDT05 © Instituto Geográfico Nacional (CC BY 4.0)",
+        "horizon": {"layer": "Elevacion{epsg}_25", "res": 25, "tile": 10000, "label": "IGN MDT25 (WCS)"},
+        "vegetation": {
+          "url": "https://wcs-mds.idee.es/mds?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=mdsn_v025&SUBSET=y({y0},{y1})&SUBSET=x({x0},{x1})&FORMAT=image/tiff",
+          "crs": "EPSG:25830", "res": 2.5, "tile": 2500, "nodata": -1,
+          "label": "IGN mdsn_v025 (wcs-mds.idee.es)"
+        }
+      }
+    },
+    "orthophoto": {
+      "pnoa": {
+        "url": "https://www.ign.es/wms-inspire/pnoa-ma",
+        "layer": "OI.OrthoimageCoverage",
+        "credit": "Orthophoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)"
+      }
+    },
+    "buildings": {
+      "dgc": {
+        "type": "dgc",
+        "url": "http://ovc.catastro.meh.es/INSPIRE/wfsBU.aspx?service=WFS&version=2.0.0&request=GetFeature&typeNames={layer}&bbox={x0},{y0},{x1},{y1}&SRSname=EPSG::{epsg}",
+        "pause": 4,
+        "label": "Catastro",
+        "credit": "Buildings © Dirección General del Catastro"
+      },
+      "araba": {
+        "type": "araba",
+        "url": "https://geo.araba.eus/WFS_INSPIRE_BU?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES={layer}&BBOX={x0},{y0},{x1},{y1},urn:ogc:def:crs:EPSG::{epsg}&COUNT=20000",
+        "layer": "INSPIRE_BU:BU.Building",
+        "pause": 0.3,
+        "label": "foral cadastre of Álava",
+        "credit": "Buildings © Diputación Foral de Álava (CC BY 4.0)"
+      },
+      "navarra": {
+        "type": "inspire",
+        "url": "https://inspire.navarra.es/services/BU/wfs",
+        "pause": 0.3,
+        "label": "foral cadastre of Navarre",
+        "credit": "Buildings © Gobierno de Navarra (CC BY 4.0)"
+      }
+    }
+  },
   "new_map": {
     "priority": 1,
     "area": [

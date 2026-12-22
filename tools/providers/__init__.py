@@ -1,28 +1,32 @@
-"""Data providers: one module per kind of data, each with the sources it knows how to download.
+"""Data providers: one module per kind of data, each with the types of service it knows how to download. The services
+themselves are data: `sources` in countries/<ISO>/country.json (fields: countries/README.md).
 
 Every provider writes exactly the files the mapper already reads (same format, same paths under maps/<id>/data/),
 so the rest of the pipeline does not know or care where the data came from. The source is chosen in the map's
 config.py, as before:
 
-    module      config option                 sources                                     written by
+    module      config option                 types of service                            written by
     osm         OVERPASS_URLS (servers)       Overpass API (roads, land use, places,       tools/fetch_osm.py
                                               boundaries, buildings)
-    dem         DEM_SOURCE                    "ign", "tinitaly", "swiss+tinitaly"          tools/fetch_dem.py
-    ortho       ORTHO                         IGN PNOA (default), any WMS, several WMS     tools/fetch_ortho.py
-                                              by zone (where="swiss" / OSM boundary name)
-    buildings   CATASTRO_SOURCE               "dgc", "araba", "navarra",                   tools/fetch_buildings.py
-                (BUILDINGS_SOURCE picks OSM   dict(url=, layer=) for any INSPIRE WFS
+    dem         DEM_SOURCE                    WCS, WMS, STAC catalogue of swisstopo        tools/fetch_dem.py
+    ortho       ORTHO                         WMS, several by zone (where="swiss" / OSM    tools/fetch_ortho.py
+                                              boundary name)
+    buildings   CATASTRO_SOURCE               INSPIRE WFS, those of the DGC and Álava      tools/fetch_buildings.py
+                (BUILDINGS_SOURCE picks OSM
                  or cadastre in villages.py)
 
-Common interface of a source:
-    dem         SOURCES[name](x0, y0, x1, y1) -> (grid, sea, label): grid at RES m, row 0 = north, in the map CRS;
+The option names a source of any country (countries.source()), or is a dict with the fields of one. request.py writes the
+addresses.
+
+Interface of each module:
+    dem         fetch(source, x0, y0, x1, y1) -> (grid, sea, label): grid at RES m, row 0 = north, in the map CRS;
                 sea = bool mask of sea pixels (row 0 = north) or None; label = text stored in mdt05_meta.json.
     ortho       block(x0, y0, n) -> JPEG bytes of the 1 km block with SW corner (x0, y0) at n x n px.
     buildings   resolve(source) -> service; fetch_cell(service, x0, y0, epsg) -> list of building parts
                 [{id, building, floors, use, rings, ...}] of the 1 km cell with SW corner (x0, y0).
     osm         fetch(query, out) -> downloads an Overpass QL query into a JSON file (skipped if it exists).
-To add a source, add a function to the matching module and register it (SOURCES / KNOWN); see each module, and give
-it its attribution (dem.CREDIT, credit= in ORTHO / KNOWN / CATASTRO_SOURCE).
+A new source of a known type is only data. A new type is a function of the matching module and its name in
+countries.SOURCES.
 
 credits() is the default data attribution of the map (track description, reference map): OpenStreetMap plus the
 sources the config uses. DATA_CREDITS in the config replaces it whole.
@@ -36,9 +40,9 @@ def credits(sep="; "):
     own = getattr(M.C, "DATA_CREDITS", None)
     if own:
         return own
-    from providers import dem, ortho, osm
-    dem_src = getattr(M.C, "DEM_SOURCE", "ign")
-    parts = [osm.CREDIT, dem.CREDIT.get(dem_src, f"Relief: {dem_src}"), ortho.credit()]
+    import countries
+    from providers import ortho, osm
+    parts = [osm.CREDIT, countries.source("elevation", getattr(M.C, "DEM_SOURCE", "ign"))["credit"], ortho.credit()]
     if getattr(M.C, "BUILDINGS_SOURCE", "osm") == "catastro":
         from providers import buildings
         src = getattr(M.C, "CATASTRO_SOURCE", "dgc")

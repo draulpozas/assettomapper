@@ -3,13 +3,14 @@
 Usage:  .venv\\Scripts\\python.exe tools\\fetch_dem.py [--map <id>]   (old name: fetch_mdt05.py)
 Output: maps/<id>/data/dem/mdt05.npy (row 0 = south) and mdt05_meta.json (x0, y0 = centre of the SW pixel);
         with sea, also sea.npy (True = sea, same grid).
-Source: DEM_SOURCE in the config ("ign" by default, "tinitaly", "swiss+tinitaly"); the sources are in
-tools/providers/dem.py.
+Source: DEM_SOURCE in the config: the name of an elevation source of countries/<ISO>/country.json ("ign" by default), or a
+dict with its fields. The download of each type of service is in tools/providers/dem.py.
 """
 import json
 
 import numpy as np
 
+import countries
 import mapcfg as _M
 from providers import dem as _P
 
@@ -21,9 +22,7 @@ RES, M = _P.RES, 1000.0
 def main():
     x0, y0 = WIN["x0"] - M, WIN["y0"] - M
     x1, y1 = WIN["x0"] + WIN["w"] + M, WIN["y0"] + WIN["h"] + M
-    if SOURCE not in _P.SOURCES:
-        raise SystemExit(f"unknown DEM_SOURCE: {SOURCE}")
-    out, sea, source = _P.SOURCES[SOURCE](x0, y0, x1, y1)
+    out, sea, source = _P.fetch(countries.source("elevation", SOURCE), x0, y0, x1, y1)
     if sea is not None:
         sea = sea[::-1].copy()
     out = out[::-1].copy()                              # row 0 = south

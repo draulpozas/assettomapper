@@ -1,7 +1,7 @@
 """Countries (countries/<ISO>/): the only module that knows where their files are (format: countries/README.md).
 
-  countries/<ISO>/country.json   name of the country, what its signs look like (signs(), with inheritance) and what a
-                                 new map there takes (new_maps())
+  countries/<ISO>/country.json   name of the country, what its signs look like (signs(), with inheritance), the services
+                                 its data is downloaded from (source()) and what a new map there takes (new_maps())
   countries/<ISO>/entry.json     panel of the entry to the country; its code is the name of the folder
   countries/<ISO>/regions/       panels <ISO>-<...>.json of its regions and provinces, and their images
 
@@ -157,9 +157,112 @@ SIGNS = {
 }
 
 
+# ---- sources: the services the data of a map is downloaded from (tools/providers/, tools/horizon.py, tools/canopy.py)
+def _metres(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 100000:
+        raise ValueError("must be a number of metres above 0")
+    return float(v)
+
+
+def _below(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError("must be a number")
+    return v
+
+
+def _address(v):
+    if not re.match(r"https?://\S+$", _text(v)):
+        raise ValueError("must be an address, like \"https://...\"")
+    box = {"{x0}", "{y0}", "{x1}", "{y1}"}
+    used = set(re.findall(r"\{[^{}]*\}", v))
+    if used - box - {"{w}", "{h}", "{epsg}", "{zone}", "{layer}"} or re.search("[{}]", re.sub(r"\{\w+\}", "", v)):
+        raise ValueError("between {} it can only have x0, y0, x1, y1, w, h, epsg, zone and layer")
+    if used & box and not box <= used:
+        raise ValueError("a whole request must have {x0}, {y0}, {x1} and {y1}")
+    return v
+
+
+def _source_crs(v):
+    if not re.fullmatch(r"EPSG:(\d{4,6}|326\{zone\}|258\{zone\})", _text(v)):
+        raise ValueError('must be a code like "EPSG:32632", or "EPSG:326{zone}"')
+    return v
+
+
+def _request(v):
+    if "{x0}" not in _address(v):
+        raise ValueError("must be a whole request, with {x0}, {y0}, {x1} and {y1}")
+    return v
+
+
+VEGETATION = {"url": (_request, REQUIRED), "crs": (_source_crs, REQUIRED), "res": (_metres, REQUIRED),
+              "tile": (_metres, 5000.0), "nodata": (_below, REQUIRED), "label": (_text, REQUIRED)}
+HORIZON = {"layer": (_text, None), "res": (_metres, REQUIRED), "tile": (_metres, None), "label": (_text, REQUIRED)}
+SOURCES = {
+    "elevation": {
+        "type": (_one_of("wcs", "wms", "swisstopo"), REQUIRED), "url": (_address, REQUIRED), "layer": (_text, None),
+        "crs": (_source_crs, None), "res": (_metres, 5.0), "tile": (_metres, 5000.0),
+        "sea": (_one_of("nodata", "zero", "zero or less"), None), "fallback": (_text, None),
+        "label": (_text, REQUIRED), "credit": (_text, REQUIRED),
+        "horizon": (HORIZON, None), "vegetation": (VEGETATION, None)},
+    "orthophoto": {
+        "url": (_address, REQUIRED), "layer": (_text, REQUIRED), "version": (_text, "1.3.0"), "crs": (_source_crs, None),
+        "credit": (_text, REQUIRED)},
+    "buildings": {
+        "type": (_one_of("inspire", "dgc", "araba"), REQUIRED), "url": (_address, REQUIRED), "layer": (_text, "BU:Building"),
+        "pause": (_number, 0.5), "label": (_text, REQUIRED), "credit": (_text, REQUIRED)},
+}
+# the option of config.py that chooses each kind of source
+SOURCE_OPTION = {"elevation": "DEM_SOURCE", "orthophoto": "ORTHO", "buildings": "CATASTRO_SOURCE"}
+
+
+def _elevation_problems(s, where):
+    """What the fields of an elevation source say against each other."""
+    if s["type"] in ("wcs", "wms") and s["url"] and "{x0}" not in s["url"] and not s["layer"]:
+        yield f"{where}layer: missing (or write the whole request in url)"
+    if s["sea"] and (s["fallback"] or s["type"] == "swisstopo"):
+        yield f"{where}sea: not together with fallback or with the type swisstopo"
+
+
+def _sources(raw, where, bad):
+    """{kind: {name: source}} of the sources block of a file."""
+    bad += [f"{where}{k}: unknown kind of source (known: {', '.join(SOURCES)})" for k in raw if k not in SOURCES]
+    out = {k: {} for k in SOURCES}
+    for kind in raw.keys() & SOURCES.keys():
+        if not isinstance(raw[kind], dict):
+            bad.append(f"{where}{kind}: must be an object {{name: source}}")
+            continue
+        for name, spec in raw[kind].items():
+            at = f"{where}{kind}.{name}"
+            if not isinstance(spec, dict):
+                bad.append(f"{at}: must be an object {{...}}")
+                continue
+            mine = []
+            got = _fields(spec, SOURCES[kind], at + ".", mine)
+            if not mine and kind == "elevation":
+                mine += _elevation_problems(got, at + ".")
+            bad += mine
+            out[kind][name] = got
+    return out
+
+
+def _unknown_names(sources_, new_maps_, known):
+    """(country, message) for each name of a source, in another source or in new_map, that no country has."""
+    for c, kinds in sources_.items():
+        for name, s in kinds["elevation"].items():
+            if s["fallback"] and s["fallback"] not in known["elevation"]:
+                yield c, f"sources.elevation.{name}.fallback: unknown source {s['fallback']!r}"
+    for c, spec in new_maps_.items():
+        places = [("new_map.options", spec["options"])]
+        places += [(f"new_map.zones: zone {k + 1}: options", z["options"]) for k, z in enumerate(spec["zones"] or ())]
+        for where, options in places:
+            for kind, option in SOURCE_OPTION.items():
+                if options and option in options and options[option] not in known[kind]:
+                    yield c, f"{where}: {option}: unknown source {options[option]!r} (known: {', '.join(sorted(known[kind]))})"
+
+
 # ---- new_map: what a new map takes from the country of the place (tools/locale_defaults.py)
-# the options of config.py that a country may set, with the types of JSON of each
-OPTIONS = {"DEM_SOURCE": str, "ORTHO": (dict, list), "CATASTRO_SOURCE": (str, dict), "SIGN_STYLE_DEFAULT": str}
+# the options of config.py that a country may set: the name of a source, or of a country
+OPTIONS = (*SOURCE_OPTION.values(), "SIGN_STYLE_DEFAULT")
 
 
 def _options(v):
@@ -168,8 +271,8 @@ def _options(v):
     for k, x in v.items():
         if k not in OPTIONS:
             raise ValueError(f"{k}: unknown option (known: {', '.join(OPTIONS)})")
-        if not isinstance(x, OPTIONS[k]):
-            raise ValueError(f"{k}: is not of the type of that option (docs/config-reference.md)")
+        if not isinstance(x, str):
+            raise ValueError(f"{k}: must be a name" + (", one of those in sources" if k in SOURCE_OPTION.values() else ""))
     return v                            # as it is: its order is that of the lines of config.py
 
 
@@ -250,13 +353,15 @@ class _Loaded(NamedTuple):
     problems: list                      # what is wrong
     own: dict                           # {country: name} of those with signs of their own, not only inherited
     new_maps: dict                      # {country: its new_map block, with its name}
+    sources: dict                       # {kind: {name: source}} of all the countries
 
 
 @functools.lru_cache(maxsize=None)
 def _load(folder):
     """What the country.json of the folder say. A country with an error is left out; so are the signs of one that inherits
     from it."""
-    raw, names, new, bad, wrong = {}, {}, {}, [], set()
+    raw, names, new, from_, bad, wrong = {}, {}, {}, {}, [], set()
+    known = {kind: {} for kind in SOURCES}              # {name: country} of the sources
     where = "countries/{}/country.json: ".format
     for c in codes():
         f = folder / c / "country.json"
@@ -268,11 +373,19 @@ def _load(folder):
             bad.append(str(e))
             wrong.add(c)
             continue
-        mine = [f"{where(c)}{k}: unknown field (known: name, signs, new_map)" for k in spec
-                if k not in ("name", "signs", "new_map")]
+        mine = [f"{where(c)}{k}: unknown field (known: name, signs, sources, new_map)" for k in spec
+                if k not in ("name", "signs", "sources", "new_map")]
         if not isinstance(spec.get("name"), str) or not spec["name"]:
             mine.append(f"{where(c)}name: must be the name of the country, in English")
         names[c] = spec.get("name")
+        if isinstance(spec.get("sources"), dict):
+            from_[c] = _sources(spec["sources"], where(c) + "sources.", mine)
+            for kind, some in from_[c].items():
+                mine += [f"{where(c)}sources.{kind}.{n}: countries/{known[kind][n]} has a source with that name"
+                         for n in some if n in known[kind]]
+                known[kind] |= {n: known[kind].get(n, c) for n in some}
+        elif "sources" in spec:
+            mine.append(f"{where(c)}sources: must be an object {{...}}")
         if isinstance(spec.get("new_map"), dict):
             new[c] = _fields(spec["new_map"], NEW_MAP, where(c) + "new_map.", mine)
         elif "new_map" in spec:
@@ -285,6 +398,11 @@ def _load(folder):
         if mine:
             bad += mine
             wrong.add(c)
+    ok = {c: spec for c, spec in from_.items() if c not in wrong}
+    for c, msg in list(_unknown_names(ok, {c: spec for c, spec in new.items() if c not in wrong}, known)):
+        bad.append(where(c) + msg)
+        wrong.add(c)
+    sources_ = {kind: {n: s for c, kinds in from_.items() if c not in wrong for n, s in kinds[kind].items()} for kind in SOURCES}
     for c, s in raw.items():
         up = s.get("inherit")
         if "inherit" in s and (not isinstance(up, str) or up not in raw.keys() | wrong):
@@ -308,7 +426,7 @@ def _load(folder):
             signs_[c.lower()], line[c.lower()] = got, [x.lower() for x in chain]
     own = {c.lower(): names[c] for c, s in raw.items() if c.lower() in signs_ and s.keys() - {"inherit"}}
     new_maps_ = {c.lower(): dict(name=names[c], **new[c]) for c in new if c not in wrong}
-    return _Loaded(signs_, line, sorted(bad), own, new_maps_)
+    return _Loaded(signs_, line, sorted(bad), own, new_maps_, sources_)
 
 
 def problems():
@@ -339,6 +457,34 @@ def new_maps():
     """{country: dict(name, area, priority, crs, options, notes, zones)} of those with a new_map block, alphabetical. An
     area is a list of polygons [(longitude, latitude)]. Do not change it: it is shared."""
     return _load(COUNTRIES_DIR).new_maps
+
+
+def sources(kind):
+    """{name: source} of a kind ("elevation", "orthophoto", "buildings") of all the countries, by name. Do not change them:
+    they are shared."""
+    return dict(sorted(_load(COUNTRIES_DIR).sources[kind].items()))
+
+
+def source(kind, value):
+    """The source that an option of config.py says (SOURCE_OPTION): the name of one of a country, or, for the elevation, a
+    dict with the fields of one. It stops if there is none, or something wrong in it or in a country.json."""
+    check()
+    option = SOURCE_OPTION[kind]
+    known = sources(kind)
+    if isinstance(value, str) and value in known:
+        return known[value]
+    if not isinstance(value, dict):
+        raise SystemExit(f"{option}: unknown source {value!r} (known: {', '.join(known)}; or a dict of your own, "
+                         "docs/data-sources.md)")
+    bad = []
+    host = re.sub(r"^\w+://|[/?].*", "", str(value.get("url")))
+    got = _fields(dict(label=host, credit=f"Relief © {host}") | value, SOURCES[kind], option + ": ", bad)
+    bad += [] if bad else _elevation_problems(got, option + ": ")
+    if not bad and got["fallback"] and got["fallback"] not in known:
+        bad.append(f"{option}: fallback: unknown source {got['fallback']!r} (known: {', '.join(known)})")
+    if bad:
+        raise SystemExit("\n".join(bad))
+    return got
 
 
 def signs(country):

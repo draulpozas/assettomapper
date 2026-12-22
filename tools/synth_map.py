@@ -958,8 +958,7 @@ def make_chm():
     if not CHM:
         return
     from scipy.spatial import cKDTree
-    import canopy as cnp
-    res = cnp.RES
+    res = 2.5
     x0, y1 = X0 - 200.0, Y0 + WIN["h"] + 200.0
     nx, ny = int((WIN["w"] + 400) / res), int((WIN["h"] + 400) / res)
     dx, dy = CHM.get("shift", (0.0, 0.0))
@@ -983,7 +982,7 @@ def make_chm():
     out = np.round(h).astype(np.int16)
     f = M.DATA / "canopy"
     f.mkdir(parents=True, exist_ok=True)
-    (f / "chm.json").write_text(json.dumps(dict(crs=cnp.NATIVE, x0=float(x0), y1=float(y1), res=res,
+    (f / "chm.json").write_text(json.dumps(dict(crs=M.CRS, x0=float(x0), y1=float(y1), res=res,
                                                 source="invented (synth_map.py)")), encoding="utf-8")
     np.save(f / "chm.npy", out)
     print(f"invented measured heights: {nx} x {ny} cells, moved {dx:+.1f} {dy:+.1f} m from the photo")

@@ -8,6 +8,37 @@
     "direction": {"bg": "#005496", "fg": "#F5F5F0", "border": "line"},
     "road_codes": {"outline": "#F5F5F0", "colors": [{"bg": "#005496", "fg": "#F5F5F0"}]}
   },
+  "sources": {
+    "elevation": {
+      "tinitaly": {
+        "type": "wcs",
+        "url": "https://tinitaly.pi.ingv.it/TINItaly_1_1/wcs?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=TINItaly_1_1__tinitaly_dem&SUBSET=E({x0},{x1})&SUBSET=N({y0},{y1})&FORMAT=image/tiff",
+        "crs": "EPSG:32632",
+        "res": 10,
+        "tile": 8000,
+        "sea": "nodata",
+        "label": "TINITALY 1.1 (INGV, CC BY 4.0), 10 m resampled to 5 m",
+        "credit": "Relief TINITALY/01 © INGV (CC BY 4.0)"
+      }
+    },
+    "orthophoto": {
+      "agea2012": {
+        "url": "http://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/raster/ortofoto_colore_12.map",
+        "layer": "OI.ORTOIMMAGINI.2012.32",
+        "credit": "Ortofoto AGEA 2012 © Geoportale Nazionale (MASE)"
+      },
+      "toscana": {
+        "url": "https://www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc",
+        "layer": "rt_ofc.5k22.32bit",
+        "credit": "Ortofoto OFC 2022 AGEA – Regione Toscana (Geoscopio)"
+      },
+      "sardegna": {
+        "url": "https://webgis.regione.sardegna.it/geoserverraster/ows",
+        "layer": "raster:Mosaico_ortofoto_2022",
+        "credit": "Ortofoto © Regione Autonoma della Sardegna"
+      }
+    }
+  },
   "new_map": {
     "area": [
       [[7.5023, 43.7922], [7.6, 43.5], [9.65, 43.2], [9.65, 41.31], [8.0, 41.31], [8.0, 38.6], [9.9, 37.6],
@@ -78,12 +109,7 @@
     "options": {
       "DEM_SOURCE": "tinitaly",
       "SIGN_STYLE_DEFAULT": "it",
-      "ORTHO": {
-        "url": "http://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/raster/ortofoto_colore_12.map",
-        "layer": "OI.ORTOIMMAGINI.2012.32",
-        "version": "1.3.0",
-        "credit": "Ortofoto AGEA 2012 © Geoportale Nazionale (MASE)"
-      }
+      "ORTHO": "agea2012"
     },
     "notes": ["Italy: TINITALY elevation, national AGEA 2012 orthophoto, Italian signs; no cadastre (buildings from OSM)"],
     "zones": [
@@ -93,12 +119,7 @@
           [[9.7, 42.3], [12.4, 42.3], [12.4, 44.5], [9.7, 44.5]]
         ],
         "options": {
-          "ORTHO": {
-            "url": "https://www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc",
-            "layer": "rt_ofc.5k22.32bit",
-            "version": "1.3.0",
-            "credit": "Ortofoto OFC 2022 AGEA – Regione Toscana (Geoscopio)"
-          }
+          "ORTHO": "toscana"
         },
         "notes": ["Italy: TINITALY elevation, Regione Toscana orthophoto (20 cm), Italian signs; no cadastre (buildings from OSM)"]
       },
@@ -108,12 +129,7 @@
           [[8.1, 38.8], [9.9, 38.8], [9.9, 41.3], [8.1, 41.3]]
         ],
         "options": {
-          "ORTHO": {
-            "url": "https://webgis.regione.sardegna.it/geoserverraster/ows",
-            "layer": "raster:Mosaico_ortofoto_2022",
-            "version": "1.3.0",
-            "credit": "Ortofoto © Regione Autonoma della Sardegna"
-          }
+          "ORTHO": "sardegna"
         },
         "notes": ["Italy: TINITALY elevation, Regione Sardegna orthophoto, Italian signs; no cadastre (buildings from OSM)"]
       }
