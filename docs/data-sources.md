@@ -141,9 +141,9 @@ blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cel
 3. **Orthophoto**: most national mapping agencies have a WMS: Portugal DGT, France IGN Géoplateforme, Italy PCN,
    Switzerland swisstopo. If it serves the map's CRS as JPEG, `ORTHO = dict(url=, layer=)` is enough. Check the
    licence first.
-4. **Signs**: the built-in styles are `es`, `it` and `ch` ([regions-and-signs.md](regions-and-signs.md)).
+4. **Signs**: `es`, `it` and `ch` have theirs ([regions-and-signs.md](regions-and-signs.md)).
    Elsewhere, pick the closest one with `SIGN_STYLE` (whole map) or `SIGN_STYLE_DEFAULT` (points outside the
-   countries with a style).
+   countries with signs), or write the `country.json` of the country ([countries/README.md](../countries/README.md)).
 
 ## Adding a source
 

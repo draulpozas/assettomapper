@@ -13,6 +13,7 @@ from pyproj import Transformer
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial import cKDTree
 
+import countries
 import mapcfg as _M
 import ramps
 import roundabouts
@@ -23,9 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OSM = _M.OSM
 ADVANCE = {"primary": 150.0, "secondary": 100.0, "tertiary": 80.0}   # m: minimum advance distance by road class
 
-# dangerous curves: legal speed profile (see curves())
-VMAX = {"es": 90.0, "it": 90.0, "ch": 80.0}       # km/h: legal maximum on a conventional road by country style
-VMAX_TOWN = 50.0                                  # km/h: in a through-town stretch (a town's residential polygons)
+# dangerous curves: legal speed profile (see curve_signs()); the legal maximum is that of the country (legal_speeds())
 CURVE_RMAX = 250.0          # m: stretch with a radius below this = curve (if it turns at least CURVE_DEFL)
 CURVE_DEFL = 20.0           # minimum turn of a curve in degrees
 CURVE_SMOOTH = 4.5          # samples (2 m) of extra curvature smoothing (≈ 10 m with build_track's)
@@ -43,55 +42,64 @@ ADVISE_MAX = 60.0           # km/h: advisory speed (S-7) under the curve sign if
 CURVE_ADV_MIN = 60.0        # m: minimum advance distance of a curve sign (40 in towns); otherwise the braking distance
 
 
-# ------------------------------------------------------------------------------ style per country
+# ------------------------------------------------------------------------------ country of each point
 _ZONES = None
 
 
-def _default_style():
-    """Style for the points without a region of a known country (SIGN_STYLE_DEFAULT, default "es")."""
-    st = getattr(_M.C, "SIGN_STYLE_DEFAULT", None) or "es"
-    if st not in art.STYLES:
-        raise SystemExit(f"SIGN_STYLE_DEFAULT = {st!r}: unknown style (known: {', '.join(art.STYLES)})")
-    return st
+def _option(name, default):
+    """A country with signs given by an option of the config (SIGN_STYLE, SIGN_STYLE_DEFAULT)."""
+    c = getattr(_M.C, name, None) or default
+    countries.check()
+    if c not in countries.with_signs():
+        raise SystemExit(f"{name} = {c!r}: not a country with signs (known: {', '.join(countries.with_signs())})")
+    return c
 
 
 def style_at(xy):
-    """Sign style (sign_art.STYLES) of each point (local). The config's SIGN_STYLE fixes it for the whole map;
-    "auto" (default) uses the country of the OSM level 4 boundary containing the point (ISO3166-2 "ES-MD" -> es),
-    and where there is no boundary, SIGN_STYLE_DEFAULT if the config sets it; if not, that of the first point with a
-    country (or "es")."""
+    """Country (countries.with_signs()) whose signs each point (local) has. The config's SIGN_STYLE fixes it for the whole
+    map; "auto" (default) uses the country of the OSM level 4 boundary containing the point (ISO3166-2 "ES-MD" -> es),
+    and where there is no boundary or that country has no signs, SIGN_STYLE_DEFAULT if the config sets it; if not, that of
+    the first point with a country (or countries.DEFAULT)."""
     global _ZONES
     xy = np.atleast_2d(np.asarray(xy, float))
-    forced = getattr(_M.C, "SIGN_STYLE", "auto")
-    if forced != "auto":
-        return np.full(len(xy), forced, object)
+    if getattr(_M.C, "SIGN_STYLE", "auto") != "auto":
+        return np.full(len(xy), _option("SIGN_STYLE", None), object)
     if _ZONES is None:
+        countries.check()
         _ZONES = []
         if (_M.DATA / "osm" / "boundaries.json").exists():
             import border_map
             from matplotlib.path import Path as MPath
             for name, lvl, rings, tg in border_map.load_regions(tags=True).values():
-                st = art.COUNTRY_STYLE.get(tg.get("ISO3166-2", "")[:2])
-                if lvl == 4 and st:
-                    _ZONES.append((st, [MPath(r) for r in rings]))
+                c = tg.get("ISO3166-2", "")[:2].lower()
+                if lvl == 4 and c in countries.with_signs():
+                    _ZONES.append((c, [MPath(r) for r in rings]))
         if not _ZONES:
-            print(f'sign style: no country boundary found, using SIGN_STYLE_DEFAULT "{_default_style()}"')
+            print(f'sign style: no country boundary found, using SIGN_STYLE_DEFAULT "{_option("SIGN_STYLE_DEFAULT", countries.DEFAULT)}"')
     out = np.full(len(xy), None, object)
-    for st, paths in _ZONES:
+    for c, paths in _ZONES:
         ins = np.zeros(len(xy), bool)
         for pth in paths:
             ins ^= pth.contains_points(xy)
-        out[ins & (out == None)] = st                                   # noqa: E711
+        out[ins & (out == None)] = c                                    # noqa: E711
     known = [v for v in out if v is not None]
-    if getattr(_M.C, "SIGN_STYLE_DEFAULT", None):                     # set: every point without a known region
-        out[out == None] = _default_style()                             # noqa: E711
-    else:                                                               # not set: the first known country, or "es"
-        out[out == None] = known[0] if known else (_ZONES[0][0] if _ZONES else _default_style())    # noqa: E711
+    if getattr(_M.C, "SIGN_STYLE_DEFAULT", None) or not _ZONES:       # set (or nothing else to go by): every point without one
+        out[out == None] = _option("SIGN_STYLE_DEFAULT", countries.DEFAULT)                          # noqa: E711
+    else:                                                               # not set: the first known country
+        out[out == None] = known[0] if known else _ZONES[0][0]          # noqa: E711
     return out
 
 
+def legal_speeds(country):
+    """(on the open road, in a town) legal maximum in km/h. The one on the open road is that of the config's SIGN_VMAX for the
+    country or, if it is not there, for the one it inherits its signs from; otherwise, that of the country."""
+    own = getattr(_M.C, "SIGN_VMAX", None) or {}
+    s = countries.signs(country)
+    return next((own[c] for c in countries.lineage(country) if c in own), s["vmax"]), s["vmax_town"]
+
+
 def draw_atlas(keys):
-    """Sign atlas (sign_art.py) with the style pieces asked for by the keys."""
+    """Sign atlas (sign_art.py) with the pieces of each country asked for by the keys."""
     return art.draw_atlas(set(keys), getattr(_M.C, "SIGN_ATLAS_MAXH", None))
 
 
@@ -247,7 +255,7 @@ def _hidden(st, tz, je, dr, d):
 def curve_signs(st, strokes, find_main, town, tz, stats):
     """Curve signs of a road, per direction. Legal speed profile: arrival speed at a curve =
     the one reached accelerating at ACC from the previous curve (or from the end of the road: 30 km/h if it arrives at a
-    junction as the secondary road), capped at the legal maximum (the country's VMAX, VMAX_TOWN in towns); curve speed
+    junction as the secondary road), capped at the legal maximum (legal_speeds); curve speed
     = v_curve(R). Series (curves_r / curves_l, P-14): from SERIES_MIN or more consecutive curves less than
     SERIES_GAP m apart, all at least DV_SERIES slower than the arrival at the stretch (not at each one) and some DV_SIGN;
     the sign goes before the first, on the side of the first, with a panel giving the length of the stretch (len:1,5 km),
@@ -261,12 +269,12 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
     if not cs:
         return []
     n = len(st.xy)
-    sty = style_at(st.xy[(cs[0]["a"] + cs[0]["b"]) // 2])[0]
-    vmax_road = (getattr(_M.C, "SIGN_VMAX", None) or {}).get(sty, VMAX.get(sty, 90.0))
+    country = style_at(st.xy[(cs[0]["a"] + cs[0]["b"]) // 2])[0]
+    vmax_road, vmax_town = legal_speeds(country)
     out = []
 
     def vmax(i):
-        return VMAX_TOWN if town[i] else vmax_road
+        return vmax_town if town[i] else vmax_road
 
     for dr in (1, -1):
         seq = cs if dr == 1 else cs[::-1]
@@ -307,7 +315,7 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
             if dv < DV_SIGN and not hid:
                 return
             left = seq[k]["turn"] * dr > 0
-            sub = [f"adv:{sign_text.speed_text(max(20, vc[k]), sty)}"] if vc[k] <= ADVISE_MAX and vc[k] < vmax(ent[k]) - 10 else []
+            sub = [f"adv:{sign_text.speed_text(max(20, vc[k]), country)}"] if vc[k] <= ADVISE_MAX and vc[k] < vmax(ent[k]) - 10 else []
             put(k, "curve_l" if left else "curve_r", v_from, sub, HIDDEN_EXTRA if hid else 0.0)
             stats["curve"] += 1; stats["advise"] += bool(sub); stats["hidden"] += bool(hid)
 
@@ -330,7 +338,7 @@ def curve_signs(st, strokes, find_main, town, tz, stats):
                     if first or abs(st.s[ent[m]] - rep) >= SERIES_REPEAT:
                         left = seq[m]["turn"] * dr > 0
                         put(m, "curves_l" if left else "curves_r", arr if first else va[m],
-                            [f"len:{sign_text.length_text(abs(s_end - st.s[ent[m]]), sty)}"])
+                            [f"len:{sign_text.length_text(abs(s_end - st.s[ent[m]]), country)}"])
                         stats["series"] += 1
                         rep, first = st.s[ent[m]], False
                     else:
@@ -430,8 +438,8 @@ def roads(strokes, rows=None):
 
 def place(strokes, find_main, tz=None):
     """List of signs: dict(kind, key, stroke, i, dir[, sub]) with i the sample index, dir = +1 / -1 (direction) and sub
-    = keys of the complementary panels under the plate (adv:40, len:1,5). The keys of the pieces that depend on
-    the country carry the style (town:es:Name, townend:it:Name, km:es:REF:N). tz = terrain (visibility of the
+    = keys of the complementary panels under the plate (adv:40, len:1,5 km). The keys of the pieces that depend on
+    the country carry it (town:es:Name, townend:it:Name, km:es:REF:N). tz = terrain (visibility of the
     curves); place.stats counts the curve signs."""
     from matplotlib.path import Path as MPath
     out = []
@@ -501,9 +509,9 @@ def place(strokes, find_main, tz=None):
                     continue                                         # the road starts / ends inside the town
                 i = e - 10 if entering_dir == 1 else e + 11          # 20 m before the boundary
                 if 0 <= i < len(st.xy) and st.keep[i]:
-                    sty = style_at(st.xy[i])[0]
-                    out.append(dict(kind="town", key=f"town:{sty}:{name}", st=st, i=int(i), dir=entering_dir))
-                    out.append(dict(kind="town", key=f"townend:{sty}:{name}", st=st, i=int(i), dir=-entering_dir))
+                    country = style_at(st.xy[i])[0]
+                    out.append(dict(kind="town", key=f"town:{country}:{name}", st=st, i=int(i), dir=entering_dir))
+                    out.append(dict(kind="town", key=f"townend:{country}:{name}", st=st, i=int(i), dir=-entering_dir))
     # speed camera warnings (speed_cameras.py): S-991 with the limit or the section length, 1 km before, outside towns
     import speed_cameras
     out += speed_cameras.signs(rds, town_of, style_at)
@@ -512,15 +520,15 @@ def place(strokes, find_main, tz=None):
     out += narrow_signs.signs(rds, town_of)
     for x in out:
         x["st"], x["i"] = piece(x["st"], x["i"])
-    # kilometre posts every 1 km, on the right side of the increasing direction (not in the styles without posts)
+    # kilometre posts every 1 km, on the right side of the increasing direction (not in the countries without posts)
     rng = np.random.default_rng(5)
     for st in strokes:
         base = int(rng.integers(2, 40))
         for km in range(1, int(st.s[-1] // 1000) + 1):
             i = int(np.argmin(np.abs(st.s - km * 1000)))
-            sty = style_at(st.xy[i])[0]
-            if st.keep[i] and art.STYLES[sty]["km"]:
-                out.append(dict(kind="km", key=f"km:{sty}:{st.ref}:{base + km}", st=st, i=i, dir=1))
+            country = style_at(st.xy[i])[0]
+            if st.keep[i] and countries.signs(country)["km_post"]:
+                out.append(dict(kind="km", key=f"km:{country}:{st.ref}:{base + km}", st=st, i=i, dir=1))
     return out
 
 
@@ -884,15 +892,15 @@ def chevron_panels(strokes, clear=None):
                     j = int(np.clip(i - dr * 25, 0, len(st.xy) - 1))                       # driver at 50 m
                     drv = st.xy[j] - dr * 0.0
                     face = drv - p; face /= np.linalg.norm(face) + 1e-9
-                    sty = style_at(p)[0]
+                    country = style_at(p)[0]
                     out.append(dict(p=p, z=float(st.edge_z(i, outer)), face=face,
-                                    key=f"chev_l:{sty}" if turn_left else f"chev_r:{sty}"))
+                                    key=f"chev_l:{country}" if turn_left else f"chev_r:{country}"))
     return out
 
 
 def panel_meshes(panels, A, L, lift=1.0):
     """Plate (front from the atlas, back with the grey silhouette) on two posts, behind the plate; size of the
-    cell (sign_art.STYLES[...]["chev"]["size"])."""
+    cell (the size of the chevron of the country)."""
     plates, posts = [], []
     puv = A.uv("post")
     for pn in panels:

@@ -156,9 +156,9 @@ def place(strokes, log=print, avoid=()):
     found, skipped = find(strokes, log)
     out, names = [], []
     for st, i, tags, ele in found:
-        sty = style_at(st.xy[i])[0]
+        country = style_at(st.xy[i])[0]
         e = int(round(ele if ele is not None else float(st.z[i])))
-        key = f"pass:{sty}:{sign_text.osm_name(tags, sty)}|{e}"
+        key = f"pass:{country}:{sign_text.osm_name(tags, country)}|{e}"
         for dr in (1, -1):
             k = i + dr * SIGN_PAST
             for r in avoid:

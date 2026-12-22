@@ -8,7 +8,7 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_signs.py [--keep <folder>]
      the direction in which its road leaves;
   3. the angles the arms are drawn at: apart from each other and from the stem, in order, moved as little as possible
      and without changing sides;
-  4. the drawings, in every style: on the signs of 1 and 2, on arms close to each other or pointing back, with long names
+  4. the drawings, in every country: on the signs of 1 and 2, on arms close to each other or pointing back, with long names
      and on random junctions, no arrow merges with another or with the stem away from the middle, and no label touches
      another label, an arrow, the ring, the stem or the border;
   5. a sign whose arms are apart and whose labels do not collide keeps its plain layout.
@@ -29,6 +29,7 @@ from scipy.spatial import cKDTree
 KEEP = Path(sys.argv[sys.argv.index("--keep") + 1]) if "--keep" in sys.argv else None
 sys.argv = [sys.argv[0], "--map", "testbed"]          # any map: nothing of it is read
 
+import countries                                      # noqa: E402
 import direction_signs as ds                          # noqa: E402
 import mapcfg as M                                    # noqa: E402
 import roundabouts                                    # noqa: E402
@@ -63,7 +64,7 @@ def road(p0, p1, ref):
                            left=np.tile([-t[1], t[0]], (len(s), 1)), hw=3.0)
 
 
-def signs_of(strokes, towns, rings, style="es"):
+def signs_of(strokes, towns, rings, country="es"):
     """Advance signs of direction_signs.place(): [spec]. towns: {name: (x, y)}, each at the far end of a road."""
     town_of = {}
     for st in strokes:
@@ -73,7 +74,7 @@ def signs_of(strokes, towns, rings, style="es"):
         town_of[id(st)] = lab
     roundabouts._RINGS = [dict(c=np.array(c, float), r=r) for c, r in rings]
     signs.towns = lambda: ([(n, *p) for n, p in towns.items()], [])
-    ds.style_at = lambda xy: np.array([style], object)
+    ds.style_at = lambda xy: np.array([country], object)
     ds._place_kinds = lambda: {n: ("village", np.array(p)) for n, p in towns.items()}
     ds._exit_anchors = lambda *a: {}
     M.C.DIRECTION_TOWNS = None
@@ -202,7 +203,7 @@ def check_drawings(specs, what, save=None):
     for i, sp in enumerate(specs):
         f = faults(sp)
         if f:
-            wrong.append(f"{[round(b['th']) for b in sp['branches']]} ring={bool(sp.get('ring'))} {sp['style']}: {f[0]}")
+            wrong.append(f"{[round(b['th']) for b in sp['branches']]} ring={bool(sp.get('ring'))} {sp['country']}: {f[0]}")
         if KEEP and save:
             KEEP.mkdir(parents=True, exist_ok=True)
             draw(sp)[0].save(KEEP / f"{save}_{i}.png")
@@ -211,8 +212,8 @@ def check_drawings(specs, what, save=None):
         print("        " + w)
 
 
-def spec(style, ring, *arms):
-    return dict(style=style, ring=ring, branches=[dict(th=float(th), ref=ref, cls="primary", names=list(names))
+def spec(country, ring, *arms):
+    return dict(country=country, ring=ring, branches=[dict(th=float(th), ref=ref, cls="primary", names=list(names))
                                                   for th, ref, *names in arms])
 
 
@@ -274,25 +275,25 @@ for w in wrong[:5]:
 
 # ------------------------------------------------------------------------------ 4. drawings
 print("4. drawings")
-STYLES = ("es", "it", "ch")
+COUNTRIES = countries.with_signs()
 LONG = ("Santa María la Real de Nieva del Camino", "Villanueva de los Infantes de Arriba", "Ejea de los Caballeros",
         "Harrigorriko mendatea", "Rio nell'Elba", "Sádaba", "Gordexola", "Ayegui")
-check_drawings([dict(sp, style=st) for st in STYLES for sp in whole + crossed], "the signs of 1 and 2", "roads")
+check_drawings([dict(sp, country=c) for c in COUNTRIES for sp in whole + crossed], "the signs of 1 and 2", "roads")
 close = []
-for st in STYLES:
+for c in COUNTRIES:
     for ring in (False, True):
         for ths in ((-180, 180), (0, 4), (-60, -53), (-92, -84), (173, -176), (-3, 0, 3), (80, 85, 90),
                     (-125, -68, -62, 14), (-40, -35, 35, 40), (10, 35), (-179, 179), (152, 178),
                     (-20, -10, 0, 10, 20), (100, 130, 150, 170, 178)):
-            close.append(spec(st, ring, *[(th, f"M-{500 + i}", *LONG[i:i + 1 + (i % 3)]) for i, th in enumerate(ths)]))
-        close.append(spec(st, ring, (-4, "", "Belvedere"), (0, "SP27"), (5, "", LONG[0])))   # no code, no destinations
-        close.append(spec(st, ring, (168, "A-1208", LONG[2]), (-90, "NA-125", "Tudela")))
+            close.append(spec(c, ring, *[(th, f"M-{500 + i}", *LONG[i:i + 1 + (i % 3)]) for i, th in enumerate(ths)]))
+        close.append(spec(c, ring, (-4, "", "Belvedere"), (0, "SP27"), (5, "", LONG[0])))   # no code, no destinations
+        close.append(spec(c, ring, (168, "A-1208", LONG[2]), (-90, "NA-125", "Tudela")))
 check_drawings(close, "close arms, arms pointing back and long names", "close")
 rng = np.random.default_rng(1)
 some = []
 for _ in range(150):
     n = int(rng.integers(2, 6))
-    some.append(spec(STYLES[int(rng.integers(3))], bool(rng.integers(2)),
+    some.append(spec(("es", "it", "ch")[int(rng.integers(3))], bool(rng.integers(2)),
                      *[(float(rng.uniform(-180, 180)), f"N-{int(rng.integers(1, 999))}" if rng.random() < 0.7 else "",
                         *rng.choice(LONG, int(rng.integers(0, 4)), replace=False).tolist()) for _ in range(n)]))
 check_drawings(some, "random junctions")

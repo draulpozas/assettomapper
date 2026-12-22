@@ -1,24 +1,20 @@
 """Drawing of the signs (atlas with PIL): pictograms common to all countries and pieces that change with the
-country's style (curve panels, town entry and exit signs, kilometre posts).
+country (curve panels, town entry and exit signs, kilometre posts, pass and direction signs).
 
 Proportions taken from the official drawings (Wikimedia Commons, Spanish sign catalogue; figures of the
 Codice della strada; Swiss signage). Each sign is drawn at twice the resolution and reduced (smooth edges).
 Each atlas cell keeps its real size in metres and its back (the plate's silhouette in sheet-metal grey).
 
-Styles (SIGN_STYLE in the map's config; default "auto" = that of the country of each point, taken from the OSM
-boundaries, data/osm/boundaries.json):
-  es  Spain: blue TB-1 directional panel with white chevrons; white S-500 with black border; end of town (S-510)
-      with a red stripe from top left to bottom right; white km posts with a red head.
-  it  Italy: delineatore modulare di curva (black square module with a white chevron); white inizio centro abitato
-      with a rounded black frame; fine centro abitato with a red bar from bottom left to top right.
-  ch  Switzerland: blue town sign with white border and letters (main road); white curve panels with
-      black chevrons; no km posts.
+What changes with the country (colours, borders, sizes, text) comes from countries.signs(country), that is, from
+countries/<ISO>/country.json: this module draws the variants (the "kind" of a chevron, the "border" of a direction sign)
+and never asks which country it is. The country of each point: signs.style_at.
 """
 from __future__ import annotations
 
 import numpy as np
 from PIL import Image, ImageDraw
 
+import countries
 import sign_text
 
 AW = 4096                               # atlas width (the height grows by powers of 2)...
@@ -27,17 +23,6 @@ ATLAS_HARD = 16384                      # pieces are reduced. DirectX 11 limit: 
 SS = 2                                  # drawing supersampling
 RED = (200, 20, 30, 255); WHITE = (245, 245, 240, 255); BLACK = (22, 22, 22, 255)
 BLUE = (20, 60, 150, 255); BACK = (150, 152, 150, 255)
-CH_BLUE = (26, 103, 187, 255); IT_RED = (212, 0, 0, 255)
-
-STYLES = {
-    "es": dict(chev=dict(kind="tb", bg=BLUE, fg=WHITE, size=(1.2, 0.6)),
-               town=dict(bg=WHITE, fg=BLACK, frame=BLACK, radius=0.03, bar=RED, end="down"), km=True),
-    "it": dict(chev=dict(kind="module", bg=BLACK, fg=WHITE, size=(0.8, 0.8)),
-               town=dict(bg=WHITE, fg=BLACK, frame=BLACK, radius=0.07, bar=IT_RED, end="up"), km=True),
-    "ch": dict(chev=dict(kind="tb", bg=WHITE, fg=BLACK, size=(1.2, 0.6), outline=BLACK),
-               town=dict(bg=CH_BLUE, fg=WHITE, frame=WHITE, radius=0.0, bar=RED, end="up"), km=False),
-}
-COUNTRY_STYLE = {"ES": "es", "IT": "it", "CH": "ch", "SM": "it", "VA": "it"}
 
 # P-14a (dangerous curves, the first to the right): outline of the black figure of the official drawing (public
 # domain), in fractions of the width and height of the outer triangle
@@ -68,9 +53,8 @@ P1_SHAPE = [(0.5002, 0.3359), (0.4221, 0.4245), (0.4221, 0.5577), (0.3200, 0.557
 TRI_W, DISC_W, KM_W = 1.35, 0.9, 0.40
 TOWN_CAP, TOWN_PITCH, TOWN_VPAD, TOWN_HPAD = 0.16, 0.30, 0.18, 0.24    # m: letter, line spacing and margins
 PX_TRI = 512                            # px of width of a triangle in the atlas
-# Town entry / exit signs: larger letters than the pass signs (legibility from a car), and capitals in Spain
+# Town entry / exit signs: larger letters than the pass signs (legibility from a car)
 TOWN_SIGN_CAP, TOWN_SIGN_PITCH, TOWN_SIGN_VPAD, TOWN_SIGN_HPAD = 0.30, 0.54, 0.26, 0.38
-TOWN_UPPER = {"es"}                     # styles whose town names are written in capitals
 PPM_TOWN = 300                          # px per metre of the town signs
 
 
@@ -311,12 +295,12 @@ def draw_common(A):
     A.add("round_ahead", _done(im), (DISC_W, DISC_W), "disc")
 
 
-# ------------------------------------------------------------------------------ pieces by style
-def draw_chevrons(A, style):
-    cs = STYLES[style]["chev"]
+# ------------------------------------------------------------------------------ pieces by country
+def draw_chevrons(A, country):
+    cs = countries.signs(country)["chevron"]
     w_m, h_m = cs["size"]
     for key, sgn in (("chev_l", -1), ("chev_r", 1)):
-        if cs["kind"] == "module":                 # Italy: square module with a chevron from side to side
+        if cs["kind"] == "module":                 # square module with a chevron from side to side
             S = 320 * SS
             im, d = _canvas(S / SS, S / SS)
             d.rectangle([0, 0, S, S], fill=cs["bg"])
@@ -328,7 +312,7 @@ def draw_chevrons(A, style):
             Wp, Hp = 480 * SS, 240 * SS
             im, d = _canvas(Wp / SS, Hp / SS)
             d.rectangle([0, 0, Wp, Hp], fill=cs["bg"])
-            if cs.get("outline"):
+            if cs["outline"]:
                 d.rectangle([0, 0, Wp - 1, Hp - 1], outline=cs["outline"], width=int(0.02 * Hp))
             for k in range(3):
                 cx = Wp * (0.19 + 0.31 * k)
@@ -337,17 +321,17 @@ def draw_chevrons(A, style):
                        (cx - sgn * a / 2 + sgn * t_, Hp * 0.88), (cx + sgn * a / 2 + sgn * t_, Hp * 0.5),
                        (cx - sgn * a / 2 + sgn * t_, Hp * 0.12)]
                 d.polygon(pts, fill=cs["fg"])
-        A.add(f"{key}:{style}", _done(im), (w_m, h_m), f"rect")
+        A.add(f"{key}:{country}", _done(im), (w_m, h_m), "rect")
 
 
-def draw_town(A, style, name, end=False):
-    """S-500 / S-510 (or the style's equivalent): name in one or two lines ("A / B"), border and, at the end of the
+def draw_town(A, country, name, end=False):
+    """S-500 / S-510 (or the country's equivalent): name in one or two lines ("A / B"), border and, at the end of the
     town, the diagonal red bar."""
-    ts = STYLES[style]["town"]
-    text = name.upper() if style in TOWN_UPPER else name      # the atlas key keeps the original name
+    ts = countries.signs(country)["town"]
+    text = name.upper() if ts["upper"] else name      # the atlas key keeps the original name
     lines = text.split(" / ") if " / " in text else [text]
     k = PPM_TOWN * SS
-    f = sign_text.font(TOWN_SIGN_CAP * k / 0.716, style)                 # cap height of Arial Bold = 0.716 em
+    f = sign_text.font(TOWN_SIGN_CAP * k / 0.716, country)                 # cap height of Arial Bold = 0.716 em
     probe = ImageDraw.Draw(Image.new("L", (8, 8)))
     tw = max(probe.textlength(l, font=f) for l in lines)
     H = (2 * TOWN_SIGN_VPAD + TOWN_SIGN_CAP + (len(lines) - 1) * TOWN_SIGN_PITCH) * k
@@ -355,7 +339,7 @@ def draw_town(A, style, name, end=False):
     im, d = _canvas(W / SS, H / SS)
     rad = ts["radius"] * k
     d.rounded_rectangle([0, 0, W - 1, H - 1], radius=max(rad, 1), fill=ts["bg"])
-    m, lw = 0.025 * k, 0.022 * k
+    m, lw = 0.025 * k, ts["frame_width"] * k
     d.rounded_rectangle([m, m, W - 1 - m, H - 1 - m], radius=max(rad - m, 1), outline=ts["frame"], width=int(lw))
     for i, l in enumerate(lines):
         y = (TOWN_SIGN_VPAD + TOWN_SIGN_CAP / 2 + i * TOWN_SIGN_PITCH) * k
@@ -364,13 +348,8 @@ def draw_town(A, style, name, end=False):
         e = m + lw
         a, b = ((e, e), (W - e, H - e)) if ts["end"] == "down" else ((e, H - e), (W - e, e))
         d.line([a, b], fill=ts["bar"], width=int(0.075 * k))
-    key = f"{'townend' if end else 'town'}:{style}:{name}"
-    A.add(key, _done(im), (W / k, H / k), f"town_{style}")
-
-
-PASS_STYLE = {"es": dict(bg=(138, 60, 12, 255), fg=WHITE, icon=False, wrap=20, ele=1.0),   # S-500 in brown
-              "it": dict(bg=(120, 66, 32, 255), fg=WHITE, icon=True, wrap=0, ele=0.85),
-              "ch": dict(bg=CH_BLUE, fg=WHITE, icon=True, wrap=0, ele=0.85)}
+    key = f"{'townend' if end else 'town'}:{country}:{name}"
+    A.add(key, _done(im), (W / k, H / k), f"town_{country}")
 
 
 def _wrap2(name, n):
@@ -382,24 +361,24 @@ def _wrap2(name, n):
     return [name[:i], name[i + 1:]]
 
 
-def draw_pass(A, style, name, ele):
+def draw_pass(A, country, name, ele):
     """Mountain pass sign: name in one or two lines ("A / B", or split if long), and below it the altitude
-    (with a mountain pictogram where the style has one), white letters and border on the country's background
-    (PASS_STYLE). Spain: the S-500 (same sizes, border and letters as draw_town) in brown with white letters, like
-    those of bridges, rivers and railways ("Puente de la Constitución de 1812 / 3.095 m")."""
-    ps = PASS_STYLE[style]
+    (with a mountain pictogram where the country has one), with letters and border of one colour. In Spain, the S-500
+    (same sizes, border and letters as draw_town) in brown with white letters, like those of bridges, rivers and railways
+    ("Puente de la Constitución de 1812 / 3.095 m")."""
+    ps = countries.signs(country)["pass"]
     lines = name.split(" / ") if " / " in name else _wrap2(name, ps["wrap"])
     k = PPM_TOWN * SS
-    f = sign_text.font(TOWN_CAP * k / 0.716, style)
-    fe = sign_text.font(TOWN_CAP * ps["ele"] * k / 0.716, style)
+    f = sign_text.font(TOWN_CAP * k / 0.716, country)
+    fe = sign_text.font(TOWN_CAP * ps["ele_size"] * k / 0.716, country)
     probe = ImageDraw.Draw(Image.new("L", (8, 8)))
-    et = sign_text.altitude_text(ele, style)
+    et = sign_text.altitude_text(ele, country)
     icon = 0.30 * k if ps["icon"] else -0.08 * k      # pictogram width (without it, -gap)
     tw = max(max(probe.textlength(l, font=f) for l in lines), probe.textlength(et, font=fe) + icon + 0.08 * k)
     H = (2 * TOWN_VPAD + TOWN_CAP + len(lines) * TOWN_PITCH) * k
     W = max(tw + 2 * TOWN_HPAD * k, H * 1.4)
     im, d = _canvas(W / SS, H / SS)
-    rad = (STYLES["es"]["town"]["radius"] if style == "es" else 0.04) * k
+    rad = ps["radius"] * k
     d.rounded_rectangle([0, 0, W - 1, H - 1], radius=rad, fill=ps["bg"])
     m, lw = 0.025 * k, 0.022 * k
     d.rounded_rectangle([m, m, W - 1 - m, H - 1 - m], radius=max(rad - m, 1), outline=ps["fg"], width=int(lw))
@@ -414,24 +393,26 @@ def draw_pass(A, style, name, ele):
         d.polygon([(x0, yb), (x0 + icon * 0.42, yb - hh), (x0 + icon * 0.62, yb - hh * 0.55),
                    (x0 + icon * 0.74, yb - hh * 0.75), (x0 + icon, yb)], fill=ps["fg"])
     d.text((x0 + icon + 0.08 * k, y), et, font=fe, fill=ps["fg"], anchor="lm")
-    A.add(f"pass:{style}:{name}|{ele}", _done(im), (W / k, H / k), f"pass_{style}")
+    A.add(f"pass:{country}:{name}|{ele}", _done(im), (W / k, H / k), f"pass_{country}")
 
 
-def draw_km(A, style, ref, km):
-    """Kilometre post: white plate with a red head, road and number."""
+def draw_km(A, country, ref, km):
+    """Kilometre post: white plate with a coloured head, road and number."""
+    head = countries.signs(country)["km_post"]["head"]
+    bg, fg = road_colours(country, ref) if head == "road" else (head["bg"], head["fg"])
     Wp, Hp = 160 * SS, 290 * SS
     im, d = _canvas(Wp / SS, Hp / SS)
     rr = 0.33 * Wp
     d.rounded_rectangle([0, 0, Wp - 1, Hp - 1], radius=rr, fill=WHITE)
-    d.rounded_rectangle([0, 0, Wp - 1, 0.32 * Hp], radius=rr, fill=RED)
-    d.rectangle([0, 0.18 * Hp, Wp - 1, 0.32 * Hp], fill=RED)
-    f1 = sign_text.font(0.2 * Wp, style)
+    d.rounded_rectangle([0, 0, Wp - 1, 0.32 * Hp], radius=rr, fill=bg)
+    d.rectangle([0, 0.18 * Hp, Wp - 1, 0.32 * Hp], fill=bg)
+    f1 = sign_text.font(0.2 * Wp, country)
     while probe_len(ref, f1) > 0.9 * Wp and f1.size > 8:
-        f1 = sign_text.font(f1.size * 0.92, style)
-    d.text((Wp / 2, 0.19 * Hp), ref, font=f1, fill=WHITE, anchor="mm")
-    f2 = sign_text.font(0.42 * Wp if km < 100 else 0.33 * Wp, style)
+        f1 = sign_text.font(f1.size * 0.92, country)
+    d.text((Wp / 2, 0.19 * Hp), ref, font=f1, fill=fg, anchor="mm")
+    f2 = sign_text.font(0.42 * Wp if km < 100 else 0.33 * Wp, country)
     d.text((Wp / 2, 0.57 * Hp), str(km), font=f2, fill=BLACK, anchor="mm")
-    A.add(f"km:{style}:{ref}:{km}", _done(im), (KM_W, KM_W * Hp / Wp), "km")
+    A.add(f"km:{country}:{ref}:{km}", _done(im), (KM_W, KM_W * Hp / Wp), "km")
 
 
 ADV_W = TRI_W                           # m: advisory speed (S-7), the width of the triangle: stacked under it
@@ -461,59 +442,51 @@ def draw_length(A, text):
 
 
 # ------------------------------------------------------------------------------ direction signs
-# Background and letters by style: Spain, white with black letters (conventional road); Italy, blue (extraurban);
-# Switzerland, blue (main road). The pieces are drawn from SPECS[key] (filled in by direction_signs.py).
-DIR_STYLE = {"es": dict(bg=WHITE, fg=BLACK), "it": dict(bg=(0, 84, 150, 255), fg=WHITE),
-             "ch": dict(bg=CH_BLUE, fg=WHITE)}
+# Background, letters and border by country. The pieces are drawn from SPECS[key] (filled in by direction_signs.py).
 SPECS = {}
 PPM_DIR = 300                            # px per metre of the direction signs
 PRE_CAP = 0.17                           # m: cap height of the advance sign (read from afar; formerly 0.09)
 ARR_CAP = 0.17                           # m: the same on the arrows (formerly 0.10)
 PRE_LW, PRE_LB, PRE_STEM, PRE_RR = 0.14, 0.70, 0.60, 0.28   # m: arrow width, branch, stem and roundabout radius
-ORANGE = (240, 130, 20, 255); GREEN = (0, 120, 70, 255); YELLOW = (250, 200, 0, 255)
 
 
-def is_code(ref):
+def is_code(ref, country):
     """Is the reference a road code (M-501, SP25, N-403, AV-P-703) and not a name?"""
-    import re
-    return bool(ref) and bool(re.match(r"^[A-Z]{1,4}(-[A-Z]{1,3})?[- ]?\d", ref))
+    return bool(ref) and bool(countries.signs(country)["road_codes"]["pattern"].match(ref))
 
 
-def _ref_colors(style, ref, cls):
-    """(background, letters) of the road code box: in Spain by network (state red, regional orange / green /
-    yellow by level, motorway blue); in Italy and Switzerland, blue with white letters."""
-    if style != "es":
-        return (0, 84, 150, 255) if style == "it" else CH_BLUE, WHITE
-    if ref.startswith(("A-", "AP-")):
-        return BLUE, WHITE
-    if ref.startswith("N-"):
-        return RED, WHITE
-    return {"primary": (ORANGE, BLACK), "secondary": (GREEN, WHITE)}.get(cls, (YELLOW, BLACK))
+def road_colours(country, ref, cls=None):
+    """(background, letters) of the code of a road: those of the first rule of road_codes.colors that fits it. Without the
+    class of the road, the rules by class are skipped."""
+    rule = next(r for r in countries.signs(country)["road_codes"]["colors"]
+                if (not r["prefix"] or ref.startswith(r["prefix"])) and (not r["class"] or r["class"] == cls))
+    return rule["bg"], rule["fg"]
 
 
-def _ref_box(d, x, yc, ref, colors, cap, k, style):
+def _ref_box(d, x, yc, ref, cls, cap, k, country):
     """Box with the road code, left edge at x and centred on yc (px); returns its width."""
-    f = sign_text.font(cap * k / 0.716, style)
+    f = sign_text.font(cap * k / 0.716, country)
     tw = probe_len(ref, f)
     w, h = tw + 0.6 * cap * k, 1.7 * cap * k
-    bg, fg = colors
+    bg, fg = road_colours(country, ref, cls)
     d.rounded_rectangle([x, yc - h / 2, x + w, yc + h / 2], radius=0.2 * cap * k, fill=bg,
-                        outline=WHITE if style != "es" else None, width=max(1, int(0.08 * cap * k)))
+                        outline=countries.signs(country)["road_codes"]["outline"], width=max(1, int(0.08 * cap * k)))
     d.text((x + w / 2, yc), ref, font=f, fill=fg, anchor="mm")
     return w
 
 
 def draw_arrow(A, key, sp):
     """Direction arrow: plate pointing to the side of the turn with the destinations and their km (and the road code)."""
-    ds = DIR_STYLE[sp["style"]]
+    country = sp["country"]
+    ds = countries.signs(country)["direction"]
     cap = ARR_CAP
     pitch, pad, sep = 2.0 * cap, 0.7 * cap, 0.6 * cap      # line spacing, margin, gap
     k = PPM_DIR * SS
-    f = sign_text.font(cap * k / 0.716, sp["style"])
-    lines = [(n, sign_text.distance_text(m, sp["style"])) for n, m in sp["lines"]]
+    f = sign_text.font(cap * k / 0.716, country)
+    lines = [(n, sign_text.distance_text(m, country)) for n, m in sp["lines"]]
     nw = max(probe_len(n, f) for n, _ in lines) / k
     kw = max(probe_len(km, f) for _, km in lines) / k
-    code = is_code(sp.get("ref"))
+    code = is_code(sp.get("ref"), country)
     rw = (probe_len(sp["ref"], f) / k + 0.6 * cap + sep) if code else 0.0
     H = 2 * pad + cap + (len(lines) - 1) * pitch + sep
     tip = 0.45 * H
@@ -524,18 +497,16 @@ def draw_arrow(A, key, sp):
     poly = [(0, 0), (Wp - tp, 0), (Wp, Hp / 2), (Wp - tp, Hp), (0, Hp)]
     if sp["side"] == "L":
         poly = [(Wp - x, y) for x, y in poly]
-    d.polygon(poly, fill=ds["fg"] if sp["style"] == "es" else ds["bg"])
+    d.polygon(poly, fill=ds["fg"] if ds["border"] == "edge" else ds["bg"])
     inner = np.array(poly, float)
     c = inner.mean(0)
-    d.polygon([tuple(c + (p_ - c) * np.array([1 - 0.05 * Hp / (Wp / 2), 1 - 0.10])) for p_ in inner],
-              fill=ds["bg"] if sp["style"] == "es" else ds["bg"])
-    if sp["style"] != "es":                       # white border
-        d.line([tuple(p_) for p_ in (c + (inner - c) * np.array([1 - 0.05 * Hp / (Wp / 2), 1 - 0.10]))] +
-               [tuple(c + (inner[0] - c) * np.array([1 - 0.05 * Hp / (Wp / 2), 1 - 0.10]))],
-               fill=WHITE, width=max(1, int(0.012 * k)))
+    inner = [tuple(p_) for p_ in c + (inner - c) * np.array([1 - 0.05 * Hp / (Wp / 2), 1 - 0.10])]
+    d.polygon(inner, fill=ds["bg"])
+    if ds["border"] == "line":
+        d.line(inner + inner[:1], fill=ds["fg"], width=max(1, int(0.012 * k)))
     x0 = (tp if sp["side"] == "L" else 0) + pad * k
     if code:
-        _ref_box(d, x0, Hp / 2, sp["ref"], _ref_colors(sp["style"], sp["ref"], sp.get("cls")), cap * 0.9, k, sp["style"])
+        _ref_box(d, x0, Hp / 2, sp["ref"], sp.get("cls"), cap * 0.9, k, country)
         x0 += rw * k
     for j, (n, km) in enumerate(lines):
         y = (pad + sep / 2 + cap / 2 + j * pitch) * k
@@ -580,14 +551,14 @@ def _pre_text(bx, place, rows, code, f):
     return out
 
 
-def _pre_ink(text, f, style):
+def _pre_ink(text, f, country):
     """Rectangles (m) that a label really covers, one per row."""
     k = PPM_DIR * SS
     out = []
     for r, x, yc, anchor, box in text:
         if box:
             cap = PRE_CAP * 0.9
-            w = probe_len(r, sign_text.font(cap * k / 0.716, style)) / k + 0.6 * cap
+            w = probe_len(r, sign_text.font(cap * k / 0.716, country)) / k + 0.6 * cap
             out.append((x, yc - 0.85 * cap, x + w, yc + 0.85 * cap))
         else:
             x0, y0, x1, y1 = f.getbbox(r, anchor=anchor)
@@ -730,18 +701,19 @@ def preavis_layout(sp, f):
     sep = PRE_SEP_RING if sp.get("ring") else PRE_SEP
     arms = []
     for b in sp["branches"]:
-        rows = ([b["ref"]] if is_code(b.get("ref")) else []) + list(b["names"])
+        code = is_code(b.get("ref"), sp["country"])
+        rows = ([b["ref"]] if code else []) + list(b["names"])
         tw = max((probe_len(r, f) for r in rows), default=0) / (PPM_DIR * SS) + (
-            0.6 * PRE_CAP if is_code(b.get("ref")) else 0)
+            0.6 * PRE_CAP if code else 0)
         th_ = PRE_CAP + (len(rows) - 1) * PRE_CAP * 1.75 if rows else 0.0   # no rows: no destinations nor code
-        arms.append(dict(b=b, rows=rows, tw=tw, th_=th_, code=is_code(b.get("ref"))))
+        arms.append(dict(b=b, rows=rows, tw=tw, th_=th_, code=code))
 
     def candidate(a, th, stretch, place, cost):
         u = np.array([np.sin(np.radians(th)), np.cos(np.radians(th))])
         e = u * (r0 + PRE_LB * stretch)
         bx = _pre_bbox(e, a["th_"], a["tw"], place)
         return dict(a, u=u, e=e, bx=bx, place=place, cost=cost, arrow=_pre_arrow(u, r0, e),
-                    ink=_pre_ink(_pre_text(bx, place, a["rows"], a["code"], f), f, sp["style"]))
+                    ink=_pre_ink(_pre_text(bx, place, a["rows"], a["code"], f), f, sp["country"]))
 
     def natural(th):
         x = np.sin(np.radians(th))
@@ -785,11 +757,12 @@ def preavis_layout(sp, f):
 def draw_preavis(A, key, sp):
     """Junction advance sign: diagram of the junction (or roundabout) seen from the road one arrives by, with arrows
     to each branch at its angle (preavis_layout) and, next to each one, its code and its destinations."""
-    ds = DIR_STYLE[sp["style"]]
+    country = sp["country"]
+    ds = countries.signs(country)["direction"]
     cap, lw = PRE_CAP, PRE_LW
     stem, Rr = PRE_STEM, PRE_RR
     k = PPM_DIR * SS
-    f = sign_text.font(cap * k / 0.716, sp["style"])
+    f = sign_text.font(cap * k / 0.716, country)
     r0 = Rr if sp.get("ring") else 0.0
     items = preavis_layout(sp, f)
     boxes = [(-lw, -stem - r0, lw, 0.0)]
@@ -808,14 +781,14 @@ def draw_preavis(A, key, sp):
     W, H = x1 - x0, y1 - y0
     im, d = _canvas(W * PPM_DIR, H * PPM_DIR)
     P = lambda q: ((q[0] - x0) * k, (y1 - q[1]) * k)            # m (y up) -> px
-    if sp["style"] == "es":
+    if ds["border"] == "edge":
         d.rounded_rectangle([0, 0, W * k - 1, H * k - 1], radius=0.04 * k, fill=ds["fg"])
         m = 0.025 * k
         d.rounded_rectangle([m, m, W * k - 1 - m, H * k - 1 - m], radius=0.03 * k, fill=ds["bg"])
     else:
         d.rounded_rectangle([0, 0, W * k - 1, H * k - 1], radius=0.04 * k, fill=ds["bg"])
         m = 0.03 * k
-        d.rounded_rectangle([m, m, W * k - 1 - m, H * k - 1 - m], radius=0.03 * k, outline=WHITE, width=int(0.015 * k))
+        d.rounded_rectangle([m, m, W * k - 1 - m, H * k - 1 - m], radius=0.03 * k, outline=ds["fg"], width=int(0.015 * k))
     _band(d, [P((0, -stem - r0)), P((0, -r0))], lw * k, ds["fg"])
     if r0:
         R_ = r0 * k; c = P((0, 0))
@@ -828,8 +801,7 @@ def draw_preavis(A, key, sp):
         _head(d, np.asarray(end), np.asarray(tg), lw * k, ds["fg"], head=2.4, length=1.3)
         for r, x, yc, anchor, box in _pre_text(a["bx"], a["place"], a["rows"], a["code"], f):
             if box:
-                _ref_box(d, P((x, 0))[0], P((0, yc))[1], r, _ref_colors(sp["style"], r, b.get("cls")), cap * 0.9, k,
-                         sp["style"])
+                _ref_box(d, P((x, 0))[0], P((0, yc))[1], r, b.get("cls"), cap * 0.9, k, country)
             else:
                 d.text(P((x, yc)), r, font=f, fill=ds["fg"], anchor=anchor)
     A.add(key, _done(im), (W, H), f"pre_{key}")
@@ -840,25 +812,24 @@ def probe_len(text, font):
 
 
 def draw_atlas(keys, maxh=None):
-    """Atlas with the common signs and the style pieces asked for by the keys (town:es:Name,
+    """Atlas with the common signs and the pieces of each country asked for by the keys (town:es:Name,
     townend:it:Name, km:es:REF:N, chev_l:ch...)."""
     A = Atlas(maxh)
     draw_common(A)
-    chev = sorted({k.split(":")[1] for k in keys if k.startswith("chev_")})
-    for st in chev:
-        draw_chevrons(A, st)
+    for c in sorted({k.split(":")[1] for k in keys if k.startswith("chev_")}):
+        draw_chevrons(A, c)
     for k in sorted(keys):
         kind = k.split(":")[0]
         if kind in ("town", "townend"):
-            _, st, name = k.split(":", 2)
-            draw_town(A, st, name, end=kind == "townend")
+            _, c, name = k.split(":", 2)
+            draw_town(A, c, name, end=kind == "townend")
         elif kind == "pass":
-            _, st, rest = k.split(":", 2)
+            _, c, rest = k.split(":", 2)
             name, ele = rest.rsplit("|", 1)
-            draw_pass(A, st, name, int(ele))
+            draw_pass(A, c, name, int(ele))
         elif kind == "km":
-            _, st, ref, km = k.split(":", 3)
-            draw_km(A, st, ref, int(km))
+            _, c, ref, km = k.split(":", 3)
+            draw_km(A, c, ref, int(km))
         elif k in SPECS and SPECS[k][0] == "arrow":
             draw_arrow(A, k, SPECS[k][1])
         elif k in SPECS and SPECS[k][0] == "pre":
@@ -879,32 +850,29 @@ def draw_atlas(keys, maxh=None):
     return A.close()
 
 
-if __name__ == "__main__":                      # sample of all the styles in out/signs_atlas.png
+if __name__ == "__main__":                      # sample of the signs of all the countries in out/signs_atlas.png
     import sys
     sys.argv += [] if "--map" in sys.argv else ["--map", "testbed"]
     import mapcfg as M
-    keys = set()
-    for st in STYLES:
-        keys |= {f"chev_l:{st}", f"chev_r:{st}", f"town:{st}:Villarejo del Monte", f"townend:{st}:Villarejo del Monte",
-                 f"town:{st}:Villafría / Ibarrondo", f"townend:{st}:Villafría / Ibarrondo"}
-        if STYLES[st]["km"]:
-            keys |= {f"km:{st}:M-123:23", f"km:{st}:AV-45:7"}
-    keys |= {"adv:30", "adv:40", "adv:60", "len:1,5 km", "len:3 km"}
-    keys |= {"pass:es:Puerto del Collado Alto|1773", "pass:es:Puerto de Peñarrubia / Harrigorriko mendatea|1100",
-             "pass:it:Valico di Monte Verde|616", "pass:ch:Col du Mont Clair|2469"}
-    for st in STYLES:                              # direction sign samples
-        SPECS[f"arr:{st}:R"] = ("arrow", dict(style=st, side="R", ref="M-123" if st == "es" else "SP25", cls="primary",
+    keys = {"adv:30", "adv:40", "adv:60", "len:1,5 km", "len:3 km"}
+    for c in countries.with_signs():
+        keys |= {f"chev_l:{c}", f"chev_r:{c}", f"town:{c}:Villarejo del Monte", f"townend:{c}:Villarejo del Monte",
+                 f"town:{c}:Villafría / Ibarrondo", f"townend:{c}:Villafría / Ibarrondo", f"pass:{c}:Puerto del Collado Alto|1773",
+                 f"pass:{c}:Puerto de Peñarrubia / Harrigorriko mendatea|616"}
+        if countries.signs(c)["km_post"]:
+            keys |= {f"km:{c}:N-123:23", f"km:{c}:D 45:7"}
+        SPECS[f"arr:{c}:R"] = ("arrow", dict(country=c, side="R", ref="N-123", cls="primary",
                                              lines=[("Fuentesauce", 12000), ("Ciudad del Valle", 45000)]))
-        SPECS[f"arr:{st}:L"] = ("arrow", dict(style=st, side="L", ref="Belvedere", lines=[("Poggiorosso", 3000)]))
-        SPECS[f"pre:{st}:t"] = ("pre", dict(style=st, branches=[
+        SPECS[f"arr:{c}:L"] = ("arrow", dict(country=c, side="L", ref="Belvedere", lines=[("Poggiorosso", 3000)]))
+        SPECS[f"pre:{c}:t"] = ("pre", dict(country=c, branches=[
             dict(th=-90, ref="M-456", cls="secondary", names=["Navalosa del Campo"]),
             dict(th=0, ref="M-123", cls="primary", names=["Los Pinares", "Ciudad del Valle"]),
             dict(th=80, ref="", names=["Santa María del Arroyo"])]))
-        SPECS[f"pre:{st}:r"] = ("pre", dict(style=st, ring=True, branches=[
+        SPECS[f"pre:{c}:r"] = ("pre", dict(country=c, ring=True, branches=[
             dict(th=-100, ref="SP25", cls="primary", names=["La Fonte"]),
             dict(th=10, ref="SP30b", cls="secondary", names=["Poggiorosso", "Porto Chiaro"]),
             dict(th=110, ref="", names=["Marina di Valle"])]))
-        keys |= {f"arr:{st}:R", f"arr:{st}:L", f"pre:{st}:t", f"pre:{st}:r"}
+        keys |= {f"arr:{c}:R", f"arr:{c}:L", f"pre:{c}:t", f"pre:{c}:r"}
     A = draw_atlas(keys)
     bb = A.img.getbbox()
     bg = Image.new("RGBA", A.img.size, (120, 140, 120, 255)); bg.alpha_composite(A.img)

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+import countries
 import mapcfg as M
 import netinputs
 
@@ -22,8 +23,10 @@ TRACK_FOLDERS = {"ai", "data", "extension", "ui", "skins", "sfx", "content"}
 
 def check_config(full_build: bool = False, ai_line: bool = True) -> None:
     """What layouts.py needs of the config, said without a traceback and before anything is written.
-    full_build: for build_track.py, which does not stop for a DEFAULT_LAYOUT that is not a start (no start then goes at
-    the root of the track). ai_line=False: build_track.py --check, which makes no AI line."""
+    full_build: for build_track.py, which also needs the country.json files (signs) and does not stop for a DEFAULT_LAYOUT
+    that is not a start (no start then goes at the root of the track). ai_line=False: build_track.py --check, which makes no AI line."""
+    if full_build:
+        countries.check()
     starts = getattr(M.C, "LAYOUTS", None)
     if not starts:
         raise SystemExit("LAYOUTS in the config is empty: the track needs at least one start (Spawns & Layouts tab of the app, or see "

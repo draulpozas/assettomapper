@@ -4,19 +4,23 @@ All signs are placed automatically from the road geometry, the towns and the bou
 adjusts them. The signs are drawn into one texture atlas by `tools/sign_art.py`. Sign texts (town names, "Puerto
 de…", "centro abitato") are in the language of each country, as on real signs.
 
-## Styles per country
+## The signs of each country
 
-| Style | Country | Look |
+| Code | Country | Look |
 |---|---|---|
 | `es` | Spain | white town signs with a black border (S-500; exits with a red stripe), blue curve panels with white chevrons, kilometre posts, direction signs in white/black with coloured road-code boxes |
 | `it` | Italy | black curve modules with white chevrons, "centro abitato" with rounded frame, blue direction signs |
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
+| `sm`, `va` | San Marino, Vatican City | those of Italy |
 
-`SIGN_STYLE = "auto"` (the default) takes the style of each point from the country of the OSM boundary that contains
-it, so a map across a border has two styles. It knows the boundaries that cross the window or contain its centre
-(`data/osm/boundaries.json`). Points in a country without a style of its own (or with no boundary at all) use
-`SIGN_STYLE_DEFAULT`: set it to the closest style. Without it, they take the style of the other side of the border,
-or `"es"` when no point has a known country. A fixed style (`SIGN_STYLE = "it"`) applies to the
+They are data, not code: `countries/<ISO>/country.json` has the colours, sizes, texts and legal speeds of a country, or says
+whose signs it uses. [countries/README.md](../countries/README.md) explains every field and how to add a country.
+
+`SIGN_STYLE = "auto"` (the default) takes the country of each point from the OSM boundary that contains
+it, so a map across a border has the signs of both. It knows the boundaries that cross the window or contain its centre
+(`data/osm/boundaries.json`). Points in a country without signs of its own (or with no boundary at all) use
+`SIGN_STYLE_DEFAULT`: set it to the country with the closest ones. Without it, they take those of the other side of the border,
+or `"es"` when no point has a known country. A fixed country (`SIGN_STYLE = "it"`) applies to the
 whole map. When no boundary of a known country is found, the build log says
 `sign style: no country boundary found, using SIGN_STYLE_DEFAULT "es"`. To see every sign of the atlas, run
 `python tools/sign_art.py`; it writes `out/signs_atlas.png`.
@@ -28,8 +32,9 @@ whole map. When no boundary of a known country is found, the build log says
   other side, at the same place.
 - **Dangerous curves**: computed from a legal speed profile. A warning goes where the approach speed is at least
   20 km/h above the curve speed (≈ 5·√R km/h). Advisory speed plates go under curves of 60 km/h or less. A
-  "series of curves" sign with a length plate is used for groups of 3 or more curves. The maximum open-road speed is
-  90 km/h for es and it, and 80 km/h for ch (`SIGN_VMAX`); in towns it is 50 km/h.
+  "series of curves" sign with a length plate is used for groups of 3 or more curves. The legal speed is
+  the one of the country (`vmax` and, in towns, `vmax_town` of its `country.json`): 90 km/h in Spain and Italy, 80 in
+  Switzerland, and 50 in towns. `SIGN_VMAX = {"it": 80}` changes it for a map.
 - **Chevron panels** on the outside of curves with a radius under 90 m.
 - **Direction signs** at junctions of three or more roads where at least two branches lead to a town: an advance
   sign with the junction drawn at its angles, and arrows at the junction. Each branch shows the next town plus the

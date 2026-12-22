@@ -3,7 +3,7 @@ or downloading anything (a few seconds).
 
 Usage:  .venv\\Scripts\\python.exe tools\\selftest_speedcams.py
   1. a fixed camera: a sign of its limit 1 km before it in each direction, and none where the road has no km before it,
-     inside a town or outside Spain;
+     inside a town or in a country without these signs;
   2. the R-301 number: the limit of OSM rounded to 10; without it 90 on a primary road and 70 on another;
   3. a section: one sign in the direction from `from` to `to`, with the length of the section (none if the road has
      no km before `from`), and the texts of the S-810 panel;
@@ -39,14 +39,14 @@ def road(L, cls="primary", y=0.0):
     return SimpleNamespace(xy=xy, s=s, cls=cls, ref="X-1", tree=cKDTree(xy), keep=np.ones(len(s), bool))
 
 
-def run(rds, fixed, sections, town=None, style="es"):
+def run(rds, fixed, sections, town=None, country="es"):
     town_of = {id(r): np.full(len(r.xy), "", object) for r in rds}
     for (a, b) in (town or []):
         m = (rds[0].s >= a) & (rds[0].s <= b)
         town_of[id(rds[0])][m] = "Villa"
     sc.load = lambda path=None: (fixed, sections)
     log = []
-    out = sc.signs(rds, town_of, lambda xy: np.array([style], object), log=log.append)
+    out = sc.signs(rds, town_of, lambda xy: np.array([country], object), log=log.append)
     return out, log[0] if log else ""
 
 
@@ -62,8 +62,8 @@ out, _ = run([A], [(600.0, 2.0, 70)], [])
 check(where(out) == [("radar:70", -1, 1600)], "near the start of the road: only the direction with 1 km of road")
 out, log = run([A], [(3000.0, 2.0, 70)], [], town=[(1900, 2100)])
 check(where(out) == [("radar:70", -1, 4000)] and "in a town" in log, "the sign that falls in a town is left out")
-out, _ = run([A], [(3000.0, 2.0, 70)], [], style="it")
-check(not out, "outside Spain: none")
+out, _ = run([A], [(3000.0, 2.0, 70)], [], country="it")
+check(not out, "in a country without these signs: none")
 print("2. number of the R-301")
 for v, cls, want in ((None, "primary", 90), (None, "secondary", 70), (84, "primary", 80), (5, "primary", 20), (200, "primary", 120)):
     check(sc._limit(v, cls) == want, f"maxspeed {v} on a {cls} road -> {want}")

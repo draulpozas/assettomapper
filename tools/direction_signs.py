@@ -461,7 +461,7 @@ def place(strokes, town_of, clear=None, log=print):
     js = junctions(strokes, town_of, places, log)
     pre, arrows = [], []
     for jn in js:
-        sty = style_at(jn["pos"])[0]
+        country = style_at(jn["pos"])[0]
         J, ring = jn["pos"], jn["ring"]
         around = _ring_dirs(ring, strokes, jn["arms"]) if ring else {}
         for ai, a in enumerate(jn["branches"]):
@@ -482,8 +482,8 @@ def place(strokes, town_of, clear=None, log=print):
                 others.append((_ang(u, w), b))
             others.sort(key=lambda t: t[0])
             # advance sign on the road one arrives by
-            key = f"pre:{sty}:{jn['v']}:{ai}"
-            art.SPECS[key] = ("pre", dict(style=sty, ring=bool(ring), branches=[
+            key = f"pre:{country}:{jn['v']}:{ai}"
+            art.SPECS[key] = ("pre", dict(country=country, ring=bool(ring), branches=[
                 dict(th=th, ref=b["ref"], cls=b["cls"], names=[n for n, _ in b["dests"]]) for th, b in others]))
             D = PRE_TOWN if town_of[id(sa)][a["i"]] else PRE_FACTOR * ADVANCE.get(a["cls"], 100.0)
             D = min(D, 0.5 * a["L"])
@@ -493,7 +493,7 @@ def place(strokes, town_of, clear=None, log=print):
                     st, ip = piece(sa, ip)
                     pre.append(dict(kind="pre", key=key, st=st, i=ip, dir=-a["dr"]))
         if not ring:                                                # roundabouts: advance sign only
-            arrows += _arrow_layout(jn, strokes, sty, clear)
+            arrows += _arrow_layout(jn, strokes, country, clear)
     nc = len({(id(a_["jn"]), a_["corner"]) for a_ in arrows})
     bad = sum(a_["bad"] for a_ in arrows)
     log(f"direction signs: {len(js)} junctions, {len(pre)} advance signs, {len(arrows)} arrows at {nc} corners"
@@ -522,7 +522,7 @@ def _rot(u, deg):
     return np.array([u[0] * np.cos(a) - u[1] * np.sin(a), u[0] * np.sin(a) + u[1] * np.cos(a)])
 
 
-def _arrow_layout(jn, strokes, sty, clear):
+def _arrow_layout(jn, strokes, country, clear):
     """Arrows of a junction: one per branch with destinations (dest. and km), double-sided, on corner posts (in the
     gap between two arms of the junction), each along its branch and turned ARR_PHI towards the inside of the corner:
     both faces are read from the side arms and obliquely from the opposite one. Every way of sharing the branches among
@@ -562,8 +562,8 @@ def _arrow_layout(jn, strokes, sty, clear):
             continue
         a_["keys"] = {}
         for side in ("L", "R"):
-            key = f"arr:{sty}:{side}:{b['ref']}:" + "|".join(f"{nm}/{sign_text.distance_text(m, sty)}" for nm, m in b["dests"])
-            art.SPECS[key] = ("arrow", dict(style=sty, side=side, ref=b["ref"], cls=b["cls"], lines=b["dests"]))
+            key = f"arr:{country}:{side}:{b['ref']}:" + "|".join(f"{nm}/{sign_text.distance_text(m, country)}" for nm, m in b["dests"])
+            art.SPECS[key] = ("arrow", dict(country=country, side=side, ref=b["ref"], cls=b["cls"], lines=b["dests"]))
             a_["keys"][side] = key
         art.draw_arrow(tmp, a_["keys"]["R"], art.SPECS[a_["keys"]["R"]][1])
         a_["wh"] = tmp.size[a_["keys"]["R"]]

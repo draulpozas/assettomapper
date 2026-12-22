@@ -11,6 +11,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - **The region sign panels are in `countries/<ISO>/`** (`entry.json` and `regions/`) instead of `signs/regions/`; the signs
   are the same. Panels and images of your own left in `signs/regions/` are still read for now, and the build log says where
   to move them; a shipped file that you changed there is no longer used (keep it in `maps/<id>/signs/`).
+- **The signs of a country are data**, in `countries/<ISO>/country.json`: colours, sizes, texts, road codes, legal speeds and
+  whether it has kilometre posts and speed camera warnings. A new country, or one that uses the signs of another with some
+  change, needs no code (`countries/README.md`). The signs of Spain, Italy and Switzerland are the same. A mistake in one of these files
+  stops a build before it starts, with the file and the field; the app opens and shows it.
+- `SIGN_STYLE` and `SIGN_STYLE_DEFAULT` take any country with signs (also `"sm"` and `"va"`, with those of Italy), and an unknown
+  one stops with a message. In `out/signs.json` the length panel is `len:1,5 km` instead of `len:1,5`.
 - **Corridor maps with `HORIZON` only have terrain around the road.** From `cut` m of the roads on (new key of `CORRIDOR`; by default
   `mid`) the photo is not downloaded and no terrain is built: the horizon ring starts there instead of at the edge of the window.
   Beyond the cut there is no water, power lines or ground to drive on. `cut=False` keeps the whole window. Without `HORIZON`

@@ -1,4 +1,4 @@
-"""Speed camera warning panels, in the Spanish style (drawn into the sign atlas by sign_art.draw_atlas):
+"""Speed camera warning panels, the Spanish ones (drawn into the sign atlas by sign_art.draw_atlas):
 
   radar:<N>     S-991d, camera ahead: white panel with the radar waves, a car, a lorry and a motorcycle, and an R-301
                 (maximum speed N km/h) on the left
