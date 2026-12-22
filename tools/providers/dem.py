@@ -12,6 +12,8 @@ Where the source has no data:
   fallback      another source fills it, blended over 200 m; leaves data/dem/swiss_mask.npy (True = the first source has
                 data) for the orthophoto by zone (ORTHO with where="swiss")
   neither       the neighbour
+DEM_SOURCE = "auto": the source of each country on its side of the border, blended along it, and where one has no data, the
+other (union(), join(); who serves each cell is in sources_union.py).
 
 fetch(src, x0, y0, x1, y1) -> (grid, sea, label): float32 grid of the box (map CRS) at RES m with row 0 = north; sea =
 bool mask or None; label = text stored as "source" in mdt05_meta.json. src: a source of countries.source("elevation", ...).
@@ -105,6 +107,13 @@ def coast(h, water, res=RES):
     return np.isin(lab, edge[edge > 0])
 
 
+def void(raw, rule):
+    """Pixels where a source with that rule for the sea has no height: at sea, outside its country, or missing."""
+    if rule == "zero":
+        return np.isnan(raw) | (raw == 0.0)
+    return ~(raw > 0) if rule == "zero or less" else np.isnan(raw)
+
+
 def water(out, rule, res=RES):
     """The grid of a service with NaN only at sea, by its rule (field sea); the other pixels without data take the height of
     the neighbour.
@@ -124,13 +133,16 @@ def water(out, rule, res=RES):
     return out
 
 
-def grid(src, x0, y0, x1, y1, step=RES):
+def grid(src, x0, y0, x1, y1, step=RES, voids=False):
     """A WCS or WMS source over the box (map CRS), at step m with centres at x0 + step / 2... (row 0 = north). NaN = sea (by its
-    rule) or, for a source without a rule, no data."""
+    rule) or, for a source without a rule, no data. voids: NaN wherever void() says, without telling the sea apart."""
     src, ask = request.place(src, _M.CRS, (x0 + x1) / 2, (y0 + y1) / 2)
     rule, crs, r = src["sea"], request.crs_of(src, ask), src["res"]
     if r == step and request.same_grid(_M.CRS, crs, x0, y0):
         out = mosaic(src, x0, y0, x1, y1, ask)
+        if voids:
+            out[void(out, rule)] = np.nan
+            return out
         return water(out, rule, r) if rule else out
     from scipy.ndimage import map_coordinates
     tr = request.transformer(_M.CRS, crs)
@@ -139,7 +151,9 @@ def grid(src, x0, y0, x1, y1, step=RES):
     ex0, ey0 = np.floor(cx.min() / r) * r - 3 * r, np.floor(cy.min() / r) * r - 3 * r
     ex1, ey1 = np.ceil(cx.max() / r) * r + 3 * r, np.ceil(cy.max() / r) * r + 3 * r
     raw = mosaic(src, ex0, ey0, ex1, ey1, ask)
-    if rule:
+    if voids:
+        raw[void(raw, rule)] = np.nan
+    elif rule:
         raw = water(raw, rule, r)
     gap = np.isnan(raw)
     nx, ny = int((x1 - x0) / step), int((y1 - y0) / step)
@@ -216,9 +230,9 @@ def swisstopo(src, x0, y0, x1, y1):
     return out.reshape(ny, nx)
 
 
-def _own(src, x0, y0, x1, y1):
+def _own(src, x0, y0, x1, y1, **kw):
     """What the source itself has in the box (NaN = nothing), without its fallback; None if it has no tile there."""
-    return (swisstopo if src["type"] == "swisstopo" else grid)(src, x0, y0, x1, y1)
+    return swisstopo(src, x0, y0, x1, y1) if src["type"] == "swisstopo" else grid(src, x0, y0, x1, y1, **kw)
 
 
 def blended(src, x0, y0, x1, y1, feather=200.0):
@@ -240,6 +254,99 @@ def blended(src, x0, y0, x1, y1, feather=200.0):
     return neighbour(out)                                      # outside both sources
 
 
+# join(): the step between two models is spread over this at the border (m, sigma) and next to the end of the data of one (m)
+SIGMA, FEATHER = 100.0, 200.0
+EDGE = 2                  # pixels next to a void that are not trusted: some services mix the last ones with it
+
+
+def join(grids, own, step=RES):
+    """One grid of several over the same box (row 0 = north; NaN = no data). own: index of the one that each cell belongs to.
+    Where that one has nothing, the nearest that has: they are blended along the border and along those edges, so that the
+    step between two models becomes a slope. Returns (grid, mask of the cells that nobody has: NaN)."""
+    from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter
+    has = [np.isfinite(g) for g in grids]
+    nobody = ~np.any(has, axis=0)
+    good = []
+    for k, h in enumerate(has):
+        others = np.any([o for j, o in enumerate(has) if j != k], axis=0)
+        good.append(h & ~(binary_dilation(~h, iterations=EDGE) & others))
+    # who serves each cell: its own source, or the nearest one with data
+    who = np.where(np.choose(own, good), own, 255).astype(np.uint8)
+    if (who == 255).any():
+        far = np.stack([np.where(g, distance_transform_edt(own != k) if (own == k).any() else 1e9, np.inf) for k, g in enumerate(good)])
+        lost = (who == 255) & np.isfinite(far.min(0))
+        who[lost] = far.argmin(0)[lost]
+    top, low = np.zeros(own.shape), np.zeros(own.shape)
+    count, one = np.zeros(own.shape, np.uint8), np.full(own.shape, np.nan, np.float32)
+    for k, g in enumerate(grids):
+        mine = who == k
+        if not mine.any():
+            continue
+        w = np.maximum(gaussian_filter(mine.astype(np.float32), SIGMA / step), mine * 1e-6)
+        w[w < 1e-4 * ~mine] = 0
+        if not good[k].all():
+            t = np.clip(distance_transform_edt(good[k]) * step / FEATHER, 0, 1)
+            w = w * np.maximum(t * t * (3 - 2 * t), 1e-6) * good[k]
+        used = w > 0
+        top += np.where(used, w * np.where(used, g, 0), 0)
+        low += w
+        one[used & (count == 0)] = g[used & (count == 0)]
+        count += used
+    with np.errstate(invalid="ignore", divide="ignore"):
+        out = np.where(count == 1, one, top / low).astype(np.float32)      # with only one, exactly its height
+    for g, h in zip(grids, has):                                    # next to a void in every one that has it
+        rest = np.isnan(out) & h
+        out[rest] = g[rest]
+    return out, nobody
+
+
+def union(x0, y0, x1, y1):
+    """(grid, sea, label, names, gaps) with the source of each country on its side (DEM_SOURCE = "auto", sources_union.py).
+    With only one source in the box, the same as with its name."""
+    import sources_union
+    W = _M.WIN
+    nx, ny = int((x1 - x0) / RES), int((y1 - y0) / RES)
+    sources_union.borders(download=True)
+    s = sources_union.share("elevation", x0 - W["x0"], y0 - W["y0"], RES, nx, ny)
+    if len(s.names) == 1:
+        return (*fetch(countries.source("elevation", s.names[0]), x0, y0, x1, y1), s.names, GAPS)
+    own, srcs, raw = s.own[::-1], [countries.source("elevation", n) for n in s.names], []
+    for i, (n, src) in enumerate(zip(s.names, srcs)):
+        print(f"  {n}: {(own == i).mean() * 100:.0f} % of the box", flush=True)
+        g = _own(src, x0, y0, x1, y1, **({} if src["type"] == "swisstopo" else dict(voids=True)))
+        raw.append(np.full((ny, nx), np.nan, np.float32) if g is None else g)
+        if src["type"] == "swisstopo":
+            _M.DEM.mkdir(parents=True, exist_ok=True)
+            np.save(_M.DEM / "swiss_mask.npy", np.isfinite(raw[-1])[::-1].copy())
+    out, nobody = join(raw, own)
+    if nobody.all():
+        raise SystemExit(f"{', '.join(s.names)}: no data in this window")
+    seam_report(raw, own, s.names)
+    whole = neighbour(out)
+    sea = coast(whole, nobody) if any(src["sea"] for src in srcs) else np.zeros_like(nobody)
+    label = " + ".join(label_of(src, x0, y0, x1, y1) for src in srcs)
+    gaps = nobody & ~sea
+    if gaps.any():
+        print(f"  {gaps.sum()} pixels that no source has: filled with the neighbour")
+    if not sea.any():
+        return whole, None, label, s.names, gaps
+    whole[sea] = np.nan
+    return whole, sea_floor(whole), label + "; sea = generated floor", s.names, gaps
+
+
+def seam_report(raw, own, names):
+    """Says how far apart the models are at the border of each two."""
+    from scipy.ndimage import binary_dilation
+    for a in range(len(raw)):
+        for b in range(a + 1, len(raw)):
+            line = binary_dilation(own == a) & binary_dilation(own == b)
+            d = np.abs(raw[a] - raw[b])[line]
+            d = d[np.isfinite(d)]
+            if len(d):
+                print(f"  {names[a]} and {names[b]}: {np.median(d):.1f} m apart at the border (median; 95 %: {np.percentile(d, 95):.1f} m), "
+                      f"blended over about {2 * SIGMA:.0f} m", flush=True)
+
+
 def sea_floor(out):
     """NaN pixels (sea) -> floor that descends from the coast (SEA_DEPTH). Returns the sea mask."""
     from scipy.ndimage import distance_transform_edt
@@ -256,8 +363,13 @@ def label_of(src, x0, y0, x1, y1):
     return request.fill(src["label"], request.place(src, _M.CRS, (x0 + x1) / 2, (y0 + y1) / 2)[1])
 
 
+GAPS = None               # of the last fetch(): cells without data that took the height of the neighbour, or None
+
+
 def fetch(src, x0, y0, x1, y1):
     """(grid, sea mask or None, label) of the box: see above."""
+    global GAPS
+    GAPS = None
     label = label_of(src, x0, y0, x1, y1)
     if src["fallback"]:
         return blended(src, x0, y0, x1, y1), None, label
@@ -265,6 +377,7 @@ def fetch(src, x0, y0, x1, y1):
     if out is None or (src["sea"] is None and np.isnan(out).all()):
         raise SystemExit(f"{label}: no data in this window")
     if src["sea"] is None:
+        GAPS = np.isnan(out)
         return _filled(out), None, label
     sea = sea_floor(out)
     if src["sea"] != "nodata" and not sea.any():

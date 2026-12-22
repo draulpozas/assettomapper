@@ -3,21 +3,25 @@
 ORTHO in config.py: the name of an orthophoto source of countries/<ISO>/country.json (default: "pnoa", of the IGN of Spain),
 or dict(url=, layer=, version=, crs=, credit=) for any other WMS that serves JPEG. crs: the CRS that it serves, or a list of them;
 where that of the map is not one of them, the photo is asked in another and reprojected (picture()).
-Several sources by zone: ORTHO = [dict(source=name, where=...), dict(source=name, match=True)], or with url= and layer=
+ORTHO = "auto": the source of each country on its side of the border (ortho_union.py).
+Several sources by zone, by hand: ORTHO = [dict(source=name, where=...), dict(source=name, match=True)], or with url= and layer=
 instead of source= -> the first one
 inside its zone, the other one elsewhere, blended over ~30 m. where = name of a boundary in boundaries.json (e.g.
 "Valais/Wallis": the real border) or "swiss" (swissALTI3D coverage, data/dem/swiss_mask.npy). match=True: the colour
 of that source is matched (mean and contrast per channel) to the other one, measured on blocks along the border.
 Run fetch_dem (and fetch_osm) first.
 Interface: block(x0, y0, n) -> JPEG bytes of the 1 km block with SW corner (x0, y0) (map CRS), n x n px; the zones
-and the colour match are applied inside. URLS are the GetMap templates ({x0} {y0} {x1} {y1} {n}) at the centre of the window.
+and the colour match are applied inside. prepare() goes before the first one, and fresh(file) says if a block on disk is of this ORTHO. URLS are the GetMap templates ({x0} {y0} {x1} {y1} {n}) at the centre of the window.
 To add a source that is not a WMS, give block() another branch (or a new entry type in ORTHO).
 """
 import io
+import json
+import time
 import urllib.request
 
 import countries
 import mapcfg as _M
+import sources_union
 from providers import request
 
 _W = _M.WIN
@@ -35,15 +39,19 @@ def _source(o):
 
 
 _O = getattr(_M.C, "ORTHO", None) or DEFAULT
-_OL = [_source(o) for o in (_O if isinstance(_O, (list, tuple)) else [_O])]
+AUTO = _O == sources_union.AUTO
+_OL = [] if AUTO else [_source(o) for o in (_O if isinstance(_O, (list, tuple)) else [_O])]
 URLS = [request.getmap(*request.place(o, _M.CRS, _W["x0"] + _W["w"] / 2, _W["y0"] + _W["h"] / 2)) for o in _OL]
 
 
 def credit():
     """Attribution of the orthophoto source(s): credit= of each ORTHO entry, or the WMS host if it has none."""
     import urllib.parse
-    return " and ".join(o.get("credit") or f"Orthophoto © {urllib.parse.urlparse(o['url']).netloc}" for o in _OL)
-
+    used = _OL
+    if AUTO:
+        from providers import ortho_union
+        used = [countries.source("orthophoto", n) for n in ortho_union.names()]
+    return " and ".join(dict.fromkeys(o.get("credit") or f"Orthophoto © {urllib.parse.urlparse(o['url']).netloc}" for o in used))
 
 
 _MASK = None
@@ -174,6 +182,9 @@ def picture(o, x0, y0, n, size=1000, get=_get_block):
 
 def block(x0, y0, n):
     """JPEG of the 1 km block with SW corner (x0, y0) at n x n px: one source, or several blended by zone."""
+    if AUTO:
+        from providers import ortho_union
+        return ortho_union.square(x0, y0, n)
     zm = zone_mask(x0, y0, n)
     if zm is None:
         return picture(_OL[0], x0, y0, n)
@@ -192,6 +203,25 @@ def block(x0, y0, n):
     b = io.BytesIO()
     Image.fromarray(np.clip(acc, 0, 255).astype(np.uint8)).save(b, "JPEG", quality=92)
     return b.getvalue()
+
+
+def prepare(match=True):
+    """What goes before the first block: the colours (match: also those of match=True), and the note of the ORTHO that the blocks on disk are of. A map without
+    data/pnoa/sources.json (one that never had "auto") keeps what it has."""
+    if AUTO:
+        from providers import ortho_union
+        return ortho_union.prepare()
+    f = _M.PNOA / "sources.json"
+    if f.exists() and json.loads(f.read_text(encoding="utf-8")).get("ortho") != repr(_O):
+        f.write_text(json.dumps(dict(ortho=repr(_O), since=time.time())), encoding="utf-8")
+    if match and needs_match():
+        colour_match()
+
+
+def fresh(file):
+    """Is this photo on disk of the ORTHO of the config? (After prepare().)"""
+    f = _M.PNOA / "sources.json"
+    return not f.exists() or file.stat().st_mtime >= json.loads(f.read_text(encoding="utf-8"))["since"]
 
 
 def needs_match():

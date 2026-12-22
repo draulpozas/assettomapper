@@ -371,6 +371,7 @@ class _Loaded(NamedTuple):
     own: dict                           # {country: name} of those with signs of their own, not only inherited
     new_maps: dict                      # {country: its new_map block, with its name}
     sources: dict                       # {kind: {name: source}} of all the countries
+    by_country: dict                    # {country: {kind: {name: source}}}
 
 
 @functools.lru_cache(maxsize=None)
@@ -443,7 +444,8 @@ def _load(folder):
             signs_[c.lower()], line[c.lower()] = got, [x.lower() for x in chain]
     own = {c.lower(): names[c] for c, s in raw.items() if c.lower() in signs_ and s.keys() - {"inherit"}}
     new_maps_ = {c.lower(): dict(name=names[c], **new[c]) for c in new if c not in wrong}
-    return _Loaded(signs_, line, sorted(bad), own, new_maps_, sources_)
+    by_country = {c.lower(): kinds for c, kinds in from_.items() if c not in wrong}
+    return _Loaded(signs_, line, sorted(bad), own, new_maps_, sources_, by_country)
 
 
 def problems():
@@ -480,6 +482,11 @@ def sources(kind):
     """{name: source} of a kind ("elevation", "orthophoto", "buildings") of all the countries, by name. Do not change them:
     they are shared."""
     return dict(sorted(_load(COUNTRIES_DIR).sources[kind].items()))
+
+
+def sources_of(code, kind):
+    """Names of the sources of a kind in the file of a country (code "es")."""
+    return sorted(_load(COUNTRIES_DIR).by_country.get(code, {}).get(kind, {}))
 
 
 def source(kind, value):
