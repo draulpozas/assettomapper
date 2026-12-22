@@ -1,14 +1,18 @@
 """Creates a new map in maps/<id>/ from maps/_template/config.py.
 
 Usage:  .venv\\Scripts\\python.exe tools\\new_map.py <id> --center <lat> <lon> --size <width_km> <height_km>
-                                                [--name "Name"] [--crs EPSG:258xx] [--activate]
+                                                [--name "Name"] [--country <ISO>] [--crs EPSG:258xx] [--activate]
   <id>      folder and AC track name (lower case, no spaces: e.g. picos_europa)
   --center  centre of the window in degrees (as Google Maps gives it: lat, lon)
   --size    size of the window in km (e.g. 27 x 13); rounded to whole km, and the window starts on a whole km
             (the build needs that)
-  --crs     by default the ETRS89 UTM zone that matches the longitude (25829 / 25830 / 25831), except in Spain:
-            there EPSG:25830, the only zone the IGN elevation service (DEM_SOURCE "ign") serves. Eastern or
-            western parts of Spain then get a slightly rotated and scaled grid (a few tenths of a percent), which is fine
+  --crs     by default the ETRS89 UTM zone that matches the longitude (EPSG:25828 to 25838), except in a country
+            whose elevation service only serves one (crs in its countries/<ISO>/country.json): in Spain EPSG:25830,
+            the only one of the IGN (DEM_SOURCE "ign"). Eastern or western parts of Spain then get a slightly rotated
+            and scaled grid (a few tenths of a percent), which is fine
+  --country  the country of the map (ES, IT, FR... : those with new_map in countries/<ISO>/country.json), if the one
+            detected at the centre is not the right one (near a border): sources, signs, COUNTRY and CRS are its own.
+            --crs still wins over its CRS
   --activate  makes it the active map in maps/active.txt
   --biome   vegetation biome (TREE_BIOME, tools/biomes.py); by default the one proposed for the centre of the window
 
@@ -69,16 +73,23 @@ def main():
         lat, lon = float(c[0]), float(c[1])
         w, h = float(s[0]) * 1000, float(s[1]) * 1000
     crs = (arg("--crs", 1) or [None])[0]
-    in_spain = -9.6 <= lon <= 4.5 and 35.8 <= lat <= 44.0        # mainland, Balearic Islands (not the Canary Islands)
-    if crs is None:
-        zone = int((lon + 180) // 6) + 1
-        crs = f"EPSG:258{zone:02d}"
-        if in_spain and crs != "EPSG:25830":
-            print(f"Spain: using EPSG:25830 instead of {crs}, the only zone the IGN elevation service serves")
-            crs = "EPSG:25830"
-    elif in_spain and crs in ("EPSG:25829", "EPSG:25831"):
-        print(f"WARNING: the IGN elevation service (DEM_SOURCE 'ign') only serves EPSG:25830: "
-              f"fetch_dem.py will fail with {crs}. Use EPSG:25830, or another DEM_SOURCE.")
+    country = (arg("--country", 1) or [None])[0]             # None: the one detected
+    import countries
+    import locale_defaults
+    countries.check()                                       # a mistake in a country.json: stop, as a build does
+    try:
+        fixed = locale_defaults.country_crs(lat, lon, country)          # (country, the CRS it fixes) or None
+        if crs is None:
+            crs = locale_defaults.utm_crs(lat, lon, country)
+            zone = f"EPSG:258{locale_defaults.utm_zone(lon):02d}"
+            if fixed and crs != zone:
+                print(f"{fixed[0]}: using {crs} instead of {zone}, the only zone its elevation service serves")
+            fixed = None
+    except ValueError as e:
+        raise SystemExit(str(e))
+    if fixed and crs.startswith("EPSG:258") and crs != fixed[1]:
+        print(f"WARNING: the elevation service of {fixed[0]} only serves {fixed[1]}: fetch_dem.py will fail with {crs}. "
+              f"Use {fixed[1]}, or another DEM_SOURCE.")
     from pyproj import Transformer
     tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
     if route is not None:
@@ -94,10 +105,9 @@ def main():
         x0, y0 = float(round((x - w / 2) / 1000) * 1000), float(round((y - h / 2) / 1000) * 1000)
     name = (arg("--name", 1) or [mid.replace("_", " ").title()])[0]
     import biomes
-    import locale_defaults
     biome = (arg("--biome", 1) or [None])[0]
     lon_c, lat_c = Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform(x0 + w / 2, y0 + h / 2)
-    place = locale_defaults.propose(lat_c, lon_c)
+    place = locale_defaults.propose(lat_c, lon_c, country)
     for note in place["notes"]:
         print(f"place: {note}")
     if biome is None:

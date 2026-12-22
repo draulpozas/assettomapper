@@ -2,7 +2,7 @@
 
 Kinds:
   bool, int, num, str          plain values
-  choice                       one of `choices` (None = the empty entry)
+  choice                       one of `choices` (None = the empty entry); `labels`: value -> text shown for it
   strlist                      list of text
   literal                      any plain Python value, edited as text (tuples, nested dicts…)
   dict                         dict(...) with known `fields`; `nullable`: None turns the layer off;
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import biomes
 import building_regions
+import countries
 import crops
 import field_crops
 import seasons
@@ -32,6 +33,9 @@ def F(key, type_, default=None, choices=None):
 
 
 _G = GROUPS
+# the countries with signs of their own, read when the app starts
+_SIGN_COUNTRIES = countries.own_signs()
+_SIGN_LABELS = {c: f"{name} ({c})" for c, name in _SIGN_COUNTRIES.items()}
 SCHEMA = [
     # identity
     O("TRACK_ID", _G[0], "str", "", "Folder of the track in AC's content/tracks. Fixed when the map is created", locked=True),
@@ -136,8 +140,10 @@ SCHEMA = [
     O("VIEWPOINTS", _G[6], "dict", {}, "Drivable lay-bys on OSM car parks. Off = none", nullable=True,
       fields=[F("max_dist", "num", 25.0), F("min_area", "num", 30.0), F("max_area", "num", 2500.0), F("max_area_open", "num", 5000.0)]),
     # signs
-    O("SIGN_STYLE", _G[7], "choice", "auto", "'auto': from the country of the OSM boundaries", choices=["auto", "es", "it", "ch"]),
-    O("SIGN_STYLE_DEFAULT", _G[7], "choice", None, "With 'auto': signs of the points in an unknown country (empty = es)", choices=[None, "es", "it", "ch"]),
+    O("SIGN_STYLE", _G[7], "choice", "auto", "'auto': from the country of the OSM boundaries",
+      choices=["auto", *_SIGN_COUNTRIES], labels=_SIGN_LABELS),
+    O("SIGN_STYLE_DEFAULT", _G[7], "choice", None, "With 'auto': signs of the points in an unknown country (empty = es)",
+      choices=[None, *_SIGN_COUNTRIES], labels=_SIGN_LABELS),
     O("SIGN_VMAX", _G[7], "literal", None, "country -> maximum legal speed (km/h) on the open road (90 if it is not here)"),
     O("SIGN_ATLAS_MAXH", _G[7], "literal", None, "px: maximum height of the sign atlas (None = 8192)"),
     O("DIRECTION_TOWNS", _G[7], "literal", None, "Towns on direction signs besides the next one"),

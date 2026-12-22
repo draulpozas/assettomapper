@@ -25,7 +25,7 @@ These have no default. The template sets all of them.
 | `TRACK_NAME_SHORT` | `"My valley"` | short name (CM, HUD) |
 | `COUNTRY`, `CITY` | `"Spain"`, `"Rascafría"` | `ui_track.json` fields |
 | `TAGS` | `["freeroam", "mountain"]` | CM tags |
-| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude, and EPSG:25830 for all of Spain, the only zone of the IGN elevation service) |
+| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude, or takes the one its country fixes in [`country.json`](../countries/README.md#new-maps): EPSG:25830 for all of Spain, the only zone of the IGN elevation service) |
 | `WINDOW` | `dict(x0=430000, y0=4515000, w=10000, h=8000)` | SW corner and size in m (CRS units). All four **in whole km** (multiples of 1000): `new_map.py` makes them so; keep it when editing by hand, or the build stops with `meshes outside the track's terrain` |
 | `INCLUDE` | `{"M-604": "M-604"}` | OSM `ref` → stroke name. Two refs with the same name are joined into one road |
 | `MARKINGS` | `{"M-611": (False, True)}` | `(edge lines, centre line)` per road; roads not listed: `(True, True)` |

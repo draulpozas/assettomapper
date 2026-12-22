@@ -35,6 +35,7 @@ import configio  # noqa: E402
 import countries  # noqa: E402
 import cover  # noqa: E402
 import crops  # noqa: E402
+import locale_defaults  # noqa: E402
 import loop  # noqa: E402
 import netinputs  # noqa: E402
 import previews  # noqa: E402
@@ -82,19 +83,16 @@ STEP_HELP = dict(
 
 
 # ------------------------------------------------------------------------------------------------ geometry
-def pick_crs(lat: float, lon: float) -> str:
-    """Same rule as new_map.py: the UTM zone of the longitude, EPSG:25830 in mainland Spain and the Balearic Islands."""
-    if -9.6 <= lon <= 4.5 and 35.8 <= lat <= 44.0:
-        return "EPSG:25830"
-    return f"EPSG:258{int((lon + 180) // 6) + 1:02d}"
-
-
 def propose_window(body: dict) -> dict:
-    """Window in whole km for a drawn rectangle ('area') or for the points of a stretch ('route')."""
+    """Window in whole km for a drawn rectangle ('area') or for the points of a stretch ('route'), and what a new map there
+    takes. body["country"]: the one the user chose; without it, the one detected. body["map_country"]: COUNTRY of the open
+    map when its window is redrawn, so that the CRS stays the one its sources serve."""
     from pyproj import Transformer
+    country = body.get("country") or next((c for c, s in countries.new_maps().items()
+                                           if s["name"] == body.get("map_country")), "")
     if body["mode"] == "area":
         w, s, e, n = (float(body[k]) for k in ("west", "south", "east", "north"))
-        crs = pick_crs((s + n) / 2, (w + e) / 2)
+        crs = locale_defaults.utm_crs((s + n) / 2, (w + e) / 2, country)
         tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
         xs, ys = tr.transform([w, e, e, w], [s, s, n, n])
         x0, x1 = (round(min(xs) / 1000) * 1000, round(max(xs) / 1000) * 1000)
@@ -105,7 +103,7 @@ def propose_window(body: dict) -> dict:
         pts = [(float(a), float(b)) for a, b in body["points"]]            # (lat, lon)
         if len(pts) < 2:
             raise ConfigError("mark at least two points (A and B)")
-        crs = pick_crs(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+        crs = locale_defaults.utm_crs(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts), country)
         tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
         margin = float(body.get("margin", 2)) * 1000
         xs, ys = tr.transform([p[1] for p in pts], [p[0] for p in pts])
@@ -118,16 +116,16 @@ def propose_window(body: dict) -> dict:
     poly = [list(reversed(inv.transform(x, y))) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
     km2 = (x1 - x0) * (y1 - y0) / 1e6
     note = f"{(x1 - x0) / 1000:.0f} x {(y1 - y0) / 1000:.0f} km ({km2:.0f} km²), {crs}"
-    import locale_defaults
     lon_c, lat_c = inv.transform((x0 + x1) / 2, (y0 + y1) / 2)
-    place = locale_defaults.propose(lat_c, lon_c)
+    place = locale_defaults.propose(lat_c, lon_c, country)
     note += ". " + "; ".join(place["notes"][:1])
     if km2 > 600:
         note += ". Very large: the build will take hours and needs a lot of RAM"
     if body["mode"] == "route" and km2 > 600:
         note += "; corridor mode keeps full detail only near the road"
     return dict(mode=body["mode"], crs=crs, x0=float(x0), y0=float(y0), w=float(x1 - x0), h=float(y1 - y0),
-                polygon=poly, note=note, **extra)
+                polygon=poly, note=note, country=country, detected=locale_defaults.country_at(lat_c, lon_c),
+                countries=sorted([[c, s["name"]] for c, s in countries.new_maps().items()], key=lambda x: x[1]), **extra)
 
 
 def window_polygon(cfg: dict) -> list | None:
@@ -234,7 +232,8 @@ def map_payload(mid: str) -> dict:
         if not in_file and name not in schema.BY_NAME:
             continue
         opts.append(dict(name=name, group=o["group"], kind=o["kind"], help=o["help"], in_file=in_file, editable=editable,
-                         reason=why, value=enc, choices=o.get("choices"), nullable=o.get("nullable", False),
+                         reason=why, value=enc, choices=o.get("choices"), labels=o.get("labels"),
+                         nullable=o.get("nullable", False),
                          auto=o.get("auto", False), fields=o.get("fields"), preview=o.get("preview"),
                          locked=bool(o.get("locked")), default=schema.encode(o, o["default"])[0] if o.get("fields") is not None or o["kind"] != "literal" else None))
     funcs = [k for k, v in ns.items() if callable(v) and not k.startswith("_") and k.islower()]
@@ -1254,6 +1253,8 @@ def new_map(body: dict) -> dict:
     cmd = [sys.executable, str(TOOLS / "new_map.py"), mid, "--crs", win["crs"]]
     if name:
         cmd += ["--name", name]
+    if win.get("country"):
+        cmd += ["--country", win["country"]]
     if win["mode"] == "route":
         cmd += ["--route"] + [str(v) for p in body["points"] for v in p] + ["--margin", str(win.get("margin", 2))]
     else:

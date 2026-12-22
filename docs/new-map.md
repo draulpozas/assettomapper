@@ -84,6 +84,11 @@ window. `--size` is in km. The window is stored in metres, in the ETRS89 UTM zon
 (EPSG:258NN), unless you pass `--crs`. **In Spain the default is always EPSG:25830**, see
 [the CRS in Spain](#the-crs-in-spain).
 
+The country is detected from the centre of the window, with rough borders (1 or 2 km off in places). Near a border, check the `place:`
+lines, and choose it yourself if it is wrong: `--country ES` (`FR`, `IT`… any folder of
+[countries/](../countries/README.md#new-maps) with `new_map`), or the **Country** list in the app. The sources, signs,
+`COUNTRY` and CRS are then those of that country; `--crs` still wins over its CRS.
+
 The window is always in **whole km**: `new_map.py` rounds `--size` to whole km and puts the SW corner on a whole km.
 Keep it that way if you edit `WINDOW` by hand (`x0`, `y0`, `w` and `h` all multiples of 1000). Otherwise the build
 stops with `meshes outside the track's terrain … WALL_perimeter`.
@@ -120,10 +125,10 @@ sources reproject to the map's CRS.
 ### Adapt the template to the region
 
 When you draw the window (in the app) or run `new_map.py`, the place of its centre fills in what depends on it
-(`tools/locale_defaults.py`): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the rest of Italy have
+(`new_map` of [`countries/<ISO>/country.json`](../countries/README.md#new-maps)): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the rest of Italy have
 their own), `SIGN_STYLE_DEFAULT` and, in Álava and Navarre, `CATASTRO_SOURCE`. The log prints a `place:` line for each; the
-app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Places it does not know
-(outside Spain, Italy and Switzerland) get no source: set `DEM_SOURCE` and `ORTHO` yourself
+app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Countries without sources yet
+(all but Spain, Italy and Switzerland) and places outside every country get none: set `DEM_SOURCE` and `ORTHO` yourself
 ([data-sources.md](data-sources.md)). `BUILDINGS_SOURCE` stays `"osm"`: the cadastre is a long download, so you choose it.
 
 The template is made for inland Spain (Castilian houses); its trees come from the biome proposed for the place. Before the first build, decide each of
