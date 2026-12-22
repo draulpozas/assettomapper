@@ -3,8 +3,10 @@
   "signs": {
     "thousands": ".",
     "speed_camera_signs": true,
-    "km_post": {"head": {"bg": "#C8141E", "fg": "#F5F5F0"}},
-    "chevron": {"kind": "tb", "bg": "#143C96", "fg": "#F5F5F0", "size": [1.2, 0.6]},
+    "km_post": {"kind": "plate", "head": "road",
+                "tall": {"every": 10, "owner": {"prefix": ["N-"], "image": "escudo_estado_blanco.png",
+                                                "text": ["Red de", "Carreteras", "del Estado"]}}},
+    "chevron": {"kind": "row", "bg": "#1D3557", "fg": "#F5F5F0", "size": [1.6, 0.4], "narrow": [[0.8, 0.4], [0.4, 0.4]]},
     "town": {"upper": true, "bg": "#F5F5F0", "fg": "#161616", "frame": "#161616", "bar": "#C8141E", "end": "down"},
     "pass": {"bg": "#8A3C0C", "fg": "#F5F5F0", "icon": false, "radius": 0.03, "wrap": 20, "ele_size": 1.0,
              "names": ["name:es", "name"]},
@@ -14,7 +16,7 @@
         {"prefix": ["A-", "AP-"], "bg": "#143C96", "fg": "#F5F5F0"},
         {"prefix": ["N-"], "bg": "#C8141E", "fg": "#F5F5F0"},
         {"class": "primary", "bg": "#F08214", "fg": "#161616"},
-        {"class": "secondary", "bg": "#007846", "fg": "#F5F5F0"},
+        {"class": "secondary", "bg": "#995E34", "fg": "#F5F5F0"},
         {"bg": "#FAC800", "fg": "#161616"}
       ]
     }

@@ -2636,7 +2636,7 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 
 | Code | Country | Look |
 |---|---|---|
-| `es` | Spain | white town signs with a black border (S-500; exits with a red stripe), blue curve panels with white chevrons, kilometre posts, direction signs in white/black with coloured road-code boxes |
+| `es` | Spain | white town signs with a black border (S-500; exits with a red stripe), blue curve panels of 1.60 x 0.40 m with four white chevrons (of 0.80 m with two, or 0.40 m with one, where there is no room), kilometre plates on a small post (S-572) and a tall post every 10 km (S-574 with the coat of arms on the N- roads, S-575 on the others), direction signs in white/black with coloured road-code boxes. The colour of a road is that of its network: red N-, orange first regional level (`primary` in OSM), brown second (`secondary`; S-440 of the 2025 regulation, many real signs are still green) and yellow third |
 | `it` | Italy | black curve modules with white chevrons, "centro abitato" with rounded frame, blue direction signs |
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
 | `fr` | France | town names in capitals: red frame on entry (EB10), thin black one and a red bar on exit (EB20); blue square curve panels with one chevron (J4); black pass signs (E31); white direction signs with names in capitals (D21, D42); road codes and kilometre posts red for A and N, yellow for D, cyan for M and T, white for the rest. Not as the real ones: upright letters on the pass signs, the road code inside the direction signs and not above them, a town sign in every hamlet |
@@ -2667,6 +2667,7 @@ whole map. When no boundary of a known country is found, the build log says
   taken as 90 km/h on the open road in every country, and 50 in towns. `SIGN_VMAX = {"ch": 80}` changes the first one for a
   country.
 - **Chevron panels** on the outside of curves with a radius under 90 m.
+- **Kilometre posts** every km, on the right in the direction in which the kilometres grow. The first number of each road is invented.
 - **Direction signs** at junctions of three or more roads where at least two branches lead to a town: an advance
   sign with the junction drawn at its angles, and arrows at the junction. Each branch shows the next town plus the
   towns of `DIRECTION_TOWNS` for which it is the shortest way. Choose them with
@@ -3004,6 +3005,7 @@ FILE: docs/licensing.md
 | the outlines of their zones (`new_map.zones`: Álava, Navarre, Biscay and Gipuzkoa, Treviño, Tuscany) | public domain | [Natural Earth](https://www.naturalearthdata.com) 1:10m Admin 1 – States, Provinces, version 5.1.1, simplified in the same way, with the coasts and the border with France drawn loosely, and the Ebro, Orduña and some points of Tuscany drawn by hand between the towns of both sides |
 | the figures of the speed camera panel in `tools/sign_radar.py` | public domain | outline of the official drawing `Spain_traffic_signal_s991a.svg` on Wikimedia Commons (Spanish traffic sign catalogue) |
 | `countries/ES/regions/escudo_avila.png`, `escudo_alava.png` | public domain | Wikimedia Commons, see `countries/ES/ATTRIBUTION.txt`. Coats of arms are official insignia: their use may be restricted by law regardless of copyright |
+| `countries/ES/escudo_estado_blanco.png` | public domain | coat of arms of the kilometre post S-574, cut out of the official drawing `Spain_traffic_signal_S-574.svg` on Wikimedia Commons (BOE-A-2025-12199); the same note on coats of arms applies |
 
 ## Assets downloaded by `fetch_assets.py`
 
@@ -3149,20 +3151,30 @@ Types used below:
 | `direction` | object | **required** | direction signs, below |
 | `road_codes` | object | **required** | road codes (`N-403`, `SP25`) and their colours, below |
 
-**`km_post`**: a white post with a coloured head that carries the road code, and the number in black.
+**`km_post`**: the road code and the number of the kilometre, in one of two shapes, and another one every so many km.
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `head` | object or `"road"` | **required** | `{"bg": colour, "fg": colour}`: background and letters of the head, the same on every road. `"road"`: those of the code of each road in `road_codes.colors` |
+| `kind` | `"post"` or `"plate"` | `"post"` | `post`: a white post on the ground with a coloured head that carries the road code, and the number in black. `plate`: a plate on a small post, 70 cm above the road, with a coloured frame that carries the code, and "km" and the number in black on white (Spanish S-572) |
+| `head` | object or `"road"` | **required** | `{"bg": colour, "fg": colour}`: background and letters of the head or the frame, the same on every road. `"road"`: those of the code of each road in `road_codes.colors` |
+| `tall` | object | `null`: none | every so many km, a post 1.93 m high on the ground instead, all of the colour of `head` and with a slanted top (Spanish S-574 and S-575), below |
+
+Fields of `tall`:
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `every` | whole number, km | **required** | at the kilometres that are a multiple of it |
+| `owner` | object | `null`: none | `{"prefix": ["N-"], "image": "file.png", "text": ["Red de", "Carreteras"]}`: a coat of arms and some lines of text on the roads whose code starts with one of the prefixes. The image goes in the folder of the country, and in its `ATTRIBUTION.txt` |
 
 **`chevron`**: the panels on the outside of tight curves.
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `kind` | `"tb"` or `"module"` | **required** | `tb`: a panel twice as wide as high, with three chevrons. `module`: a square with a single one from side to side |
+| `kind` | `"tb"`, `"row"` or `"module"` | **required** | `tb`: a panel twice as wide as high, with three chevrons. `row`: chevrons at 45° from end to end, as wide as the gaps between them, as many as times the panel is wider than high (Spain). `module`: a square with a single one from side to side |
 | `bg`, `fg` | colour | **required** | background and chevrons |
-| `size` | `[width, height]` in m | **required** | real size. The drawing is stretched to it: keep 2:1 for `tb` and a square for `module` |
-| `outline` | colour | `null`: none | thin line around a `tb` panel |
+| `size` | `[width, height]` in m | **required** | real size. The drawing is stretched to it: keep 2:1 for `tb`, a square for `module` and a whole number of times the height for `row` |
+| `narrow` | list of `[width, height]` in m | none | smaller panels, from the widest to the narrowest, for the curves without room for the normal one. All the panels of a curve are the same size: the one of which most fit |
+| `outline` | colour | `null`: none | thin line around a `tb` or `row` panel |
 
 **`town`**: the sign with the name of the town, and the same one with a bar across it on leaving.
 
@@ -3215,7 +3227,7 @@ Fields of each rule of `colors`:
 | `class` | `"primary"`, `"secondary"` or `"tertiary"` | any class | class of the road on the map |
 
 A rule with `prefix` and `class` needs both. The last rule, and only that one, has neither: it is for the rest of the
-roads. A kilometre post with `"head": "road"` does not know the class of its road, so rules with `class` are skipped there.
+roads.
 
 ```json
 "colors": [

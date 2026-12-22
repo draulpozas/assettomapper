@@ -20,6 +20,13 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   one reaches such a country, the build log says how to download its boundaries again.
 
 ### Changed
+- **Spanish kilometre posts and curve panels as the official ones.** The kilometres are now plates on a small post, 70 cm above the
+  road, framed in the colour of the network of the road (S-572); every 10 km there is a tall post on the ground, with the coat of arms of
+  the State on the N- roads (S-574) and without it on the others (S-575). The curve panels are dark blue, 1.60 x 0.40 m, with four chevrons
+  at 45° from end to end; a curve without room for them gets those of 0.80 m (two chevrons) or 0.40 m (one). Regional roads of
+  the second level (`secondary`) are brown instead of green, also on the direction signs (S-440 of the 2025 regulation). Existing maps
+  get them when they are built again. The signs of the other countries do not change; a `country.json` can use the new shapes
+  (`km_post.kind`, `km_post.tall`, `chevron.kind` `"row"`, `chevron.narrow`: `countries/README.md`).
 - **The addresses that the data of a map is downloaded from are in `countries/<ISO>/country.json`** (`sources`), not in the code:
   elevation, orthophoto, cadastre, the relief of `HORIZON` and the heights of `TREE_HEIGHTS`. A new service of a known type needs no
   code (`countries/README.md`), and `DEM_SOURCE` can be a dict with the fields of your own. The type `wms` for elevation is new,

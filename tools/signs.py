@@ -530,7 +530,9 @@ def place(strokes, find_main, tz=None):
             i = int(np.argmin(np.abs(st.s - km * 1000)))
             country = style_at(st.xy[i])[0]
             if st.keep[i] and countries.signs(country)["km_post"]:
-                out.append(dict(kind="km", key=f"km:{country}:{st.ref}:{base + km}", st=st, i=i, dir=1))
+                on_post = art.km_shape(country, base + km) == "plate"        # the others stand on the ground
+                out.append(dict(kind="km", key=art.km_key(country, st.ref, base + km, st.cls), st=st, i=i, dir=1,
+                                lift=art.KM_LIFT if on_post else 0.0))
     return out
 
 
@@ -683,7 +685,7 @@ def _spot(st, i, dr, side, extra, clear, w=0.0):
 
 
 # ------------------------------------------------------------------------------ meshes
-LIFT = {"tri": 1.5, "round": 1.5, "town": 1.6, "km": 0.0, "pre": 1.5, "pass": 1.6}     # m from the carriageway edge to the bottom edge of the plate
+LIFT = {"tri": 1.5, "round": 1.5, "town": 1.6, "pre": 1.5, "pass": 1.6}     # m from the carriageway edge to the bottom edge of the plate (a km post brings its own)
 POST = 0.035                                                   # m: half-width of the post
 SMALL = 0.9 / 1.35                                             # small sign where the large one does not fit (road without hard shoulder)
 SUB_GAP = 0.05                                                 # m between the plate and its complementary panels
@@ -748,7 +750,8 @@ def meshes(signs, A, L, clear=None):
         st, i, dr = sg["st"], sg["i"], sg["dir"]
         side = -dr                                         # driver's right
         w, h = A.size[sg["key"]]
-        lift = LIFT[sg["kind"]]
+        lift = sg["lift"] if sg["kind"] == "km" else LIFT[sg["kind"]]
+        ground = lift == 0                                 # a km post that is the plate itself on the ground, without post
         s_here = _struct_rows(st)[i] if sg["kind"] in ("tri", "round", "km") else None
         kind_here = s_here.kind if s_here is not None else ""
         mount = None
@@ -793,9 +796,9 @@ def meshes(signs, A, L, clear=None):
         if mount and mount[0] == "wall":                   # hung from the side wall (over the walkway) or from a wall
             import structures as S_
             kerb = S_.T_KERB if kind_here else 0.0
-            yb = z + kerb + (0.0 if sg["kind"] == "km" else LIFT_TIGHT)
+            yb = z + kerb + (lift if sg["kind"] == "km" else LIFT_TIGHT)
             plates += _plate(A, sg["key"], p, face, w, h, yb, L) + under(yb)
-            if sg["kind"] != "km":                         # bracket: from the wall to the centre of the plate, behind
+            if not ground:                                 # bracket: from the wall to the centre of the plate, behind
                 q0 = st.xy[i] + side * (mount[1] + 0.05) * st.left[i] - face * (POST + 0.012)
                 q1 = p - face * (POST + 0.012)
                 ym = yb + h * 0.5
@@ -808,12 +811,12 @@ def meshes(signs, A, L, clear=None):
         if mount and mount[0] == "deck":                   # short post on the bridge's parapet base
             import structures as S_
             base = z + S_.KERB
-            if sg["kind"] == "km":
+            if ground:
                 lift = S_.KERB
         if subs:                                           # the lower panel, at lift − 0.3 m
             lift += sub_h - 0.3
         plates += _plate(A, sg["key"], p, face, w, h, z + lift, L) + under(z + lift)
-        if sg["kind"] != "km":                             # the km post is the plate itself on the ground
+        if not ground:
             right = np.array([-face[1], face[0]])
             a_ = POST * (1.6 if w > 1.6 else 1.0)          # wide panels (advance sign, pass): two thick posts
             for sgn in ((-1, 1) if w > 1.6 else (0,)):
@@ -841,6 +844,26 @@ CHEV_SPACING, CHEV_MIN, CHEV_MAX, CHEV_N = 0.25, 5.0, 20.0, 6     # spacing = 0.
 CHEV_GAP = 15        # samples (30 m) of non-tight stretch that do not split a curve (if it keeps turning the same way)
 
 
+def _panel_spots(st, rows, outer, w, clear, ends):
+    """[(row, direction, point, face)] of the panels of width w that fit at those rows of a curve. ends: the ends of the
+    plate have to be clear of the asphalt too, not only its centre."""
+    out = []
+    for dr in (1, -1):
+        for i in rows:
+            # both directions, one next to the other along the road (not back to back: the posts of
+            # one stuck out in front of the other)
+            p = st.xy[i] + outer * _clear_of_wall(st, i, outer, st.hwv[i] + 1.6, w) * st.left[i] - dr * 0.8 * st.t[i]
+            j = int(np.clip(i - dr * 25, 0, len(st.xy) - 1))                       # driver at 50 m
+            face = st.xy[j] - p; face /= np.linalg.norm(face) + 1e-9
+            if clear is not None and not clear.free(p)[0]:
+                continue
+            half = np.array([-face[1], face[0]]) * w / 2
+            if ends and clear is not None and not clear.free([p - half, p + half], PLATE_CLEAR).all():
+                continue
+            out.append((i, dr, p, face))
+    return out
+
+
 def chevron_panels(strokes, clear=None):
     """Panels on the outside of tight curves (R < CHEV_R), facing the arriving driver, with the
     chevrons pointing where the road turns, along the whole tight stretch and the closer together the tighter
@@ -848,7 +871,8 @@ def chevron_panels(strokes, clear=None):
     further apart (a 30 m hairpin gets 6 at ~9 m; an 80 m curve, 2-3 at 20 m). Each curve is a tight stretch
     that always turns the same way: in an S, each curve has its own on its outside (formerly, two consecutive curves
     were one group with the side and arrow of the tightest, and the other had them on the inside or backwards).
-    With clear, none on the asphalt (another branch of a hairpin, another road, a fill): they are removed."""
+    With clear, none on the asphalt (another branch of a hairpin, another road, a fill): they are removed. In a country
+    with narrower panels (chevron.narrow), a curve without room for the normal ones gets those."""
     out = []
     for st in strokes:
         R = 1 / np.maximum(np.abs(st.k), 1e-4)
@@ -878,25 +902,23 @@ def chevron_panels(strokes, clear=None):
             sp = float(np.clip(max(CHEV_SPACING * r_s, (s1 - s0) / (CHEV_N - 1)), CHEV_MIN, CHEV_MAX))
             n_p = int(np.clip((s1 - s0) // sp + 1, 1, CHEV_N))
             pos = (s0 + s1) / 2 + (np.arange(n_p) - (n_p - 1) / 2) * sp
-            for dr in (1, -1):
-                turn_left = st.k[apex] * dr > 0
-                for sk in pos:
-                    i = int(np.clip(np.searchsorted(st.s, sk), 0, len(st.xy) - 1))
-                    if not st.keep[i] or cov[i]:
-                        continue
-                    # both directions, one next to the other along the road (not back to back: the posts of
-                    # one stuck out in front of the other)
-                    p = st.xy[i] + outer * _clear_of_wall(st, i, outer, st.hwv[i] + 1.6, 1.2) * st.left[i] - dr * 0.8 * st.t[i]
-                    if clear is not None and not clear.free(p)[0]:
-                        continue
-                    if clear is not None:
-                        clear.take(p, 0.7)
-                    j = int(np.clip(i - dr * 25, 0, len(st.xy) - 1))                       # driver at 50 m
-                    drv = st.xy[j] - dr * 0.0
-                    face = drv - p; face /= np.linalg.norm(face) + 1e-9
-                    country = style_at(p)[0]
-                    out.append(dict(p=p, z=float(st.edge_z(i, outer)), face=face,
-                                    key=f"chev_l:{country}" if turn_left else f"chev_r:{country}"))
+            rows = [int(np.clip(np.searchsorted(st.s, sk), 0, len(st.xy) - 1)) for sk in pos]
+            rows = [i for i in dict.fromkeys(rows) if st.keep[i] and not cov[i]]
+            # one size for the whole curve: the one of which most panels fit and, of those, the widest
+            sizes = art.chevron_sizes(style_at(st.xy[apex])[0])
+            if len(sizes) == 1:
+                spots = _panel_spots(st, rows, outer, 1.2, clear, False)
+                size = 0
+            else:
+                fits = [_panel_spots(st, rows, outer, w, clear, True) for w, _ in sizes.values()]
+                size = max(range(len(fits)), key=lambda k: len(fits[k]))
+                spots = fits[size]
+            for i, dr, p, face in spots:
+                if clear is not None:
+                    clear.take(p, 0.7)
+                names = list(art.chevron_sizes(style_at(p)[0]))          # on a border, the country of each panel
+                out.append(dict(p=p, z=float(st.edge_z(i, outer)), face=face,
+                                key=("chev_l:" if st.k[apex] * dr > 0 else "chev_r:") + names[min(size, len(names) - 1)]))
     return out
 
 

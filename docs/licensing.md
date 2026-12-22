@@ -12,6 +12,7 @@
 | the outlines of their zones (`new_map.zones`: Álava, Navarre, Biscay and Gipuzkoa, Treviño, Tuscany) | public domain | [Natural Earth](https://www.naturalearthdata.com) 1:10m Admin 1 – States, Provinces, version 5.1.1, simplified in the same way, with the coasts and the border with France drawn loosely, and the Ebro, Orduña and some points of Tuscany drawn by hand between the towns of both sides |
 | the figures of the speed camera panel in `tools/sign_radar.py` | public domain | outline of the official drawing `Spain_traffic_signal_s991a.svg` on Wikimedia Commons (Spanish traffic sign catalogue) |
 | `countries/ES/regions/escudo_avila.png`, `escudo_alava.png` | public domain | Wikimedia Commons, see `countries/ES/ATTRIBUTION.txt`. Coats of arms are official insignia: their use may be restricted by law regardless of copyright |
+| `countries/ES/escudo_estado_blanco.png` | public domain | coat of arms of the kilometre post S-574, cut out of the official drawing `Spain_traffic_signal_S-574.svg` on Wikimedia Commons (BOE-A-2025-12199); the same note on coats of arms applies |
 
 ## Assets downloaded by `fetch_assets.py`
 

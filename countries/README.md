@@ -81,20 +81,30 @@ Types used below:
 | `direction` | object | **required** | direction signs, below |
 | `road_codes` | object | **required** | road codes (`N-403`, `SP25`) and their colours, below |
 
-**`km_post`**: a white post with a coloured head that carries the road code, and the number in black.
+**`km_post`**: the road code and the number of the kilometre, in one of two shapes, and another one every so many km.
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `head` | object or `"road"` | **required** | `{"bg": colour, "fg": colour}`: background and letters of the head, the same on every road. `"road"`: those of the code of each road in `road_codes.colors` |
+| `kind` | `"post"` or `"plate"` | `"post"` | `post`: a white post on the ground with a coloured head that carries the road code, and the number in black. `plate`: a plate on a small post, 70 cm above the road, with a coloured frame that carries the code, and "km" and the number in black on white (Spanish S-572) |
+| `head` | object or `"road"` | **required** | `{"bg": colour, "fg": colour}`: background and letters of the head or the frame, the same on every road. `"road"`: those of the code of each road in `road_codes.colors` |
+| `tall` | object | `null`: none | every so many km, a post 1.93 m high on the ground instead, all of the colour of `head` and with a slanted top (Spanish S-574 and S-575), below |
+
+Fields of `tall`:
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `every` | whole number, km | **required** | at the kilometres that are a multiple of it |
+| `owner` | object | `null`: none | `{"prefix": ["N-"], "image": "file.png", "text": ["Red de", "Carreteras"]}`: a coat of arms and some lines of text on the roads whose code starts with one of the prefixes. The image goes in the folder of the country, and in its `ATTRIBUTION.txt` |
 
 **`chevron`**: the panels on the outside of tight curves.
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `kind` | `"tb"` or `"module"` | **required** | `tb`: a panel twice as wide as high, with three chevrons. `module`: a square with a single one from side to side |
+| `kind` | `"tb"`, `"row"` or `"module"` | **required** | `tb`: a panel twice as wide as high, with three chevrons. `row`: chevrons at 45° from end to end, as wide as the gaps between them, as many as times the panel is wider than high (Spain). `module`: a square with a single one from side to side |
 | `bg`, `fg` | colour | **required** | background and chevrons |
-| `size` | `[width, height]` in m | **required** | real size. The drawing is stretched to it: keep 2:1 for `tb` and a square for `module` |
-| `outline` | colour | `null`: none | thin line around a `tb` panel |
+| `size` | `[width, height]` in m | **required** | real size. The drawing is stretched to it: keep 2:1 for `tb`, a square for `module` and a whole number of times the height for `row` |
+| `narrow` | list of `[width, height]` in m | none | smaller panels, from the widest to the narrowest, for the curves without room for the normal one. All the panels of a curve are the same size: the one of which most fit |
+| `outline` | colour | `null`: none | thin line around a `tb` or `row` panel |
 
 **`town`**: the sign with the name of the town, and the same one with a bar across it on leaving.
 
@@ -147,7 +157,7 @@ Fields of each rule of `colors`:
 | `class` | `"primary"`, `"secondary"` or `"tertiary"` | any class | class of the road on the map |
 
 A rule with `prefix` and `class` needs both. The last rule, and only that one, has neither: it is for the rest of the
-roads. A kilometre post with `"head": "road"` does not know the class of its road, so rules with `class` are skipped there.
+roads.
 
 ```json
 "colors": [
