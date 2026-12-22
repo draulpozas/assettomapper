@@ -27,6 +27,12 @@
         "layer": "OI.ORTOIMMAGINI.2012.32",
         "credit": "Ortofoto AGEA 2012 © Geoportale Nazionale (MASE)"
       },
+      "agea2012_east": {
+        "url": "http://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/raster/ortofoto_colore_12.map",
+        "layer": "OI.ORTOIMMAGINI.2012.32,OI.ORTOIMMAGINI.2012.33",
+        "crs": "EPSG:326{zone}",
+        "credit": "Ortofoto AGEA 2012 © Geoportale Nazionale (MASE)"
+      },
       "toscana": {
         "url": "https://www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc",
         "layer": "rt_ofc.5k22.32bit",
@@ -158,6 +164,15 @@
           "ORTHO": "sardegna"
         },
         "notes": ["Italy: TINITALY elevation, Regione Sardegna orthophoto, Italian signs; no cadastre (buildings from OSM)"]
+      },
+      {
+        "name": "East and centre",
+        "area": [
+          [[12.0, 36.0], [18.0, 36.0], [18.0, 47.5], [12.0, 47.5], [12.0, 43.3], [11.4, 43.3], [11.4, 41.0], [12.0, 41.0]]
+        ],
+        "options": {
+          "ORTHO": "agea2012_east"
+        }
       }
     ]
   }
