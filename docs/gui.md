@@ -55,7 +55,11 @@ The drawing buttons are there while no map is open (press **New map** to close t
      written as `ROUTE = dict(points=[(x, y), …])` (UTM, to the metre). `network.py` follows OSM roads through them,
      so click on the road; a point is snapped to the nearest road node. Add more points where the road makes a big
      bend or where there are two possible ways.
-2. Type an id (lower case, digits, `_`) and a name, and press **Create map**. It runs `new_map.py` and, for a
+2. Check **Country** under the map. It shows the one detected at the centre of the window (**Unknown country** outside
+   all of them), and the text next to it says which sources it brings. Near a border it can be wrong: choose another, and
+   the sources, signs, `COUNTRY`, projection and window are worked out again. A new drawing detects it again. See
+   [adapt the template to the region](new-map.md#adapt-the-template-to-the-region).
+3. Type an id (lower case, digits, `_`) and a name, and press **Create map**. It runs `new_map.py` and, for a
    rectangle, writes the exact window you drew.
 
 ### Switching an option on

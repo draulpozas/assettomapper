@@ -144,6 +144,8 @@ blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cel
 4. **Signs**: `es`, `it` and `ch` have theirs ([regions-and-signs.md](regions-and-signs.md)).
    Elsewhere, pick the closest one with `SIGN_STYLE` (whole map) or `SIGN_STYLE_DEFAULT` (points outside the
    countries with signs), or write the `country.json` of the country ([countries/README.md](../countries/README.md)).
+5. To have the new maps of a country start with its sources, write them in `new_map` of that file
+   ([new maps](../countries/README.md#new-maps)).
 
 ## Adding a source
 

@@ -5,7 +5,7 @@ the code. In the options of a map the country is the same code in lower case (`"
 
 ```
 countries/ES/
-  country.json        name of the country and what its signs look like
+  country.json        name of the country, what its signs look like and what a new map there starts with
   entry.json          panel shown on entering the country
   regions/            panels of its regions and provinces (ES-CL.json, ES-AV.json) and their images
   ATTRIBUTION.txt     source and licence of every image of this folder
@@ -13,7 +13,7 @@ countries/ES/
 
 Every file is optional. Only `tools/countries.py` reads these folders.
 
-## `country.json`: the signs of a country
+## `country.json`: a country
 
 A text file in [JSON](https://www.json.org/), with straight quotes and no comments. Only `name` is needed, and a country
 without `signs` is fine: on its roads the map puts the signs of `SIGN_STYLE_DEFAULT` or, without that option, those of
@@ -29,7 +29,8 @@ the country next to it.
 | Field | Type | Default | What it is |
 |---|---|---|---|
 | `name` | text | **required** | name of the country, in English |
-| `signs` | object | no signs of its own | what its signs look like: the fields below |
+| `signs` | object | no signs of its own | what its signs look like: [the fields below](#fields-of-signs) |
+| `new_map` | object | no new maps of its own | where the country is and what a new map there starts with: [new maps](#new-maps) |
 
 The easiest way to write one is to copy the `country.json` of the country that looks most like it
 ([`ES`](ES/country.json), [`IT`](IT/country.json), [`CH`](CH/country.json)) and change what is different.
@@ -153,14 +154,41 @@ With `inherit`, the country starts from the signs of another one, and its file o
 ```
 
 Any mistake (an unknown or misspelt field, another type, something missing) is named with its file and field:
-`countries/FR/country.json: signs.town.radius: must be a number from 0 to 1000`. No map can be built until it is corrected. The app
-opens and shows the message under the map.
+`countries/FR/country.json: signs.town.radius: must be a number from 0 to 1000`. No map can be built or created until it is
+corrected. The app opens without that country and shows the message under the map.
 
 What cannot be said with these fields (another drawing, another background for each kind of destination) needs a new variant in
 `tools/sign_art.py`, with a name that any country can use.
 
 The signs of a country are used where OpenStreetMap has a region (`admin_level=4`) of it with an `ISO3166-2` code; in the
 rest, choose the country with `SIGN_STYLE` or `SIGN_STYLE_DEFAULT` (its code in lower case: `"fr"`).
+
+## New maps
+
+`new_map` says where the country is and what a map created there starts with. It is only read when a map is created (in the
+app or with `tools/new_map.py`); the values are written into its `config.py`, so later changes here do not touch existing maps.
+
+```json
+"new_map": {
+  "area": [[[1.45, 42.6], [1.73, 42.5], [1.45, 42.44]]],
+  "options": {"SIGN_STYLE_DEFAULT": "es"},
+  "notes": ["Andorra: Spanish signs, choose DEM_SOURCE and ORTHO"]
+}
+```
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `area` | list of polygons, each a list of `[longitude, latitude]` | **required** | a map is of this country if the centre of its window is inside one of them |
+| `priority` | number | `0` | where the areas of two countries overlap, the higher one wins. Spain has `1`, for its enclave of Llívia inside France |
+| `crs` | text, `"EPSG:25830"` | the ETRS89 UTM zone of the longitude | projection of its new maps, when its elevation service serves only one |
+| `options` | object | none | values written into `config.py`: `DEM_SOURCE`, `ORTHO`, `CATASTRO_SOURCE` and `SIGN_STYLE_DEFAULT` ([config reference](../docs/config-reference.md)) |
+| `notes` | list of texts | a line saying that the sources have to be chosen | what was chosen and why. `new_map.py` prints them, the app shows the first one |
+| `zones` | list of objects with `name`, `area`, `options` and `notes` | none | parts of the country with other sources. The first zone that holds the place adds its `options` to those of the country (and wins over them), and its `notes` replace them |
+
+The areas of the countries are rough outlines, within about 1 km of the border on land and loose at sea: enough to
+propose, not a border. Neighbours have the same points on the border they share, so that there is no gap or overlap
+between them: move a point in both files. Near a border the user can choose the country (`new_map.py --country`, or the
+**Country** list of the app). A country with a folder and no sources has only its `area`.
 
 ## Region sign panels
 
