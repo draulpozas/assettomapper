@@ -25,6 +25,7 @@
       "agea2012": {
         "url": "http://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/raster/ortofoto_colore_12.map",
         "layer": "OI.ORTOIMMAGINI.2012.32",
+        "crs": "EPSG:25832",
         "credit": "Ortofoto AGEA 2012 © Geoportale Nazionale (MASE)"
       },
       "agea2012_east": {
@@ -36,11 +37,13 @@
       "toscana": {
         "url": "https://www502.regione.toscana.it/ows_ofc/com.rt.wms.RTmap/wms?map=owsofc",
         "layer": "rt_ofc.5k22.32bit",
+        "crs": ["EPSG:25832", "EPSG:25833"],
         "credit": "Ortofoto OFC 2022 AGEA – Regione Toscana (Geoscopio)"
       },
       "sardegna": {
         "url": "https://webgis.regione.sardegna.it/geoserverraster/ows",
         "layer": "raster:Mosaico_ortofoto_2022",
+        "crs": ["EPSG:25832", "EPSG:25833", "EPSG:25831"],
         "credit": "Ortofoto © Regione Autonoma della Sardegna"
       }
     }

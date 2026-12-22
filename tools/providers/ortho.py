@@ -1,8 +1,8 @@
 """Orthophoto sources (WMS). The mapper asks for 1 km blocks in the map CRS as JPEG.
 
 ORTHO in config.py: the name of an orthophoto source of countries/<ISO>/country.json (default: "pnoa", of the IGN of Spain),
-or dict(url=, layer=, version=, crs=, credit=) for any other WMS that serves JPEG in the map CRS, or in one with the same
-coordinates (crs="EPSG:326{zone}").
+or dict(url=, layer=, version=, crs=, credit=) for any other WMS that serves JPEG. crs: the CRS that it serves, or a list of them;
+where that of the map is not one of them, the photo is asked in another and reprojected (picture()).
 Several sources by zone: ORTHO = [dict(source=name, where=...), dict(source=name, match=True)], or with url= and layer=
 instead of source= -> the first one
 inside its zone, the other one elsewhere, blended over ~30 m. where = name of a boundary in boundaries.json (e.g.
@@ -10,7 +10,7 @@ inside its zone, the other one elsewhere, blended over ~30 m. where = name of a 
 of that source is matched (mean and contrast per channel) to the other one, measured on blocks along the border.
 Run fetch_dem (and fetch_osm) first.
 Interface: block(x0, y0, n) -> JPEG bytes of the 1 km block with SW corner (x0, y0) (map CRS), n x n px; the zones
-and the colour match are applied inside. URL / URLS are the GetMap templates ({x0} {y0} {x1} {y1} {n}).
+and the colour match are applied inside. URLS are the GetMap templates ({x0} {y0} {x1} {y1} {n}) at the centre of the window.
 To add a source that is not a WMS, give block() another branch (or a new entry type in ORTHO).
 """
 import io
@@ -36,14 +36,16 @@ def _source(o):
 
 _O = getattr(_M.C, "ORTHO", None) or DEFAULT
 _OL = [_source(o) for o in (_O if isinstance(_O, (list, tuple)) else [_O])]
-URLS = [request.getmap(o, _M.CRS) for o in _OL]
+URLS = [request.getmap(*request.place(o, _M.CRS, _W["x0"] + _W["w"] / 2, _W["y0"] + _W["h"] / 2)) for o in _OL]
 
 
 def credit():
     """Attribution of the orthophoto source(s): credit= of each ORTHO entry, or the WMS host if it has none."""
     import urllib.parse
     return " and ".join(o.get("credit") or f"Orthophoto © {urllib.parse.urlparse(o['url']).netloc}" for o in _OL)
-URL = URLS[0]
+
+
+
 _MASK = None
 
 
@@ -105,9 +107,7 @@ def colour_match():
                 mine = zm < 0.3 if _OL[ref].get("where") else zm > 0.7
                 if not (0.15 < mine.mean() < 0.85) or len(A) >= 8:
                     continue
-                ims = [np.asarray(Image.open(io.BytesIO(_get(URLS[j].format(x0=x0, y0=y0, x1=x0 + 1000, y1=y0 + 1000,
-                                                                              n=256)))).convert("RGB"), np.float32)
-                       for j in (k, ref)]
+                ims = [np.asarray(Image.open(io.BytesIO(picture(_OL[j], x0, y0, 256))).convert("RGB"), np.float32) for j in (k, ref)]
                 ok = mine & (ims[0].min(2) < 245) & (ims[1].min(2) < 245) & (ims[0].max(2) > 8)
                 if ok.sum() > 2000:
                     A.append(ims[0][ok]); B.append(ims[1][ok])
@@ -130,11 +130,11 @@ def _get(url):
     return data
 
 
-def _get_block(tmpl, x0, y0, n):
-    """JPEG of a block from the URL template. The IGN WMS (MapServer) fails for some blocks at one exact size ("Failed to draw
+def _get_block(tmpl, x0, y0, n, size=1000):
+    """JPEG of a square of size m from the URL template. The IGN WMS (MapServer) fails for some blocks at one exact size ("Failed to draw
     layer pnoa30n", an XML answer, every time) and works at the neighbouring ones: then it is asked for n + 1, n - 1 and 2 n px
     and scaled to n."""
-    url = tmpl.format(x0=x0, y0=y0, x1=x0 + 1000, y1=y0 + 1000, n="{n}")
+    url = tmpl.format(x0=x0, y0=y0, x1=x0 + size, y1=y0 + size, n="{n}")
     try:
         return _get(url.format(n=n))
     except ValueError:
@@ -150,19 +150,41 @@ def _get_block(tmpl, x0, y0, n):
         raise err
 
 
+def picture(o, x0, y0, n, size=1000, get=_get_block):
+    """JPEG of the square of size m with SW corner (x0, y0) (map CRS) at n x n px of one source: as the service gives it in the CRS
+    of the map, or asked in the CRS that it has there and reprojected. get(template, x0, y0, n, size) downloads it."""
+    src, crs = request.place(o, _M.CRS, x0 + size / 2, y0 + size / 2)
+    if crs == _M.CRS:
+        return get(request.getmap(src, crs), x0, y0, n, size)
+    import math
+    from PIL import Image
+    # corners NW, SW, SE, NE; in 5 km, the straight lines between them are 4 cm off at most
+    U, V = request.transformer(_M.CRS, crs).transform([x0, x0, x0 + size, x0 + size], [y0 + size, y0, y0, y0 + size])
+    m = size / n
+    a, b = math.floor(min(U) - 3 * m), math.floor(min(V) - 3 * m)
+    side = math.ceil(max(max(U) - a, max(V) - b) + 3 * m)
+    k = math.ceil(side / m)
+    im = Image.open(io.BytesIO(get(request.getmap(src, crs), a, b, k, side))).convert("RGB")
+    f = k / side
+    quad = [c for u, v in zip(U, V) for c in ((u - a) * f, (b + side - v) * f)]
+    out = io.BytesIO()
+    im.transform((n, n), Image.QUAD, quad, Image.BICUBIC).save(out, "JPEG", quality=92)
+    return out.getvalue()
+
+
 def block(x0, y0, n):
     """JPEG of the 1 km block with SW corner (x0, y0) at n x n px: one source, or several blended by zone."""
     zm = zone_mask(x0, y0, n)
     if zm is None:
-        return _get_block(URL, x0, y0, n)
+        return picture(_OL[0], x0, y0, n)
     import numpy as np
     from PIL import Image
     ws = [zm if o.get("where") else 1 - zm for o in _OL]
     acc = np.zeros((n, n, 3), np.float32)
-    for j, (o, u, w) in enumerate(zip(_OL, URLS, ws)):
+    for j, (o, w) in enumerate(zip(_OL, ws)):
         if w.max() < 1e-3:
             continue
-        im = Image.open(io.BytesIO(_get_block(u, x0, y0, n)))
+        im = Image.open(io.BytesIO(picture(o, x0, y0, n)))
         a = np.asarray(im.convert("RGB"), np.float32)
         if j in _MATCH:
             a = a * _MATCH[j][0] + _MATCH[j][1]

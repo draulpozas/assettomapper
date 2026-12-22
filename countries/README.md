@@ -211,12 +211,19 @@ with a small box in the CRS of a map, and add its line to [licensing.md](../docs
   of the source). It can also have `{w}` and `{h}` (pixels). `layer` is then not used, except in `buildings`, where `{layer}` is
   replaced by it.
 
-In `url`, `layer` and `label`, `{epsg}` is the number of the CRS of the map (`25830`) and `{zone}` its UTM zone (`30`; not in
-`buildings`).
+In `url`, `layer` and `label`, `{epsg}` is the number of the CRS of the request (`25830`: that of the map, wherever the service has it)
+and `{zone}` its UTM zone (`30`; not in `buildings`).
 
-`crs` is only needed if the service does not serve the CRS of the map. A map is in ETRS89 (`EPSG:258xx`); a service that only has
-WGS 84 needs `"EPSG:326{zone}"`: the coordinates are the same. A service may give an empty answer, without an error, far from the zone that
-each place belongs to: try it there too.
+`crs` says what the service serves, for `elevation` and `orthophoto`. Without it, the CRS of the map is asked for, whatever it is. It can be:
+
+- one code: `"EPSG:25832"`;
+- a list of the ones it has: `["EPSG:25830", "EPSG:25829", "EPSG:25831"]`;
+- `"EPSG:326{zone}"`, for a service that has all the UTM zones, but only in WGS 84 (or `"EPSG:258{zone}"`, in ETRS89).
+
+A map is in one CRS, ETRS89 (`EPSG:258xx`), also where it crosses into the zone, or the country, of another one. The service is
+asked in the CRS of the map if it has it (the coordinates of ETRS89 and WGS 84 are the same); if not, in that of the zone of the place, or in
+the first of the list, and the answer is brought to the grid of the map. A service may give an error or an empty answer far
+from the zone that each place belongs to: try it there too, and write only the ones that work.
 
 ### Elevation
 
@@ -227,7 +234,7 @@ Bare ground, not a surface model with trees and houses. Any resolution is resamp
 | `type` | `"wcs"`, `"wms"` or `"swisstopo"` | **required** | WCS 2.0.1 that gives GeoTIFF; WMS that gives GeoTIFF with the heights (`image/geotiff`), not a picture; or the STAC catalogue of swissALTI3D |
 | `url` | text | **required** | [the address](#the-address) |
 | `layer` | text | **required** with the address of a WCS or WMS | coverage or layer |
-| `crs` | text | that of the map | CRS of the service |
+| `crs` | text or list | that of the map | [CRS that the service has](#the-address) |
 | `res` | number | `5` | metres per pixel: that of the service |
 | `tile` | number | `5000` | metres per side of each request; the services have a maximum of pixels |
 | `sea` | `"nodata"`, `"zero"` or `"zero or less"` | no sea | how the sea is told apart (below). It becomes a generated sea floor with water |
@@ -297,7 +304,7 @@ A WMS that gives JPEG.
 | `url` | text | **required** | [the address](#the-address) |
 | `layer` | text | **required** with the address of a service | layer, or several separated by commas |
 | `version` | text | `"1.3.0"` | version of the WMS; `"1.1.1"` for an old one |
-| `crs` | text | that of the map | CRS of the service. Only one with the same coordinates as that of the map: the photo is not reprojected |
+| `crs` | text or list | that of the map | [CRS that the service has](#the-address) |
 | `credit` | text | **required** | attribution |
 
 ```json

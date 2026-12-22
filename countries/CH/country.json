@@ -21,6 +21,7 @@
       "swissimage": {
         "url": "https://wms.geo.admin.ch/",
         "layer": "ch.swisstopo.swissimage",
+        "crs": ["EPSG:25832", "EPSG:25833"],
         "credit": "Orthophoto SWISSIMAGE © swisstopo (OGD)"
       }
     }

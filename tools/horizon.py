@@ -118,7 +118,7 @@ def fetch_dem():
     DEM_NPY.parent.mkdir(parents=True, exist_ok=True)
     np.save(DEM_NPY, out)
     DEM_META.write_text(json.dumps(dict(crs=M.CRS, x0=x0 + r / 2, y0=y0 + r / 2, res=r, shape=list(out.shape),
-                                        source=dem.request.fill(src["label"], M.CRS)), indent=1), encoding="utf-8")
+                                        source=dem.label_of(src, x0, y0, x1, y1)), indent=1), encoding="utf-8")
     print(f"ring DEM: {out.shape}, {out.min():.0f}-{out.max():.0f} m")
 
 
@@ -128,24 +128,29 @@ def fetch_ortho():
     PNOA.mkdir(parents=True, exist_ok=True)
     n = PX * CHUNK
 
+    def whole_or_parts(url, x0, y0, n, size):
+        data = get(url.format(x0=x0, y0=y0, x1=x0 + size, y1=y0 + size, n=n), fatal=False)
+        if data is None:                  # the IGN WMS gives 502 with big pieces: in 2×2 parts that are joined
+            from PIL import Image
+            h = size // 2; m = n // 2
+            img = Image.new("RGB", (2 * m, 2 * m))
+            for j in range(2):
+                for i in range(2):
+                    sx, sy = x0 + i * h, y0 + j * h
+                    part = get(url.format(x0=sx, y0=sy, x1=sx + h, y1=sy + h, n=m), tries=10)
+                    img.paste(Image.open(io.BytesIO(part)).convert("RGB"), (i * m, (1 - j) * m))   # row 0 = north
+            b = io.BytesIO()
+            (img if 2 * m == n else img.resize((n, n), Image.LANCZOS)).save(b, "JPEG", quality=90)
+            data = b.getvalue()
+        return data
+
     def one(c):
         bx0, by0, _ = c
         f = PNOA / f"hz_{bx0}_{by0}.jpg"
         if f.exists() and f.stat().st_size > 2000:
             return "present"
         x0, y0 = WIN["x0"] + bx0 * 1000, WIN["y0"] + by0 * 1000
-        data = get(ortho.URL.format(x0=x0, y0=y0, x1=x0 + CHUNK * 1000, y1=y0 + CHUNK * 1000, n=n), fatal=False)
-        if data is None:                  # the IGN WMS gives 502 with big pieces: in 2×2 parts that are joined
-            from PIL import Image
-            h = CHUNK * 500; m = n // 2
-            img = Image.new("RGB", (n, n))
-            for j in range(2):
-                for i in range(2):
-                    sx, sy = x0 + i * h, y0 + j * h
-                    part = get(ortho.URL.format(x0=sx, y0=sy, x1=sx + h, y1=sy + h, n=m), tries=10)
-                    img.paste(Image.open(io.BytesIO(part)).convert("RGB"), (i * m, (1 - j) * m))   # row 0 = north
-            img.save(f.with_suffix(".part"), "JPEG", quality=90); f.with_suffix(".part").replace(f)
-            return "new (2×2)"
+        data = ortho.picture(ortho._OL[0], x0, y0, n, CHUNK * 1000, whole_or_parts)
         tmp = f.with_suffix(".part"); tmp.write_bytes(data); tmp.replace(f)
         return "new"
     res = {}

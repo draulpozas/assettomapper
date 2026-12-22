@@ -25,6 +25,7 @@
         "type": "wcs",
         "url": "https://servicios.idee.es/wcs-inspire/mdt",
         "layer": "Elevacion{epsg}_5",
+        "crs": "EPSG:25830",
         "sea": "zero",
         "label": "IGN MDT05 (WCS Elevacion{epsg}_5), bare ground",
         "credit": "Relief MDT05 © Instituto Geográfico Nacional (CC BY 4.0)",
@@ -40,6 +41,7 @@
       "pnoa": {
         "url": "https://www.ign.es/wms-inspire/pnoa-ma",
         "layer": "OI.OrthoimageCoverage",
+        "crs": ["EPSG:25830", "EPSG:25829", "EPSG:25831"],
         "credit": "Orthophoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)"
       }
     },

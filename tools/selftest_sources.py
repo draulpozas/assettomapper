@@ -143,6 +143,18 @@ def request_checks():
           "crs EPSG:326{zone}: the zone of the map")
     msg = stops(request.getmap, zone, "EPSG:2056")
     check(msg is not None and "EPSG:2056 is not UTM" in msg, f"in a map that is not UTM: {msg}")
+    # which CRS each place is asked in: (what the service has, CRS of the map, place) -> CRS of the request
+    from pyproj import Transformer as T
+    utm = ["EPSG:25830", "EPSG:25829", "EPSG:25831"]
+    for has, crs, lon, want_ in ((None, "EPSG:25830", 2.4, None), (utm, "EPSG:25831", 2.4, "EPSG:25831"), (utm, "EPSG:25830", 2.4, "EPSG:25830"),
+                                 (utm, "EPSG:25832", 2.4, "EPSG:25831"), ("EPSG:326{zone}", "EPSG:25830", -0.2, "EPSG:32630"),
+                                 ("EPSG:326{zone}", "EPSG:25830", 0.4, "EPSG:32630"), ("EPSG:326{zone}", "EPSG:25830", 2.4, "EPSG:32631"),
+                                 ("EPSG:326{zone}", "EPSG:2056", 7.0, "EPSG:32632"), ("EPSG:25832", "EPSG:25833", 13.0, "EPSG:25832"),
+                                 (["EPSG:2056", "EPSG:32632"], "EPSG:25832", 9.0, "EPSG:32632"), (["EPSG:3857", "EPSG:2154"], "EPSG:25831", 2.4, "EPSG:3857")):
+        x, y = T.from_crs("EPSG:4326", crs, always_xy=True).transform(lon, 43.0)
+        got, asked = request.place(o | (dict(crs=has) if has else {}), crs, x, y)
+        near = want_ is None or want_[-2:] == crs[-2:] and want_ != "EPSG:3857"
+        check(got.get("crs") == want_ and asked == (crs if near else want_), f"{has}, map in {crs}, longitude {lon}: {got.get('crs')}")
     whole = o | dict(url="https://a.org/x?b={x0},{y0},{x1},{y1}&s={w}x{h}&c={epsg}")
     check(request.getmap(whole, "EPSG:25830").format(n=9, **at) == "https://a.org/x?b=1,2,3,4&s=9x9&c=25830", "a whole request in url")
     check(request.features(dict(url="https://a.org/f"), 7).format(layer="BU", epsg=25830, **at)
@@ -166,6 +178,12 @@ def elevation_checks():
     check("CRS=EPSG:32630" in ASKED[0] and "FORMAT=image/geotiff" in ASKED[0], "   asked in the CRS of the source")
     g, _, _ = dem(wcs | dict(res=10, crs="EPSG:25831", tile=8000), lambda x, y: x * 0 + 321, step=10.0)
     check(g.shape == (200, 400) and np.abs(g - 321).max() < 0.01 and len(ASKED) == 1, "at 10 m in another CRS: resampled at 5 m")
+
+    to31 = Transformer.from_crs(M.CRS, "EPSG:25831", always_xy=True)
+    hill = lambda x, y: 500 + 100 * np.sin(x / 900) + 80 * np.cos(y / 700)       # in the coordinates of the service
+    g, _, label = dem(wcs | dict(layer="dtm{epsg}", label="L{epsg}", crs=["EPSG:25831", "EPSG:25832"]), hill)
+    check(g.shape == (200, 400) and np.abs(g - hill(*to31.transform(X, Y))).max() < 0.05 and "COVERAGEID=dtm25831" in ASKED[0] and label == "L25831",
+          "in the zone that the service has: brought to the grid of the map")
 
     west = X < X0 + 400
     shore = lambda x, y: np.maximum(plane(x, y), 0)
@@ -248,6 +266,26 @@ def option_checks():
     check(len(urls) == 2 and "geo.admin.ch" in urls[0] and "LAYERS=photo" in urls[1] and credit.endswith(" and Photo A")
           and ortho._OL[0]["where"] == "swiss" and ortho._OL[1]["match"], f"a list by zone, by name and with its address: {credit}")
     check(photo(dict(source="toscana"))[0] == photo("toscana")[0], "dict(source=) is the same as the name")
+    # a photo that is only in another zone: each pixel where it is on the ground
+    from PIL import Image
+    tone = lambda x, y: np.stack([128 + 100 * np.sin(x / 60), 128 + 100 * np.cos(y / 45), 128 + 60 * np.sin((x + y) / 80)], -1)
+    asked = []
+    def wms(url):
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+        asked.append(q["CRS"])
+        x0, y0, x1, y1 = map(float, q["BBOX"].split(","))
+        n = int(q["WIDTH"])
+        gx, gy = np.meshgrid(x0 + (np.arange(n) + 0.5) * (x1 - x0) / n, y1 - (np.arange(n) + 0.5) * (y1 - y0) / n)
+        out = io.BytesIO()
+        Image.fromarray(tone(gx, gy).astype(np.uint8)).save(out, "JPEG", quality=98)
+        return out.getvalue()
+    gx, gy = np.meshgrid(X0 + (np.arange(512) + 0.5) * 1000 / 512, Y0 + 1000 - (np.arange(512) + 0.5) * 1000 / 512)
+    for crs, to in (("EPSG:25830", lambda x, y: (x, y)), ("EPSG:25831", Transformer.from_crs(M.CRS, "EPSG:25831", always_xy=True).transform)):
+        photo(old | dict(crs=[crs]))
+        ortho._get = wms
+        im = np.asarray(Image.open(io.BytesIO(ortho.block(X0, Y0, 512))), float)
+        off = np.abs(im - tone(*to(gx, gy))).mean()
+        check(im.shape == (512, 512, 3) and off < 3 and asked[-1] == crs, f"a photo in {crs}: each pixel in its place ({off:.1f} levels off)")
     M.C.ORTHO = None
     importlib.reload(ortho)
     check(stops(photo, "nowhere").startswith("ORTHO: unknown source 'nowhere' (known: agea2012"), "a photo that there is not")
@@ -310,6 +348,7 @@ def mistake_checks():
     says("something else between {}", at + "url", relief(url=OWN + "?a={bbox}"))
     says("half a box", at + "url", relief(url=OWN + "?a={x0},{y0}"))
     says("a CRS that is not a code", at + "crs", relief(crs="25830"))
+    says("nor in a list", at + "crs", relief(crs=["EPSG:25830", 25831]))
     says("a resolution of 0", at + "res", relief(res=0))
     says("another rule for the sea", at + "sea", relief(sea="0"))
     says("sea and fallback", at + "sea", dict(elevation=dict(r=ELEVATION | dict(sea="zero", fallback="s"), s=ELEVATION)))

@@ -44,12 +44,12 @@ def get(url):
     raise SystemExit("could not download the DEM")
 
 
-def mosaic(src, x0, y0, x1, y1):
+def mosaic(src, x0, y0, x1, y1, crs=None):
     """The box, in the CRS of the service and aligned to its grid, asked by tiles: grid at its resolution (row 0 = north),
-    NaN = no data."""
-    res = src["res"]
-    url = (request.coverage(src, _M.CRS) if src["type"] == "wcs" else
-           request.getmap(src, _M.CRS, "image/geotiff", ("{w}", "{h}")))
+    NaN = no data. crs: that of request.place(); by default, that of the map."""
+    res, crs = src["res"], crs or _M.CRS
+    url = (request.coverage(src, crs) if src["type"] == "wcs" else
+           request.getmap(src, crs, "image/geotiff", ("{w}", "{h}")))
     out = np.full((int(round((y1 - y0) / res)), int(round((x1 - x0) / res))), np.nan, np.float32)
     for ty in np.arange(y0, y1, src["tile"]):
         for tx in np.arange(x0, x1, src["tile"]):
@@ -124,30 +124,21 @@ def water(out, rule, res=RES):
     return out
 
 
-def _same_grid(crs, x, y):
-    """Are the coordinates in that CRS those of the map? (ETRS89 and WGS 84 UTM: the same within a millimetre.)"""
-    if crs == _M.CRS:
-        return True
-    from pyproj import Transformer
-    a, b = Transformer.from_crs(_M.CRS, crs, always_xy=True).transform(x, y)
-    return max(abs(a - x), abs(b - y)) < 0.01
-
-
 def grid(src, x0, y0, x1, y1, step=RES):
     """A WCS or WMS source over the box (map CRS), at step m with centres at x0 + step / 2... (row 0 = north). NaN = sea (by its
     rule) or, for a source without a rule, no data."""
-    rule, crs, r = src["sea"], request.crs_of(src, _M.CRS), src["res"]
-    if r == step and _same_grid(crs, x0, y0):
-        out = mosaic(src, x0, y0, x1, y1)
+    src, ask = request.place(src, _M.CRS, (x0 + x1) / 2, (y0 + y1) / 2)
+    rule, crs, r = src["sea"], request.crs_of(src, ask), src["res"]
+    if r == step and request.same_grid(_M.CRS, crs, x0, y0):
+        out = mosaic(src, x0, y0, x1, y1, ask)
         return water(out, rule, r) if rule else out
-    from pyproj import Transformer
     from scipy.ndimage import map_coordinates
-    tr = Transformer.from_crs(_M.CRS, crs, always_xy=True)
+    tr = request.transformer(_M.CRS, crs)
     cx, cy = [np.array(v) for v in tr.transform([x0, x1, x0, x1], [y0, y0, y1, y1])]
     # box in the CRS of the service, aligned to its grid, with a margin of 3 pixels for the spline
     ex0, ey0 = np.floor(cx.min() / r) * r - 3 * r, np.floor(cy.min() / r) * r - 3 * r
     ex1, ey1 = np.ceil(cx.max() / r) * r + 3 * r, np.ceil(cy.max() / r) * r + 3 * r
-    raw = mosaic(src, ex0, ey0, ex1, ey1)
+    raw = mosaic(src, ex0, ey0, ex1, ey1, ask)
     if rule:
         raw = water(raw, rule, r)
     gap = np.isnan(raw)
@@ -260,9 +251,14 @@ def sea_floor(out):
     return sea
 
 
+def label_of(src, x0, y0, x1, y1):
+    """Name of the model for mdt05_meta.json."""
+    return request.fill(src["label"], request.place(src, _M.CRS, (x0 + x1) / 2, (y0 + y1) / 2)[1])
+
+
 def fetch(src, x0, y0, x1, y1):
     """(grid, sea mask or None, label) of the box: see above."""
-    label = request.fill(src["label"], _M.CRS)
+    label = label_of(src, x0, y0, x1, y1)
     if src["fallback"]:
         return blended(src, x0, y0, x1, y1), None, label
     out = _own(src, x0, y0, x1, y1)

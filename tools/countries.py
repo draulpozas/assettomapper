@@ -197,6 +197,13 @@ def _source_crs(v):
     return v
 
 
+def _served_crs(v):
+    """The CRS of a service, or the list of those it serves."""
+    if isinstance(v, list) and v:
+        return tuple(_source_crs(c) for c in v)
+    return _source_crs(v)
+
+
 def _request(v):
     if "{x0}" not in _address_with()(v):
         raise ValueError("must be a whole request, with {x0}, {y0}, {x1} and {y1}")
@@ -209,12 +216,12 @@ HORIZON = {"layer": (_text, None), "res": (_metres, REQUIRED), "tile": (_metres,
 SOURCES = {
     "elevation": {
         "type": (_one_of("wcs", "wms", "swisstopo"), REQUIRED), "url": (_address, REQUIRED), "layer": (_text, None),
-        "crs": (_source_crs, None), "res": (_metres, 5.0), "tile": (_metres, 5000.0),
+        "crs": (_served_crs, None), "res": (_metres, 5.0), "tile": (_metres, 5000.0),
         "sea": (_one_of("nodata", "zero", "zero or less"), None), "fallback": (_text, None),
         "label": (_text, REQUIRED), "credit": (_text, REQUIRED),
         "horizon": (HORIZON, None), "vegetation": (VEGETATION, None)},
     "orthophoto": {
-        "url": (_address, REQUIRED), "layer": (_text, None), "version": (_text, "1.3.0"), "crs": (_source_crs, None),
+        "url": (_address, REQUIRED), "layer": (_text, None), "version": (_text, "1.3.0"), "crs": (_served_crs, None),
         "credit": (_text, REQUIRED)},
     "buildings": {
         "type": (_one_of("inspire", "dgc", "araba"), REQUIRED), "url": (_address_with("layer", "epsg"), REQUIRED),
