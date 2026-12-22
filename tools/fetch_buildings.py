@@ -16,6 +16,7 @@ CATASTRO_SOURCE can be a list (e.g. ["araba", "dgc"] on a map that straddles Ál
 only its own and they are joined. A source can be given as (source, "OSM boundary name") to request it only in the
 cells that touch that boundary (data/osm/boundaries.json), e.g. ("dgc", "La Rioja"): fewer requests to the national
 cadastre, which cuts you off with 403 if asked too much.
+On a map that crosses a border with DEM_SOURCE or ORTHO = "auto", a cadastre is only asked for the cells of its country.
 Navarre: CATASTRO_SOURCE = "navarra" (Registro de la Riqueza Territorial, inspire.navarra.es, CC BY 4.0 «Servicio
 proporcionado por el Gobierno de Navarra»; whole building with floors, height, use and year).
 Any other INSPIRE buildings service (BU, bu-core2d schema: another region, another country) without touching code:
@@ -30,7 +31,9 @@ import time
 import numpy as np
 from scipy.spatial import cKDTree
 
+import countries
 import mapcfg as M
+import sources_union
 from providers import buildings as _P
 
 NEAR = float(getattr(M.C, "BUILDINGS_MAX_DIST", 200.0)) + 50.0   # m: cells with some road at this distance
@@ -68,6 +71,8 @@ def main():
             source, region = source
             cells = [c for c in todo if _touches(region, c)]
         name = source.get("name", "inspire") if isinstance(source, dict) else source
+        if isinstance(source, str) and any(sources_union.is_auto(k) for k in ("elevation", "orthophoto")):
+            cells = [c for c in cells if _at_home(source, c)]
         tiles = fetch_source(source, cells, epsg, (OUT / "tiles" / name) if multi else (OUT / "tiles"))
         for f in tiles:
             for p in json.loads(f.read_text(encoding="utf-8")):
@@ -94,6 +99,12 @@ def _touches(region, cell):
     g = np.stack(np.meshgrid(np.arange(bx * 1000, bx * 1000 + 1001, 100.0),
                              np.arange(by * 1000, by * 1000 + 1001, 100.0)), -1).reshape(-1, 2)
     return any(MPath(r).contains_points(g).any() for r in rings)
+
+
+def _at_home(source, cell):
+    """Is some of the 1 km cell in the country whose cadastre this is? (Also if its country is not known.)"""
+    names, grid = sources_union.country_cells(cell[0] * 1000.0, cell[1] * 1000.0, 50.0, 20, 20)
+    return any(not c or source in countries.sources_of(c, "buildings") for c in (names[i] for i in np.unique(grid)))
 
 
 def fetch_source(source, todo, epsg, tdir):

@@ -28,7 +28,12 @@ NODATA_I = -32768              # «no data» in chm.npy
 
 def source(M):
     """Service of the heights of the map (mapcfg module M), or None if its elevation source has none."""
-    return countries.source("elevation", getattr(M.C, "DEM_SOURCE", "ign"))["vegetation"]
+    name = getattr(M.C, "DEM_SOURCE", "ign")
+    if name == "auto":                          # that of the country that has them; elsewhere, the heights of TREE_SIZES
+        import sources_union
+        some = [countries.source("elevation", n)["vegetation"] for n in sources_union.used("elevation")]
+        return next((s for s in some if s), None)
+    return countries.source("elevation", name)["vegetation"]
 
 
 TRIES, WAIT = 5, 5.0           # downloads: attempts, seconds of wait (times the attempt)
