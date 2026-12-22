@@ -51,7 +51,7 @@ INCLUDE = {
     "RO-2": "RO-2",
     "P-1": "P-1",
     "G-1": "G-1",
-    "H-1": "H-1",
+    "D 45": "D 45",
     "Q-1": "Q-1",
 }
 WAY_INCLUDE = {}
@@ -92,7 +92,7 @@ LAYOUTS = {
     "puerto": dict(name="Puerto de Prueba", utm=(500300, 4401760), road="P-1", toward=(500300, 4401800),
                    desc="Up the hairpins to the pass and the border, past the viewpoint, and down to the gorge."),
     "hoz": dict(name="La Hoz", utm=(501700, 4401800), road="G-1", toward=(501700, 4401850),
-                desc="Over the river, up the gorge (narrowing, tunnel) to the dam, under the viaduct of the H-1."),
+                desc="Over the river, up the gorge (narrowing, tunnel) to the dam, under the viaduct of the D 45."),
     "glorieta": dict(name="Glorietas", utm=(501560, 4401000), road="T-2", toward=(501600, 4401000),
                      desc="Into the large roundabout with split accesses; the small one is at the other end of the T-2."),
 }

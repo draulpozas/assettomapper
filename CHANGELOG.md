@@ -58,6 +58,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - **Faster builds**: the distances of `trees.py` are computed in up to 6 threads (as many as cores), and the buildings are read once per step.
 - The checks of the app (`selftest_starts.py`, `selftest_roads.py`) work with the larger `testbed`; its `INCLUDE` is plain data, so the
   app can edit it.
+- `testbed`: the road of the hamlet across the border is the `D 45` (it was the `H-1`), and the pass has a French name, to see the French signs.
 - **`testbed` has something of everything the mapper makes** (`tools/synth_map.py`, `maps/testbed/config.py`). It grows from
   2 × 2 to 2 × 3 km, with a sierra on the new northern kilometre, and the south stays as it was. New: a pass at 715 m with two
   hairpins, a pass sign and a viewpoint from a car park; cut slopes, retaining walls and rock; a river in a gorge, with a bridge on
