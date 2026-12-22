@@ -47,6 +47,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - `tools/selftest_countries.py` checks the region signs, the country of each point and the signs of each country on an invented map
   (also in the CI). `--snapshot <folder>` saves every sign and panel of the catalogue, and `--compare <folder>` tells which ones a change
   has altered.
+- **Stone guardrails** (`tools/stone_rails.py`, `STONE_GUARDRAILS`, on by default): rows of old granite blocks, loose and out of
+  line, instead of the metal guardrail on the narrow, worn roads of mountain passes. They stand where the road is narrower than
+  6.5 m, its bumpiness level is 2 or more and the ground gets more than 30 m below it within 60 m, on stretches of 200 m or longer:
+  `dict(width=6.5, level=2, drop=30, reach=60, min_len=200)`, or `None` for metal everywhere. The collision has no openings, and
+  there are no edge posts next to them. The build log says how many km are of stone; `tools\selftest_stone_rails.py`. Build the
+  map again from **build** to get them.
 - **Spring, winter with snow and autumn leaves on the road** (`tools/seasons.py`, `tools/snow.py`; `SEASON` now takes `"spring"`,
   `"summer"`, `"autumn"` or `"winter"`, and any other value is an error). Autumn paints each deciduous species with its own palette
   (also in the crowns of the orthophoto). Spring has light yellowish greens, almond and fruit trees in blossom (a mix of white or pink
@@ -144,6 +150,15 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   outline and to the edge of the carriageway. The edges without a low wall get a strip of earth down to the terrain, like a
   verge (`1GRASS_verge_pad_*`, with its skirt). The verge of the road in front of it is 0.5 m wide. Rebuild (the `build`
   step is enough).
+- **Lay-bys inside a hairpin no longer break at a step** (`viewpoints.py`). Their ground follows the nearest arm of the road, so
+  between two arms at different heights it jumped (6.3 m at a car park of Gran San Bernardo), with a jagged edge that floated
+  over the drop. From 0.6 m on, the ground is now cut cleanly in two levels, with a stone wall from the lower one to 0.6 m
+  over the upper one, also round the outer corner. The terrain beside it stays at the lower level. Where the step
+  starts, both levels join in a short slope. The build log gives the place of each one. Rebuild (the `build` step is enough).
+- **No wall of a lay-by stands on a road** (`viewpoints.py`). The low wall round a lay-by only looked at part of its own road: on a
+  map with a tight bend it went 2.2 m into the asphalt. Every stretch at less than 0.5 m from any carriageway, ramp, corner fill or
+  turning pad is now left out (the road of a tunnel more than 10 m below does not count). New check:
+  `tools/selftest_viewpoints.py`. Rebuild (the `build` step is enough).
 - Natural rock walls over tunnels: the hillside over a bored tunnel lost its rock and showed the photo stretched down the
   face over the portal. The rock mask erased a strip of the width of the road along the whole tunnel (`rocks.road_edges` now
   leaves out the tunnels with a hill above, as `terrain_tex` already did), and `rocks.KeepOut` kept the walls 8 m away from

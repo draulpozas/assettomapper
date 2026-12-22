@@ -1682,9 +1682,10 @@ def terrain_sampler(tiles, holes=None):
     return f
 
 
-def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=None):
+def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=None, steps=()):
     """250 m tiles with resolution by distance to the roads, adapted to the grade lines. rock: rocks.Mask, for the rugged
-    hillsides away from the roads (relief.py); None = the smoothed DEM everywhere."""
+    hillsides away from the roads (relief.py); None = the smoothed DEM everywhere. steps: points (n, 2) of the steps of
+    the viewpoints, which need a fine grid."""
     import slopes
     strokes = [*strokes, *ramps.all_lanes(strokes)]          # the ramps of the split accesses count as roads
     def eff_z(st):
@@ -1808,6 +1809,8 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=
                 res = 10.0 if corridor.ON and d > corridor.MID else 5.0
             if has_wall and wtree.query([cx, cy])[0] < 180:
                 res = 2.5                                    # walls: fine grid so the step stays behind them
+            if len(steps) and np.min(np.hypot(steps[:, 0] - cx, steps[:, 1] - cy)) < 180:
+                res = 2.5                                    # and those of the viewpoints between two arms of a hairpin
             if corridor.ON and res == 20.0 and d > corridor.MID:
                 res = 40.0                                   # corridor mode: cheap background far from the stretch
             plan.append((tx, ty, res, d))
@@ -2963,11 +2966,13 @@ def main():
         for pi, (p, _u, t) in enumerate(fillet_verge_mesh(a_)):
             pending_verges.append((f"1GRASS_verge_apron_{ai}_{pi}", p, t))
     ne = 0
+    fills = [(f["mesh"][0], f["mesh"][2]) for f in fillets]     # asphalt that is not a carriageway, for the viewpoints
     for st in strokes:
         for kk, n in enumerate(st.ends):
             if n == "mapend":
                 (pp, pu, pt), (wp, wu, wt) = mapend_meshes(st, 0 if kk == 0 else len(st.xy) - 1)
                 misc.children.append(kn5.make_mesh(f"1ROAD_turnaround_{ne}", pp, pu, pt, mid["plain"]))
+                fills.append((np.column_stack(W(pp[:, 0], pp[:, 2])), pt))
                 misc.children.append(kn5.make_mesh(f"1WALL_end_{ne}", wp, wu, wt, mid["concrete"]))
                 ne += 1
     log(f"roads ready; {ne} map ends")
@@ -3038,14 +3043,16 @@ def main():
     import water
     wat = water.Water(sample, strokes)
     tiles = build_terrain(sample, ext, strokes, fillets, shore=wat.shore(), aprons=aprons,
-                          rock=rocks.load(log) if rocks.RELIEF else None)
+                          rock=rocks.load(log) if rocks.RELIEF else None, steps=vp.step_points())
     if water.ON:
         log(wat.summary() + f"; terrain sunk under the water: {wat.carve(tiles)} vertices")
         for ln in wat.report():
             log(ln)
-    vp_pads, vp_walls = vp.meshes()
+    vp_pads, vp_walls = vp.meshes(tiles, fills)
     if vp.pads:
         log(f"viewpoints: terrain levelled at {vp.terrain(tiles)} vertices")
+        for ln in vp.step_report():
+            log(ln)
         # open edges of the flat areas: a strip of earth down to the terrain, like a verge (no step 15 cm high)
         for i_, (e_, n_, z_) in enumerate(vp.edges()):
             cols = [e_ + n_ * w_ for w_ in (0.0, 0.5, viewpoints.EDGE_W)]
@@ -3454,20 +3461,32 @@ def main():
         k.materials.append(m); mid[nm] = len(k.materials) - 1
     propn = kn5.Node("PROPS"); root.children.append(propn)
     beams_all, posts_all, walls_all, delis, rail_sides = [], [], [], [], []
-    gr_len = 0.0
+    gr_len = stone_len = 0.0
+    import stone_rails                                   # granite blocks on the narrow, worn roads above a large drop
+    stone_opt, stones_all = stone_rails.options(), []
     tz = terrain_sampler(tiles)
     space = rp.RoadSpace(strokes, fillets)
     for st in strokes:
         sides = rp.guardrail_sides(st, tz, sample, space)
         rail_sides.append(sides)
-        b_, p_, w_ = rp.guardrail_meshes(st, sides, L)
+        stone = stone_rails.choose(st, sides, sample, stone_opt)
+        b_, p_, w_ = rp.guardrail_meshes(st, stone_rails.metal(sides, stone), L)
         beams_all += b_; posts_all += p_; walls_all += w_
+        b_, w_ = stone_rails.meshes(st, stone, L)
+        stones_all += b_; walls_all += w_
+        stone_len += sum(m.sum() for m in stone.values()) * STEP
         gr_len += sum(m.sum() for m in sides.values()) * STEP
-        delis += rp.delineators(st, L, space=space)
+        delis += rp.delineators(st, L, space=space, skip=stone)
     for i, (p, u, t) in enumerate(rp.merge(beams_all, 20000)):
         propn.children.append(kn5.make_mesh(f"GUARDRAIL_{i}", p, u, t, mid["guardrail"]))
     for i, (p, u, t) in enumerate(rp.merge(posts_all, 20000)):
         propn.children.append(kn5.make_mesh(f"GUARDRAIL_POSTS_{i}", p, u, t, mid["guardrail"]))
+    if stones_all:
+        add_tex("svz_stone_rail.dds", dds.encode_bc(stone_rails.texture(), "DXT1"))
+        k.materials.append(material("svz_stone_rail", "svz_stone_rail.dds", amb=0.3, dif=0.3, spec=0.03, exp=8))
+        mid["stone_rail"] = len(k.materials) - 1
+    for i, (p, u, t) in enumerate(rp.merge(stones_all, 20000)):
+        propn.children.append(kn5.make_mesh(f"GUARDRAIL_STONE_{i}", p, u, t, mid["stone_rail"]))
     for i, (p, u, t) in enumerate(rp.merge(walls_all, 20000)):
         wnode = kn5.make_mesh(f"1WALL_guardrail_{i}", p, u, t, mid["concrete"])
         wnode.visible = True; wnode.renderable = False; wnode.cast_shadows = False   # Kunos convention: physics yes, drawing no
@@ -3476,7 +3495,7 @@ def main():
         dn = kn5.make_mesh(f"DELINEATORS_{i}", p, u, t, mid["delineator"])
         dn.lod_out = 600.0
         propn.children.append(dn)
-    log(f"guardrails: {gr_len / 1000:.1f} km; edge posts: {len(delis) // 2}")
+    log(f"guardrails: {gr_len / 1000:.1f} km ({stone_len / 1000:.1f} km of stone); edge posts: {len(delis) // 2}")
 
     # fences and housing estate gates (config FENCES / GATES)
     import roadside

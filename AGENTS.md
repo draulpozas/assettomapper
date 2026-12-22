@@ -75,6 +75,19 @@ The user may have the same map open in the GUI while you work on it.
 - When you explain something to a user of the GUI, name the tab or button as well as the option
   ([docs/new-map.md](docs/new-map.md#in-the-app), [docs/gui.md](docs/gui.md)).
 
+## Workflow for code changes
+
+Every task that changes the code of this repository follows these steps, in order. They do not apply to tasks that are
+not work on the code: research, answering questions, or publishing a release to GitHub.
+
+1. **Own branch and worktree.** Create your own branch and worktree. The branch is cut from the version branch being
+   worked on at that moment (for example `0.4.0`), never from `master` or from another feature branch.
+2. **Ask, then wait.** If you have doubts, ask them, and do not start until the user says OK.
+3. **Test on test maps** (`testbed`, `test_cruces`, `test_fields`…), unless the user says otherwise. Never on a real map
+   (see "Checking a change").
+4. **Merge after approval.** When the user gives the go-ahead, update the changelog and merge your branch into the
+   version branch.
+
 ## Checking a change
 
 A full build of a real map takes 10–30 minutes and loads the whole PC.
@@ -102,6 +115,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `building_regions.py` (names and regions of the building styles), run `tools\selftest_regions.py` (no map,
   a few seconds).
 - For changes to `dirt.py`, run `tools\selftest_dirt.py` (invented terrain, no build, a few seconds).
+- For changes to `viewpoints.py`, run `tools\selftest_viewpoints.py` (invented hairpins, no build, a few seconds).
 - For changes to `field_crops.py`, run `tools\selftest_fields.py` (an invented field, no build, a few seconds).
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
@@ -120,6 +134,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 - For changes to `countries.py`, `countries/`, `sign_text.py`, `region_signs.py`, `signs.style_at`, `sign_art.py` or anything that depends on the country, run
   `tools\selftest_countries.py` (an invented map, no build, under a minute). For a change that must not alter any sign, save them
   before with `--snapshot <folder>` and check them after with `--compare <folder>` (piece by piece, exact).
+- For changes to `stone_rails.py`, run `tools\selftest_stone_rails.py` (invented roads, a few seconds).
 - For changes to `narrow_signs.py`, run `tools\selftest_narrow.py` (invented roads, a few seconds).
 - For roads, junctions, terrain and signs, make a small test map of your own: invented roads on real terrain
   (`SYNTH_ROADS`, `tools/synth_roads.py`).
@@ -179,6 +194,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `rocks.py` | Where the ground is bare rock (`build/rock.npz`, plan `out/rock.png`): slope of the raw DEM for the walls, the photo for rocky ground, OSM rock areas and cliffs (`ROCKS`). Also the procedural rock texture and where no natural wall may go (`KeepOut`). Used by `terrain_tex.py` (ground) and `slopes.py` (walls). |
 | `relief.py`, `stones.py` | Reads the DEM for every script (smoothed) and makes the rugged hillsides away from the roads; loose rocks and outcrops with their collision (`ROCKS["relief"]`, `ROCKS["stones"]`). |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |
+| `stone_rails.py` | Granite blocks instead of the metal guardrail (`STONE_GUARDRAILS`) on narrow, worn roads above a large drop: where, meshes, collision and texture. |
 | `ramps.py` | Large roundabouts with the entry and the exit of each access apart and an island between them (`ROUNDABOUT_ISLANDS`): ramps, fills, kerb, paint, signs and the way of the AI and the traffic. |
 | `signs.py`, `sign_art.py`, `direction_signs.py`, `pass_signs.py`, `region_signs.py`, `border_map.py` | Sign placement and clearance; the sign atlas (the pieces of each country are drawn as `countries.signs()` says); direction signs; pass signs; region signs; border crossings. |
 | `countries.py` | The only module that knows where the folders of `countries/` are: `country.json` (fields `SIGNS`, checks, inheritance; `signs(country)`), codes, panels and images of the region signs; what is left in the former `signs/regions/`. |

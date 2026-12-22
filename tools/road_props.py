@@ -188,9 +188,10 @@ def _wall_block(st, r, side, zb, L, front=GR_OFFSET - 0.05, depth=0.4, lo=-0.4, 
     return Pv, np.zeros((len(Pv), 2)), np.vstack(T)
 
 
-def delineators(st, L, every=50.0, space=None):
+def delineators(st, L, every=50.0, space=None, skip=None):
     """Edge marker posts: 1.05 m white post with a black band, 0.8 m from the edge, both sides.
-    Closer together in bends (every 25 m if R < 200 m, 12 m if R < 60 m)."""
+    Closer together in bends (every 25 m if R < 200 m, 12 m if R < 60 m). skip: masks per side of the rows without them
+    (stone guardrails, which take their place)."""
     radius = 1 / np.maximum(np.abs(st.k), 1e-4)
     out = []
     s_next = {1: 0.0, -1: 0.0}
@@ -199,7 +200,7 @@ def delineators(st, L, every=50.0, space=None):
             continue
         gap = 12.0 if radius[i] < 60 else 25.0 if radius[i] < 200 else every
         for side in (1, -1):
-            if st.s[i] < s_next[side]:
+            if st.s[i] < s_next[side] or (skip is not None and skip[side][i]):
                 continue
             s_next[side] = st.s[i] + gap
             p = st.xy[i] + side * (st.hwv[i] + 0.8) * st.left[i]

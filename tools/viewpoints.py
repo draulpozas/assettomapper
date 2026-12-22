@@ -7,6 +7,8 @@ among 8 or more building footprints). Each one is a drivable flat area (the
 OSM shape joined to the edge of the carriageway) at the height of the edge, with the terrain levelled below it and a
 short slope around it, and a 0.6 m stone low wall on the edges that do not face the road where the terrain drops.
 Along those stretches there is no guardrail or edge wall on that side, and no trees inside.
+A flat area between the two arms of a hairpin follows the height of the nearest one, so it has a step where both are as
+near: it is cut there in two levels, with a stone wall from the lower one to WALL_H m over the upper one (_steps).
 
 Config (optional): VIEWPOINTS = dict(max_dist=25, min_area=30, max_area=2500, max_area_open=5000,
 add=[[(x, y), ...]], remove=[(x, y)]) or VIEWPOINTS = None. add: UTM polygons of lay-bys that OSM does not have.
@@ -16,6 +18,7 @@ from __future__ import annotations
 import json
 
 import numpy as np
+from contourpy import contour_generator
 from matplotlib.path import Path as MPath
 from scipy.spatial import ConvexHull, cKDTree
 
@@ -38,6 +41,12 @@ SLOPE = 8.0          # m of terrain transition around the flat area
 WALL_H = 0.6
 EDGE_W = 1.5         # m of the strip of earth from an open edge down to the terrain
 MAX_GRADE = 0.25     # steepest triangle of a flat area (steeper: it joins two arms of a hairpin)
+STEP_MIN = 0.6       # m: least step between two arms of the road for which a flat area is cut in two levels
+STEP_WALL = 0.3      # m: along that cut, the wall starts where the step is this high (before it, a slope joins both)
+STEP_EASE = 7.0      # m around the start of that wall where the heights are evened out (they jump at the centre of the bend)
+WALL_T = 0.4         # m of thickness of the low walls
+TUBE_H = 10.0        # m over the road of a tunnel from which a wall can stand on the hill above it
+WALL_CLEAR = 0.5     # m: no wall of a flat area nearer than this to any asphalt (_walls, the only place that makes them)
 VERGE_W = 0.5        # m verge of the road in front of a flat area (straight, so its edge on the flat area is too)
 
 
@@ -202,17 +211,116 @@ class Pads:
                 if hasattr(st, "wall_tight"):
                     st.wall_tight[side][r] = False
 
-    def z_at(self, p, P):
-        """Height of the flat area at points P (n, 2): that of the carriageway edge of the nearest row."""
-        st, side = p["st"], p["side"]
-        if "tree" not in p:                               # only the rows in front of the flat area (in a hairpin
-            p["tree"] = cKDTree(st.xy[p["rows"]])         # the nearest one can be that of the other arm)
-        _, k = p["tree"].query(P)
-        rows = p["rows"]
+    def _z_row(self, p, P, rows, tree):
+        """Height of the flat area at points P (n, 2) from the nearest of these rows (tree: that of their points)."""
+        st = p["st"]
+        _, k = tree.query(P)
         i = rows[k]
         sp = st.s[i] + ((P - st.xy[i]) * st.t[i]).sum(1)  # continuous abscissa (no steps from row to row)
         # 10 cm below the edge: it never shows above the asphalt (the edge has its sinking and irregularities)
-        return np.interp(sp, st.s[rows], st.edge_z(rows, side)) - 0.10
+        return np.interp(sp, st.s[p["rows"]], st.edge_z(p["rows"], p["side"])) - 0.10
+
+    def z_at(self, p, P, arm=None):
+        """Height of the flat area at points P (n, 2): that of the carriageway edge of the nearest row. arm: only the rows
+        of that arm of the road (one number, or one per point); without it, those of the nearest arm (_steps)."""
+        if "tree" not in p:                               # only the rows in front of the flat area (in a hairpin
+            p["tree"] = cKDTree(p["st"].xy[p["rows"]])    # the nearest one can be that of the other arm)
+        self._steps(p)
+        if not p["steps"]:
+            return self._z_row(p, P, p["rows"], p["tree"])
+        arm = np.broadcast_to(self._arm(p, P) if arm is None else arm, len(P))
+        z = np.empty(len(P))
+        for a, (rows, tree, _) in enumerate(p["arms"]):
+            m = arm == a
+            if m.any():
+                z[m] = self._z_row(p, P[m], rows, tree)
+        return z
+
+    def _arm(self, p, P):
+        """Number of the nearest arm of the road at points P (n, 2)."""
+        if not p["steps"]:
+            return np.zeros(len(P), int)
+        return np.argmin([dense.query(P)[0] for _, _, dense in p["arms"]], axis=0)
+
+    def _steps(self, p):
+        """Finds the steps of a flat area: where the nearest row jumps from one arm of the road to another at another height
+        (inside a hairpin). p["arms"] = [(rows, tree, tree of the dense centreline)], cut where the jump is born (the
+        apex); p["steps"] = [dict(arms=(i, j), xy=line at the same distance from both, also outside the outline, inner=its
+        stretch inside the outline, ends=[ends of inner that are on the outline], hi=, lo=heights on both sides of inner, up=upper arm)]."""
+        if "steps" in p:
+            return
+        st, rows = p["st"], p["rows"]
+        p["steps"], p["arms"] = [], [(rows, p["tree"], None)]
+        lo, hi = p["hull"].min(0), p["hull"].max(0)
+        X, Y = np.meshgrid(np.arange(lo[0], hi[0] + 0.5, 0.5), np.arange(lo[1], hi[1] + 0.5, 0.5))
+        G = np.column_stack([X.ravel(), Y.ravel()])
+        ins = _inside(p["path"], G).reshape(X.shape)
+        S = st.s[rows[p["tree"].query(G)[1]]].reshape(X.shape)
+        Z = self._z_row(p, G, rows, p["tree"]).reshape(X.shape)
+        jumps = []                                        # (from s, to s) between neighbouring points
+        for u, v in (((slice(None), slice(1, None)), (slice(None), slice(None, -1))),
+                     ((slice(1, None), slice(None)), (slice(None, -1), slice(None)))):
+            m = ins[u] & ins[v] & (np.abs(S[u] - S[v]) > 6.0) & (np.abs(Z[u] - Z[v]) >= STEP_MIN)
+            jumps.append(np.column_stack([np.minimum(S[u], S[v])[m], np.maximum(S[u], S[v])[m]]))
+        jumps = np.vstack(jumps)
+        cuts, mid = [], 0.5 * (st.s[rows][1:] + st.s[rows][:-1])
+        while len(jumps):
+            n = ((jumps[:, None, 0] < mid) & (jumps[:, None, 1] > mid)).sum(0)      # jumps over each point of the road
+            best = np.flatnonzero(n == n.max())
+            c = int(best[len(best) // 2])
+            if n[c] < 8:                                   # a few at the centre of a round bend, not a step
+                break
+            cuts.append(c + 1)
+            jumps = jumps[~((jumps[:, 0] < mid[c]) & (jumps[:, 1] > mid[c]))]
+        if not cuts:
+            return
+        arms = []
+        for r in np.split(rows, sorted(cuts)):
+            # up to half way to the next arm, every 0.25 m, so the line between both has no waves
+            s_ = np.arange(st.s[r[0]] - (1.0 if r[0] > rows[0] else 0.0), st.s[r[-1]] + (1.0 if r[-1] < rows[-1] else 0.0) + 0.01, 0.25)
+            arms.append((r, cKDTree(st.xy[r]), cKDTree(np.column_stack([np.interp(s_, st.s, st.xy[:, 0]), np.interp(s_, st.s, st.xy[:, 1])]))))
+        p["arms"] = arms
+        p["steps"] = [None]                               # the arms already count for z_at
+        gx, gy = np.arange(lo[0] - SLOPE - 5, hi[0] + SLOPE + 5.5, 0.5), np.arange(lo[1] - SLOPE - 5, hi[1] + SLOPE + 5.5, 0.5)
+        X, Y = np.meshgrid(gx, gy)
+        D = np.array([d.query(np.column_stack([X.ravel(), Y.ravel()]))[0].reshape(X.shape) for _, _, d in arms])
+        steps = []
+        for i in range(len(arms)):
+            for j in range(i + 1, len(arms)):
+                other = np.min([D[k] for k in range(len(arms)) if k not in (i, j)], axis=0) if len(arms) > 2 else np.inf
+                F = np.ma.masked_where(np.minimum(D[i], D[j]) > other, D[i] - D[j])
+                for q in contour_generator(gx, gy, F).lines(0.0):
+                    step = self._step(p, i, j, q)
+                    if step is not None:
+                        steps.append(step)
+        p["steps"] = steps or [dict(arms=(0, 0), xy=np.zeros((0, 2)), inner=np.zeros((0, 2)), ends=[], up=0)]
+
+    def _step(self, p, i, j, q):
+        """One step of _steps from its line q (n, 2), or None if it is not high enough inside the outline."""
+        s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
+        if s[-1] < 2.0:
+            return None
+        at = lambda t: np.column_stack([np.interp(t, s, q[:, 0]), np.interp(t, s, q[:, 1])])
+        t = np.arange(0.0, s[-1], 0.05)
+        t = t[_inside(p["path"], at(t))]                  # convex outline: a single stretch
+        if len(t) < 40:
+            return None
+        t = np.linspace(t[0], t[-1], int(round(t[-1] - t[0])) + 1)
+        e = at(t)
+        ends = [k for k in (0, -1) if 0.1 < t[k] < s[-1] - 0.1]
+        zi, zj = self.z_at(p, e, i), self.z_at(p, e, j)
+        up = i if (zi - zj)[np.argmax(np.abs(zi - zj))] > 0 else j
+        zu, zl = (zi, zj) if up == i else (zj, zi)
+        if (zu - zl).max() < STEP_WALL:
+            return None
+        return dict(arms=(i, j), xy=at(np.arange(0.0, s[-1], 0.25)), inner=e, ends=ends, hi=zu, lo=zl, up=up)
+
+    def step_points(self):
+        """Points (n, 2) of the steps of the flat areas, local m: the terrain needs a fine grid there."""
+        for p in self.pads:
+            self.z_at(p, p["hull"][:1])
+        q = [e["inner"] for p in self.pads for e in p["steps"]]
+        return np.vstack(q) if q else np.zeros((0, 2))
 
     def terrain(self, tiles):
         """Levels the terrain under each flat area (in the tiles, in place) with a short slope around it."""
@@ -236,7 +344,12 @@ class Pads:
                     seg.append(np.linspace(a, b, k))
                 d, _ = cKDTree(np.vstack(seg)).query(Q)
                 d = np.where(inside, 0.0, d)
-                zp = self.z_at(p, Q) - 0.15
+                zp = self.z_at(p, Q)
+                for e in p["steps"]:                       # beside a step, the lower level: the terrain goes up behind the wall
+                    if len(e["xy"]):
+                        m = cKDTree(e["xy"]).query(Q)[0] < 1.5 * res
+                        zp[m] = np.minimum(self.z_at(p, Q[m], e["arms"][0]), self.z_at(p, Q[m], e["arms"][1]))
+                zp = zp - 0.15
                 Hf = H.reshape(-1)
                 h0 = Hf[near]
                 w = np.clip(1 - d / SLOPE, 0, 1)
@@ -247,8 +360,9 @@ class Pads:
 
     def _outline_mesh(self, p):
         """Triangles of a flat area cut to its outline and to the edge of the carriageways (no staircase edge, no
-        gap to the asphalt): Delaunay of the outline, the edges of the carriageway inside it and a 1.5 m grid, keeping
-        the triangles inside the outline and off every carriageway."""
+        gap to the asphalt): Delaunay of the outline, the edges of the carriageway inside it, its steps and a 1.5 m grid,
+        keeping the triangles inside the outline and off every carriageway. Returns (points, heights, triangles); on a
+        step there are two points at the same place, one per level."""
         from scipy.spatial import Delaunay
         ring = np.vstack([p["hull"], p["hull"][:1]])
         pts = [np.linspace(a, b, max(2, int(np.linalg.norm(b - a) / 1.0) + 1)) for a, b in zip(ring[:-1], ring[1:])]
@@ -281,8 +395,16 @@ class Pads:
             if keep[i] and keep[j]:
                 keep[j] = False
         Q = Q[keep]
+        self.z_at(p, p["hull"][:1])                        # finds its steps
+        for e in p["steps"]:
+            q = e["inner"]
+            for o in self.strokes:
+                d_, j_ = o.tree.query(q)
+                q = q[d_ > o.hwv[j_] + (0.7 if o is st else 1.0)]
+            if len(q):                                     # no other point so near that a triangle crosses the line
+                Q = np.vstack([Q[cKDTree(q).query(Q)[0] > 0.6], q])
         if len(Q) < 3:
-            return None, None
+            return None, None, None
         t = Delaunay(Q).simplices
         c = Q[t].mean(1)
         ok = _inside(p["path"], c, 0.05)
@@ -291,62 +413,284 @@ class Pads:
             own = (o is st) & (j_ >= rows[0]) & (j_ <= rows[-1])
             ok &= d_ > o.hwv[j_] + np.where(own, 0.0, 1.0)
         ok &= np.abs(_area2(Q, t)) > 1e-3
-        z = self.z_at(p, Q)                                # no triangle across two stretches at other heights
-        zt, qt = z[t], Q[t]
-        run = np.linalg.norm(qt - np.roll(qt, 1, axis=1), axis=2).max(1)
-        ok &= (zt.max(1) - zt.min(1)) <= MAX_GRADE * np.maximum(run, 0.5)
+        if p["steps"]:                                     # each triangle at the level of its arm of the road
+            arm = np.repeat(self._arm(p, c), 3)
+            key, inv = np.unique(np.column_stack([t.ravel(), arm]), axis=0, return_inverse=True)
+            Q, t = Q[key[:, 0]], inv.reshape(-1, 3)
+            z = self._ease(p, Q, self.z_at(p, Q, key[:, 1]), key[:, 1], t)
+        else:
+            z = self.z_at(p, Q)
+            zt, qt = z[t], Q[t]                            # no triangle across two stretches at other heights
+            run = np.linalg.norm(qt - np.roll(qt, 1, axis=1), axis=2).max(1)
+            ok &= (zt.max(1) - zt.min(1)) <= MAX_GRADE * np.maximum(run, 0.5)
         t = t[ok]
         if not len(t):
-            return None, None
+            return None, None, None
         used, inv = np.unique(t.ravel(), return_inverse=True)
-        return Q[used], inv.reshape(-1, 3)
+        return Q[used], z[used], inv.reshape(-1, 3)
 
-    def meshes(self):
-        """(drivable flat areas [(local pos, uv, tris, surface)], low walls [structure parts])."""
+    def _ease(self, p, Q, z, arm, t):
+        """Heights z of the vertices Q of the mesh t (arm: level of each one) with both levels joined where the step is still
+        low, and evened out around the start of its wall. Leaves in each step the heights that its wall must follow."""
+        from scipy.sparse import coo_matrix, diags
+        from scipy.sparse.linalg import spsolve
+        z, same = z.copy(), np.arange(len(Q))              # same: vertex that stands for each one (joined levels)
+        starts, on_line = [], []
+        for e in p["steps"]:
+            if not len(e["inner"]):
+                continue
+            d, k = cKDTree(e["inner"]).query(Q)
+            on = np.flatnonzero(d < 1e-6)
+            on_line.append((e, on, k[on]))
+            high = e["hi"] - e["lo"] >= STEP_WALL
+            starts += list(e["inner"][:-1][high[1:] != high[:-1]])
+            for m in np.unique(k[on][~high[k[on]]]):
+                v = on[k[on] == m]
+                same[v] = v[0]
+                z[v] = 0.5 * (e["hi"][m] + e["lo"][m])
+        if starts:
+            free = cKDTree(np.array(starts)).query(Q)[0] < STEP_EASE
+            for o in self.strokes:                         # the edge of the asphalt does not move
+                d, j = o.tree.query(Q)
+                free &= d > o.hwv[j] + 1.0
+            free &= ~_inside(p["path"], Q, 0.05) | _inside(p["path"], Q, -0.05)      # nor the outline
+            free &= same == np.arange(len(Q))
+            a, b = same[np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])].T
+            n = len(Q)
+            A = coo_matrix((np.ones(2 * len(a)), (np.r_[a, b], np.r_[b, a])), (n, n)).tocsr()
+            A.data[:] = 1.0
+            f = np.flatnonzero(free & (np.asarray(A.sum(1)).ravel() > 0))
+            if len(f):                                     # each free vertex at the mean of its neighbours
+                Af = A[f]
+                rest = np.ones(n, bool); rest[f] = False
+                M_ = diags(np.asarray(Af.sum(1)).ravel()) - Af[:, f]
+                z[f] = spsolve(M_.tocsc(), Af[:, np.flatnonzero(rest)] @ z[rest])
+            z = z[same]
+        for e, on, k in on_line:
+            for key, up in (("hi", True), ("lo", False)):
+                m = (arm[on] == e["up"]) == up
+                e[key][k[m]] = z[on[m]]
+        return z
+
+    def _hull_edges(self, p):
+        """[(points (n, 2) every metre, out normal, arm of each point)] of the sides of the outline, cut at the steps."""
+        hull = np.vstack([p["hull"], p["hull"][:1]])
+        for a, b in zip(hull[:-1], hull[1:]):
+            L = np.linalg.norm(b - a)
+            if L < 1.0:
+                continue
+            e = np.linspace(a, b, max(2, int(L / 1.0) + 1))
+            tg = (b - a) / L
+            nrm = np.array([tg[1], -tg[0]])                # out of the hull (hull counter-clockwise)
+            if p["path"].contains_point(tuple((a + b) / 2 + nrm * 0.5)):
+                nrm = -nrm
+            d, i = p["st"].tree.query(e)
+            wall = (d - p["st"].hwv[i]).min() >= 2.5       # away from the road: low wall; road side: open
+            arm = self._arm(p, e)
+            first = 0
+            head = np.zeros((0, 2))
+            for m in np.flatnonzero(np.diff(arm)):
+                u, v = e[m], e[m + 1]
+                for _ in range(20):                        # where the step crosses the side
+                    c = 0.5 * (u + v)
+                    if self._arm(p, c[None])[0] == arm[m]:
+                        u = c
+                    else:
+                        v = c
+                yield np.vstack([head, e[first:m + 1], u[None]]), nrm, int(arm[m]), wall
+                head, first = v[None], m + 1
+            yield np.vstack([head, e[first:]]), nrm, int(arm[-1]), wall
+
+    def _beside_step(self, p, e, arm):
+        """Of the points e of a side of the outline at the level arm: the height of the lower level where the terrain has
+        gone down to it, next to the end of a step (nan elsewhere)."""
+        low = np.full(len(e), np.nan)
+        for q in p["steps"]:
+            if not len(q["inner"]) or arm != q["up"]:
+                continue
+            for k in q["ends"]:
+                if q["hi"][k] - q["lo"][k] >= STEP_WALL:
+                    m = np.linalg.norm(e - q["inner"][k], axis=1) < 2.5 * p.get("res", 2.5) + 1.0
+                    low[m] = self.z_at(p, e[m], q["arms"][0] if arm == q["arms"][1] else q["arms"][1])
+        return low
+
+    def _off_asphalt(self, P, z=None):
+        """Distance seen from above from the points P (n, 2) to the nearest asphalt, whatever it is and at any height: every
+        carriageway, the ramps of the split accesses, and the corner fills and turning pads given to meshes(). 0 or less: on
+        it. Only the road of a tunnel that goes more than TUBE_H m under the height z (n,) of the points does not count."""
+        if self._asphalt is None:
+            q, h, top = [], [], []
+            for o in [*self.strokes, *ramps.all_lanes(self.strokes)]:
+                n = np.arange(0.0, len(o.xy) - 1 + 1e-9, 0.1)       # rows every 2 m: a point every 20 cm
+                i = np.arange(len(o.xy))
+                q.append(np.column_stack([np.interp(n, i, o.xy[:, 0]), np.interp(n, i, o.xy[:, 1])]))
+                h.append(np.interp(n, i, o.hwv))
+                bored = (np.asarray(o.free) == 2)
+                bored = bored[np.floor(n).astype(int)] & bored[np.ceil(n - 1e-9).astype(int)]
+                top.append(np.where(bored, np.interp(n, i, o.z) + TUBE_H, np.inf) if bored.any() else np.full(len(n), np.inf))
+            q, h, top = np.vstack(q), np.concatenate(h), np.concatenate(top)
+            wide = np.ceil(h / 0.1).astype(int)                      # one tree per width: the nearest point can be of a narrower road
+            open_ = np.isinf(top)
+            self._asphalt = ([(cKDTree(q[m]), h[m].max()) for m in (open_ & (wide == w) for w in np.unique(wide)) if m.any()],
+                             (cKDTree(q[~open_]), h[~open_], top[~open_]) if (~open_).any() else None)
+        d = np.full(len(P), np.inf)
+        roads, bored = self._asphalt
+        for tree, h in roads:
+            d = np.minimum(d, tree.query(P)[0] - h)
+        if bored is not None:
+            tree, h, top = bored
+            reach = h.max() + 2.0
+            for k, near in enumerate(tree.query_ball_point(P, reach)):
+                near = np.asarray(near, int)
+                if z is not None:
+                    near = near[top[near] > z[k]]
+                if len(near):
+                    d[k] = min(d[k], (np.linalg.norm(tree.data[near] - P[k], axis=1) - h[near]).min())
+        for Q, T in self._fills:
+            lo, hi = Q.min(0) - 2.0, Q.max(0) + 2.0
+            m = np.flatnonzero(((P > lo) & (P < hi)).all(1))
+            for a, b, c in Q[T] if len(m) else ():
+                p, e = P[m], np.full(len(m), np.inf)
+                w = []
+                for u, v in ((a, b), (b, c), (c, a)):
+                    t = np.clip(((p - u) @ (v - u)) / max((v - u) @ (v - u), 1e-9), 0, 1)
+                    e = np.minimum(e, np.linalg.norm(p - u - t[:, None] * (v - u), axis=1))
+                    w.append((v[0] - u[0]) * (p[:, 1] - u[1]) - (v[1] - u[1]) * (p[:, 0] - u[0]))
+                e[(np.min(w, axis=0) >= 0) | (np.max(w, axis=0) <= 0)] = 0.0
+                d[m] = np.minimum(d[m], e)
+        return d
+
+    def _walls(self, e, nrm, zin, zbot, caps=False):
+        """The low walls along the points e (_low_wall), without the stretches at less than WALL_CLEAR m from any asphalt.
+        Every wall of a flat area is made here, so none can stand on a road."""
+        nrm = np.broadcast_to(nrm, (len(e), 2))
+        t = np.linspace(0, 1, 6)[None, :, None]                      # each stretch between two points, on both faces
+        ok = np.ones(len(e) - 1, bool)
+        for f in (e, e + nrm * WALL_T):
+            q = f[:-1, None] * (1 - t) + f[1:, None] * t
+            low = np.repeat(np.minimum(zbot[:-1], zbot[1:]), t.size)
+            ok &= (self._off_asphalt(q.reshape(-1, 2), low).reshape(len(ok), -1) >= WALL_CLEAR).all(1)
+        if ok.all():
+            return [self._low_wall(e, nrm, zin, zbot, caps)]
+        res = []
+        for r in np.split(np.arange(len(ok)), np.flatnonzero(np.diff(ok.astype(int))) + 1):
+            if ok[r[0]]:
+                k = np.r_[r, r[-1] + 1]
+                res.append(self._low_wall(e[k], nrm[k], zin[k], zbot[k], True))
+        return res
+
+    @staticmethod
+    def _low_wall(e, nrm, zin, zbot, caps=False):
+        """Stone low wall along the points e: inner face on them, WALL_T m thick towards nrm (one normal, or one per
+        point), WALL_H m over zin, outer face down to zbot. caps: also closed at both ends."""
         import structures as SX
+        kk = len(e)
+        nrm = np.broadcast_to(nrm, (kk, 2))
+        L = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(e, axis=0), axis=1))]
+        out, top = e + nrm * WALL_T, zin + WALL_H
+        P = np.vstack([np.column_stack([out, zbot]), np.column_stack([out, top]), np.column_stack([e, top]),
+                       np.column_stack([e, zin - 0.2])])
+        tr = []
+        for row in range(3):
+            for m in range(kk - 1):
+                a_ = row * kk + m; b_ = a_ + 1; c_ = a_ + kk; d_ = c_ + 1
+                tr += [[a_, c_, b_], [b_, c_, d_]]
+        # normal: out (outer face), up (top), in (inner face)
+        n2 = np.column_stack([np.repeat(nrm[:-1], 2, axis=0), np.zeros(2 * (kk - 1))])
+        nn = np.vstack([n2, np.tile([0, 0, 1.0], (2 * (kk - 1), 1)), -n2])
+        uv = np.column_stack([np.tile(L, 4) / 2.0, P[:, 2] / 2.0])
+        if caps:
+            for k, back in ((0, e[0] - e[1]), (kk - 1, e[-1] - e[-2])):
+                n0 = len(P)
+                P = np.vstack([P, [[*out[k], zbot[k]], [*out[k], top[k]], [*e[k], top[k]], [*e[k], min(zbot[k], zin[k] - 0.2)]]])
+                uv = np.vstack([uv, np.column_stack([np.array([0, 0, WALL_T, WALL_T]) / 2.0, P[n0:, 2] / 2.0])])
+                tr += [[n0, n0 + 1, n0 + 2], [n0, n0 + 2, n0 + 3]]
+                nn = np.vstack([nn, np.tile(np.r_[back, 0.0], (2, 1))])
+        return ("stone", "wall", P, uv, SX._orient(P, np.array(tr), nn))
+
+    def _step_walls(self, p):
+        """The wall of each step of a flat area, from under the lower level to WALL_H m over the upper one."""
+        walls = []
+        for q in p["steps"]:
+            if not len(q["inner"]):
+                continue
+            e, hi, lo = q["inner"], q["hi"], q["lo"]
+            ok = hi - lo > 0.02                            # the heights of the mesh: before, both levels meet
+            zin = hi
+            ok = ok | np.r_[ok[1:], False] | np.r_[False, ok[:-1]]     # from the last point where both levels meet
+            for o in self.strokes:                         # not on a carriageway
+                d, j = o.tree.query(e)
+                ok &= d > o.hwv[j] + 1.0
+            low = q["arms"][0] if q["up"] == q["arms"][1] else q["arms"][1]
+            for r in np.split(np.arange(len(e)), np.flatnonzero(np.diff(ok.astype(int))) + 1):
+                if not ok[r[0]] or len(r) < 2:
+                    continue
+                w, zi, zb = e[r], zin[r], lo[r] - 0.3
+                tg = np.gradient(w, axis=0)
+                tg /= np.linalg.norm(tg, axis=1)[:, None]
+                nrm = np.column_stack([tg[:, 1], -tg[:, 0]])
+                if (self._arm(p, w + nrm) == low).mean() < 0.5:
+                    nrm = -nrm                             # towards the lower level
+                # on the outline, WALL_T m more: it closes the corner with the wall of that side
+                if 0 in q["ends"] and r[0] == 0:
+                    w, nrm = np.vstack([w[:1] - tg[:1] * WALL_T, w]), np.vstack([nrm[:1], nrm])
+                    zi, zb = np.r_[zi[0], zi], np.r_[zb[0], zb]
+                if -1 in q["ends"] and r[-1] == len(e) - 1:
+                    w, nrm = np.vstack([w, w[-1:] + tg[-1:] * WALL_T]), np.vstack([nrm, nrm[-1:]])
+                    zi, zb = np.r_[zi, zi[-1]], np.r_[zb, zb[-1]]
+                walls += self._walls(w, nrm, zi, zb, caps=True)
+        return walls
+
+    def _open_runs(self, p, e, nrm, low):
+        """Runs of the points e of an open side: [(indices, True: wall beside a step / False: strip of earth)]."""
+        ok = np.ones(len(e), bool)
+        for o in self.strokes:                             # not along a carriageway or the first metre of its verge
+            d_, j_ = o.tree.query(e)
+            ok &= d_ > o.hwv[j_] + 1.0
+            d_, j_ = o.tree.query(e + nrm * EDGE_W)
+            ok &= d_ > o.hwv[j_] + 0.3
+        kind = np.where(ok, np.where(np.isfinite(low), 2, 1), 0)
+        res = []
+        for r in np.split(np.arange(len(e)), np.flatnonzero(np.diff(kind)) + 1):
+            k = kind[r[0]]
+            if k == 1:                                     # the strip starts where the wall ends
+                if r[0] > 0 and kind[r[0] - 1] == 2:
+                    r = np.r_[r[0] - 1, r]
+                if r[-1] < len(e) - 1 and kind[r[-1] + 1] == 2:
+                    r = np.r_[r, r[-1] + 1]
+            if k and len(r) >= 2:
+                res.append((r, k == 2))
+        return res
+
+    def meshes(self, tiles=(), fills=()):
+        """(drivable flat areas [(local pos, uv, tris, surface)], low walls [structure parts]). tiles: those of the terrain,
+        for its resolution beside the steps. fills: other asphalt [(points (n, 2), triangles)], where no wall may stand."""
+        import structures as SX
+        self._asphalt = None
+        self._fills = [(np.asarray(q, float), np.asarray(t, int)) for q, t in fills]
         pads, walls = [], []
         for p in self.pads:
-            Q, t = self._outline_mesh(p)
+            Q, z, t = self._outline_mesh(p)
             if Q is None:
                 continue
-            pos = np.column_stack([Q, self.z_at(p, Q)])
+            q = np.vstack([e["inner"] for e in p["steps"]] or [np.zeros((0, 2))])
+            p["res"] = max([res for tx, ty, res, *_ in tiles if len(q) and
+                            np.any((q[:, 0] > tx - res) & (q[:, 0] < tx + 250 + res) & (q[:, 1] > ty - res) & (q[:, 1] < ty + 250 + res))] or [2.5])
+            pos = np.column_stack([Q, z])
             t = SX._orient(pos, t, np.tile([0, 0, 1.0], (len(t), 1)))
             pads.append((pos, Q / 4.0, t, p["surface"]))
+            walls += self._step_walls(p)
             # low walls: edges of the hull away from the carriageway where the terrain outside drops
-            st, side = p["st"], p["side"]
-            hull = np.vstack([p["hull"], p["hull"][:1]])
-            for a, b in zip(hull[:-1], hull[1:]):
-                L = np.linalg.norm(b - a)
-                if L < 1.0:
+            for e, nrm, arm, wall in self._hull_edges(p):
+                if len(e) < 2:
                     continue
-                k = max(2, int(L / 1.0) + 1)
-                e = np.linspace(a, b, k)
-                d, i = st.tree.query(e)
-                if (d - st.hwv[i]).min() < 2.5:
-                    continue                               # road side: open
-                tg = (b - a) / L
-                nrm = np.array([tg[1], -tg[0]])            # out of the hull (hull counter-clockwise)
-                if p["path"].contains_point(tuple((a + b) / 2 + nrm * 0.5)):
-                    nrm = -nrm
-                zin = self.z_at(p, e)
-                pos_in = e - nrm * 0.0; pos_out = e + nrm * 0.4
-                ztop = zin + WALL_H
-                zbot = zin - 1.2
-                quads = []
-                P_ = np.vstack([np.column_stack([pos_out, zbot]), np.column_stack([pos_out, ztop]),
-                                np.column_stack([pos_in, ztop]), np.column_stack([pos_in, zin - 0.2])])
-                kk = len(e)
-                tr = []
-                for row in range(3):
-                    for m in range(kk - 1):
-                        a_ = row * kk + m; b_ = a_ + 1; c_ = a_ + kk; d_ = c_ + 1
-                        tr += [[a_, c_, b_], [b_, c_, d_]]
-                tr = np.array(tr)
-                # normal: out (outer face), up (top), in (inner face)
-                nn = np.vstack([np.tile(np.r_[nrm, 0.0], (2 * (kk - 1), 1)), np.tile([0, 0, 1.0], (2 * (kk - 1), 1)),
-                                np.tile(np.r_[-nrm, 0.0], (2 * (kk - 1), 1))])
-                walls.append(("stone", "wall", P_, np.column_stack([np.tile(np.linspace(0, L, kk), 4) / 2.0,
-                                                                     P_[:, 2] / 2.0]), SX._orient(P_, tr, nn)))
+                zin, low = self.z_at(p, e, arm), self._beside_step(p, e, arm)
+                if wall:
+                    walls += self._walls(e, nrm, zin, np.fmin(zin - 1.2, low - 0.3))
+                    continue
+                for r, by_step in self._open_runs(p, e, nrm, low):
+                    if by_step:                            # the ground outside is down at the lower level
+                        walls += self._walls(e[r], nrm, zin[r], np.fmin(zin[r] - 1.2, low[r] - 0.3), caps=True)
         return pads, walls
 
     def edges(self):
@@ -354,30 +698,12 @@ class Pads:
         heights (n,))], local m, for the strip of earth that goes down from them to the terrain (as a verge)."""
         res = []
         for p in self.pads:
-            st = p["st"]
-            hull = np.vstack([p["hull"], p["hull"][:1]])
-            for a, b in zip(hull[:-1], hull[1:]):
-                L = np.linalg.norm(b - a)
-                if L < 1.0:
+            for e, nrm, arm, wall in self._hull_edges(p):
+                if wall or len(e) < 2:
                     continue
-                e = np.linspace(a, b, max(2, int(L / 1.0) + 1))
-                d, i = st.tree.query(e)
-                if (d - st.hwv[i]).min() >= 2.5:
-                    continue                               # low wall there
-                tg = (b - a) / L
-                nrm = np.array([tg[1], -tg[0]])
-                if p["path"].contains_point(tuple((a + b) / 2 + nrm * 0.5)):
-                    nrm = -nrm
-                ok = np.ones(len(e), bool)
-                for o in self.strokes:                     # not along a carriageway or the first metre of its verge
-                    d_, j_ = o.tree.query(e)
-                    ok &= d_ > o.hwv[j_] + 1.0
-                    d_, j_ = o.tree.query(e + nrm * EDGE_W)
-                    ok &= d_ > o.hwv[j_] + 0.3
-                runs = np.split(np.arange(len(e)), np.where(np.diff(ok.astype(int)) != 0)[0] + 1)
-                for r in runs:
-                    if ok[r[0]] and len(r) >= 2:
-                        res.append((e[r], np.tile(nrm, (len(r), 1)), self.z_at(p, e[r])))
+                for r, by_step in self._open_runs(p, e, nrm, self._beside_step(p, e, arm)):
+                    if not by_step:
+                        res.append((e[r], np.tile(nrm, (len(r), 1)), self.z_at(p, e[r], arm)))
         return res
 
     def drop(self, x, y):
@@ -387,6 +713,12 @@ class Pads:
         for p in self.pads:
             out |= p["path"].contains_points(P, radius=2.0) | p["path"].contains_points(P, radius=-2.0)
         return out.reshape(np.shape(x))
+
+    def step_report(self):
+        """One line of the log per step with a wall."""
+        return [f"viewpoints: wall at a step of up to {(e['hi'] - e['lo']).max():.1f} m between two arms of {p['st'].ref}, "
+                f"UTM {e['inner'][:, 0].mean() + X0:.0f} {e['inner'][:, 1].mean() + Y0:.0f}"
+                for p in self.pads for e in p.get("steps", ()) if len(e["inner"])]
 
     def summary(self):
         return f"viewpoints: {len(self.pads)} flat areas" + (
