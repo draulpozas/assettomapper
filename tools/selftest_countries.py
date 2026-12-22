@@ -12,7 +12,9 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_countries.py
   8. where the panels and images are looked for (countries.py): countries/, maps/<id>/signs/ and the former
      signs/regions/, with what the log says of it; and every image of countries/ is in an ATTRIBUTION.txt;
   9. country.json: what is accepted, inheritance, and what each mistake says;
-  10. a country that inherits its signs (San Marino) and an invented one are drawn as their files say.
+  10. a country that inherits its signs (San Marino) and an invented one are drawn as their files say;
+  11. what a new map takes from its place (new_map of country.json, locale_defaults.py): sources, zones, CRS, the same
+      by command and in the app, the mistakes of a new_map and the countries the app offers for the signs.
 
 Every sign as a picture, to prove that a change of the code does not change them:
   selftest_countries.py --snapshot <folder>   one PNG per sign and country and per panel of the catalogue, its back, and
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib
 import json
 import os
 import platform
@@ -726,6 +729,110 @@ def own_signs_checks():
     countries.problems()
 
 
+# ------------------------------------------------------------------------------ new maps
+# name, lat, lon, country, CRS, DEM_SOURCE, cadastre, part of the orthophoto's URL, sign style
+PLACES = [
+    ("Madrid", 40.42, -3.70, "Spain", 25830, None, None, None, "es"),
+    ("Barcelona", 41.39, 2.17, "Spain", 25830, None, None, None, "es"),
+    ("Santiago de Compostela", 42.88, -8.54, "Spain", 25830, None, None, None, "es"),
+    ("Vitoria", 42.85, -2.67, "Spain", 25830, None, "araba", None, "es"),
+    ("Pamplona", 42.81, -1.65, "Spain", 25830, None, "navarra", None, "es"),
+    ("Bern", 46.95, 7.45, "Switzerland", 25832, "swiss+tinitaly", None, "geo.admin.ch", "ch"),
+    ("Turin", 45.07, 7.69, "Italy", 25832, "tinitaly", None, "minambiente", "it"),
+    ("Florence", 43.77, 11.26, "Italy", 25832, "tinitaly", None, "toscana", "it"),
+    ("Cagliari", 39.22, 9.12, "Italy", 25832, "tinitaly", None, "sardegna", "it"),
+    ("Rome", 41.90, 12.50, "Italy", 25833, "tinitaly", None, "minambiente", "it"),
+    ("London", 51.51, -0.13, "", 25830, None, None, None, None),
+]
+
+
+def proposed(lat, lon):
+    p = locale_defaults.propose(lat, lon)
+    o = p["options"]
+    return (p["country"], int(locale_defaults.utm_crs(lat, lon)[5:]), o.get("DEM_SOURCE"), o.get("CATASTRO_SOURCE"),
+            o.get("ORTHO", {}).get("url"), o.get("SIGN_STYLE_DEFAULT"))
+
+
+def refused(f):
+    try:
+        f()
+    except (SystemExit, ValueError) as e:
+        return str(e)
+
+
+def new_map_checks():
+    print("11. what a new map takes from its place")
+    for name, lat, lon, *want in PLACES:
+        got = list(proposed(lat, lon))
+        want[4], got[4] = want[4] or "", got[4] or ""
+        ok = want[4] in got[4] if want[4] else not got[4]
+        check(ok and got[:4] + got[5:] == want[:4] + want[5:], f"{name}: {got}")
+    notes = locale_defaults.propose(43.26, -2.94)["notes"]
+    check("Biscay" in notes[-1] and notes[0].startswith("Spain:"), f"Bilbao: {notes[-1]}")
+    check(locale_defaults.propose(51.51, -0.13)["notes"][0].startswith("no known elevation or orthophoto source"),
+          "London: no known source")
+    for name, lon in (("Iceland", -21.9), ("Kazan", 49.1)):
+        msg = refused(lambda: locale_defaults.utm_crs(55.8, lon))
+        check(msg is not None and "--crs" in msg, f"{name}, outside the zones 28 to 38: {msg}")
+    check(locale_defaults.utm_crs(28.1, -15.4) == "EPSG:25828" and locale_defaults.utm_crs(55.7, 37.6) == "EPSG:25837",
+          "the zones at both ends")
+
+    import server
+    for k, (lat, lon) in enumerate(((42.85, -2.67), (46.95, 7.45), (43.77, 11.26))):
+        body = dict(mode="area", west=lon - 0.02, south=lat - 0.02, east=lon + 0.02, north=lat + 0.02)
+        win = server.propose_window(body)
+        mid = f"place{k}"
+        log = server.new_map(dict(id=mid, window=win))["log"]
+        cfg = server.configio.load(Path(os.environ["ASSETTOMAPPER_WORKSPACE"]) / "maps" / mid / "config.py")[1]
+        p = locale_defaults.propose(lat, lon)
+        check(cfg["CRS"] == win["crs"] == locale_defaults.utm_crs(lat, lon) and cfg["COUNTRY"] == p["country"]
+              and all(cfg.get(n) == v for n, v in p["options"].items()) and p["notes"][0] in win["note"]
+              and f"place: {p['notes'][-1]}" in log,
+              f"{mid}, {p['country']}: new_map.py and the app write and say the same")
+
+    print("   a mistake in new_map")
+    box = [[[0, 0], [1, 0], [1, 1]]]
+    zone = dict(name="Z", area=box)
+    for what, block, field in (
+            ("unknown field", dict(area=box, priority=1), "new_map.priority"),
+            ("without area", dict(options={}), "new_map.area"),
+            ("an area that is not a list of polygons", dict(area=box[0]), "new_map.area"),
+            ("a polygon of two points", dict(area=[[[0, 0], [1, 1]]]), "new_map.area"),
+            ("a latitude that is not one", dict(area=[[[0, 0], [1, 95], [1, 1]]]), "new_map.area"),
+            ("another option", dict(area=box, options=dict(DEM_SOUCE="ign")), "new_map.options"),
+            ("an option of another type", dict(area=box, options=dict(ORTHO="pnoa")), "new_map.options"),
+            ("a CRS that is not a code", dict(area=box, crs="25830"), "new_map.crs"),
+            ("notes that are not a list", dict(area=box, notes="a note"), "new_map.notes"),
+            ("unknown field in a zone", dict(area=box, zones=[zone | dict(crs="EPSG:25830")]), "new_map.zones"),
+            ("a zone without name", dict(area=box, zones=[dict(area=box)]), "new_map.zones")):
+        with country_files(XX=json.dumps(dict(name="X", new_map=block))):
+            got = countries.problems()
+            check(len(got) == 1 and got[0].startswith(f"countries/XX/country.json: {field}: ") and countries.new_maps() == {}
+                  and refused(countries.check) == got[0], f"{what}: {got}")
+    with country_files(XX=json.dumps(dict(name="X", new_map=dict(area=box, priority=1))),
+                       XY=json.dumps(dict(name="Y", new_map=dict(area=box)))):
+        countries.problems()
+        check(list(countries.new_maps()) == ["xy"] and locale_defaults.propose(0.3, 0.6)["country"] == "Y",
+              "the app leaves that country out and goes on with the others")
+        import new_map
+        argv, sys.argv = sys.argv, ["new_map.py", "place9", "--center", "40.4", "-3.7", "--size", "2", "2"]
+        msg = refused(new_map.main)
+        sys.argv = argv
+        check(msg is not None and "new_map.priority" in msg, f"new_map.py stops with the message: {msg}")
+    with country_files(XA=json.dumps(dict(name="Without sources", new_map=dict(area=box)))):
+        p = locale_defaults.propose(0.3, 0.6)
+        check(p["country"] == "Without sources" and p["tag"] == "without sources" and p["options"] == {}
+              and "set DEM_SOURCE and ORTHO" in p["notes"][0], f"a country without sources: {p['notes']}")
+    countries.problems()
+
+    import schema
+    importlib.reload(schema)                 # it read the countries when section 9 imported the app, with invented ones
+    want = {"it": "Italy (it)", "es": "Spain (es)", "ch": "Switzerland (ch)"}      # not those that only inherit
+    for name, first in (("SIGN_STYLE", "auto"), ("SIGN_STYLE_DEFAULT", None)):
+        o = schema.option(name)
+        check(o["choices"] == [first, *want] and o["labels"] == want, f"the app offers for {name}: {o['choices']}")
+
+
 if __name__ == "__main__":
     mode = next((m for m in ("--snapshot", "--compare") if m in sys.argv), None)
     if mode and sys.argv.index(mode) + 1 >= len(sys.argv):
@@ -741,6 +848,7 @@ if __name__ == "__main__":
         sys.argv = [sys.argv[0], "--map", MAP]
         sys.path.append(str(Path(__file__).resolve().parent / "gui"))
         import countries
+        import locale_defaults
         import mapcfg as M
         import pass_signs
         import region_signs as rs
@@ -759,5 +867,6 @@ if __name__ == "__main__":
             folder_checks()
             country_file_checks()
             own_signs_checks()
+            new_map_checks()
             print("FAILED" if bad else "all ok")
     sys.exit(1 if bad else 0)

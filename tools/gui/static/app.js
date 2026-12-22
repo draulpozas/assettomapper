@@ -280,7 +280,7 @@ function control(o) {
   }
   if (kind === "choice") {
     const s = el("select", { disabled: dis });
-    o.choices.forEach((c) => s.append(el("option", { value: c ?? "", textContent: c ?? "(none)" })));
+    o.choices.forEach((c) => s.append(el("option", { value: c ?? "", textContent: (o.labels && o.labels[c]) || (c ?? "(none)") })));
     s.value = v ?? "";
     return { node: s, get: () => s.value || null, show: (x) => (s.value = x ?? "") };
   }
