@@ -125,7 +125,7 @@ def propose_window(x0: float, y0: float, w: float, h: float, crs: str, country: 
             o: v for o, v in base["options"].items() if o not in {countries.SOURCE_OPTION[k] for k in auto}}
         order = sorted(used, key=lambda c: -count[c])
         said = [f"{specs[c]['name']} ({', '.join(' or '.join(sorted(used[c][k])) for k in KINDS if k in used[c])})" for c in order]
-        notes[0] = (f"crosses a border: {_and(said)}, each on its own side" if len(order) > 1 else
+        notes[0] = (f"Crosses a border: {_and(said)}, each on its own side" if len(order) > 1 else
                     f"{said[0]}: one where the other ends")
     bare = [n for n in bare if n != base["country"]]
     if bare and used:

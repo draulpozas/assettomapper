@@ -179,7 +179,7 @@ def report_relief():
 
 def report():
     """The warnings of the photo and of the relief (none before the network: there are no roads to look at)."""
-    if not M.NETWORK.exists():
+    if not M.NETWORK.exists() or not _roads():
         return
     report_relief()
     _say("photo", photo(), "orthophoto",

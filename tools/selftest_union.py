@@ -480,6 +480,10 @@ def warning_checks():
         network(("R 3", [[100, 50], [1500, 50]], False), ("R 4", [[100, 20], [1500, 20]], True))
         found = coverage.relief()
         check([f[0] for f in found] == ["R 3"], f"a road in the sea: a warning, except on a bridge {found}")
+        network()
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            coverage.report()
+        check(not said.getvalue(), "a network without roads: nothing to say")
     M.NETWORK.unlink()
 
 
@@ -546,9 +550,9 @@ def proposal_checks():
         own_a, own_b = dict(DEM_SOURCE="dem_a", ORTHO="photo_a"), dict(DEM_SOURCE="dem_b", ORTHO="photo_b")
         auto = dict(DEM_SOURCE="auto", ORTHO="auto")
         for what, args, want, says in (
-                ("inside a country", (-9000, 0), own_a, "XX: "), ("over the border", (1000, -5000), auto, "crosses a border: XX (dem_a, photo_a) and YY (dem_b, photo_b)"),
-                ("1 km from it", (-1000, -5000), auto, "crosses a border"), ("next to a country without sources", (9000, 0), own_b, "no sources yet for ZZ"),
-                ("another country chosen by hand, that it touches", (1000, -5000, 2000, 2000, "yy"), auto, "crosses"),
+                ("inside a country", (-9000, 0), own_a, "XX: "), ("over the border", (1000, -5000), auto, "Crosses a border: XX (dem_a, photo_a) and YY (dem_b, photo_b)"),
+                ("1 km from it", (-1000, -5000), auto, "Crosses a border"), ("next to a country without sources", (9000, 0), own_b, "no sources yet for ZZ"),
+                ("another country chosen by hand, that it touches", (1000, -5000, 2000, 2000, "yy"), auto, "Crosses"),
                 ("and one that it does not", (-9000, 0, 2000, 2000, "yy"), own_b, "YY: "),
                 ("two photos in one country", (-9000, -9000), dict(DEM_SOURCE="dem_a", ORTHO="auto"), "XX (dem_a, photo_a or photo_n): one where the other ends")):
             p = ask(*args)
