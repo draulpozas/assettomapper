@@ -732,18 +732,18 @@ def own_signs_checks():
 
 
 # ------------------------------------------------------------------------------ new maps
-# name, lat, lon, country, CRS, DEM_SOURCE, cadastre, part of the orthophoto's URL, sign style
+# name, lat, lon, country, CRS, DEM_SOURCE, cadastre, orthophoto, sign style
 PLACES = [
     ("Madrid", 40.42, -3.70, "Spain", 25830, None, None, None, "es"),
     ("Barcelona", 41.39, 2.17, "Spain", 25830, None, None, None, "es"),
     ("Santiago de Compostela", 42.88, -8.54, "Spain", 25830, None, None, None, "es"),
     ("Vitoria", 42.85, -2.67, "Spain", 25830, None, "araba", None, "es"),
     ("Pamplona", 42.81, -1.65, "Spain", 25830, None, "navarra", None, "es"),
-    ("Bern", 46.95, 7.45, "Switzerland", 25832, "swiss+tinitaly", None, "geo.admin.ch", "ch"),
-    ("Turin", 45.07, 7.69, "Italy", 25832, "tinitaly", None, "minambiente", "it"),
+    ("Bern", 46.95, 7.45, "Switzerland", 25832, "swiss+tinitaly", None, "swissimage", "ch"),
+    ("Turin", 45.07, 7.69, "Italy", 25832, "tinitaly", None, "agea2012", "it"),
     ("Florence", 43.77, 11.26, "Italy", 25832, "tinitaly", None, "toscana", "it"),
     ("Cagliari", 39.22, 9.12, "Italy", 25832, "tinitaly", None, "sardegna", "it"),
-    ("Rome", 41.90, 12.50, "Italy", 25833, "tinitaly", None, "minambiente", "it"),
+    ("Rome", 41.90, 12.50, "Italy", 25833, "tinitaly", None, "agea2012_east", "it"),
     ("London", 51.51, -0.13, "", 25830, None, None, None, None),
 ]
 
@@ -752,8 +752,37 @@ def proposed(lat, lon):
     p = locale_defaults.propose(lat, lon)
     o = p["options"]
     return (p["country"], int(locale_defaults.utm_crs(lat, lon)[5:]), o.get("DEM_SOURCE"), o.get("CATASTRO_SOURCE"),
-            o.get("ORTHO", {}).get("url"), o.get("SIGN_STYLE_DEFAULT"))
+            o.get("ORTHO"), o.get("SIGN_STYLE_DEFAULT"))
 
+
+# towns next to the border of a zone with its own source, by the option and the source ("" = that of the country)
+ZONES = {
+    ("CATASTRO_SOURCE", "navarra"): """Pamplona 42.817 -1.643;Tudela 42.062 -1.606;Cortes 41.924 -1.421;Fitero 42.056 -1.857;
+        Castejon 42.169 -1.690;Milagro 42.241 -1.765;Azagra 42.314 -1.895;San Adrian 42.333 -1.935;Lodosa 42.425 -2.079;
+        Mendavia 42.443 -2.202;Viana 42.515 -2.372;Genevilla 42.644 -2.393;Altsasu 42.896 -2.168;Leitza 43.080 -1.913;
+        Bera 43.281 -1.683;Zugarramurdi 43.269 -1.541;Luzaide 43.089 -1.303;Isaba 42.861 -0.924;Sanguesa 42.575 -1.283;
+        Petilla de Aragon 42.459 -1.093""",
+    ("CATASTRO_SOURCE", "araba"): """Vitoria 42.850 -2.673;Laguardia 42.554 -2.584;Lapuebla de Labarca 42.496 -2.573;
+        Oyon 42.506 -2.436;Labastida 42.590 -2.795;Banos de Ebro 42.530 -2.680;Zambrana 42.661 -2.879;Puentelarra 42.749 -3.048;
+        Araia 42.891 -2.314;Legutio 42.979 -2.642;Amurrio 43.053 -3.001;Llodio 43.143 -2.962;Okondo 43.165 -3.021;
+        Artziniega 43.121 -3.128""",
+    ("CATASTRO_SOURCE", ""): """Logrono 42.466 -2.445;Calahorra 42.305 -1.965;Alfaro 42.180 -1.750;Haro 42.576 -2.847;
+        Abalos 42.571 -2.709;Miranda de Ebro 42.686 -2.947;Trevino 42.736 -2.747;La Puebla de Arganzon 42.767 -2.832;
+        Castro Urdiales 43.384 -3.215;Onton 43.343 -3.172;Villaverde de Trucios 43.254 -3.290;Ejea 42.126 -1.137;
+        Sos 42.496 -1.215;Tarazona 41.904 -1.725;Mallen 41.901 -1.419;Anso 42.758 -0.829;
+        Bilbao 43.263 -2.935;Hondarribia 43.363 -1.794;Irun 43.339 -1.789;Tolosa 43.135 -2.077;Orduna 42.994 -3.009;
+        Lanestosa 43.219 -3.440;Otxandio 43.040 -2.655""",
+    ("ORTHO", "toscana"): """Pontremoli 44.376 9.880;Carrara 44.079 10.098;Abetone 44.146 10.665;Firenzuola 44.119 11.380;
+        Marradi 44.075 11.612;Badia Tedalda 43.707 12.187;Sestino 43.708 12.297;Sansepolcro 43.571 12.141;Cortona 43.275 11.986;
+        Chiusi 43.017 11.949;Pitigliano 42.635 11.669;Capalbio 42.453 11.422;Livorno 43.550 10.310;Portoferraio 42.815 10.330;
+        Capraia 43.050 9.840;Giglio 42.365 10.901;Giannutri 42.253 11.100;Montecristo 42.332 10.310""",
+    ("ORTHO", "agea2012"): """Bologna 44.494 11.343;Faenza 44.286 11.883;Fiumalbo 44.181 10.648;Collagna 44.347 10.275;
+        La Spezia 44.107 9.828;Sarzana 44.111 9.963;Genoa 44.410 8.930;Milan 45.460 9.190""",
+    ("ORTHO", "agea2012_east"): """Ravenna 44.417 12.199;Cesena 44.139 12.243;Perugia 43.111 12.389;Citerna 43.499 12.116;
+        Citta di Castello 43.457 12.240;Orvieto 42.718 12.111;Allerona 42.812 11.973;Acquapendente 42.744 11.865;
+        Viterbo 42.417 12.105;Tarquinia 42.254 11.757;Pescia Romana 42.402 11.495;Venice 45.438 12.336;Naples 40.852 14.268;
+        Palermo 38.116 13.361""",
+}
 
 # towns and passes next to a border: the country whose area they are in ("" = none). A pass on the border itself counts
 # as the side that has sources.
@@ -793,9 +822,15 @@ def new_map_checks():
     print("11. what a new map takes from its place")
     for name, lat, lon, *want in PLACES:
         got = list(proposed(lat, lon))
-        want[4], got[4] = want[4] or "", got[4] or ""
-        ok = want[4] in got[4] if want[4] else not got[4]
-        check(ok and got[:4] + got[5:] == want[:4] + want[5:], f"{name}: {got}")
+        check(got == want, f"{name}: {got}")
+    for (option, source), places in ZONES.items():
+        wrong = []
+        for place in places.split(";"):
+            name, lat, lon = place.strip().rsplit(" ", 2)
+            got = locale_defaults.propose(float(lat), float(lon))["options"].get(option, "")
+            if got != source:
+                wrong.append(f"{name}: {got or 'none'}")
+        check(not wrong, f"{option} {source or 'of the country'}, {places.count(';') + 1} places {wrong}")
     notes = locale_defaults.propose(43.26, -2.94)["notes"]
     check("Biscay" in notes[-1] and notes[0].startswith("Spain:"), f"Bilbao: {notes[-1]}")
     check(locale_defaults.propose(51.51, -0.13)["notes"][0].startswith("no known elevation or orthophoto source"),
@@ -891,7 +926,7 @@ def new_map_checks():
             ("a polygon of two points", dict(area=[[[0, 0], [1, 1]]]), "new_map.area"),
             ("a latitude that is not one", dict(area=[[[0, 0], [1, 95], [1, 1]]]), "new_map.area"),
             ("another option", dict(area=box, options=dict(DEM_SOUCE="ign")), "new_map.options"),
-            ("an option of another type", dict(area=box, options=dict(ORTHO="pnoa")), "new_map.options"),
+            ("an option that is not a name", dict(area=box, options=dict(ORTHO=dict(url="https://a.org"))), "new_map.options"),
             ("a CRS that is not a code", dict(area=box, crs="25830"), "new_map.crs"),
             ("notes that are not a list", dict(area=box, notes="a note"), "new_map.notes"),
             ("unknown field in a zone", dict(area=box, zones=[zone | dict(crs="EPSG:25830")]), "new_map.zones"),

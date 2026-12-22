@@ -170,16 +170,24 @@ def _below(v):
     return v
 
 
-def _address(v):
-    if not re.match(r"https?://\S+$", _text(v)):
-        raise ValueError("must be an address, like \"https://...\"")
-    box = {"{x0}", "{y0}", "{x1}", "{y1}"}
-    used = set(re.findall(r"\{[^{}]*\}", v))
-    if used - box - {"{w}", "{h}", "{epsg}", "{zone}", "{layer}"} or re.search("[{}]", re.sub(r"\{\w+\}", "", v)):
-        raise ValueError("between {} it can only have x0, y0, x1, y1, w, h, epsg, zone and layer")
-    if used & box and not box <= used:
-        raise ValueError("a whole request must have {x0}, {y0}, {x1} and {y1}")
-    return v
+BOX = ("x0", "y0", "x1", "y1")
+
+
+def _address_with(*names):
+    """Type of an address that is that of the service, or a whole request with the BOX; names: what else it can have in {}."""
+    def check(v):
+        if not re.match(r"https?://\S+$", _text(v)):
+            raise ValueError('must be an address, like "https://..."')
+        used = set(re.findall(r"\{(\w+)\}", v))
+        if used - {*BOX, *names} or re.search("[{}]", re.sub(r"\{\w+\}", "", v)):
+            raise ValueError(f"between {{}} it can only have {', '.join((*BOX, *names))}")
+        if used & set(BOX) and not used >= set(BOX):
+            raise ValueError("a whole request must have {x0}, {y0}, {x1} and {y1}")
+        return v
+    return check
+
+
+_address = _address_with("w", "h", "epsg", "zone")
 
 
 def _source_crs(v):
@@ -189,7 +197,7 @@ def _source_crs(v):
 
 
 def _request(v):
-    if "{x0}" not in _address(v):
+    if "{x0}" not in _address_with()(v):
         raise ValueError("must be a whole request, with {x0}, {y0}, {x1} and {y1}")
     return v
 
@@ -205,21 +213,22 @@ SOURCES = {
         "label": (_text, REQUIRED), "credit": (_text, REQUIRED),
         "horizon": (HORIZON, None), "vegetation": (VEGETATION, None)},
     "orthophoto": {
-        "url": (_address, REQUIRED), "layer": (_text, REQUIRED), "version": (_text, "1.3.0"), "crs": (_source_crs, None),
+        "url": (_address, REQUIRED), "layer": (_text, None), "version": (_text, "1.3.0"), "crs": (_source_crs, None),
         "credit": (_text, REQUIRED)},
     "buildings": {
-        "type": (_one_of("inspire", "dgc", "araba"), REQUIRED), "url": (_address, REQUIRED), "layer": (_text, "BU:Building"),
+        "type": (_one_of("inspire", "dgc", "araba"), REQUIRED), "url": (_address_with("layer", "epsg"), REQUIRED),
+        "layer": (_text, "BU:Building"),
         "pause": (_number, 0.5), "label": (_text, REQUIRED), "credit": (_text, REQUIRED)},
 }
 # the option of config.py that chooses each kind of source
 SOURCE_OPTION = {"elevation": "DEM_SOURCE", "orthophoto": "ORTHO", "buildings": "CATASTRO_SOURCE"}
 
 
-def _elevation_problems(s, where):
-    """What the fields of an elevation source say against each other."""
-    if s["type"] in ("wcs", "wms") and s["url"] and "{x0}" not in s["url"] and not s["layer"]:
+def _source_problems(s, where):
+    """What the fields of a source say against each other."""
+    if s.get("type") != "swisstopo" and "{x0}" not in s["url"] and not s["layer"]:
         yield f"{where}layer: missing (or write the whole request in url)"
-    if s["sea"] and (s["fallback"] or s["type"] == "swisstopo"):
+    if s.get("sea") and (s["fallback"] or s["type"] == "swisstopo"):
         yield f"{where}sea: not together with fallback or with the type swisstopo"
 
 
@@ -238,8 +247,8 @@ def _sources(raw, where, bad):
                 continue
             mine = []
             got = _fields(spec, SOURCES[kind], at + ".", mine)
-            if not mine and kind == "elevation":
-                mine += _elevation_problems(got, at + ".")
+            if not mine:
+                mine += _source_problems(got, at + ".")
             bad += mine
             out[kind][name] = got
     return out
@@ -479,7 +488,7 @@ def source(kind, value):
     bad = []
     host = re.sub(r"^\w+://|[/?].*", "", str(value.get("url")))
     got = _fields(dict(label=host, credit=f"Relief © {host}") | value, SOURCES[kind], option + ": ", bad)
-    bad += [] if bad else _elevation_problems(got, option + ": ")
+    bad += [] if bad else _source_problems(got, option + ": ")
     if not bad and got["fallback"] and got["fallback"] not in known:
         bad.append(f"{option}: fallback: unknown source {got['fallback']!r} (known: {', '.join(known)})")
     if bad:

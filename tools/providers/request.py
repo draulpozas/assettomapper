@@ -38,7 +38,7 @@ def coverage(src, crs):
 def getmap(src, crs, image="image/jpeg", size=("{n}", "{n}")):
     """GetMap of a WMS. With WMS 1.3.0 and a projected CRS the BBOX goes x, y."""
     version = src.get("version", "1.3.0")
-    url = src["url"] if "{x0}" in src["url"] else _add(
+    url = src["url"].replace("{w}", size[0]).replace("{h}", size[1]) if "{x0}" in src["url"] else _add(
         src["url"], f"SERVICE=WMS&VERSION={version}&REQUEST=GetMap&LAYERS={src['layer']}&STYLES=&"
         + ("CRS=" if version >= "1.3" else "SRS=") + crs_of(src, crs)
         + "&BBOX={x0},{y0},{x1},{y1}&WIDTH=" + size[0] + "&HEIGHT=" + size[1] + "&FORMAT=" + image)

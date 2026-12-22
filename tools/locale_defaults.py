@@ -81,10 +81,4 @@ def utm_crs(lat: float, lon: float, country: str | None = None) -> str:
 
 def render(options: dict) -> str:
     """The options as config.py lines (plain assignments, editable from the app)."""
-    out = []
-    for k, v in options.items():
-        if isinstance(v, dict):
-            out.append(f"{k} = dict(\n" + "".join(f"    {a}={b!r},\n" for a, b in v.items()) + ")")
-        else:
-            out.append(f"{k} = {v!r}")
-    return "\n".join(out)
+    return "\n".join(f"{k} = {v!r}" for k, v in options.items())
