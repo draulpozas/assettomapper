@@ -794,7 +794,8 @@ def new_map_checks():
     box = [[[0, 0], [1, 0], [1, 1]]]
     zone = dict(name="Z", area=box)
     for what, block, field in (
-            ("unknown field", dict(area=box, priority=1), "new_map.priority"),
+            ("unknown field", dict(area=box, areas=box), "new_map.areas"),
+            ("a priority that is not a number", dict(area=box, priority="1"), "new_map.priority"),
             ("without area", dict(options={}), "new_map.area"),
             ("an area that is not a list of polygons", dict(area=box[0]), "new_map.area"),
             ("a polygon of two points", dict(area=[[[0, 0], [1, 1]]]), "new_map.area"),
@@ -809,7 +810,7 @@ def new_map_checks():
             got = countries.problems()
             check(len(got) == 1 and got[0].startswith(f"countries/XX/country.json: {field}: ") and countries.new_maps() == {}
                   and refused(countries.check) == got[0], f"{what}: {got}")
-    with country_files(XX=json.dumps(dict(name="X", new_map=dict(area=box, priority=1))),
+    with country_files(XX=json.dumps(dict(name="X", new_map=dict(area=box, order=1))),
                        XY=json.dumps(dict(name="Y", new_map=dict(area=box)))):
         countries.problems()
         check(list(countries.new_maps()) == ["xy"] and locale_defaults.propose(0.3, 0.6)["country"] == "Y",
@@ -818,7 +819,7 @@ def new_map_checks():
         argv, sys.argv = sys.argv, ["new_map.py", "place9", "--center", "40.4", "-3.7", "--size", "2", "2"]
         msg = refused(new_map.main)
         sys.argv = argv
-        check(msg is not None and "new_map.priority" in msg, f"new_map.py stops with the message: {msg}")
+        check(msg is not None and "new_map.order" in msg, f"new_map.py stops with the message: {msg}")
     with country_files(XA=json.dumps(dict(name="Without sources", new_map=dict(area=box)))):
         p = locale_defaults.propose(0.3, 0.6)
         check(p["country"] == "Without sources" and p["tag"] == "without sources" and p["options"] == {}

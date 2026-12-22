@@ -204,8 +204,8 @@ def _zones(v):
     return out
 
 
-NEW_MAP = {"area": (_area, REQUIRED), "crs": (_crs, None), "options": (_options, {}), "notes": (_words, None),
-           "zones": (_zones, ())}
+NEW_MAP = {"area": (_area, REQUIRED), "priority": (_number, 0), "crs": (_crs, None), "options": (_options, {}),
+           "notes": (_words, None), "zones": (_zones, ())}
 
 
 def _fields(raw, spec, where, bad, whole=True):
@@ -336,7 +336,7 @@ def own_signs():
 
 
 def new_maps():
-    """{country: dict(name, area, crs, options, notes, zones)} of those with a new_map block, in alphabetical order. An
+    """{country: dict(name, area, priority, crs, options, notes, zones)} of those with a new_map block, alphabetical. An
     area is a list of polygons [(longitude, latitude)]. Do not change it: it is shared."""
     return _load(COUNTRIES_DIR).new_maps
 

@@ -23,9 +23,9 @@ def _holds(area, lat, lon):
 
 
 def _place(lat, lon):
-    """(new_map block of the country of the place, its zone there or None); (None, None) outside every country. Where two
-    areas overlap, the first country in alphabetical order wins, and the first zone of a country."""
-    for spec in countries.new_maps().values():
+    """(new_map block of the country of the place, its zone there or None); (None, None) outside every country. Where the
+    areas of two countries overlap, the one with the higher priority wins; of a country, its first zone."""
+    for spec in sorted(countries.new_maps().values(), key=lambda s: -s["priority"]):
         if _holds(spec["area"], lat, lon):
             return spec, next((z for z in spec["zones"] if _holds(z["area"], lat, lon)), None)
     return None, None
