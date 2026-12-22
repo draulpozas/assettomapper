@@ -29,8 +29,7 @@ app, or the `place:` line of `new_map.py`, says which ones. Each option is separ
 `ORTHO = "auto"`. It works for any countries that have sources in `countries/`, two or more, and in any projection:
 
 - **Whose each place is**: the source that a new map of that country would take there. The border is the one of OpenStreetMap
-  (`boundaries.json`). If it cannot be downloaded, a rough outline is used, which may be kilometres off, and the log says so: repeat **Map data**,
-  **Elevation** and **Photo** later. A country without sources takes those of the nearest one that has them. Where the window
+  (`boundaries.json`). If it cannot be downloaded, a rough outline is used, which may be kilometres off, and the log says so: generate the map again later «from osm». A country without sources takes those of the nearest one that has them. Where the window
   touches two photos of the same country, the one with more area is used, and the other where that one ends.
 - **Relief**: the step between the two models is spread over some 200 m. The log gives it: it was 0.3–0.4 m between Spain, France
   and Switzerland, and 4–6 m (over 20 m on steep ground) with TINITALY.
@@ -43,8 +42,8 @@ app, or the `place:` line of `new_map.py`, says which ones. Each option is separ
 - `TREE_HEIGHTS` only applies on the side of the country with measured heights, and a cadastre is only asked for its country: the
   other side gets the buildings of OSM.
 
-To change an existing map, set both options (**Advanced config** in the app) and download **Elevation** and **Photo** again. The photo
-is asked for again when `ORTHO` changes to or from `"auto"`; in the other cases, delete `data/pnoa` first. `data/pnoa/sources.json` says what the blocks on
+To change an existing map, set both options and build it from the elevation: in the app, **Advanced config**, **Save**, and **Generate…** with «from dem»
+chosen under the map; or `rebuild.ps1 <id> -From dem`. The photo is asked for again when `ORTHO` changes to or from `"auto"`; in the other cases, delete `data/pnoa` first. `data/pnoa/sources.json` says what the blocks on
 disk were made with.
 
 ## OpenStreetMap (Overpass)
