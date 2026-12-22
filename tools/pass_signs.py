@@ -8,7 +8,7 @@ rendered road. They only get a sign if they really are the summit of that road:
     driver it is not a pass even if OSM tags it).
 No name, no sign. Altitude: the OSM ele tag (normally the official one); without it, that of the profile.
 Name: the OSM tags that the country says (pass.names of countries/<ISO>/country.json; in Spain, «name:es / name» if both
-exist and are different, for the bilingual areas). Drawing: sign_art.draw_pass.
+exist and are different, for the bilingual areas). Drawing: the design "pass" of the country (countries/).
 
 Config (optional): PASS_SIGNS = dict(climb=100, add=[dict(at=(x, y) UTM, name="...", ele=1234)], remove=[(x, y)
 UTM]) or PASS_SIGNS = None for none. A pass listed in PASSES (road -> pass of the reference map, chosen with the
@@ -165,6 +165,8 @@ def place(strokes, log=print, avoid=()):
                     k = int(np.argmin(np.abs(st.s - (r["s"] + dr * AVOID))))
             if 0 <= k < len(st.xy) and st.keep[k]:
                 country = style_at(st.xy[k])[0]            # on a border, each sign is of the country it stands in
+                if not countries.signs(country)["designs"].get("pass"):
+                    continue                               # that country has no signs of passes
                 key = f"pass:{country}:{sign_text.osm_name(tags, country)}|{e}"
                 out.append(dict(kind="pass", key=key, st=st, i=int(k), dir=dr))
         names.append(f"{tags['name']} {e} m")
@@ -206,7 +208,5 @@ if __name__ == "__main__":                       # quick check without a build: 
         st.tree = cKDTree(st.xy)
         st.keep = np.ones(len(s), bool)
         sts.append(st)
-    import signs
-    signs.style_at = lambda xy: (countries.DEFAULT,)
     for r in place(sts):
         print(r["key"], r["dir"])

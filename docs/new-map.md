@@ -110,10 +110,9 @@ and in the others you choose them now:
 
 - `DEM_SOURCE` for the elevation and `ORTHO` for the orthophoto. `"auto"`, which a window over a border gets, is the source of each country
   on its side ([a map that crosses a border](data-sources.md#a-map-that-crosses-a-border));
-- `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (with signs: Spain, Italy, Switzerland, France, and San Marino
-  and the Vatican with those of Italy). In another country, set
-  `SIGN_STYLE_DEFAULT` (or `SIGN_STYLE`) to the one with the closest signs, or [add its signs](../countries/README.md); without
-  it, the signs are the Spanish ones.
+- `SIGN_STYLE`: `"auto"` takes the country from the OSM boundaries (with signs of their own: Spain, Italy,
+  Switzerland, France, and San Marino and the Vatican with those of Italy; the others have generic European ones). To use those of another
+  country, set `SIGN_STYLE` to it, or [write its signs](../countries/README.md).
 
 ### The CRS in Spain
 

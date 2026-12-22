@@ -1,3 +1,3 @@
 {
-  "row": {"shield": "escudo_madrid.png", "top": "COMUNIDAD DE", "bottom": "MADRID", "big_bottom": true}
+  "row": {"style": "green_big", "shield": "escudo_madrid.png", "top": "COMUNIDAD DE", "bottom": "MADRID"}
 }

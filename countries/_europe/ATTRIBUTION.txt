@@ -1,0 +1,7 @@
+Outlines of the figures of the warning signs ("shapes" of signs.json), taken from the drawings of the Spanish sign catalogue on
+Wikimedia Commons. Licence: public domain (PD-SpanishGov: legal texts, article 13 of Real Decreto Legislativo 1/1996).
+
+curve: https://commons.wikimedia.org/wiki/File:Spain_traffic_signal_p13a.svg
+curves: the official drawing of P-14a, of the same catalogue
+cross: https://commons.wikimedia.org/wiki/File:Spain_traffic_signal_p1.svg
+narrowing: https://commons.wikimedia.org/wiki/File:Spain_traffic_signal_p17.svg

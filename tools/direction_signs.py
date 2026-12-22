@@ -27,6 +27,7 @@ import heapq
 import numpy as np
 from scipy.spatial import cKDTree
 
+import countries
 import mapcfg as _M
 import roundabouts
 import sign_text
@@ -489,7 +490,7 @@ def place(strokes, town_of, clear=None, log=print):
             D = min(D, 0.5 * a["L"])
             if D >= 40:
                 ip = int(np.clip(a["i"] + a["dr"] * int(D / 2), 0, len(sa.xy) - 1))
-                if sa.keep[ip]:
+                if sa.keep[ip] and art.design(key):
                     st, ip = piece(sa, ip)
                     pre.append(dict(kind="pre", key=key, st=st, i=ip, dir=-a["dr"]))
         if not ring:                                                # roundabouts: advance sign only
@@ -503,7 +504,6 @@ def place(strokes, town_of, clear=None, log=print):
 
 ARR_PHI = 30.0       # degrees: each arrow, turned from its branch towards the inside of the corner (also readable head-on)
 ARR_MARGIN = 2.5     # m from the carriageway edge to the corner post
-ARR_LIFT = 1.4       # m from the ground to the bottom edge of the lowest arrow
 ARR_GAP = 0.12       # m between stacked arrows
 ARR_VIEW = 40.0      # m: arriving driver, to check that they see the arrows
 ARR_COS = 0.3        # minimum |cos| between the arrow's normal and the line of sight (≈ 72°: not edge-on)
@@ -555,7 +555,8 @@ def _arrow_layout(jn, strokes, country, clear):
                 break
         corners.append(dict(C=C, th=float(np.degrees(th)), bis=bis))
     # size of each arrow (both faces: pointing left and pointing right)
-    tmp = art.Atlas()
+    if not all(countries.signs(country)["designs"].get(f"arrow_{side}") for side in "rl"):
+        return []                                    # that country has no arrows
     for a_ in arms:
         b = a_["br"]
         if b is None:
@@ -565,8 +566,8 @@ def _arrow_layout(jn, strokes, country, clear):
             key = f"arr:{country}:{side}:{b['ref']}:" + "|".join(f"{nm}/{sign_text.distance_text(m, country)}" for nm, m in b["dests"])
             art.SPECS[key] = ("arrow", dict(country=country, side=side, ref=b["ref"], cls=b["cls"], lines=b["dests"]))
             a_["keys"][side] = key
-        art.draw_arrow(tmp, a_["keys"]["R"], art.SPECS[a_["keys"]["R"]][1])
-        a_["wh"] = tmp.size[a_["keys"]["R"]]
+        a_["wh"] = art.size(a_["keys"]["R"])
+        lift = art.lift(a_["keys"]["R"])
     dest = [j for j, a_ in enumerate(arms) if a_["br"] is not None]
 
     def plates_for(assign):
@@ -575,7 +576,7 @@ def _arrow_layout(jn, strokes, country, clear):
             mine = sorted((j for j, cc in assign.items() if cc == c), key=lambda j: arms[j]["ang"])
             C = corners[c]["C"]
             phi = min(ARR_PHI, 0.35 * corners[c]["th"])
-            y = ARR_LIFT
+            y = lift
             for j in mine:
                 ccw = c == j                         # corner c leaves arms[j] anticlockwise
                 ax = _rot(arms[j]["u"], phi if ccw else -phi)
@@ -643,7 +644,7 @@ def _arrow_layout(jn, strokes, country, clear):
 
 def meshes(arrows, A, L):
     """Double-sided arrows (each face with the text the right way round and the tip towards its branch) on one post per
-    corner, stacked (the lowest at ARR_LIFT m); those over 1.6 m, with another post under the tip down to its bottom edge."""
+    corner, stacked (the lowest at the height of its design); those over 1.6 m, with another post under the tip down to its bottom edge."""
     from signs import _plate, _post, POST
     plates, posts = [], []
     puv = A.uv("post")

@@ -1,12 +1,14 @@
 {
   "name": "Italy",
   "signs": {
-    "km_post": {"head": {"bg": "#C8141E", "fg": "#F5F5F0"}},
-    "chevron": {"kind": "module", "bg": "#161616", "fg": "#F5F5F0", "size": [0.8, 0.8]},
-    "town": {"bg": "#F5F5F0", "fg": "#161616", "frame": "#161616", "radius": 0.07, "bar": "#D40000", "end": "up"},
-    "pass": {"bg": "#784220", "fg": "#F5F5F0", "ele_text": "{} m s.l.m."},
-    "direction": {"bg": "#005496", "fg": "#F5F5F0", "border": "line"},
-    "road_codes": {"outline": "#F5F5F0", "colors": [{"bg": "#005496", "fg": "#F5F5F0"}]}
+    "colors": {"chevron_bg": "black", "post_head": "red", "post_text": "white", "code_line": "white", "town_bar": "#D40000", "pass_bg": "#784220",
+               "direction_bg": "#005496", "direction_fg": "white", "direction_edge": "direction_bg", "direction_line": "direction_fg"},
+    "measures": {"town_radius": 0.07, "pass_radius": 0.04},
+    "designs": {"townend": {"base": "townend_up"}, "pass": {"base": "pass_icon"}},
+    "chevron": {"size": [0.8, 0.8]},
+    "town": {"upper": false},
+    "pass": {"wrap": 0, "ele_text": "{} m s.l.m."},
+    "road_codes": {"colors": [{"bg": "direction_bg", "fg": "direction_fg"}]}
   },
   "sources": {
     "elevation": {

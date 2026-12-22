@@ -8,6 +8,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Fixed
+- **Kilometre posts on both sides of the road.** There was one per kilometre, only for one of the two directions: the other driver saw its
+  grey back. Now each direction has its own, on its right. Existing maps get it when their signs are built again.
 - **Kilometre posts have the code of the road on each side of a border.** A `ROUTE` that follows `C-38` in Spain and `D 115` in France is
   one road for the build, named after the first one, and its posts in France said `C-38`. Past the border they now have the code that
   OpenStreetMap gives the road there. Inside one country nothing changes. Existing maps get it when their signs are built again.
@@ -26,6 +28,22 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   one reaches such a country, the build log says how to download its boundaries again.
 
 ### Changed
+- **Spanish kilometre posts and curve panels as the official ones.** The kilometres are now plates on a small post, 70 cm above the
+  road, framed in the colour of the network of the road (S-572); every 10 km there is a post 1.80 m high on the ground, with the coat of arms of
+  the State on the N- roads (S-574) and without it on the others (S-575). The curve panels are bright blue, 1.60 x 0.40 m, with four chevrons
+  at 45° from end to end; a curve without room for them gets those of 0.80 m (two chevrons) or 0.40 m (one). They are at least
+  6 m apart, with 60 cm between those of the two directions, each turned to its own driver. Regional roads of
+  the second level (`secondary`) are brown instead of green, also on the direction signs (S-440 of the 2025 regulation). Existing maps
+  get them when they are built again. Where a road crosses a border, each post has the colour of its class on its own side. The signs of the other countries do not change.
+- **The signs of a country are data down to their drawing** (`countries/README.md`): all of them, also those whose plate is as large as its text
+  (towns, passes, arrows and advance signs) and the region signs, are `designs` in `countries/`, with their size, height, figures and colours, and
+  no longer code. The generic European ones are in `countries/_europe/signs.json`, once, and each country only has what is different; it can
+  also have its own letters (`font`), or not have a sign (`null`). The signs look the same, but for
+  the edge of some figures, up to 2 cm in the width of the arrows and 10 to 15 cm less in that of the advance signs with road codes. `out/signs.json` and `sign_views.py --kinds` write the country in every sign (`yield:es`).
+- **A country without signs of its own has the generic European ones** (Portugal, Austria, Germany, Slovenia and any without a folder), and
+  no longer those of its neighbour or the Spanish ones. Their road codes are black on white on every road: the colours of the Spanish
+  networks are now only in Spain. `SIGN_STYLE_DEFAULT` is now only for the points whose country is not known; to
+  put the signs of one country in the whole map, use `SIGN_STYLE`. Existing maps get it when their signs are built again.
 - **The addresses that the data of a map is downloaded from are in `countries/<ISO>/country.json`** (`sources`), not in the code:
   elevation, orthophoto, cadastre, the relief of `HORIZON` and the heights of `TREE_HEIGHTS`. A new service of a known type needs no
   code (`countries/README.md`), and `DEM_SOURCE` can be a dict with the fields of your own. The type `wms` for elevation is new,
@@ -54,9 +72,16 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   whether it has kilometre posts and speed camera warnings. A new country, or one that uses the signs of another with some
   change, needs no code (`countries/README.md`). The signs of Spain, Italy and Switzerland look the same. A mistake in one of these files
   stops a build before it starts, with the file and the field; the app opens and shows it.
+- **The colours of the signs have names** (`signs.colors` of `country.json`), and any field takes them: a colour is written once, and changing it
+  changes it in all the signs. Those that several countries share are in `countries/_europe/signs.json`, which every country inherits. No sign
+  changes, and a colour written as `"#C8141E"` still works.
 - **A pass sign on a border is of the country it stands in**: with the summit on the border, each of the two signs has the look and the
   language of its side. Until now both were of the country of the summit.
-- `country.json` can give the exit sign of a town another frame (`town.end_frame`, `town.end_frame_width`) and write the names of the
+- **The style of a region sign is a design of its country** (`panel_eu` in `_europe`, `panel_ch` in Switzerland, `panel_green`, `panel_green_big`,
+  `panel_red` and `panel_brown` in Spain), and a new one needs no code. The `REGION_PANELS` of the maps work the same (`big_bottom=True` is
+  `style="green_big"`); `size` can be left out; a picture that is not as wide as its place is no longer stretched, and `shield_bg=False`, which was
+  never documented, does nothing now. An unknown style stops with the list of those there are.
+- `country.json` can give the exit sign of a town another frame (`townend_frame`, `townend_line`) and write the names of the
   direction signs in capitals (`direction.upper`). Without them, the signs are the same as before.
 - **Curve warnings in Switzerland**: the legal speed on the open road is now taken as 90 km/h in every country (it was 80 there), so
   a map gets some more of them. `SIGN_VMAX = {"ch": 80}` brings back the old ones.
@@ -88,6 +113,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   is enough) to get it.
 
 ### Added
+- **`tools/sign_sheet.py`** draws all the signs of a country in one picture, in seconds and without building a map.
 - **Maps that cross a border have the photo and the relief of each country on its side** (`DEM_SOURCE = "auto"`, `ORTHO = "auto"`), for any
   countries with sources in `countries/`. Until now a map had those of one country, and the other side could come out white. A new
   map whose window touches several sources gets it by itself, in the app and in `new_map.py`. The border is the one of OpenStreetMap; the

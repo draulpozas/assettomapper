@@ -24,7 +24,6 @@ import mapcfg as M
 
 HALO = [pe.withStroke(linewidth=3, foreground="white")]
 FILL = ["#cfe8cf", "#f6e3b4", "#f5c9c9", "#cfdcf0", "#e6d5ef"]
-PANEL_COL = {"green": "#1b7a3a", "red": "#c8102e", "brown": "#6e3a1e"}
 
 
 def _stitch(segs):
@@ -239,7 +238,7 @@ def main():
         ax.plot(c["x"], c["y"], "o", ms=10, mfc="white", mec="#333", mew=1.5, zorder=7)
         ax.text(c["x"], c["y"], str(k), fontsize=7, ha="center", va="center", zorder=8)
     # configured signs
-    panels = getattr(M.C, "REGION_PANELS", {}) or {}
+    import region_signs
     strokes = {}
     for st in net["strokes"]:
         strokes.setdefault(st["ref"], []).append(np.array(st["pts"]))
@@ -250,7 +249,7 @@ def main():
         dr = 1 if j > i else -1
         a = p[int(np.clip(i + dr * sg.get("after", 25) / 2 - dr * 40, 0, len(p) - 1))]
         b = p[int(np.clip(i + dr * sg.get("after", 25) / 2, 0, len(p) - 1))]
-        col = PANEL_COL.get(panels.get(sg["panel"], {}).get("style"), "#333")
+        col = region_signs.colour(sg["panel"])
         ax.annotate("", xy=b, xytext=a, arrowprops=dict(arrowstyle="-|>", color=col, lw=2.5, mutation_scale=18), zorder=9)
     ax.plot([], [], color="#7b1f3a", lw=2, ls=(0, (6, 3)), label="District")
     ax.add_patch(plt.Rectangle((0, 0), W["w"], W["h"], fill=False, ec="#b00020", lw=2, zorder=3))

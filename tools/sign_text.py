@@ -5,6 +5,8 @@ country = code of countries.signs() ("es"). Like countries.py, it does not impor
 """
 from __future__ import annotations
 
+import functools
+
 from PIL import ImageFont
 
 import countries
@@ -12,9 +14,33 @@ import countries
 FONT = str(countries.ROOT / "fonts" / "LiberationSans-Bold.ttf")   # SIL OFL 1.1
 
 
+CAP = 0.716                             # height of the capitals of FONT, in em, that the sizes of the signs are worked out with
+
+
+@functools.lru_cache(maxsize=512)
+def _font(file, size):
+    return ImageFont.truetype(file, size)
+
+
+@functools.lru_cache(maxsize=None)
+def _capitals(file):
+    x0, y0, x1, y1 = _font(file, 1000).getbbox("H", anchor="ls")
+    return (y1 - y0) / 1000.0
+
+
+def _file(country):
+    return str(country and countries.signs(country)["font"] or FONT)
+
+
 def font(size, country=None):
     """Font of the signs of a country (None: of the signs common to all), size in px."""
-    return ImageFont.truetype(FONT, max(4, int(size)))
+    return _font(_file(country), max(4, int(size)))
+
+
+def cap(country=None):
+    """Height of the capitals of that font, in em."""
+    file = _file(country)
+    return CAP if file == FONT else _capitals(file)
 
 
 def _decimal(x, country):
@@ -23,8 +49,8 @@ def _decimal(x, country):
 
 
 def distance_text(m, country):
-    """Distance to a town on a direction sign, without unit: 12."""
-    return str(max(1, int(round(m / 1000.0))))
+    """Distance to a town on a direction sign, as the country writes it: 12, 12 km."""
+    return countries.signs(country)["direction"]["distance"].replace("{}", str(max(1, int(round(m / 1000.0)))))
 
 
 def length_text(m, country):

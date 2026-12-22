@@ -1,4 +1,4 @@
-"""Warning signs for speed cameras (the Spanish ones): for fun, the cameras themselves are not modelled.
+"""Warning signs for speed cameras: for fun, the cameras themselves are not modelled.
 
 Where they come from (data/osm/speed_cameras.json, providers/osm.py speed_cameras()):
   - fixed cameras: nodes highway=speed_camera (the limit is maxspeed=*; without it, 90 on a primary road, 70 elsewhere);
@@ -6,13 +6,13 @@ Where they come from (data/osm/speed_cameras.json, providers/osm.py speed_camera
     the `device` cameras, which are not fixed cameras of their own).
   Red-light cameras (enforcement=traffic_signals) are left out.
 
-Signs (sign_radar.py), on the driver's right, ADVANCE m before the camera (the section's `from` point) measured along the
+Signs (designs radar, radar_tramo and dist of countries/), on the driver's right, ADVANCE m before the camera (the section's `from` point) measured along the
 road, in each direction (OSM rarely says which way a camera looks), only if that spot is outside a town and the road
 has that much length behind it (a road that starts less than ADVANCE m before the camera gets none):
-  - fixed camera: S-991d with an R-301 (radar:<speed>);
-  - section: S-991a (radar_tramo) with an S-810 panel under it giving the length of the section (dist:16 km); only
+  - fixed camera: radar, with the speed (in Spain, S-991d with an R-301);
+  - section: radar_tramo (S-991a) with the panel dist (S-810) under it giving the length of the section; only
     in the direction from `from` to `to`.
-Only in the countries with speed_camera_signs in their country.json (Spain).
+Only in the countries with those designs in their country.json (Spain).
 
 Config (optional): SPEED_CAMERAS = dict(advance=1000, fixed=True, sections=True), or None for none.
 """
@@ -144,7 +144,7 @@ def signs(rds, town_of, style_at, log=print):
             st["town"] += 1
             return
         country = style_at(rd.xy[i])[0]
-        if not countries.signs(country)["speed_camera_signs"]:
+        if not countries.signs(country)["designs"].get("radar" if length is None else "radar_tramo"):
             st["country"] += 1
             return
         if length is None:

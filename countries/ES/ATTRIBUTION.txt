@@ -1,11 +1,21 @@
 Coats of arms of the region signs of Spain (countries/ES/regions/), from Wikimedia Commons.
-Both were released into the public domain by their author. Coats of arms are official insignia: their use may be
+Those of the provinces were released into the public domain by their author. Coats of arms are official insignia: their use may be
 restricted by law independently of copyright.
 
 escudo_avila.png: https://commons.wikimedia.org/wiki/File:Escudo_de_la_provincia_de_%C3%81vila.svg
     author: HansenBCN; licence: public domain (PD-self)
 escudo_alava.png: https://commons.wikimedia.org/wiki/File:Escudo_de_%C3%81lava.svg
     author: HansenBCN; licence: public domain (PD-self)
+
+Coat of arms of the State on the kilometre posts of its roads (countries/ES/), in white on a transparent background:
+
+escudo_estado_blanco.png: cut out of https://commons.wikimedia.org/wiki/File:Spain_traffic_signal_S-574.svg
+    author: Ministerio de Transportes, Movilidad y Agenda Urbana (drawing of the sign in BOE-A-2025-12199);
+    licence: public domain (PD-SpanishGov: legal texts, article 13 of Real Decreto Legislativo 1/1996)
+
+Outlines of the speed camera panels ("shapes" of country.json: waves, dot, lorry, car, motorcycle):
+
+https://commons.wikimedia.org/wiki/File:Spain_traffic_signal_s991a.svg (Spanish sign catalogue); licence: public domain
 
 The other catalogue entries with a coat of arms (ES-MD, ES-CL, ES-PV, ES-RI, ES-NC) expect their image
 (escudo_madrid.png, escudo_castillayleon.png, escudo_euskadi.png, escudo_larioja.png, escudo_navarra.png) in

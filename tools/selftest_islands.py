@@ -209,7 +209,8 @@ def main():
         a, b = pos[g + "_L"], pos[g + "_R"]
         check(np.hypot(*(a - b)) > 8 and not bt._on_asphalt(np.array([a, b]), strokes, fillets, 0.0).any(),
               f"{g} reaches from one side of the access to the other ({np.hypot(*(a - b)):.1f} m)")
-    out = [x for x in signs.place(strokes, bt.find_main, tz) if x["key"] in ("yield", "round_ahead", "roundabout", "stop", "cross")]
+    out = [dict(x, key=x["key"].split(":")[0]) for x in signs.place(strokes, bt.find_main, tz)]
+    out = [x for x in out if x["key"] in ("yield", "round_ahead", "roundabout", "stop", "cross")]
     per = {a: sorted(x["key"] for x in out if isinstance(x["st"], ramps.Lane) and x["st"] is sp["lanes"]["entry"]) for a, sp in got.items()}
     check(all(v == ["round_ahead", "yield"] for v in per.values()), "each entry has its give way and its roundabout sign")
     check(sum(x["key"] == "stop" for x in out) == 1, "the STOP is only at the access that is not split (S-1)")

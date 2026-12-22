@@ -1,0 +1,139 @@
+{
+  "colors": {"white": "#F5F5F0", "black": "#161616", "red": "#C8141E", "blue": "#143C96", "brown": "#8A3C0C", "orange": "#F08214", "yellow": "#FAC800",
+             "warning_bg": "white", "warning_frame": "red", "warning_fg": "black",
+             "chevron_bg": "blue", "chevron_fg": "white",
+             "post_head": "road.bg", "post_text": "road.fg", "code_line": "black",
+             "town_bg": "white", "town_fg": "black", "town_frame": "black", "townend_frame": "town_frame", "town_bar": "red",
+             "pass_bg": "brown", "pass_fg": "white",
+             "direction_bg": "white", "direction_fg": "black", "direction_edge": "direction_fg", "direction_line": "direction_bg",
+             "eu_blue": "#003399", "eu_yellow": "#FFCC00"},
+  "measures": {"town_radius": 0.03, "town_line": 0.022, "townend_line": "town_line", "pass_radius": 0.03},
+  "shapes": {
+    "mountain": [[0, 0.176], [0.126, 0], [0.186, 0.0792], [0.222, 0.044], [0.3, 0.176]],
+    "eu_stars": "M 0 -1.11 L 0.0259 -1.0356 L 0.1046 -1.034 L 0.0418 -0.9864 L 0.0647 -0.911 L 0 -0.956 L -0.0647 -0.911 L -0.0418 -0.9864 L -0.1046 -1.034 L -0.0259 -1.0356 Z M 0.5 -0.976 L 0.5259 -0.9016 L 0.6046 -0.9 L 0.5418 -0.8524 L 0.5647 -0.777 L 0.5 -0.822 L 0.4353 -0.777 L 0.4582 -0.8524 L 0.3954 -0.9 L 0.4741 -0.9016 Z M 0.866 -0.61 L 0.8919 -0.5356 L 0.9706 -0.534 L 0.9079 -0.4864 L 0.9307 -0.411 L 0.866 -0.456 L 0.8014 -0.411 L 0.8242 -0.4864 L 0.7614 -0.534 L 0.8402 -0.5356 Z M 1 -0.11 L 1.0259 -0.0356 L 1.1046 -0.034 L 1.0418 0.0136 L 1.0647 0.089 L 1 0.044 L 0.9353 0.089 L 0.9582 0.0136 L 0.8954 -0.034 L 0.9741 -0.0356 Z M 0.866 0.39 L 0.8919 0.4644 L 0.9706 0.466 L 0.9079 0.5136 L 0.9307 0.589 L 0.866 0.544 L 0.8014 0.589 L 0.8242 0.5136 L 0.7614 0.466 L 0.8402 0.4644 Z M 0.5 0.756 L 0.5259 0.8304 L 0.6046 0.832 L 0.5418 0.8796 L 0.5647 0.955 L 0.5 0.91 L 0.4353 0.955 L 0.4582 0.8796 L 0.3954 0.832 L 0.4741 0.8304 Z M 0 0.89 L 0.0259 0.9644 L 0.1046 0.966 L 0.0418 1.0136 L 0.0647 1.089 L 0 1.044 L -0.0647 1.089 L -0.0418 1.0136 L -0.1046 0.966 L -0.0259 0.9644 Z M -0.5 0.756 L -0.4741 0.8304 L -0.3954 0.832 L -0.4582 0.8796 L -0.4353 0.955 L -0.5 0.91 L -0.5647 0.955 L -0.5418 0.8796 L -0.6046 0.832 L -0.5259 0.8304 Z M -0.866 0.39 L -0.8402 0.4644 L -0.7614 0.466 L -0.8242 0.5136 L -0.8014 0.589 L -0.866 0.544 L -0.9307 0.589 L -0.9079 0.5136 L -0.9706 0.466 L -0.8919 0.4644 Z M -1 -0.11 L -0.9741 -0.0356 L -0.8954 -0.034 L -0.9582 0.0136 L -0.9353 0.089 L -1 0.044 L -1.0647 0.089 L -1.0418 0.0136 L -1.1046 -0.034 L -1.0259 -0.0356 Z M -0.866 -0.61 L -0.8402 -0.5356 L -0.7614 -0.534 L -0.8242 -0.4864 L -0.8014 -0.411 L -0.866 -0.456 L -0.9307 -0.411 L -0.9079 -0.4864 L -0.9706 -0.534 L -0.8919 -0.5356 Z M -0.5 -0.976 L -0.4741 -0.9016 L -0.3954 -0.9 L -0.4582 -0.8524 L -0.4353 -0.777 L -0.5 -0.822 L -0.5647 -0.777 L -0.5418 -0.8524 L -0.6046 -0.9 L -0.5259 -0.9016 Z",
+    "arrow": [[0, 0], [0.5, 0], [1, 0.5], [0.5, 1], [0, 1], [0.5, 0.5]],
+    "curve": [
+      [0.472, 1.0177], [0.4721, 0.8844], [0.4776, 0.8324], [0.4864, 0.7958], [0.4998, 0.7594], [0.5195, 0.7201], [0.5391, 0.6901],
+      [0.5679, 0.6554], [0.5943, 0.6304], [0.6302, 0.6033], [0.6608, 0.5854], [0.6965, 0.5693], [0.7374, 0.5567], [0.7777, 0.5492],
+      [0.8211, 0.5465], [0.878, 0.6033], [0.8211, 0.6603], [0.7752, 0.6648], [0.7417, 0.6739], [0.7101, 0.6882], [0.6809, 0.7066],
+      [0.6548, 0.7294], [0.6391, 0.7465], [0.6191, 0.775], [0.6082, 0.7953], [0.5958, 0.8276], [0.5868, 0.8729], [0.5858, 1.0177],
+      [0.5289, 0.9611]],
+    "curves": [
+      [0.7756, 0.4501], [0.7814, 0.4488], [0.7854, 0.4521], [0.8284, 0.4951], [0.8324, 0.5033], [0.8324, 0.757], [0.8236, 0.7816],
+      [0.81, 0.7997], [0.7937, 0.8116], [0.7773, 0.8197], [0.7486, 0.8245], [0.7241, 0.8197], [0.6504, 0.7952], [0.6381, 0.7884],
+      [0.5605, 0.7643], [0.5582, 1.0067], [0.5563, 1.0106], [0.5523, 1.0086], [0.5073, 0.9637], [0.4991, 0.9604], [0.45, 1.0106],
+      [0.4479, 0.7079], [0.4568, 0.6834], [0.4809, 0.6547], [0.5073, 0.6411], [0.5523, 0.6404], [0.72, 0.6966], [0.7228, 0.5033],
+      [0.7756, 0.4501]],
+    "cross": [
+      [0.6753, 0.4], [0.5698, 0.5055], [0.5698, 0.6641], [0.432, 0.6641], [0.432, 0.7527], [0.5698, 0.7527], [0.5698, 1.0169],
+      [0.6753, 0.9116], [0.7808, 1.0169], [0.7808, 0.7527], [0.9188, 0.7527], [0.9188, 0.6641], [0.7808, 0.6641], [0.7808, 0.5055]],
+    "narrowing": [
+      [0.7883, 1.0177], [0.886, 1.0177], [0.886, 0.7465], [0.8207, 0.6217], [0.8207, 0.4645], [0.7233, 0.4645], [0.7233, 0.6598],
+      [0.7883, 0.7844]]
+  },
+  "designs": {
+    "triangle": {"size": [1.35, 1.1908], "px": 512, "mount": {"on": "post", "height": 1.5}, "draw": [
+      {"polygon": [[0.675, -0.081], [1.4093, 1.1908], [-0.0593, 1.1908]], "radius": 0.081, "fill": "warning_frame"},
+      {"polygon": [[0.675, 0.1485], [1.2105, 1.076], [0.1395, 1.076]], "radius": 0.0405, "fill": "warning_bg"}]},
+    "curve_r": {"base": "triangle", "draw": [{"shape": "curve", "fill": "warning_fg"}]},
+    "curve_l": {"mirror": "curve_r"},
+    "curves_r": {"base": "triangle", "draw": [{"shape": "curves", "fill": "warning_fg"}]},
+    "curves_l": {"mirror": "curves_r"},
+    "cross": {"base": "triangle", "draw": [{"shape": "cross", "fill": "warning_fg"}]},
+    "narrow": {"base": "triangle", "draw": [
+      {"shape": "narrowing", "fill": "warning_fg"},
+      {"shape": "narrowing", "mirror": true, "fill": "warning_fg"}]},
+    "roundabout": {"base": "triangle", "draw": [
+      {"arc": [0.675, 0.7919, 0.2025, 100, 172], "width": 0.0878, "fill": "warning_fg"},
+      {"arc": [0.675, 0.7919, 0.2025, 220, 292], "width": 0.0878, "fill": "warning_fg"},
+      {"arc": [0.675, 0.7919, 0.2025, 340, 412], "width": 0.0878, "fill": "warning_fg"}]},
+    "yield": {"size": [1.35, 1.1908], "px": 512, "mount": {"on": "post", "height": 1.5}, "draw": [
+      {"polygon": [[-0.0593, 0], [1.4093, 0], [0.675, 1.2718]], "radius": 0.081, "fill": "warning_frame"},
+      {"polygon": [[0.1395, 0.1148], [1.2105, 0.1148], [0.675, 1.0423]], "radius": 0.0405, "fill": "warning_bg"}]},
+    "stop": {"size": [0.9, 0.9], "px": 512, "mount": {"on": "post", "height": 1.5}, "draw": [
+      {"polygon": [[0.9, 0.6364], [0.6364, 0.9], [0.2636, 0.9], [0, 0.6364], [0, 0.2636], [0.2636, 0], [0.6364, 0], [0.9, 0.2636]], "fill": "white"},
+      {"polygon": [[0.8685, 0.6233], [0.6233, 0.8685], [0.2767, 0.8685], [0.0315, 0.6233], [0.0315, 0.2767], [0.2767, 0.0315], [0.6233, 0.0315], [0.8685, 0.2767]], "fill": "red"},
+      {"text": "STOP", "box": [0.09, 0.2993, 0.81, 0.6008], "fill": "white"}]},
+    "round_ahead": {"size": [0.9, 0.9], "px": 512, "mount": {"on": "post", "height": 1.5}, "draw": [
+      {"circle": [0.45, 0.45, 0.45], "fill": "white"},
+      {"circle": [0.45, 0.45, 0.4185], "fill": "blue"},
+      {"arc": [0.45, 0.45, 0.225, 100, 172], "width": 0.081, "fill": "white"},
+      {"arc": [0.45, 0.45, 0.225, 220, 292], "width": 0.081, "fill": "white"},
+      {"arc": [0.45, 0.45, 0.225, 340, 412], "width": 0.081, "fill": "white"}]},
+    "adv": {"size": [1.35, 1.35], "px": 300, "mount": {"on": "post", "height": 1.5}, "draw": [
+      {"rect": [0, 0, 1.35, 1.35], "radius": 0.081, "fill": "white"},
+      {"rect": [0.0405, 0.0405, 1.3095, 1.3095], "radius": 0.0675, "fill": "blue"},
+      {"text": "{speed}", "at": [0.675, 0.9369], "cap": 0.5413, "max": 1.02, "fill": "white"}]},
+    "len": {"size": [0.9, 0.3], "mount": {"on": "post", "height": 1.5}, "draw": [
+      {"rect": [0, 0, 0.9, 0.3], "radius": 0.024, "fill": "white"},
+      {"rect": [0.015, 0.015, 0.885, 0.285], "radius": 0.018, "outline": {"color": "black", "width": 0.015}},
+      {"text": "{length}", "at": [0.45, 0.2103], "cap": 0.1246, "max": 0.82, "fill": "black"}]},
+    "post": {"size": [0.4, 0.725], "mount": {"on": "ground"}, "draw": [
+      {"rect": [0, 0, 0.4, 0.725], "radius": 0.132, "fill": "white"},
+      {"rect": [0, 0, 0.4, 0.232], "radius": 0.132, "fill": "post_head"},
+      {"rect": [0, 0.1305, 0.4, 0.232], "fill": "post_head"},
+      {"text": "{ref}", "at": [0.2, 0.1655], "cap": 0.0573, "max": 0.36, "fill": "post_text"},
+      {"text": "{km}", "at": [0.2, 0.4715], "cap": 0.1203, "max": 0.224, "fill": "black"}]},
+    "module": {"size": [0.6, 0.6], "px": 320, "mount": {"on": "post", "height": 1.0}, "draw": [
+      {"fill": "chevron_bg"},
+      {"shape": "arrow", "scale": 0.6, "fill": "chevron_fg"}]},
+    "town_plate": {"pad": [0.38, 0.26], "ratio": 1.6, "mount": {"on": "post", "height": 1.6},
+      "draw": [{"radius": "town_radius", "fill": "town_bg"}],
+      "content": {"text": "{name}", "cap": 0.3, "pitch": 0.54, "fill": "town_fg"}},
+    "town": {"base": "town_plate", "draw": [
+      {"rect": [0.025, 0.025, "w-0.025", "h-0.025"], "radius": "town_radius-0.025", "outline": {"color": "town_frame", "width": "town_line"}}]},
+    "townend_plate": {"base": "town_plate", "draw": [
+      {"rect": [0.025, 0.025, "w-0.025", "h-0.025"], "radius": "town_radius-0.025", "outline": {"color": "townend_frame", "width": "townend_line"}}]},
+    "townend_down": {"base": "townend_plate", "draw": [
+      {"line": [["townend_line+0.025", "townend_line+0.025"], ["w-townend_line-0.025", "h-townend_line-0.025"]], "width": 0.075, "fill": "town_bar"}]},
+    "townend_up": {"base": "townend_plate", "draw": [
+      {"line": [["townend_line+0.025", "h-townend_line-0.025"], ["w-townend_line-0.025", "townend_line+0.025"]], "width": 0.075, "fill": "town_bar"}]},
+    "townend": {"base": "townend_down"},
+    "pass_plate": {"pad": [0.24, 0.18], "ratio": 1.4, "mount": {"on": "post", "height": 1.6},
+      "draw": [
+        {"radius": "pass_radius", "fill": "pass_bg"},
+        {"rect": [0.025, 0.025, "w-0.025", "h-0.025"], "radius": "pass_radius-0.025", "outline": {"color": "pass_fg", "width": 0.022}}],
+      "content": {"pitch": 0.3, "column": [
+        {"text": "{name}", "cap": 0.16, "pitch": 0.3, "fill": "pass_fg"},
+        {"text": "{altitude}", "cap": 0.16, "fill": "pass_fg"}]}},
+    "pass_icon": {"base": "pass_plate", "content": {"pitch": 0.3, "column": [
+      {"text": "{name}", "cap": 0.16, "pitch": 0.3, "fill": "pass_fg"},
+      {"gap": 0.08, "row": [{"shape": "mountain", "height": 0.16, "fill": "pass_fg"}, {"text": "{altitude}", "cap": 0.136, "fill": "pass_fg"}]}]}},
+    "pass": {"base": "pass_plate"},
+    "code": {"pad": [0.0459, 0.0536],
+      "draw": [{"radius": 0.0306, "fill": "road.bg", "outline": {"color": "code_line", "width": 0.0123}}],
+      "content": {"text": "{ref}", "cap": 0.153, "fill": "road.fg"}},
+    "arrow_r": {"pad": [0.119, 0.17, "0.45h+0.119", 0.17], "mount": {"on": "post", "height": 1.4},
+      "draw": [
+        {"polygon": [[0, 0], ["w-0.45h", 0], ["w", "h/2"], ["w-0.45h", "h"], [0, "h"]], "fill": "direction_edge"},
+        {"polygon": [[0, 0], ["w-0.45h", 0], ["w", "h/2"], ["w-0.45h", "h"], [0, "h"]], "inset": "0.05h", "fill": "direction_bg",
+         "outline": {"color": "direction_line", "width": 0.012}}],
+      "content": {"gap": 0.1632, "row": [
+        {"design": "code", "height": 0.17},
+        {"text": "{names}", "cap": 0.17, "pitch": 0.34, "align": "left", "fill": "direction_fg"},
+        {"text": "{distances}", "cap": 0.17, "pitch": 0.34, "align": "right", "fill": "direction_fg"}]}},
+    "arrow_l": {"mirror": "arrow_r"},
+    "advance": {"pad": [0.238, 0.238], "mount": {"on": "post", "height": 1.5},
+      "draw": [
+        {"radius": 0.04, "fill": "direction_edge"},
+        {"rect": [0.025, 0.025, "w-0.025", "h-0.025"], "radius": 0.03, "fill": "direction_bg", "outline": {"color": "direction_line", "width": 0.015}}],
+      "content": {"junction": {"width": 0.14, "arm": 0.7, "stem": 0.6, "ring": 0.28, "gap": 0.102, "clear": 0.051}, "fill": "direction_fg",
+        "label": {"pitch": 0.2975, "column": [{"design": "code", "height": 0.17}, {"text": "{names}", "cap": 0.17, "pitch": 0.2975, "fill": "direction_fg"}]}}},
+    "panel_eu": {"size": [1.5, 1.2], "mount": {"on": "post", "height": 1.4}, "draw": [
+      {"radius": 0.05, "fill": "eu_blue"},
+      {"rect": [0.0337, 0.0337, "w-0.0337", "h-0.0337"], "radius": 0.0163, "outline": {"color": "white", "width": 0.0211}},
+      {"shape": "eu_stars", "at": ["w/2", "h/2"], "scale": "0.4h", "fill": "eu_yellow"},
+      {"text": "{title}", "at": ["w/2", "0.5582h"], "cap": "0.1203h", "max": "0.58h", "fill": "white"}]}
+  },
+  "decimal": ",",
+  "thousands": "",
+  "km_post": {"kind": "post"},
+  "chevron": {"kind": "module"},
+  "town": {"upper": true},
+  "pass": {"wrap": 20, "ele_text": "{} m", "names": ["name"]},
+  "direction": {"upper": false, "distance": "{}"},
+  "road_codes": {
+    "pattern": "[A-Z]{1,4}(-[A-Z]{1,3})?[- ]?\\d",
+    "colors": [{"bg": "white", "fg": "black"}]
+  }
+}

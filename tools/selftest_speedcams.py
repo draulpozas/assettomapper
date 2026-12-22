@@ -1,4 +1,4 @@
-"""Checks the speed camera warning signs (speed_cameras.py, sign_radar.py) on an invented road, without building a track
+"""Checks the speed camera warning signs (speed_cameras.py) on an invented road, without building a track
 or downloading anything (a few seconds).
 
 Usage:  .venv\\Scripts\\python.exe tools\\selftest_speedcams.py
@@ -22,6 +22,7 @@ sys.argv = [sys.argv[0], "--map", "testbed"]          # any map: nothing of it i
 
 import sign_art as art                                # noqa: E402
 import sign_text                                      # noqa: E402
+import signs as sg                                    # noqa: E402
 import speed_cameras as sc                            # noqa: E402
 
 bad = 0
@@ -83,8 +84,10 @@ check(not out and "not on a road" in log, "a camera 200 m from the road is not o
 out, _ = run([A], [(3000.0, 2.0, 70), (3010.0, -2.0, 70)], [])
 check(len(out) == 2, f"two cameras at one spot: one sign per direction ({len(out)})")
 print("5. atlas")
-keys = [x["key"] for x in run([A], [(3000.0, 2.0, 70)], [sec])[0]] + ["dist:3 km"]
+sg.style_at = lambda xy: ["es"] * len(xy)
+placed = sg.of_country(run([A], [(3000.0, 2.0, 70)], [sec])[0])
+keys = [k for x in placed for k in (x["key"], *x["sub"])]
 Aa = art.draw_atlas(set(keys))
-check(all(k in Aa.size for k in ("radar:70", "radar_tramo", "dist:3 km")), "radar:70, radar_tramo and dist:3 km are drawn")
+check(set(Aa.size) == {"radar:es:70", "radar_tramo:es", "dist:es:3 km"}, f"with the country in their keys, they are drawn {sorted(Aa.size)}")
 print("FAILED" if bad else "all ok")
 sys.exit(1 if bad else 0)

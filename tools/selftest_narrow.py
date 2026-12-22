@@ -83,7 +83,7 @@ del nw.hwv
 check(run(nw) == [], "a road without widths is ignored")
 
 print("5. atlas")
-A = art.draw_atlas(set())
-check("narrow" in A.cells and A.size["narrow"][0] > 0, "the P-17 is in the atlas")
+A = art.draw_atlas({"narrow:es"})
+check("narrow:es" in A.cells and A.size["narrow:es"][0] > 0, "the P-17 is in the atlas")
 print("all checks passed" if not bad else f"{bad} FAILED")
 sys.exit(1 if bad else 0)

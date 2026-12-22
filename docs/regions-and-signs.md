@@ -8,31 +8,31 @@ de…", "centro abitato") are in the language of each country, as on real signs.
 
 | Code | Country | Look |
 |---|---|---|
-| `es` | Spain | white town signs with a black border (S-500; exits with a red stripe), blue curve panels with white chevrons, kilometre posts, direction signs in white/black with coloured road-code boxes |
+| `es` | Spain | white town signs with a black border (S-500; exits with a red stripe), blue curve panels of 1.60 x 0.40 m with four white chevrons (of 0.80 m with two, or 0.40 m with one, where there is no room), kilometre plates on a small post (S-572) and a post 1.80 m high every 10 km (S-574 with the coat of arms on the N- roads, S-575 on the others), direction signs in white/black with coloured road-code boxes. The colour of a road is that of its network: red N-, orange first regional level (`primary` in OSM), brown second (`secondary`; S-440 of the 2025 regulation, many real signs are still green) and yellow third |
 | `it` | Italy | black curve modules with white chevrons, "centro abitato" with rounded frame, blue direction signs |
 | `ch` | Switzerland | blue town signs, white curve panels with black chevrons, no kilometre posts |
 | `fr` | France | town names in capitals: red frame on entry (EB10), thin black one and a red bar on exit (EB20); blue square curve panels with one chevron (J4); black pass signs (E31); white direction signs with names in capitals (D21, D42); road codes and kilometre posts red for A and N, yellow for D, cyan for M and T, white for the rest. Not as the real ones: upright letters on the pass signs, the road code inside the direction signs and not above them, a town sign in every hamlet |
 | `sm`, `va` | San Marino, Vatican City | those of Italy |
+| any other | Portugal, Austria, Germany, Slovenia... | generic European signs: white town signs in capitals with a black frame, blue square curve panels with one chevron, white kilometre posts, white direction signs, road codes in black on white on every road, brown pass signs |
 
-They are data, not code: `countries/<ISO>/country.json` has the colours, sizes and texts of a country, or says
-whose signs it uses. [countries/README.md](../countries/README.md) explains every field and how to add a country.
+They are data, not code, down to the drawing of each sign: `countries/_europe/signs.json` has the generic ones, and
+`countries/<ISO>/country.json` only what is different in a country. [countries/README.md](../countries/README.md) explains every
+field, how to draw a sign and how to add a country. `python tools/sign_sheet.py ES` draws all the signs of a country in one picture, without a map.
 
 `SIGN_STYLE = "auto"` (the default) takes the country of each point from the OSM boundary that contains
 it, so a map across a border has the signs of both. That is the region (`admin_level=4`) with an `ISO3166-2` code; where
 there is none, or the point is in the national boundary of another country (an enclave such as the Vatican inside Lazio),
-the national boundary. Both are in `data/osm/boundaries.json`. Points in a country without signs of its own (or with no
-boundary at all) use
-`SIGN_STYLE_DEFAULT`: set it to the country with the closest ones. Without it, they take those of the other side of the border,
-or `"es"` when no point has a known country. A fixed country (`SIGN_STYLE = "it"`) applies to the
-whole map. When no boundary of a known country is found, the build log says
-`sign style: no country boundary found, using SIGN_STYLE_DEFAULT "es"`. To see every sign of the atlas, run
-`python tools/sign_art.py`; it writes `out/signs_atlas.png`.
+the national boundary. Both are in `data/osm/boundaries.json`. A point whose
+country is not known (at sea, or with no boundary at all) takes `SIGN_STYLE_DEFAULT` or, without it, the signs of the first point with a known
+country, and the generic ones if there is none. A fixed country (`SIGN_STYLE = "it"`) applies to the whole map. When no boundary is found, the build log
+says `sign style: no country boundary found, using the generic signs`.
 
 ## What is placed automatically
 
-- **Kilometre posts**: one every km, with the code of the road (its name in the network). Where a road crosses into another
+- **Kilometre posts**: every km, one on each side of the road, facing the driver of that direction, with the code of the road (its
+  name in the network). Where a road crosses into another
   country and has another code there in OSM, the posts on that side have that one (`C-38`, then `D 115`), also in a `ROUTE`
-  without `split_refs`, which joins both under one name. A name given in the config that is not a code of OSM is kept.
+  without `split_refs`, which joins both under one name; and its colour is that of the class of the road on that side. A name given in the config that is not a code of OSM is kept.
 - **Town entry and exit**: per road, the stretch through each town is the union of its OSM `landuse=residential`
   areas, with gaps under 500 m filled. The entry sign is on one side and the exit sign of the same town is on the
   other side, at the same place.
@@ -61,7 +61,7 @@ whole map. When no boundary of a known country is found, the build log says
   `mountain_pass=yes` / `natural=saddle` nodes that really are the top of the road. At a pass on a border, each sign has the look and
   the language of the country it stands in. Adjust with
   `PASS_SIGNS = dict(add=[…], remove=[…])`; `python tools/pass_signs.py` checks them without a build.
-- **Speed cameras** (Spain): a warning 1 km before each fixed camera of OSM (`highway=speed_camera`) in each direction,
+- **Speed cameras** (where the country has the signs: Spain): a warning 1 km before each fixed camera of OSM (`highway=speed_camera`) in each direction,
   with an R-301 of its limit, and before each average-speed section (`type=enforcement` relation) a radar sign with a
   distance panel giving the length of the section. Not inside a town. They are decoration: the cameras do not exist.
   `SPEED_CAMERAS = dict(advance=…, fixed=…, sections=…)` or `None`; `tools\selftest_speedcams.py` checks it without a build.
@@ -100,11 +100,13 @@ a change of the code has altered.
 The panels are in `countries/`, a folder per country: `countries/<ISO>/entry.json` for the entry to the country and
 `countries/<ISO>/regions/<code>.json` for its regions and provinces. The code is the `ISO3166-2` tag of the OSM
 boundary, for example `ES-AV`; the country is its first two letters. The format is described in
-[countries/README.md](../countries/README.md). Two kinds of panel:
+[countries/README.md](../countries/README.md#region-sign-panels). Two kinds of panel:
 
-- a green **row** with a coat of arms and two lines of text, stacked with the province row when both change;
-- a **complete panel** that stands alone: `style` is `red`, `brown`, `green`, `eu` (EU stars + country) or `ch`
-  (Swiss flag), with `size` in metres, a `title` and an optional `subtitle` and `shield`.
+- a **row**, stacked with that of the province when both change: in Spain, green, with a coat of arms and two lines of text;
+- a **complete panel** that stands alone.
+
+What each one looks like is its `style`, a drawing in `countries/` like those of the other signs: `eu` (blue with the EU stars), the common one;
+`ch`, only of Switzerland; and `green`, `green_big`, `red` and `brown`, of Spain. A country with another one draws its own there, without code.
 
 The catalogue comes with entries for Spain, several Spanish regions and provinces, and some European countries
 (AT, CH, DE, ES, FR, IT, PT, SI). Only two coats of arms are included, Ávila and Álava, because their licence allows
