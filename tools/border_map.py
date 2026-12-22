@@ -96,8 +96,10 @@ def _clip(ring, lo, hi):
 def _in_long(rings, p):
     """inside() for long rings (regions and countries have up to 100 000 points) and many points: each ring is first cut
     to the box of the points."""
-    lo, hi = p.min(0) - 1.0, p.max(0) + 1.0
     res = np.zeros(len(p), bool)
+    if not len(p):
+        return res
+    lo, hi = p.min(0) - 1.0, p.max(0) + 1.0
     for r in rings:
         if (r.max(0) < lo).any() or (r.min(0) > hi).any():
             continue

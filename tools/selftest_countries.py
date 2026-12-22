@@ -17,7 +17,10 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_countries.py
   11. the signs of France, against the drawings they were agreed with: colours of the road codes and posts, frames, capitals;
   12. what a new map takes from its place (new_map of country.json, locale_defaults.py): sources, zones, CRS, the towns
       and passes next to a border, a country chosen by hand, the same by command and in the app, the mistakes of a
-      new_map and the countries the app offers for the signs.
+      new_map and the countries the app offers for the signs;
+ 13. countries without regions in OSM, known by their national boundary (border_map.Areas): signs both ways, enclaves,
+     parts of a country without a region, old boundaries.json, country of each point and of a grid;
+ 14. which national boundaries fetch_osm.py downloads (an invented Overpass).
 
 Every sign as a picture, to prove that a change of the code does not change them:
   selftest_countries.py --snapshot <folder>   one PNG per sign and country and per panel of the catalogue, its back, and
@@ -34,6 +37,7 @@ import io
 import json
 import os
 import platform
+import re
 import sys
 import tempfile
 import threading
@@ -159,8 +163,10 @@ def bend(x, y, R, deg=45.0):
 
 # ------------------------------------------------------------------------------ region signs
 def crossing(zones, **opts):
-    """Region signs of a road of 10 km along x over the zones: ([(direction, panel, m along it)], log, signs)."""
-    borders(zones)
+    """Region signs of a road of 10 km along x over the zones (None: the boundaries already written):
+    ([(direction, panel, m along it)], log, signs)."""
+    if zones is not None:
+        borders(zones)
     st, log = straight(0, 5000, 10000, 5000), []
     with options(**opts):
         out = rs.place([st], log=log.append)
@@ -1033,6 +1039,231 @@ def new_map_checks():
         check(o["choices"] == [first, *want] and o["labels"] == want, f"the app offers for {name}: {o['choices']}")
 
 
+# ------------------------------------------------------------------------------ countries without regions in OSM
+def box(x0, x1, y0=-900.0, y1=H + 900):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+
+
+def relation(i, level, code, outer, holes=()):
+    """A boundary relation as Overpass gives it: a national one (level 2) with its ISO3166-1 code, the others with the
+    ISO3166-2 one ("" = without)."""
+    tags = {"boundary": "administrative", "admin_level": str(level), "name": code or f"area {i}"}
+    if code:
+        tags["ISO3166-1" if level == 2 else "ISO3166-2"] = code
+    rings = [("outer", outer), *(("inner", h) for h in holes)]
+    return dict(type="relation", id=i, tags=tags,
+                members=[dict(type="way", ref=k, role=role, geometry=lonlat(r)) for k, (role, r) in enumerate(rings)])
+
+
+def world(*areas, mark=True):
+    """boundaries.json with those areas, (level, code, outer ring[, holes]); mark=False: as before the national ones."""
+    d = dict(elements=[relation(k + 1, *a) for k, a in enumerate(areas)])
+    if mark:
+        d["national"] = True
+    (M.DATA / "osm" / "boundaries.json").write_text(json.dumps(d), encoding="utf-8")
+    signs._ZONES = None
+
+
+def both_ways(east, west, at=5001):
+    """The two signs of a border at `at`: entering `east` going east and `west` going west (None: no sign)."""
+    return [(d, key, at + 25 * d) for d, key in ((1, east), (-1, west)) if key]
+
+
+def missing(*codes):
+    return "for " + ", ".join(codes)
+
+
+def area_checks():
+    print("13. countries without regions in OSM: signs")
+    west, east = box(-900, 5001), box(5001, 10900)
+    for a, b, region_a, region_b in (("ES", "PT", "ES-CL", "PT-30"), ("IT", "SM", "IT-45", "SM-07")):
+        for has_a, has_b in ((True, False), (True, True), (False, True), (False, False)):
+            world((4, region_a, west) if has_a else (2, a, west), (4, region_b, east) if has_b else (2, b, east))
+            got, log, _ = crossing(None)
+            panel_b = b if b == "PT" else None          # San Marino has no panel: only the line in the log
+            ok = same(got, both_ways(panel_b, a)) and (log == "" if panel_b else log.endswith(missing(b)))
+            check(ok, f"{a} {'with' if has_a else 'without'} a region, {b} {'with' if has_b else 'without'}: {got} "
+                      f"{log[-12:]}")
+    world((4, "ES-CL", west), (2, "ES", west), (2, "PT", east))
+    got, log, _ = crossing(None)
+    check(same(got, both_ways("PT", "ES")) and not log, f"and with the national boundary of the one with regions too: {got}")
+
+    world((2, "SI", west), (2, "HR", east))
+    got, log, _ = crossing(None)
+    check(same(got, both_ways(None, "SI")) and log.endswith(missing("HR")), f"two neighbours without regions: {got} {log[-12:]}")
+
+    world((4, "ES-CL", west), (2, "PT", east), (6, "PT-09", box(5001, 5101)), (6, "PT-11", box(5101, 10900)))
+    got, log, _ = crossing(None)
+    check(same(got, both_ways("PT", "ES")) and not log,
+          f"the districts of a country without regions give no sign nor log, and do not move that of the border: {got} {log}")
+
+    # an enclave inside a region, whose outer ring takes it in (the Vatican in Lazio); the country around has its hole
+    hole = box(5001, 6001, 4000, 6000)
+    for what, more in (("alone", ()), ("with the national boundary around it", ((2, "IT", box(-900, 10900), [hole]),))):
+        world((4, "IT-62", box(-900, 10900)), (2, "VA", hole), *more)
+        got, log, _ = crossing(None)
+        check(same(got, [(1, "IT", 6001 + 25), (-1, "IT", 5001 - 25)]) and log.endswith(missing("VA")),
+              f"an enclave inside a region, {what}: its country, not the region {got} {log[-12:]}")
+    world((4, "IT-62", box(-900, 10900)), (2, "VA", box(5001, 5301, 4000, 6000)))
+    got, log, _ = crossing(None)
+    check(not got and not log, f"an enclave of 300 m: no sign {got} {log}")
+
+    # a country with regions, with and without a code
+    fr = (2, "FR", box(3001, 10900))
+    world((4, "ES-CT", box(-900, 3001)), (4, "FR-ARA", box(6001, 10900)), fr)
+    got, log, _ = crossing(None)
+    check(same(got, both_ways("FR", "ES", 3001)) and not log, f"into a part without region, then into one: only the country {got} {log}")
+    world((4, "ES-MD", box(-900, 3001)), (2, "ES", box(-900, 10900)), (4, "ES-MD", box(4001, 10900)))
+    got, log, _ = crossing(None)
+    check(not got and not log, f"out of a region into a part without and back: nothing, as before {got} {log}")
+    world((4, "ES-MD", box(-900, 3001)), (2, "ES", box(-900, 10900)), (4, "ES-RI", box(4001, 10900)))
+    got, log, _ = crossing(None)
+    check(same(got, [(1, "auto:ES-RI", 4001 + 25), (-1, "auto:ES-MD", 3001 - 25)]) and not log,
+          f"and into another region: its sign where it starts, as before {got} {log}")
+
+    print("    boundaries.json from before the national boundaries")
+    world((4, "ES-CL", west), mark=False)
+    got, log, _ = crossing(None)
+    check(not got and "delete maps/countries/data/osm/boundaries.json" in log and log.count("region signs") == 1,
+          f"roads in no region: no sign, and how to download them {log[:60]}...")
+    world((4, "ES-CL", box(-900, 10900)), mark=False)
+    got, log, _ = crossing(None)
+    check(not got and not log, "every road in a region: not a word")
+    world((4, "ES-CL", west))
+    got, log, _ = crossing(None)
+    check(not got and not log, "downloaded with the national ones (sea, say): not a word")
+
+    print("    country of each point (signs.style_at)")
+    at = lambda *xs: list(signs.style_at([point(x) for x in xs]))
+    world((4, "ES-CL", west), (2, "PT", east))
+    check(at(1000, 9000) == ["es", "es"], "Portugal has no signs: those of the other side, as before")
+    with options(SIGN_STYLE_DEFAULT="fr"):
+        check(at(1000, 9000) == ["es", "fr"], "or SIGN_STYLE_DEFAULT")
+    world((4, "IT-45", west), (2, "SM", east))
+    check(at(1000, 9000) == ["it", "sm"], "San Marino is itself")
+    world((2, "SM", box(-900, 10900)))
+    check(at(1000, 9000) == ["sm", "sm"], "also in a map with no region at all")
+    world((4, "IT-62", box(-900, 10900)), (2, "VA", hole))
+    check(at(1000, 5500, 9000) == ["it", "va", "it"], "and the Vatican inside Lazio")
+
+    print("    many points at once")
+    world((4, "ES-CT", box(-900, 3001)), (4, "IT-62", box(3001, 20000)), (2, "VA", box(8000, 9000, 4000, 6000)),
+          (2, "PT", box(20000, 31000), [box(22000, 25000, 3000, 9000)]), (2, "SM", box(22000, 25000, 3000, 9000)))
+    a = __import__("border_map").areas()
+    nx, ny, res = 300, 120, 100.0
+    names, grid = a.country_grid(0.0, 0.0, res, nx, ny)
+    xy = np.stack(np.meshgrid((np.arange(nx) + 0.5) * res, (np.arange(ny) + 0.5) * res), -1).reshape(-1, 2)
+    got = np.array(names, object)[grid].ravel()
+    check(names[0] == "" and set(got) == {"ES", "IT", "VA", "PT", "SM"} and (got == a.countries(xy)).all(),
+          f"country_grid() of {nx * ny} cells = countries() of their centres ({', '.join(names[1:])})")
+    check(list(a.codes([(1000, 100), (4000, 100), (8500, 5000), (23000, 5000), (26000, 5000), (40000, 100)]))
+          == ["ES-CT", "IT-62", "VA", "SM", "PT", ""], "codes(): region, or country where there is none")
+
+
+def fake_overpass(areas, asked):
+    """fetch() of fetch_osm.py answering from invented areas {id: (level, code, outer[, holes])}."""
+    from matplotlib.path import Path as MPath
+
+    def touches(area, bbox):
+        s, w, n, e = map(float, bbox.split(","))
+        for ring in (area[2], *(area[3] if len(area) > 3 else ())):
+            for a, b in zip(ring[:-1], ring[1:]):
+                p = np.linspace(a, b, int(np.hypot(*np.subtract(b, a)) // 100) + 2)
+                if any(w <= q["lon"] <= e and s <= q["lat"] <= n for q in lonlat(p)):
+                    return True
+        return False
+
+    def holds(area, lat, lon):
+        x, y = M.to_utm().transform(float(lon), float(lat))
+        inside_ = False
+        for ring in (area[2], *(area[3] if len(area) > 3 else ())):
+            inside_ ^= MPath(ring).contains_point((x - X0, y - Y0))
+        return inside_
+
+    def fetch(query, out, tries=0):
+        level = lambda i: areas[i][0]
+        if geometry := re.findall(r"rel\((\d+)\);", query):
+            els = [relation(int(i), *areas[int(i)]) for i in geometry]
+            asked.append("geometry")
+        else:
+            lat, lon = re.search(r"is_in\(([-\d.]+),([-\d.]+)\)", query).groups()
+            if "->.b;" in query:
+                b500, b1000 = (re.search(rf"\(([-\d.,]+)\)->\.{n};", query).group(1) for n in "bn")
+                ids = [i for i in areas if (level(i) != 2 and (touches(areas[i], b500) or holds(areas[i], lat, lon)))
+                       or (level(i) == 2 and touches(areas[i], b1000))]
+                asked.append("ids")
+            else:
+                ids = [i for i in areas if level(i) == 2 and holds(areas[i], lat, lon)]
+                asked.append("is_in")
+            els = [{k: v for k, v in relation(i, *areas[i]).items() if k != "members"} for i in ids]
+        out.write_text(json.dumps(dict(elements=els)), encoding="utf-8")
+        out.with_suffix(".overpassql").write_text(query, encoding="utf-8")
+    return fetch
+
+
+def download(areas, roads=()):
+    """boundaries.json that fetch_osm.py writes with those areas and roads [(x0, x1) along y = 5000]:
+    (national codes, places asked about, content), or the message it stops with."""
+    import fetch_osm
+    folder = M.DATA / "osm"
+    write_osm("osm.json", [dict(type="way", id=k + 1, tags=dict(highway="primary"),
+                                geometry=lonlat([(x, 5000.0) for x in np.arange(x0, x1 + 1, 50.0)]))
+                           for k, (x0, x1) in enumerate(roads)])
+    out, asked, real = folder / "boundaries.json", [], fetch_osm.fetch
+    out.unlink(missing_ok=True)
+    fetch_osm.fetch = fake_overpass(areas, asked)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            fetch_osm.fetch_boundaries(out)
+    except SystemExit as e:
+        return str(e)
+    finally:
+        fetch_osm.fetch = real
+        left = [f.name for f in folder.glob("boundaries*") if f.name not in ("boundaries.json", "boundaries.overpassql")]
+        if left:
+            check(False, f"temporary files left: {left}")
+    d = json.loads(out.read_text(encoding="utf-8"))
+    nations = sorted(e["tags"]["ISO3166-1"] for e in d["elements"] if e["tags"]["admin_level"] == "2")
+    return nations, asked.count("is_in"), d
+
+
+def download_checks():
+    print("14. which national boundaries fetch_osm.py downloads")
+    far = box(-60000, 90000, -60000, 70000)                      # no line of it near the window
+
+    def case(what, areas, roads, nations, asks):
+        got = download(dict(enumerate(areas, 1)), roads)
+        check(not isinstance(got, str) and got[:2] == (nations, asks) and got[2]["national"] is True,
+              f"{what}: {got if isinstance(got, str) else (got[0], got[1])}")
+        return got
+
+    es, pt = (4, "ES-CL", box(-2000, 15000, -2000, 14000)), (2, "PT", box(15000, 40000, -2000, 14000))
+    spain = (2, "ES", box(-40000, 15000, -40000, 50000))
+    got = case("a border with a country without regions: only that one", [es, spain, pt], [(1000, 25000)], ["PT"], 0)
+    a = __import__("border_map").Areas(got[2])
+    check(list(a.codes([(1000, 5000), (20000, 5000)])) == ["ES-CL", "PT"], "and each side is what it is")
+    case("the same without a road on that side", [es, spain, pt], [(1000, 9000)], ["PT"], 0)
+    case("a border between two countries with regions: none", [es, spain, (4, "FR-OCC", box(15000, 40000, -2000, 14000)),
+         (2, "FR", box(15000, 70000, -40000, 50000))], [(1000, 25000)], [], 0)
+    case("a coast with every road and the centre on land: nothing more", [(4, "ES-CT", box(-2000, 20000, -2000, 14000)), (2, "ES", far)],
+         [(1000, 19000)], [], 0)
+    case("the centre of the window at sea, with no country there: asked once, and no error",
+         [(4, "ES-CT", box(-2000, 10000, -2000, 14000))], [(1000, 9000)], [], 1)
+    case("all the window inside a country without regions", [(2, "SM", far)], [(1000, 25000)], ["SM"], 1)
+    hole = box(14000, 16000, 4000, 6000)
+    case("an enclave inside a region", [(4, "IT-62", box(-2000, 40000, -2000, 14000)), (2, "IT", far, [hole]), (2, "VA", hole)],
+         [(1000, 25000)], ["VA"], 0)
+    case("a part without region of a country with regions: asked once", [(4, "FR-OCC", box(-2000, 15000, -2000, 14000)), (2, "FR", far)],
+         [(1000, 25000), (16000, 29000)], ["FR"], 1)
+    case("two neighbours without regions", [(2, "SI", box(-2000, 15000, -2000, 14000)), (2, "HR", box(15000, 40000, -2000, 14000))],
+         [(1000, 25000)], ["HR", "SI"], 0)
+    case("and a district does not count as a region", [(6, "PT-05", box(-2000, 40000, -2000, 14000)), (2, "PT", far)],
+         [(1000, 25000)], ["PT"], 1)
+    got = download({}, [(1000, 25000)])
+    check(isinstance(got, str) and "no administrative boundaries found" in got and not (M.DATA / "osm" / "boundaries.json").exists(),
+          "nothing anywhere: it stops and writes no file")
+
+
 if __name__ == "__main__":
     mode = next((m for m in ("--snapshot", "--compare") if m in sys.argv), None)
     if mode and sys.argv.index(mode) + 1 >= len(sys.argv):
@@ -1069,5 +1300,7 @@ if __name__ == "__main__":
             own_signs_checks()
             france_checks()
             new_map_checks()
+            area_checks()
+            download_checks()
             print("FAILED" if bad else "all ok")
     sys.exit(1 if bad else 0)

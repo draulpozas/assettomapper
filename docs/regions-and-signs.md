@@ -18,8 +18,10 @@ They are data, not code: `countries/<ISO>/country.json` has the colours, sizes a
 whose signs it uses. [countries/README.md](../countries/README.md) explains every field and how to add a country.
 
 `SIGN_STYLE = "auto"` (the default) takes the country of each point from the OSM boundary that contains
-it, so a map across a border has the signs of both. It knows the boundaries that cross the window or contain its centre
-(`data/osm/boundaries.json`). Points in a country without signs of its own (or with no boundary at all) use
+it, so a map across a border has the signs of both. That is the region (`admin_level=4`) with an `ISO3166-2` code; where
+there is none, or the point is in the national boundary of another country (an enclave such as the Vatican inside Lazio),
+the national boundary. Both are in `data/osm/boundaries.json`. Points in a country without signs of its own (or with no
+boundary at all) use
 `SIGN_STYLE_DEFAULT`: set it to the country with the closest ones. Without it, they take those of the other side of the border,
 or `"es"` when no point has a known country. A fixed country (`SIGN_STYLE = "it"`) applies to the
 whole map. When no boundary of a known country is found, the build log says
@@ -76,7 +78,10 @@ renders each sign close up from the built track into `out/signs_3d.png`. This ne
 
 ## Region signs
 
-A large sign where a road enters a country, a region (OSM `admin_level=4`) or a province (`admin_level=6`). It goes
+A large sign where a road enters a country, a region (OSM `admin_level=4`) or a province (`admin_level=6`). A country
+without regions with a code in OSM (Portugal, Slovenia, San Marino, the Vatican, Andorra, Monaco...) is known by its
+national boundary (`admin_level=2`): entering it or leaving it gives a country sign, if the country has a panel (San
+Marino and the Vatican have none: the log says so), and nothing inside it gives one. It goes
 in both directions and shows the panel of the area being entered. It is placed only where the road stays at least
 `REGION_MIN_RUN` = 400 m inside the new area, so a border that runs along the road gives one sign, or none if the
 road comes back.
