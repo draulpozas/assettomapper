@@ -62,7 +62,10 @@ OX, OY = WIN["w"] / 2, WIN["h"] / 2   # KN5 origin at the centre of the window (
 STEP = 2.0
 CROWN = 0.02
 DASH = 12.5
-MAX_GRADE = {"primary": 0.08, "secondary": 0.11, "tertiary": 0.12}
+# The grade line has no limit by class: a road is as steep as its terrain (with 8 % on the primary ones, the one of a mountain pass
+# ended up 35 m under the ground, and the ground was dug to it). The solver needs a number: 100 %
+NO_LIMIT = 1.0
+LANDING_GRADE = 0.12   # maximum grade 45 m from an already solved road that this one ends on (3 % next to it)
 RING_GRADE = 0.04       # maximum grade of a roundabout ring
 CLEAR_UNDER_M = 5.0     # free headroom at grade separations (grade_separation)
 RANK = {"primary": 3, "secondary": 2, "tertiary": 1}
@@ -274,6 +277,12 @@ class Stroke:
         return self.z[idx] - CROWN * np.minimum(np.abs(lateral), self.hwv[idx])
 
 
+def _steepest(st):
+    """Steepest grade of a road, in 50 m."""
+    k = min(25, len(st.z) - 1)
+    return float(np.abs(st.z[k:] - st.z[:-k]).max() / max(k * STEP, 1.0))
+
+
 def solve_profiles(strokes, sample, nodes):
     # whole roundabouts first: they are the main road of all their branches (and almost flat)
     base = sorted(strokes, key=lambda st: (not st.ring, not st.route, -RANK[st.cls], -st.s[-1]))
@@ -301,6 +310,7 @@ def solve_profiles(strokes, sample, nodes):
         order.append(st); left.remove(st)
     solved = []
     for st in order:
+        st._tied = []                                 # (place in anchors, road it rests on, its row, m under it): retie
         lat = [-(st.hw - 1), 0, st.hw - 1]
         z_nat = np.mean([sample(st.xy[:, 0] + o * st.left[:, 0], st.xy[:, 1] + o * st.left[:, 1]) for o in lat], axis=0)
         anchors = []
@@ -311,7 +321,7 @@ def solve_profiles(strokes, sample, nodes):
             for o in solved:
                 d, j = o.tree.query(st.xy[idx])
                 if d < 15:
-                    anchors.append((idx, float(o.z[j])))
+                    anchors.append((idx, float(o.z[j]))); st._tied.append((len(anchors) - 1, o, int(j), 0.0))
                     # while the secondary runs right next to the main road (oblique junction, Y), its grade line is
                     # that of the main road: anchors along the overlap; otherwise, on leaving it the difference
                     # between the two grade lines has to be corrected at once (1 m kink at a 15° Y)
@@ -323,6 +333,7 @@ def solve_profiles(strokes, sample, nodes):
                             break
                         if abs(st.s[i] - st.s[idx]) >= 5 and i % 2 == 0:
                             anchors.append((i, float(o.z[j2]) - CROWN * min(d2, o.hw)))
+                            st._tied.append((len(anchors) - 1, o, int(j2), CROWN * min(d2, o.hw)))
                         i += step
                     break
         # roads already solved that end on this stroke (in the middle of its course)
@@ -333,17 +344,18 @@ def solve_profiles(strokes, sample, nodes):
                 oi = 0 if k == 0 else len(o.xy) - 1
                 d, j = st.tree.query(o.xy[oi])
                 if d < 15 and all(abs(j - a) > 5 for a, _ in anchors):
-                    anchors.append((int(j), float(o.z[oi])))
+                    anchors.append((int(j), float(o.z[oi]))); st._tied.append((len(anchors) - 1, o, oi, 0.0))
         # landing at the ends that lead into an already solved road: 3 % for the first 15 m, transition up to 45 m
-        gmax = np.full(len(st.xy), RING_GRADE if st.ring else MAX_GRADE[st.cls])
+        gmax = np.full(len(st.xy), RING_GRADE if st.ring else NO_LIMIT)
         for k, n in enumerate(st.ends):
             if not isinstance(n, int):
                 continue
             idx = 0 if k == 0 else len(st.xy) - 1
             if any(o.tree.query(st.xy[idx])[0] < 15 for o in solved):
                 dj = np.abs(st.s - st.s[idx])
-                landing = 0.03 + (MAX_GRADE[st.cls] - 0.03) * np.clip((dj - 15) / 30, 0, 1)
+                landing = np.where(dj < 45, 0.03 + (LANDING_GRADE - 0.03) * np.clip((dj - 15) / 30, 0, 1), NO_LIMIT)
                 gmax = np.minimum(gmax, landing)
+        gmax = _follow(st, gmax, anchors)
         z_ref, w_fit = SX.profile_inputs(st, z_nat)
         zr = gaussian_filter1d(z_ref, 4, mode="nearest")
         if st.ring and not anchors and st.ends[0] == st.ends[-1] or st.ring and not anchors and                 any(o.ring and set(o.ends) == set(st.ends) for o in strokes if o is not st):
@@ -352,7 +364,7 @@ def solve_profiles(strokes, sample, nodes):
             zm = float((zr[0] + zr[-1]) / 2)
             anchors = [(0, zm), (len(st.xy) - 1, zm)]
         st.z = design_profile(zr, gmax, anchors, w=w_fit)
-        # ends tied to two already solved roads with more height difference than the class's grade allows (short
+        # ends tied to two already solved roads with more height difference than the landings allow (short
         # stretch between a junction and a roundabout): repeated with a steeper grade; otherwise the join
         # would have to make up the difference at once (1.9 m kink)
         ends_a = [(i, z) for i, z in anchors if i in (0, len(st.xy) - 1)]
@@ -361,18 +373,57 @@ def solve_profiles(strokes, sample, nodes):
             res = max([abs(st.z[i] - z) for i, z in ends_a] or [0.0])
             if res < 0.5 or st.ring or need < 0.85 * float(np.median(gmax)):
                 break
-            g0 = float(gmax.max())
-            gmax = np.minimum(gmax * f, 0.20)
+            g0 = float(gmax.min())
+            gmax = np.maximum(gmax, np.minimum(gmax * f, 0.20))
             st.z = design_profile(zr, gmax, anchors, w=w_fit)
-            log(f"  grade line {st.ref}: does not reach both of its ends ({res:.1f} m) with {g0 * 100:.0f} %: "
-                f"maximum grade {float(gmax.max()) * 100:.0f} %")
+            log(f"  grade line {st.ref}: does not reach both of its ends ({res:.1f} m) with {g0 * 100:.0f} % next to them: "
+                f"up to {float(gmax.min()) * 100:.0f} %")
         st._pargs = (zr, gmax, list(anchors), w_fit)
         st.dev = st.z - z_nat
         solved.append(st)
         log(f"  grade line {st.ref:7} {st.s[-1] / 1000:5.2f} km  {st.z.min():5.0f}-{st.z.max():5.0f} m  "
-            f"deviation p95 {np.percentile(np.abs(st.dev), 95):4.1f} m  anchors {len(anchors)}")
+            f"deviation p95 {np.percentile(np.abs(st.dev), 95):4.1f} m  max grade {_steepest(st) * 100:2.0f} %  anchors {len(anchors)}")
     grade_separation(order, nodes)
+    retie(solved)
     return order
+
+
+def _follow(st, gmax, anchors):
+    """gmax with room for the anchors along a road that this one runs right next to (a Y): if that one goes down at 10 %, the landing of
+    3 % would leave this one above it."""
+    if st.ring:
+        return gmax
+    by_road = {}
+    for k, o, _j, _under in st._tied:
+        by_road.setdefault((id(o), anchors[k][0] > len(st.xy) // 2), []).append(anchors[k])
+    gmax = gmax.copy()
+    for lst in by_road.values():
+        lst = sorted(lst)
+        for (i, zi), (j, zj) in zip(lst, lst[1:]):
+            need = abs(zj - zi) / max(st.s[j] - st.s[i], STEP)
+            if j - i > 1:                                      # (two rows apart, the crown alone would count as a grade)
+                a, b = max(0, i - 5), j + 6
+                gmax[a:b] = np.maximum(gmax[a:b], min(1.1 * need + 0.01, 0.30))
+    return gmax
+
+
+def retie(solved):
+    """grade_separation raises roads that were already solved. Those that rest on them (solved later) are solved again with the new
+    heights: otherwise the join has to make up the difference at once (0.5 m kink)."""
+    for st in solved:
+        t, gmax, anchors, w = st._pargs
+        new = list(anchors)
+        for k, o, j, under in st._tied:
+            new[k] = (new[k][0], float(o.z[j]) - under)
+        moved = max([abs(a[1] - b[1]) for a, b in zip(anchors, new)] or [0.0])
+        if moved < 0.02:
+            continue
+        gmax = _follow(st, gmax, new)
+        st._pargs = (t, gmax, new, w)
+        z = design_profile(t, gmax, new, w=w)
+        st.dev = st.dev + z - st.z
+        st.z = z
+        log(f"  grade line {st.ref}: solved again, the road it joins has moved {moved:.1f} m at a grade separation")
 
 
 def grade_separation(strokes, nodes):
@@ -629,7 +680,7 @@ def _fill(poly, zfun, center, step=0.7):
     tri = tri[ok]
     if not len(tri):
         return None
-    return dict(poly=P, z=zfun(P) - FILL_SINK, center=np.asarray(center, float),
+    return dict(poly=P, z=zfun(P) - FILL_SINK, zfun=zfun, center=np.asarray(center, float),
                 mesh=(pts, zfun(pts) - FILL_SINK, tri), bnd=B, zb=zfun(B) - FILL_SINK)
 
 
@@ -666,6 +717,8 @@ def fillet_edges(strokes, fillets):
     from matplotlib.path import Path as MPath
     from scipy.spatial import cKDTree
     for f in fillets:
+        if bored(f):
+            continue
         B = f["bnd"]; n = len(B)
         t = np.roll(B, -1, axis=0) - np.roll(B, 1, axis=0)
         t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
@@ -740,6 +793,9 @@ def apron_edges(strokes, fillets):
     out = []
     radius = lambda st: 1 / np.maximum(np.abs(st.k), 1e-4)
     for c in centers:
+        near = [st.free[j] for st in strokes for d, j in [st.tree.query(c)] if d < 5]
+        if near and min(near) == 2:
+            continue                                              # inside a tunnel
         R = APRON_R
         gx = np.arange(c[0] - R, c[0] + R + 1e-9, APRON_H); gy = np.arange(c[1] - R, c[1] + R + 1e-9, APRON_H)
         X, Y = np.meshgrid(gx, gy); G = np.column_stack([X.ravel(), Y.ravel()])
@@ -1018,6 +1074,7 @@ def resolve_junctions(strokes):
                         poly = np.vstack([poly, Ej])
                 f_ = _fill(poly, lambda X, a_=main, b_=st: _blend_z(a_, b_, X), Cm)
                 if f_ is not None:
+                    f_["join"] = (st, end_i, main)               # covered.py: the corner of a junction in a gallery or tunnel
                     (corners.setdefault((st.id, k), []) if (st.id, k) in split else fillets).append(f_)
     if split:
         fillets += split_accesses(strokes, split, corners)
@@ -1089,8 +1146,17 @@ def elbow_fills(strokes):
         ring = P + R * np.column_stack([np.cos(ang), np.sin(ang)])
         f_ = _fill(ring[:-1], lambda X, a_=a, b_=b: _blend_z(a_, b_, X), P)
         if f_ is not None:
+            f_["join"] = (b, ib, a)
             out.append(f_)
     return out
+
+
+def bored(f):
+    """True for a corner fill of a junction inside a tunnel: the terrain is on top of the vault, not around the asphalt."""
+    if "join" not in f:
+        return False
+    st, i, main = f["join"]
+    return bool(st.free[st.tree.query(f["center"])[1]] == 2 and main.free[main.tree.query(f["center"])[1]] == 2)
 
 
 def verge_conflicts(strokes, fillets):
@@ -1117,6 +1183,8 @@ def verge_conflicts(strokes, fillets):
                     # 0.15 m outside the other carriageway (formerly 0.4: in a tight Y the verges of both cancelled out
                     # and a strip without a verge was left with a step down to the terrain)
                     hit = (lat < o.hwv[j] + 0.15) & (d < o.hwv[j] + 3) & o.keep[j]
+                    if o is not st:
+                        hit &= (o.free[j] != 2) | (st.free == 2)       # over a tunnel, the verge goes on
                     if o is st:
                         hit &= np.abs(j - np.arange(len(pts))) > 30
                     hit_any |= hit
@@ -1843,6 +1911,12 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=
             nr = np.isfinite(dd)
             iic = np.minimum(ii, len(zr) - 1)
             z_r = np.where(nr, zr[iic], 0); h_w = np.where(nr, hw[iic], 3)
+            if fp.any():
+                # a road that passes over a tunnel rules there, not the tunnel: with the natural terrain, its edge was left in the air
+                over = fpg & (fr_all[ia] == 2).reshape(X.shape) & nr & (z_r > zb_all[ia].reshape(X.shape) + SX.T_COVER)
+                fp &= ~over.ravel(); fpg = fp.reshape(X.shape)
+            else:
+                over = None
             rel = dd - h_w
             lat = ((X - xy[iic, 0]) * lf[iic, 0] + (Y - xy[iic, 1]) * lf[iic, 1])
             e_r = np.where(nr, ee[iic], 0.0)
@@ -1916,8 +1990,8 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=
                 # 7 m away in the 5 m grid; in a cutting, with the hillside 6 m above the road, it stuck out at the edge)
                 cm = ok & (rel_s < np.minimum(res * 1.42 + 0.5, sw_s))
                 cands.append((cm, rel_s, z_s)); minrel = np.where(ok, np.minimum(minrel, np.maximum(rel_s, 0)), minrel)
-            near_f = [(f, _MP(f["poly"])) for f in fillets
-                      if max(abs(f["center"][0] - (tx + 125)), abs(f["center"][1] - (ty + 125))) < 160 + f.get("reach", 0)]
+            near_f = [(f, _MP(f["poly"])) for f in fillets if not bored(f) and
+                      max(abs(f["center"][0] - (tx + 125)), abs(f["center"][1] - (ty + 125))) < 160 + f.get("reach", 0)]
             near_a = [a_ for a_ in aprons
                       if abs(a_["center"][0] - (tx + 125)) < 170 and abs(a_["center"][1] - (ty + 125)) < 170]
             if (near_f or near_a) and fe_tree is not None:
@@ -1957,9 +2031,13 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=
                 # deck: what was computed (abutment cone or natural), below the bottom of the deck
                 hb = np.where(lat_ok, np.minimum(Hf[fp], zb_all[j_] - SX.UNDER_CLEAR), Hf[fp])
                 # tunnel: natural terrain, and at least T_COVER over the crown above the tube
-                ht = np.where(da[fp] <= wf_all[j_] + 1.5, np.maximum(Hn[fp], zb_all[j_] + SX.T_COVER), Hn[fp])
+                # (all the corners of the cells that touch the tube: from one over it to a low one beside it, the ground cut it)
+                ht = np.where(da[fp] <= wf_all[j_] + SX.tube_margin(res), np.maximum(Hn[fp], zb_all[j_] + SX.T_COVER), Hn[fp])
                 Hf[fp] = np.where(deck, hb, ht)
                 H = Hf.reshape(X.shape)
+            if over is not None and over.any():                    # (a tunnel right under that road stays covered)
+                tube = over & (da <= wf_all[ia] + SX.tube_margin(res)).reshape(X.shape)
+                H = np.where(tube, np.maximum(H, zb_all[ia].reshape(X.shape) + SX.T_COVER), H)
             for c_, R_, p_, t_, z0_, g_ in pads:
                 dpad = np.hypot(X - c_[0], Y - c_[1])
                 if dpad.min() < R_ + 2:
@@ -1980,41 +2058,51 @@ def build_terrain(sample, ext, strokes, fillets=(), shore=None, aprons=(), rock=
     return tiles
 
 
+CLAMP_SOFT = 4       # passes of clamp_under_roads that lower the terrain only by what sticks out
+
+
 def clamp_under_roads(tiles, strokes, fillets=(), margin=0.08, passes=3, extra=()):
     """Safety net after build_terrain: where the terrain (its real triangulation) lies above a carriageway
     vertex, lowers the four vertices of the cell containing it to margin m below it. Covers what escapes
-    build_terrain's rules (deep cuttings in curves with a 5 m grid, hairpins). Returns the terrain vertices
-    lowered. margin 0.08 (formerly 0.25): with the terrain 8 cm from the edge where there is no verge, the sunk
-    edge of the surface triggered it and left 25 cm holes next to the asphalt at junctions."""
+    build_terrain's rules (deep cuttings in curves with a 5 m grid, hairpins). It lowers them first by what sticks out, and
+    flat to that height only where it is not enough: flat, on a road at 12 % 1 cm too much left the asphalt 0.7 m in the
+    air. Returns the terrain vertices lowered. margin 0.08 (formerly 0.25): with the terrain 8 cm from the edge where there is
+    no verge, the sunk edge of the surface triggered it and left 25 cm holes next to the asphalt at junctions."""
     lut = {(int(round(tx)), int(round(ty))): (res, H) for tx, ty, res, X, Y, H in tiles}
     pts = []
     for st in strokes:
         for p, u, t in road_mesh(st, st.free == 0):        # without decks or tunnels (free terrain there)
             gx, gy = W(p[:, 0], p[:, 2]); pts.append(np.column_stack([gx, gy, p[:, 1]]))
     for f in fillets:
-        fm = fillet_mesh([f])
+        fm = None if bored(f) else fillet_mesh([f])
         if fm:
             p = fm[0]; gx, gy = W(p[:, 0], p[:, 2]); pts.append(np.column_stack([gx, gy, p[:, 1]]))
     for p in extra:                                   # other drivable surfaces (viewpoint parking areas)
         pts.append(np.asarray(p, float))
     P = np.vstack(pts)
     total = 0
-    for _ in range(passes):
+    for n_ in range(CLAMP_SOFT + passes):
         h = terrain_sampler(tiles)(P[:, 0], P[:, 1])
-        bad = np.flatnonzero(np.isfinite(h) & (h > P[:, 2] - 0.03))
-        if not len(bad):
+        bad = np.isfinite(h) & (h > P[:, 2] - 0.03)
+        if not bad.any():
             break
-        for k in bad:
-            x, y, z = P[k]
-            tx, ty = int(np.floor(x / 250) * 250), int(np.floor(y / 250) * 250)
-            if (tx, ty) not in lut:
+        P, h = P[bad], h[bad]                             # the terrain only goes down: the other vertices stay clear
+        before = {}
+        for (x, y, z), hk in zip(P, h):
+            key = int(np.floor(x / 250) * 250), int(np.floor(y / 250) * 250)
+            if key not in lut:
                 continue
-            res, H = lut[(tx, ty)]
+            res, H = lut[key]
+            if key not in before:
+                before[key] = H.copy()
             n = H.shape[0]
-            j = int(np.clip(np.floor((x - tx) / res), 0, n - 2)); i = int(np.clip(np.floor((y - ty) / res), 0, n - 2))
-            cell = H[i:i + 2, j:j + 2]
-            total += int((cell > z - margin).sum())
-            np.minimum(cell, z - margin, out=cell)
+            j = int(np.clip(np.floor((x - key[0]) / res), 0, n - 2)); i = int(np.clip(np.floor((y - key[1]) / res), 0, n - 2))
+            c0, cell = before[key][i:i + 2, j:j + 2], H[i:i + 2, j:j + 2]
+            low = np.minimum(c0, z - margin)
+            if n_ < CLAMP_SOFT:                           # only by what is left over, as far as that is enough
+                low = np.maximum(low, c0 - (hk - z + margin))
+            total += int((cell > low).sum())
+            np.minimum(cell, low, out=cell)
     return total
 
 
@@ -2044,7 +2132,9 @@ def corridor_walls(ext, tz, mat, below=30.0, above=60.0, piece=400.0):
     return out
 
 
-def tile_mesh(X, Y, H, skirt, bx, by, hole=None):
+def tile_mesh(X, Y, H, skirt, bx, by, hole=None, floor=None, patch=None):
+    """floor(x, y): the skirt does not go below it (structures.tube_top: over a shallow tunnel it hung inside the tube). patch: ground
+    in front of a tunnel portal in the removed cells (structures.portal_holes), [(4, 3) corners]."""
     n = X.shape[0]
     pos = np.column_stack([*L(X.ravel(), Y.ravel()), H.ravel()])[:, [0, 2, 1]]
     uv = block_uv(X.ravel(), Y.ravel(), bx, by)
@@ -2060,6 +2150,8 @@ def tile_mesh(X, Y, H, skirt, bx, by, hole=None):
     base = len(pos)
     for e in edges:
         top = pos[e]; bot = top.copy(); bot[:, 1] -= skirt
+        if floor is not None:
+            bot[:, 1] = np.minimum(top[:, 1], np.maximum(bot[:, 1], floor(X.ravel()[e], Y.ravel()[e])))
         m = len(e)
         idx0 = base + sum(len(x) for x in sp)
         sp.append(np.vstack([top, bot])); su.append(np.vstack([uv[e], uv[e]]))
@@ -2073,6 +2165,11 @@ def tile_mesh(X, Y, H, skirt, bx, by, hole=None):
                 st += [[a, b, c], [b, d, c]]
             else:
                 st += [[a, c, b], [b, c, d]]
+    for c in patch or ():
+        idx0 = base + sum(len(x) for x in sp)
+        p = np.column_stack([*L(c[:, 0], c[:, 1]), c[:, 2]])[:, [0, 2, 1]]
+        sp.append(p); su.append(block_uv(c[:, 0], c[:, 1], bx, by))
+        st += [[idx0 + q for q in t] for t in orient_up(p, np.array([[0, 1, 2], [1, 3, 2]]))]
     pos = np.vstack([pos] + sp); uv = np.vstack([uv] + su)
     return pos, uv, np.vstack([tris, np.array(st)])
 
@@ -2792,6 +2889,7 @@ def profiles(sample, picture=None):
     strokes = [Stroke(d) for d in NET["strokes"]]
     log(f"{len(strokes)} strokes, {sum(s.s[-1] for s in strokes) / 1000:.1f} km")
     SX.detect(strokes)
+    SX.inner_ends(strokes, sample)
     strokes = solve_profiles(strokes, sample, NET["nodes"])
     SX.classify(strokes, sample, log)
     if picture:
@@ -2959,7 +3057,7 @@ def main():
     for fi, f in enumerate(fillets):
         fm = fillet_mesh([f])
         if fm:
-            roads.children.append(kn5.make_mesh(f"1ROAD_junction_{fi}", *fm, mid["plain"]))
+            roads.children.append(kn5.make_mesh(f"1ROAD_{'TUN_' if bored(f) else ''}junction_{fi}", *fm, mid["plain"]))
         for pi, (p, _u, t) in enumerate(fillet_verge_mesh(f)):
             pending_verges.append((f"1GRASS_verge_junction_{fi}_{pi}", p, t))
     for ai, a_ in enumerate(aprons):
@@ -3110,13 +3208,16 @@ def main():
     log(f"verges: {n_rows0} rows laid on the terrain as {n_rows1} (split where it is rough); {n_narrow} rows narrowed "
         f"on rough ground; skirts under their outer edge: {nsk} meshes")
     # group tiles into 1 km blocks (or less if they exceed 65k vertices)
-    holes = SX.portal_holes(tiles, strokes)
+    fronts = {}
+    holes = SX.portal_holes(tiles, strokes, fronts)
+    tube = SX.tube_top(strokes)
     if holes:
         log(f"tunnel portals: {sum(int(h.sum()) for h in holes.values())} terrain cells removed")
     blocks = {}
     for tx, ty, res, X, Y, H in tiles:
         blocks.setdefault((int(tx // 1000), int(ty // 1000)), []).append(
-            ((int(tx // 500), int(ty // 500)), res, X, Y, H, holes.get((int(round(tx)), int(round(ty))))))
+            ((int(tx // 500), int(ty // 500)), res, X, Y, H, holes.get((int(round(tx)), int(round(ty)))),
+             fronts.get((int(round(tx)), int(round(ty))))))
     nverts = 0
     rmask = rocks.load(log) if rocks.FACES else None
     houses = None
@@ -3155,11 +3256,12 @@ def main():
         # sphere AC accepts
         lst = sorted(lst, key=lambda e: e[0])
         last_q = None
-        for q_, res, X, Y, H, hole in lst:
+        for q_, res, X, Y, H, hole, front in lst:
             if last_q is not None and q_ != last_q:
                 flush()
             last_q = q_
-            p, u, t = tile_mesh(X, Y, H, skirt=2.0 if res <= 10 and not rocks.RELIEF else 6.0, bx=bx, by=by, hole=hole)
+            p, u, t = tile_mesh(X, Y, H, skirt=2.0 if res <= 10 and not rocks.RELIEF else 6.0, bx=bx, by=by, hole=hole,
+                                floor=tube, patch=front)
             # slope faces next to the roads and natural walls: their own mesh (slopes.py)
             p, u, t = faces.split(p, u, t, W, ngrid=X.shape[0] ** 2, block=(bx, by), works=res <= 5.0)
             if cnt + len(p) > 65000:
@@ -3274,7 +3376,7 @@ def main():
                     if o is st:
                         continue
                     d_, j_ = o.tree.query(q)
-                    on_other |= (d_ < o.hwv[j_] + 0.2) & o.keep[j_]
+                    on_other |= (d_ < o.hwv[j_] + 0.2) & o.keep[j_] & (o.free[j_] != 2)
                 if (~on_other).any():
                     steps.append((st.edge_z(rows, side) - tz_(q[:, 0], q[:, 1]))[~on_other])
     if steps:
@@ -3395,7 +3497,7 @@ def main():
 
     # bridges and tunnels (structures.py): decks, parapets, abutments, piers, culverts, tubes, portals and luminaires
     import road_props as rp
-    sparts, slamps = SX.meshes(strokes, wat.ground)           # the piers in the water reach the bed
+    sparts, slamps = SX.meshes(strokes, wat.ground, fillets)           # the piers in the water reach the bed
     sparts += slopes.wall_parts(strokes, terrain_sampler(tiles))
     sparts += [q_ for q_ in wat.dam_parts() if corridor.on_ground(q_[2][:, 0], q_[2][:, 1]).all()]
     sparts += vp_walls

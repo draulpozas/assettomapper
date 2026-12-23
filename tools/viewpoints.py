@@ -50,6 +50,12 @@ WALL_CLEAR = 0.5     # m: no wall of a flat area nearer than this to any asphalt
 VERGE_W = 0.5        # m verge of the road in front of a flat area (straight, so its edge on the flat area is too)
 
 
+def _near(o, q):
+    """Distance to the road o and its nearest row; not its tunnels: what is over them does not touch the road."""
+    d, j = o.tree.query(q)
+    return (np.where(o.free[j] == 2, np.inf, d) if hasattr(o, "free") else d), j
+
+
 def _area2(Q, t):
     """Twice the signed area of each triangle t of the points Q (n, 2)."""
     a, b, c = Q[t[:, 0]], Q[t[:, 1]], Q[t[:, 2]]
@@ -376,7 +382,7 @@ class Pads:
         # arm of a hairpin of the same one, at another height): kept 1 m off it, as before
         drop = np.zeros(len(Q), bool)
         for o in self.strokes:
-            d_, j_ = o.tree.query(Q)
+            d_, j_ = _near(o, Q)
             own = (o is st) & (j_ >= rows[0]) & (j_ <= rows[-1]) & ((((Q - o.xy[j_]) * o.left[j_]).sum(1) * side) > 0)
             m_ = own & (d_ < o.hwv[j_] + 0.05)
             if m_.any():
@@ -399,7 +405,7 @@ class Pads:
         for e in p["steps"]:
             q = e["inner"]
             for o in self.strokes:
-                d_, j_ = o.tree.query(q)
+                d_, j_ = _near(o, q)
                 q = q[d_ > o.hwv[j_] + (0.7 if o is st else 1.0)]
             if len(q):                                     # no other point so near that a triangle crosses the line
                 Q = np.vstack([Q[cKDTree(q).query(Q)[0] > 0.6], q])
@@ -409,7 +415,7 @@ class Pads:
         c = Q[t].mean(1)
         ok = _inside(p["path"], c, 0.05)
         for o in self.strokes:
-            d_, j_ = o.tree.query(c)
+            d_, j_ = _near(o, c)
             own = (o is st) & (j_ >= rows[0]) & (j_ <= rows[-1])
             ok &= d_ > o.hwv[j_] + np.where(own, 0.0, 1.0)
         ok &= np.abs(_area2(Q, t)) > 1e-3
@@ -451,7 +457,7 @@ class Pads:
         if starts:
             free = cKDTree(np.array(starts)).query(Q)[0] < STEP_EASE
             for o in self.strokes:                         # the edge of the asphalt does not move
-                d, j = o.tree.query(Q)
+                d, j = _near(o, Q)
                 free &= d > o.hwv[j] + 1.0
             free &= ~_inside(p["path"], Q, 0.05) | _inside(p["path"], Q, -0.05)      # nor the outline
             free &= same == np.arange(len(Q))
@@ -619,7 +625,7 @@ class Pads:
             zin = hi
             ok = ok | np.r_[ok[1:], False] | np.r_[False, ok[:-1]]     # from the last point where both levels meet
             for o in self.strokes:                         # not on a carriageway
-                d, j = o.tree.query(e)
+                d, j = _near(o, e)
                 ok &= d > o.hwv[j] + 1.0
             low = q["arms"][0] if q["up"] == q["arms"][1] else q["arms"][1]
             for r in np.split(np.arange(len(e)), np.flatnonzero(np.diff(ok.astype(int))) + 1):
@@ -645,9 +651,9 @@ class Pads:
         """Runs of the points e of an open side: [(indices, True: wall beside a step / False: strip of earth)]."""
         ok = np.ones(len(e), bool)
         for o in self.strokes:                             # not along a carriageway or the first metre of its verge
-            d_, j_ = o.tree.query(e)
+            d_, j_ = _near(o, e)
             ok &= d_ > o.hwv[j_] + 1.0
-            d_, j_ = o.tree.query(e + nrm * EDGE_W)
+            d_, j_ = _near(o, e + nrm * EDGE_W)
             ok &= d_ > o.hwv[j_] + 0.3
         kind = np.where(ok, np.where(np.isfinite(low), 2, 1), 0)
         res = []

@@ -27,6 +27,8 @@ With SCENE = "river" in the config (maps/testbed/river.py, 1 x 1 km window) the 
 With SCENE = "route" (maps/testbed/route.py, 3 x 3 km window) it is the one to test ROUTE['exact']: see route_scene().
 
 With SCENE = "islands" (maps/testbed/islands.py, 1 x 1 km window), the one to test ROUNDABOUT_ISLANDS: see islands_scene().
+
+With SCENE = "covered" (maps/testbed/covered.py, 2 x 1 km window), the junctions inside galleries and tunnels: see covered_scene().
 """
 from __future__ import annotations
 
@@ -164,6 +166,57 @@ def islands_scene():
                                       ("C-1", "tertiary", 40, 12, 28, [(830, 590), (900, 640), (930, 760)]),
                                       ("C-2", "tertiary", -36, 12, 28, [(830, 420), (900, 360), (930, 240)])])
     return out
+
+
+def covered_scene():
+    """Roads of the scene "covered": [(tags, local points)]. The GA-1 (y = 250) runs in an avalanche gallery at the foot of a
+    ridge, and the TU-1 (y = 700) in a tunnel under a hill. Each one has a Y at about 25 degrees with a covered branch (GY-1, TY-1)
+    and a T: the GT-1 enters the gallery in the open from the valley, and the TT-1 is a tunnel up to its own portal.
+    To the east, without junctions: the TH-1 is a tunnel for OSM, but halfway up a hillside with almost no ground above; the TF-1
+    goes through a thin spur in a short tunnel; and the PA-1, a primary road at 12 % along the edge of a slope, climbs over a second
+    tunnel of the TU-1."""
+    out = []
+
+    def road(ref, cls, *pts, **tags):
+        out.append((dict(highway=cls, ref=ref, name=ref, surface="asphalt", **tags), np.array(pts, float)))
+    gal, tun = dict(tunnel="avalanche_protector"), dict(tunnel="yes", layer="-1")
+    road("GA-1", "secondary", (0, 250), (250, 250))
+    road("GA-1", "secondary", (250, 250), (450, 250), (620, 250), (760, 250), **gal)
+    road("GA-1", "secondary", (760, 250), (2000, 250))
+    road("GY-1", "tertiary", (450, 250), (400, 227), (350, 204), **gal)
+    road("GY-1", "tertiary", (350, 204), (250, 158), (150, 130), (0, 120))
+    road("GT-1", "tertiary", (620, 250), (620, 200), (620, 0))
+    road("TU-1", "secondary", (0, 700), (300, 700))
+    road("TU-1", "secondary", (300, 700), (450, 700), (600, 700), (740, 700), **tun)
+    road("TU-1", "secondary", (740, 700), (1400, 700))
+    road("TU-1", "secondary", (1400, 700), (1600, 700), **tun)
+    road("TU-1", "secondary", (1600, 700), (2000, 700))
+    road("TH-1", "secondary", (900, 480), (1000, 480))
+    road("TH-1", "secondary", (1000, 480), (1200, 480), **tun)
+    road("TH-1", "secondary", (1200, 480), (1300, 480))
+    road("TF-1", "secondary", (1050, 880), (1200, 880))
+    road("TF-1", "secondary", (1200, 880), (1300, 880), **tun)
+    road("TF-1", "secondary", (1300, 880), (1390, 880))
+    road("PA-1", "primary", (1500, 300), (1500, 1000))
+    road("TY-1", "tertiary", (450, 700), (375, 665), (300, 630), **tun)
+    road("TY-1", "tertiary", (300, 630), (200, 583), (0, 555))
+    road("TT-1", "tertiary", (600, 700), (600, 780), (600, 880), **tun)
+    road("TT-1", "tertiary", (600, 880), (600, 1000))
+    return out
+
+
+def covered_dem(X, Y):
+    """The ridge over the gallery, with a gentle drop on its valley side, the hill of the tunnels, and to the east the hillside of
+    the TH-1, the spur of the TF-1 and the ridge of the PA-1."""
+    z = BASE_Z + 45 * np.exp(-((Y - 400) / 50) ** 2 / 2) * np.clip((X - 150) / 100, 0, 1) * np.clip((860 - X) / 100, 0, 1)
+    z -= 3.0 * np.clip((246 - Y) / 15, 0, 1) * np.clip((X - 200) / 50, 0, 1) * np.clip((810 - X) / 50, 0, 1)
+    inside = np.minimum.reduce([X - 304, 736 - X, Y - 590, 876 - Y])
+    z += 45 * np.clip(inside / 45, 0, 1)
+    ramp = lambda x0, x1, w: np.clip(np.minimum(X - x0, x1 - X) / w, 0, 1)
+    z += np.interp(Y, [440, 472, 480, 530, 580, 650], [0, 0, 2.5, 28, 28, 0]) * ramp(990, 1210, 15)
+    z += np.interp(Y, [856, 880, 910], [0, 11, 24]) * ramp(1202, 1298, 10)
+    side = np.interp(X, [1498, 1525], [1.0, 0.7])                # the ground falls away beside the PA-1
+    return z + np.interp(Y, [320, 770, 1000], [0, 54.0, 26.4]) * ramp(1402, 1598, 40) * side
 
 
 def river_x(y):
@@ -456,6 +509,7 @@ NAMES = {"T-1": "Carretera de circunvalación", "T-2": "Calle Mayor", "T-3": "Ca
          "RO-2": "Glorieta del Polígono", "P-1": "Carretera del Puerto", "G-1": "Carretera de la Hoz",
          "D 45": "Camino de Bourg-d'Essai", "Q-1": "Camino de la Cantera"}
 ROUTE_WAYS = (route_scene() if SCENE == "route" else islands_scene() if SCENE == "islands"
+              else covered_scene() if SCENE == "covered"
               else village_ways() if SCENE == "village" else [])
 if ROUTE_WAYS:
     ROADS = {}
@@ -610,6 +664,8 @@ def make_dem():
             z += inside * face * (h + bumps * (X < ROCK_X[1] - 10))
     if SCENE == "islands":
         z = BASE_Z + HILLSIDE[0] * (X - 500) + HILLSIDE[1] * (Y - 500) + 2.0 * np.sin(X / 60) * np.cos(Y / 45)
+    if SCENE == "covered":
+        z = covered_dem(X, Y)
     if SCENE == "river":
         z = river_dem(X, Y) + 0.1 * gaussian_filter(np.random.default_rng(4).standard_normal(X.shape), 1)
     if SCENE == "village":

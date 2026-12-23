@@ -111,6 +111,8 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
   (an invented map, no build, about 1.5 minutes).
 - For changes to `ramps.py` or to the accesses of the large roundabouts, run `tools\selftest_islands.py` (an invented map, no build, about
   1 minute).
+- For changes to `covered.py`, or to the galleries and tunnels of `structures.py`, run `tools\selftest_covered.py` (an invented map, no build,
+  about a minute).
 - For changes to `corridor.py`, or to `join_rivers` and `write_sectors` of `build_track.py`, run `tools\selftest_corridor.py` (an invented
   road, no build, a few seconds).
 - For changes to `sources_union.py`, `coverage.py`, `providers/ortho_union.py` or `dem.union`, run `tools\selftest_union.py` (invented countries and
@@ -197,6 +199,7 @@ A full build of a real map takes 10–30 minutes and loads the whole PC.
 | `build_track.py` | Profiles, junctions (`zover`, fillets, verges), kink validation, terrain, meshes, validation, KN5 per sector, layouts, `install()`. `--check` stops after the profiles and the junction report; `--profiles` only looks for steps in the road (rebuild step, and the app after Network). |
 | `gradeline.py` | The bounded least squares of each grade line (`build_track.design_profile`), with banded solves. |
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
+| `covered.py` | Junctions inside galleries and tunnels: cuts the walls, walkways and roofs of each road where they enter the other one, and makes those of the corners. Used by `structures.meshes`. |
 | `rocks.py` | Where the ground is bare rock (`build/rock.npz`, plan `out/rock.png`): slope of the raw DEM for the walls, the photo for rocky ground, OSM rock areas and cliffs (`ROCKS`). Also the procedural rock texture and where no natural wall may go (`KeepOut`). Used by `terrain_tex.py` (ground) and `slopes.py` (walls). |
 | `relief.py`, `stones.py` | Reads the DEM for every script (smoothed) and makes the rugged hillsides away from the roads; loose rocks and outcrops with their collision (`ROCKS["relief"]`, `ROCKS["stones"]`). |
 | `surface.py`, `decals.py`, `markings.py`, `road_props.py`, `roundabouts.py` | Road surface and superelevation; cracks and patches; line markings; guardrails and edge posts; big roundabouts. |

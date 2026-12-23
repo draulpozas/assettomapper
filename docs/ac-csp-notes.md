@@ -115,7 +115,7 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
 
   The profiles of all nearby roads are blended by distance in the gores. Each road's height ceiling applies only
   within one grid cell of its edge, and also under fillets and turning pads. `clamp_under_roads` lowers any terrain
-  cell that pokes through a road vertex.
+  cell that pokes through a road vertex, first only by what sticks out and flat to that height if it is not enough.
 - Beyond the verge the terrain keeps the natural slope and only the offset between the road and the natural ground (measured where the verge ends) fades out over 14–50 m (`SIDE_FOLLOW`); blending with a horizontal plane left flat ledges on hillsides.
 - Hairpins and deep cuts: the terrain is blended per ~50 m piece of road, so one leg of a hairpin cannot hide the
   other. The height ceiling reaches out to the cell diagonal.
@@ -187,6 +187,20 @@ map and need no config:
 - A false grade separation (two roads overlapping in plan, away from their junction) raised one road on an invented
   bridge. A grade separation now needs OSM evidence (bridge, tunnel or layer) or at least 4 m of natural height
   difference. Otherwise the log says `overlap at grade without a structure in OSM`.
+- Junctions inside a gallery or a tunnel (`covered.py`): each road near the junction, and each corner fill, is a volume, and only the
+  surface of their union stays. The main road goes first, then the side road, then the corner. The vaults overlap by 5 cm
+  (`SEAM`); with 3 cm there were slits of 2 mm. The inner end of a tunnel that starts in another one is at the height of that road, not of the
+  hill: with the hill, its first 30 m became a gallery with a portal inside the mountain (`structures.inner_ends`).
+- The grade line has no maximum by class (`NO_LIMIT` in `build_track.py`). With one, a road steeper than it leaves the ground by tens of metres,
+  and the terrain follows the road: cliffs, fins and stepped walls that look like a bad DEM. If the relief beside a road looks wrong, compare first
+  the `deviation p95` of its grade line in the log.
+- Tunnels with little ground above: with less than 4 m over the road (median) they are galleries (`T_SHALLOW`). In the others the terrain is
+  raised over the crown, the skirts of the tiles stop above it (`structures.tube_top`; at 6 m they hung inside the tube), and
+  the cells removed at a portal are replaced by ground that goes on under the headwall (`structures._front`). The corners shared with a cell that
+  stays keep their height, or a slit opens. A road in a tunnel is never the "lower road next to the edge" of `slopes.detect_walls`.
+- Over a tunnel rules the road that passes above it, if there is one (`over` in `build_terrain`): with the natural ground, on a hillside its
+  outer edge was left in the air. What looks for other carriageways in plan (verges, guardrails, signs, viewpoints, rock
+  faces) must leave out the rows in a tunnel (`free == 2`).
 - Lakes: the water sheet follows the OSM outline. The terrain is carved under it and the shore band is lifted
   slightly above the water, so there is no z-fighting. Lake terrain tiles are at most 5 m. No trees are placed in
   lakes (dark water looks like canopy to the tree detector).

@@ -20,6 +20,7 @@ no channel under a bridge. Force `kind="culvert"` in STRUCTURES to undo it):
   open     short tunnel with no hill above (underpass of another road that is not in the map): left open to the sky.
   gallery  avalanche gallery or covered road (tunnel=avalanche_protector, covered=yes): normal terrain and grade
            line, wall on the hill side, flat roof and pillars with parapet on the valley side.
+  (galleries, covered viaducts and tunnels with a junction inside: covered.py)
   cbridge  covered viaduct (bridge=* with covered=yes, bridge=covered): deck on piers on both sides,
            parapets, high side panels and roof. Also the ends of a tunnel with no hill above that
            cross a valley (the tunnel is trimmed: OSM often tags as tunnel the gallery that follows the portal).
@@ -77,6 +78,8 @@ T_KERB = 0.20
 T_WALL_H = 3.2           # vertical side wall over the walkway
 T_CROWN = 7.0            # crown of the vault above the centreline
 T_COVER = 0.6            # minimum m of terrain over the crown
+PORTAL_IN = 0.3          # m behind the portal from which the terrain is over the tube; the cells with a corner before it are removed
+T_SHALLOW = 4.0          # m of ground over the road (median) below which a tunnel without a hill above is made as a gallery
 LAMP_EVERY = 20.0
 G_ROOF = 5.5             # gallery: underside of the roof above the centreline
 G_SLAB = 0.6
@@ -107,6 +110,7 @@ class Struct:
         self.portals = {}
         self.water = False                        # crosses OSM water (over_water)
         self.span = None                          # (row, row) of the original portals: straight grade line
+        self.inner = {}                           # end (0, 1) -> height of the tunnel it joins underground (inner_ends)
 
     @property
     def rows(self):
@@ -338,6 +342,57 @@ def _init_flags(st):
     st.no_rail = np.zeros(n, bool)
 
 
+def inner_ends(strokes, sample):
+    """Tunnels that end inside another tunnel (a junction under the hill): that end is not a portal. s_.inner = {end: height of the
+    other tunnel there}, on the straight line between its portals: with the height of the ground, which there is the top of the
+    hill, the grade line went up to it, and the first metres of the tube were taken for a stretch without a hill above (a gallery)."""
+    tun = [(st, s_) for st in strokes for s_ in st.structs if s_.osm_kind == "tunnel"]
+    links = []
+    for st, s_ in tun:
+        n = len(st.xy)
+        for end, i, at_end in ((0, 0, s_.i0 <= 3), (1, n - 1, s_.i1 >= n - 4)):
+            if not at_end:
+                continue
+            best = None
+            for o, q in tun:
+                if o is st:
+                    continue
+                d, j = o.tree.query(st.xy[i])
+                if d < 15 and q.i0 - 3 <= j <= q.i1 + 3 and (best is None or d < best[0]):
+                    best = (float(d), q, int(j))
+            if best is None:
+                continue
+            q, j = best[1], best[2]
+            # at the portal itself two tunnels start side by side: there is no hill over the junction yet
+            if min(abs(q.st.s[j] - q.st.s[q.i0]) if q.i0 > 3 else np.inf,
+                   abs(q.st.s[q.i1] - q.st.s[j]) if q.i1 < len(q.st.xy) - 4 else np.inf) < 10.0:
+                continue
+            links.append((s_, end, q, j))
+            if end == 0:
+                s_.i0 = 0
+            else:
+                s_.i1 = n - 1
+    if not links:
+        return
+    ground = lambda s_, i: float(sample(s_.st.xy[[i], 0], s_.st.xy[[i], 1])[0])
+    portal = lambda s_: [ground(s_, i) for e, i in ((0, max(0, s_.i0 - 2)), (1, min(len(s_.st.xy) - 1, s_.i1 + 2)))
+                         if not any(l_[0] is s_ and l_[1] == e for l_ in links)]
+    for s_, end, q, _ in links:
+        zs = portal(s_) + portal(q)
+        s_.inner[end] = float(np.mean(zs)) if zs else ground(s_, s_.i0 if end == 0 else s_.i1)
+    for _ in range(20):                                       # a tunnel may join another that also ends in a third one
+        for s_, end, q, j in links:
+            za = q.inner.get(0); zb = q.inner.get(1)
+            a, b = max(0, q.i0 - 2), min(len(q.st.xy) - 1, q.i1 + 2)
+            s_.inner[end] = float(np.interp(q.st.s[j], [q.st.s[a], q.st.s[b]],
+                                            [ground(q, a) if za is None else za, ground(q, b) if zb is None else zb]))
+
+
+def _portal_z(s_, ground, a, b):
+    """Heights of the ends of the straight line of a tunnel: the ground at its portals (rows a, b) or the tunnel it joins."""
+    return s_.inner.get(0, ground[a]), s_.inner.get(1, ground[b])
+
+
 # ------------------------------------------------------------------------------------------- grade line
 def profile_inputs(st, z_nat):
     """Reference terrain for the grade line with each structure filled in a straight line between its ends (2 rows
@@ -353,7 +408,7 @@ def profile_inputs(st, z_nat):
         if s_.span is not None:                           # trimmed tunnel and its pieces: the straight line between the portals
             A, B = s_.span
             r = np.arange(max(0, s_.i0 - 2), min(n - 1, s_.i1 + 2) + 1)
-            z[r] = np.interp(st.s[r], [st.s[A], st.s[B]], [z_nat[A], z_nat[B]])
+            z[r] = np.interp(st.s[r], [st.s[A], st.s[B]], _portal_z(s_, z_nat, A, B))
             w[s_.i0:s_.i1 + 1] = 0.02
             continue
         if s_.osm_kind == "cbridge" and s_.length > 400:
@@ -365,6 +420,7 @@ def profile_inputs(st, z_nat):
         a, b = max(0, s_.i0 - 2), min(n - 1, s_.i1 + 2)
         za = z_nat[a] if s_.i0 - 2 >= 0 else z_nat[b]
         zb = z_nat[b] if s_.i1 + 2 <= n - 1 else z_nat[a]
+        za, zb = s_.inner.get(0, za), s_.inner.get(1, zb)
         r = np.arange(a, b + 1)
         z[r] = np.interp(st.s[r], [st.s[a], st.s[b]], [za, zb])
         w[s_.i0:s_.i1 + 1] = 0.02
@@ -383,9 +439,15 @@ def trim_tunnels(st, ground):
         # the tunnel's grade line is the straight line between its original portals (OSM); whatever is left with no hill above at
         # the ends is trimmed, and each piece is measured against that same line
         A, B = max(0, s_.i0 - 2), min(n - 1, s_.i1 + 2)
-        line = np.interp(st.s, [st.s[A], st.s[B]], [ground[A], ground[B]])
+        line = np.interp(st.s, [st.s[A], st.s[B]], _portal_z(s_, ground, A, B))
         covered = (ground[s_.i0:s_.i1 + 1] - line[s_.i0:s_.i1 + 1]) > T_CROWN + 1.0
         if not covered.any():
+            over = ground[s_.i0:s_.i1 + 1] - line[s_.i0:s_.i1 + 1]
+            if s_.length >= OPEN_TUNNEL_LEN and np.median(over) < T_SHALLOW and not s_.inner:
+                # halfway up a hillside or almost on the surface: an avalanche gallery that OSM has as a tunnel. As a tunnel, its vault
+                # stood out of the ground, under a ridge of earth that is not there
+                s_.osm_kind = "cbridge" if (over < -CULVERT_GAP).mean() > 0.25 and over.min() < -4.0 else "gallery"
+                s_.span = (A, B)
             out.append(s_)                                # no hill anywhere: it stays (short / open to the sky)
             continue
         k = np.flatnonzero(covered)
@@ -396,7 +458,7 @@ def trim_tunnels(st, ground):
             gap = line[a:b + 1] - ground[a:b + 1]
             kind = "cbridge" if (gap > CULVERT_GAP).mean() > 0.25 and gap.max() > 4.0 else "gallery"
             piece = Struct(st, a, b, kind, dict(s_.tags), style=s_.style)
-            piece.span = (A, B)
+            piece.span = (A, B); piece.inner = s_.inner
             out.append(piece)
         s_.i0, s_.i1 = i0, i1
         s_.span = (A, B)
@@ -511,10 +573,39 @@ def tunnel_width(st):
     return st.hw + T_WALK
 
 
+def underground(s_, end):
+    """True if that end of a tunnel is a junction inside another tunnel."""
+    return end in s_.inner and (s_.i0 == 0 if end == 0 else s_.i1 == len(s_.st.xy) - 1)
+
+
 # ------------------------------------------------------------------------------------------- terrain
-def portal_holes(tiles, strokes):
+def tube_margin(res):
+    """m beside a tunnel where the terrain of a grid of res m is also raised over the crown: in a coarse grid, the slope from a corner
+    over the tube to a low one beside it would cut the vault."""
+    return 1.5 if res <= 2.5 else 1.5 * res
+
+
+def tube_top(strokes):
+    """f(x, y): lowest height that something hanging from the terrain can reach without showing inside a tunnel (-inf away from them)."""
+    rows = [(st.xy[s_.rows], axis_z(st, s_.rows) + T_CROWN + 0.1, np.full(s_.i1 - s_.i0 + 1, tunnel_width(st) + 6.0))
+            for st in strokes for s_ in st.structs if s_.kind == "tunnel"]
+    if not rows:
+        return None
+    from scipy.spatial import cKDTree
+    xy, z, w = (np.concatenate(c) for c in zip(*rows))
+    tree = cKDTree(xy)
+
+    def f(x, y):
+        d, j = tree.query(np.column_stack([x, y]))
+        return np.where(d < w[j], z[j], -np.inf)
+    return f
+
+
+def portal_holes(tiles, strokes, fronts=None):
     """Terrain cells removed at each tunnel portal (those crossing the portal plane and sticking out over the
-    carriageway). Returns {(tx, ty): cell mask} and stores in each tunnel the height and width of the headwall."""
+    carriageway). Returns {(tx, ty): cell mask} and stores in each tunnel the height and width of the headwall.
+    fronts: dict that takes, per tile, the ground that those cells had in front of the headwall ([(4, 3) corners of the cell]): it goes
+    on level behind the wall, under the carriageway, so that there is no hole beside the road."""
     holes = {}
     for st in strokes:
         for s_ in st.structs:
@@ -522,36 +613,70 @@ def portal_holes(tiles, strokes):
                 continue
             Wt = tunnel_width(st)
             for end, ip, tin in ((0, s_.i0, st.t[s_.i0]), (1, s_.i1, -st.t[s_.i1])):
+                if underground(s_, end):
+                    continue                                  # it ends inside another tunnel: no portal
                 P = st.xy[ip]
                 lf = np.array([-tin[1], tin[0]])
-                zr = float(st.z[ip])
+                zr = float(axis_z(st, ip))
                 ztop = zr + T_CROWN + 2.0
                 wh = Wt + 2.0
-                for tx, ty, res, X, Y, H in tiles:
-                    if abs(tx + 125 - P[0]) > 200 or abs(ty + 125 - P[1]) > 200:
-                        continue
+                zlow = zr - 2.0
+                near = [t for t in tiles if abs(t[0] + 125 - P[0]) <= 200 and abs(t[1] + 125 - P[1]) <= 200]
+                for tx, ty, res, X, Y, H in near:
                     a = (X - P[0]) * tin[0] + (Y - P[1]) * tin[1]
                     lt = (X - P[0]) * lf[0] + (Y - P[1]) * lf[1]
                     # inside the portal the terrain covers the tube (also if the carriageway's safety net
                     # lowered some vertex shared with the cutting)
-                    ins = (a > 0.5) & (a < 3 * res + 5) & (np.abs(lt) <= Wt + 1.5)
+                    ins = (a >= PORTAL_IN) & (a < 3 * res + 5) & (np.abs(lt) <= Wt + tube_margin(res))
                     H[ins] = np.maximum(H[ins], zr + T_CROWN + T_COVER)
                     def cells(A):
                         return np.stack([A[:-1, :-1], A[:-1, 1:], A[1:, :-1], A[1:, 1:]])
                     Ac, Lc, Hc = cells(a), cells(lt), cells(H)
                     # cells crossing the portal, with one row of margin outwards (the points less than one
                     # row from the portal already take the natural terrain of the hill)
-                    m = (Ac.min(0) < 0.3) & (Ac.max(0) > -(res + 1.0)) & (np.abs(Lc).min(0) <= Wt + res) & (Hc.max(0) > zr + 0.2)
+                    m = (Ac.min(0) < PORTAL_IN) & (Ac.max(0) > -(res + 1.0)) & (np.abs(Lc).min(0) <= Wt + max(res, tube_margin(res))) & (Hc.max(0) > zr + 0.2)
                     if not m.any():
                         continue
                     key = (int(round(tx)), int(round(ty)))
+                    front = _front(near, P, tin, lf, Wt, zr, Wt + max(res, tube_margin(res))) if fronts is not None else None
+                    if front is not None:
+                        new = m & ~holes.get(key, np.zeros(m.shape, bool))
+                        Zc = front(cells(X)[:, new], cells(Y)[:, new], Hc[:, new])
+                        if Zc is not None:
+                            xc, yc = cells(X)[:, new], cells(Y)[:, new]
+                            fronts.setdefault(key, []).extend(np.stack([xc, yc, Zc], axis=2).transpose(1, 0, 2))
+                            seen = np.abs(Lc[:, new]).min(0) < Wt + 2 * res
+                            zlow = max(min(zlow, float(Zc[:, seen].min()) - 0.5), zr - 12.0) if seen.any() else zlow
                     holes[key] = holes.get(key, np.zeros(m.shape, bool)) | m
                     inner = (Ac > 0) & m[None]
                     if inner.any():
                         ztop = max(ztop, float(Hc[inner].max()) + 0.4)
                     wh = max(wh, float(np.abs(Lc[:, m]).max()) + 0.5)
-                s_.portals[end] = dict(P=P, tin=tin, lf=lf, zr=zr, ztop=min(ztop, zr + T_CROWN + 30), wh=wh)
+                s_.portals[end] = dict(P=P, tin=tin, lf=lf, zr=zr, ztop=min(ztop, zr + T_CROWN + 30), wh=wh, zlow=zlow)
     return holes
+
+
+def _front(tiles, P, tin, lf, Wt, zr, side):
+    """Ground in front of a portal, for the cells that portal_holes removes: f(x, y, h) = height of the corners. Those more than 2 m in
+    front of the wall keep theirs, and also those that a cell that stays can share: further than side from the axis, or low. The others
+    (inside, or already with the height of the hill) take that of the nearest one in front."""
+    from scipy.spatial import cKDTree
+    out = []
+    for _, _, _, X, Y, H in tiles:
+        a = (X - P[0]) * tin[0] + (Y - P[1]) * tin[1]; lt = (X - P[0]) * lf[0] + (Y - P[1]) * lf[1]
+        m = (a <= -2.2) & (a > -14.0) & (np.abs(lt) < Wt + 25.0)
+        out.append(np.column_stack([lt[m], a[m] * 0.5, H[m]]))
+    out = np.vstack(out) if out else np.zeros((0, 3))
+    if not len(out):
+        return None
+    tree = cKDTree(out[:, :2])
+
+    def f(x, y, h):
+        a = (x - P[0]) * tin[0] + (y - P[1]) * tin[1]; lt = (x - P[0]) * lf[0] + (y - P[1]) * lf[1]
+        z = out[tree.query(np.stack([lt, np.minimum(a, -2.2) * 0.5], axis=-1))[1], 2]
+        z = np.where(np.abs(lt) < Wt + 0.3, np.minimum(z, zr - 0.35 - 0.15 * np.abs(a)), z)      # under the carriageway
+        return np.where((a <= -2.2) | (np.abs(lt) > side) | (h <= zr + 0.2) & (np.abs(lt) >= Wt + 0.3), h, z) if x.size else None
+    return f
 
 
 # ------------------------------------------------------------------------------------------- meshes
@@ -565,6 +690,11 @@ def _orient(P, tris, nrm):
     return tris
 
 
+def axis_z(st, rows):
+    """Height of the centreline of the finished road: next to a junction it follows the main road, up to 1 m away from st.z."""
+    return st.lat_z(rows, 0.0)
+
+
 def _sweep(st, rows, prof, side, tex=3.0):
     """Band swept along the rows with the profile prof = [(mode, o, dz, ref)]: o measured outwards from the centreline
     (mode "h": from the carriageway edge, "a": from the centreline), dz above the height of that side's edge (ref "e"),
@@ -573,7 +703,7 @@ def _sweep(st, rows, prof, side, tex=3.0):
     rows = np.asarray(rows)
     m, k = len(rows), len(prof)
     ze = st.edge_z(rows, side)
-    za = st.z[rows]
+    za = axis_z(st, rows)
     hw = st.hwv[rows]
     O = np.zeros((m, k)); Z = np.zeros((m, k))
     for c, (mode, o, dz, ref) in enumerate(prof):
@@ -722,8 +852,13 @@ def _vault(st, n=8):
     return pts
 
 
-def tunnel_parts(s_):
-    """Tube (vault and side walls with collision, drivable walkways), luminaires and portal headwalls."""
+def _no_hit(p):
+    return False
+
+
+def tunnel_parts(s_, hit=_no_hit):
+    """Tube (vault and side walls with collision, drivable walkways), luminaires and portal headwalls. hit(point): inside another
+    road of a junction (covered.py)."""
     st = s_.st
     out, lamps = [], []
     Wt = tunnel_width(st)
@@ -737,14 +872,16 @@ def tunnel_parts(s_):
     s0, s1 = st.s[s_.i0] + 6, st.s[s_.i1] - 6
     for sk in np.arange(s0, s1 + 1e-6, LAMP_EVERY):
         i = int(np.clip(np.searchsorted(st.s, sk), s_.i0, s_.i1))
-        z = float(st.z[i] + T_CROWN - 0.12)
+        z = float(axis_z(st, i) + T_CROWN - 0.12)
+        if hit((*st.xy[i], z - 3.0)):
+            continue                                          # in the junction, those of the main road
         lamps.append(_box(st.xy[i], st.t[i], st.left[i], 0.7, 0.18, z - 0.1, z, bottom=True, tex=1.0))
     # portals: headwall with the tube opening (also where a gallery follows: it covers the hole in the terrain and the
     # step in the hill; the gap between the vault and the flat roof is closed by collar_parts)
     for end, pr in s_.portals.items():
         P, tin, lf, zr = pr["P"], pr["tin"], pr["lf"], pr["zr"]
         hw = float(st.hwv[s_.i0 if end == 0 else s_.i1])
-        wh, ztop, zlow = pr["wh"], pr["ztop"], zr - 2.0
+        wh, ztop, zlow = pr["wh"], pr["ztop"], pr.get("zlow", zr - 2.0)
         # opening (left -> right in lf): carriageway edge, walkway, side wall, vault
         vault = _vault(st, 12)
         inner = [(-hw, zlow), (-hw, zr + T_KERB), (-Wt, zr + T_KERB)]
@@ -798,18 +935,29 @@ def covered_road(s_):
     return t.get("covered") == "yes" and t.get("tunnel") in (None, "no", "building_passage") and s_.span is None
 
 
-def gallery_parts(s_, ground):
+def hill_side(s_, ground):
+    """Side (+1 left) of the hill in a gallery: the one with the highest natural terrain at Wt + 6 m."""
+    st, rows = s_.st, s_.rows
+    zs = {}
+    for side in (1, -1):
+        p = st.xy[rows] + (side * (tunnel_width(st) + 6.0)) * st.left[rows]
+        zs[side] = float(np.nanmean(ground(p[:, 0], p[:, 1])))
+    return 1 if zs[1] >= zs[-1] else -1
+
+
+def _pillar(st, i, side, c, hx, hy, foot):
+    """Pillar of a gallery or covered viaduct at row i, centre c, from foot m over the edge up to the roof."""
+    ze = float(st.edge_z(np.array([i]), side)[0])
+    return ("gallery", "wall", *_box(c, st.t[i], st.left[i], hx, hy, ze + foot, float(axis_z(st, i) + G_ROOF)))
+
+
+def gallery_parts(s_, ground, hit=_no_hit):
     """Gallery: wall and walkway on the hill side, flat roof, walkway, parapet and pillars on the valley side."""
     st = s_.st
     out = []
     Wt = tunnel_width(st)
     rows = s_.rows
-    # hill side: the one with the highest natural terrain at Wt + 6 m
-    zs = {}
-    for side in (1, -1):
-        p = st.xy[rows] + (side * (Wt + 6.0)) * st.left[rows]
-        zs[side] = float(np.nanmean(ground(p[:, 0], p[:, 1])))
-    hill = 1 if zs[1] >= zs[-1] else -1
+    hill = hill_side(s_, ground)
     s_.hill = hill                                     # signs.py: on the valley side, hung from a pillar
     for side in (1, -1):
         # slab under the carriageway: buried where the terrain reaches the edge; where it does not (another road passing
@@ -833,13 +981,12 @@ def gallery_parts(s_, ground):
             for sk in np.arange(s0 + 1.0, s1 - 0.5, G_PILLAR_EVERY):
                 i = int(np.clip(np.searchsorted(st.s, sk), s_.i0, s_.i1))
                 c = st.xy[i] + side * (Wt + 0.15) * st.left[i]
-                ze = float(st.edge_z(np.array([i]), side)[0])
-                out.append(("gallery", "wall", *_box(c, st.t[i], st.left[i], 0.3, 0.25, ze + T_KERB + 1.0,
-                                                     float(st.z[i] + G_ROOF))))
+                if not hit((*c, float(axis_z(st, i)) + 1.5)):
+                    out.append(_pillar(st, i, side, c, 0.3, 0.25, T_KERB + 1.0))
     return out
 
 
-def cbridge_parts(s_, ground, others=()):
+def cbridge_parts(s_, ground, others=(), hit=_no_hit):
     """Covered viaduct: deck, low parapet, pillars and high side panels on both sides, roof and paired piers
     under the edges (they do not rest on another carriageway: others = [(xy, half-width)] of the other roads)."""
     st = s_.st
@@ -865,9 +1012,8 @@ def cbridge_parts(s_, ground, others=()):
         for sk in np.arange(s0 + 1.0, s1 - 0.5, G_PILLAR_EVERY):
             i = int(np.clip(np.searchsorted(st.s, sk), s_.i0, s_.i1))
             c = st.xy[i] + side * (Wt + 0.15) * st.left[i]
-            ze = float(st.edge_z(np.array([i]), side)[0])
-            out.append(("gallery", "wall", *_box(c, st.t[i], st.left[i], 0.25, 0.25, ze + T_KERB + 1.0,
-                                                 float(st.z[i] + G_ROOF))))
+            if not hit((*c, float(axis_z(st, i)) + 1.5)):
+                out.append(_pillar(st, i, side, c, 0.25, 0.25, T_KERB + 1.0))
         for sk in np.arange(s0 + 3.0, s1 - 2.0, CB_PIER_EVERY):
             i = int(np.clip(np.searchsorted(st.s, sk), s_.i0, s_.i1))
             if st.free[i] != 1:
@@ -901,7 +1047,7 @@ def collar_parts(strokes):
                        (abs(q.i1 - s_.i0) <= 3 if end == 0 else abs(q.i0 - s_.i1) <= 3)]
                 if not adj:
                     continue
-                P = st.xy[ip]; t = st.t[ip] * sgn; lf = np.array([-t[1], t[0]]); zr = float(st.z[ip])
+                P = st.xy[ip]; t = st.t[ip] * sgn; lf = np.array([-t[1], t[0]]); zr = float(axis_z(st, ip))
                 vault = _vault(st, 16)
                 arch = [(-o, zr + dz) for _, o, dz, _ in vault[::-1]] + [(o, zr + dz) for _, o, dz, _ in vault[1:]]
                 arch = [(-Wt, zr + G_ROOF)] + [p for p in arch if p[1] >= zr + G_ROOF] + [(Wt, zr + G_ROOF)]
@@ -919,29 +1065,40 @@ def collar_parts(strokes):
     return out
 
 
-def meshes(strokes, ground):
-    """All structure parts: ([(material, role, pos, uv, tris)], [tunnel luminaires])."""
+def meshes(strokes, ground, fillets=()):
+    """All structure parts: ([(material, role, pos, uv, tris)], [tunnel luminaires]). fillets: corner fills of the junctions, for
+    those inside galleries and tunnels (covered.py)."""
+    import covered
     parts, lamps = [], []
+    joins = covered.Junctions(strokes, fillets, ground)
     for st in strokes:
+        jambs = [(s_, c, i) for s_ in st.structs if s_.kind in ("gallery", "cbridge") for c, i in joins.jambs(st, s_, (1, -1))]
+        hit = lambda p, st=st, jambs=jambs: joins.hit(st, p) or any(np.hypot(*(c - p[:2])) < 1.5 for _, c, _ in jambs)
+        st.mouths = joins.mouths(st)                           # signs.py: no sign hangs where there is no wall
+        done, parts = parts, []
         for s_ in st.structs:
             if s_.kind in ("bridge", "viaduct"):
                 parts += bridge_parts(s_, ground)
             elif s_.kind == "culvert":
                 parts += culvert_parts(s_)
             elif s_.kind == "tunnel":
-                p_, l_ = tunnel_parts(s_)
+                p_, l_ = tunnel_parts(s_, lambda p, st=st: joins.hit(st, p, 0.0, "main"))
                 parts += p_; lamps += l_
             elif s_.kind == "gallery" and covered_road(s_):
                 # covered road (covered=yes, not avalanche): like the covered viaduct that usually follows it (panels and
                 # pillars on both sides, deck visible from below); no piers where it runs on the terrain
                 others = [(o.xy[o.keep], float(o.hw)) for o in strokes if o is not st]
-                parts += cbridge_parts(s_, ground, others)
+                parts += cbridge_parts(s_, ground, others, hit)
             elif s_.kind == "gallery":
-                parts += gallery_parts(s_, ground)
+                parts += gallery_parts(s_, ground, hit)
             elif s_.kind == "cbridge":
                 others = [(o.xy[o.keep], float(o.hw)) for o in strokes if o is not st]
-                parts += cbridge_parts(s_, ground, others)
-    parts += collar_parts(strokes)
+                parts += cbridge_parts(s_, ground, others, hit)
+        parts += collar_parts([st])
+        parts = joins.trim(st, parts)
+        parts += [_pillar(st, i, 1 if (c - st.xy[i]) @ st.left[i] > 0 else -1, c, 0.3, 0.3, -G_UNDER) for _, c, i in jambs]
+        parts = done + parts
+    parts += joins.corner_parts(ground)
     return parts, lamps
 
 
@@ -984,6 +1141,7 @@ def surface_mask(sample, portal=8):
     portal: points (2 m) of each mouth counted as surface; the rock mask (rocks.road_edges) takes fewer."""
     sts = [_Light(d) for d in M.network()["strokes"]]
     detect(sts)
+    inner_ends(sts, sample)
     out = []
     for st in sts:
         ground = sample(st.xy[:, 0], st.xy[:, 1])
@@ -995,9 +1153,12 @@ def surface_mask(sample, portal=8):
                 continue
             r = s_.rows
             a, b = max(0, s_.i0 - 2), min(n - 1, s_.i1 + 2)
-            line = np.interp(st.s[r], [st.s[a], st.s[b]], [ground[a], ground[b]])
+            line = np.interp(st.s[r], [st.s[a], st.s[b]], _portal_z(s_, ground, a, b))
             deep = ground[r] - line > T_CROWN + 3.0
-            deep[:portal] = False; deep[-portal:] = False    # 16 m of portal: the cutting is visible
+            if not underground(s_, 0):
+                deep[:portal] = False                        # 16 m of portal: the cutting is visible
+            if not underground(s_, 1):
+                deep[-portal:] = False
             m[r[deep]] = False
         out.append(m)
     return out

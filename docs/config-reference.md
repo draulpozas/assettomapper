@@ -403,7 +403,7 @@ with `tools/fetch_assets.py`.
 |---|---|---|
 | `CANDIDATES` | `None` | for `candidates_map.py`: `dict(proposed={ref: (label, colour)}, skip={refs}, unnumbered=True)` |
 | `PREVIEW_VIEWS` | `None` | cameras for `kn5_preview.py`: name → `dict(pos=(x, y), h=m, look=(x, y), lh=m, fov=deg)`; default one per layout |
-| `SCENE` | `"village"` | test maps only (`synth_map.py`): `"river"` invents the scene of `maps/testbed/river.py` (wide river, bridge, embankment and lake) instead of the one of `testbed`; any other value than `"village"` leaves out the village (`maps/testbed/lush.py`, the leafy road edges) |
+| `SCENE` | `"village"` | test maps only (`synth_map.py`): `"river"` invents the scene of `maps/testbed/river.py` (wide river, bridge, embankment and lake) instead of the one of `testbed`; `"covered"`, that of `maps/testbed/covered.py` (junctions inside a gallery and a tunnel); any other value than `"village"` leaves out the village (`maps/testbed/lush.py`, the leafy road edges) |
 | `STANDS` | `[]` | test map only (`synth_map.py`): `[(species, (x, y), radius m)]` |
 | `DEHESA` | `[]` | test map only (`synth_map.py`): `[((x0, y0, x1, y1) UTM, spacing m)]`, lone crowns of 3–7 m of radius painted in the photo (the wooded pasture of `maps/testbed/lush.py`) |
 | `FIELDS` | `[]` | test map only (`synth_map.py`): invented parcels `[(OSM tags, [(x, y) local m…], spacing m, angle degrees)]`, written to `osm.json` and painted in the photo |
