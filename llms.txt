@@ -25,5 +25,6 @@ The whole documentation in one file: [docs/llms-full.txt](docs/llms-full.txt).
 - [Country folders: region sign panels](countries/README.md)
 - [Map template](maps/_template/config.py): the starting config of every new map
 - [Test map config](maps/testbed/config.py): a small, complete example
-- [Contributing](CONTRIBUTING.md): rules and how to test a change
+- [Instructions for agents](AGENTS.md): how to make and fix maps with this repository
+- [Contributing](CONTRIBUTING.md): how to change the code: rules, checks and modules
 - [Changelog](CHANGELOG.md): changes per version

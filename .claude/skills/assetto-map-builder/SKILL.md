@@ -6,7 +6,7 @@ description: Build or fix an Assetto Corsa (Content Manager + CSP) map of a real
 # Assetto Corsa map builder
 
 The knowledge lives in `docs/` of this repository. This skill is only the order of work. Read `AGENTS.md` first for
-the code rules.
+the rules. To change the code, read `CONTRIBUTING.md` too.
 
 ## A new map
 
