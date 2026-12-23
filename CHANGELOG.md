@@ -8,6 +8,34 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Fixed
+- **Junctions inside galleries and tunnels.** Where a road joined another one inside a gallery, an avalanche shed or a tunnel, the walls,
+  pillars, parapets, walkways and vaults of each one went on across the carriageway of the other. Now each one stops where the other
+  begins, and the corners have their own walkway, wall (or parapet and pillars) and roof. A tunnel that starts inside another one no longer
+  has its first 30 m built as a gallery, nor a portal and a hole in the ground inside the mountain. The other structures do not
+  change, except that next to a junction their roof and underside follow the finished road (up to 0.3 m). Existing maps get it when they are built again: with `-From build` for galleries, and with
+  `-From terrain` if tunnels join underground.
+- **Roads are as steep as they really are.** The grade line had a maximum by class: 8 % on primary roads, 11 % on secondary ones and
+  12 % on tertiary ones. A mountain pass steeper than that could not follow the ground: on the Swiss side of the Great St Bernard the road
+  ended up to 35 m under it or 33 m over it, and the terrain was dug and filled to match, with cliffs and thin fins of rock that do not exist.
+  Now there is no maximum (except on roundabouts and in the last 45 m before another road). The log gives the steepest 50 m of
+  each road. Existing maps with roads steeper than those limits change when they are built again, with `-From build`.
+- **No step where a road joins another one next to a grade separation.** When the main road was raised to pass over another one, the roads
+  that join it kept its former height, and the join made up the difference at once (a kink that stops the build). They are now solved
+  again. And a road that leaves a steep one at a narrow angle can go down with it. Existing maps get it with `-From build`.
+- **Tunnels without a hill above are galleries.** A tunnel of OpenStreetMap halfway up a hillside, with less than 4 m of ground over the
+  road, was built as a bored one: a vault under a ridge of earth that does not exist, with sheets of terrain across the inside and
+  loose portals. Now it is a gallery, open on the valley side, or a covered bridge over a gap. `STRUCTURES` with
+  `dict(at=(x, y), kind="tunnel")` keeps the tunnel. Existing maps get it with `-From build`.
+- **Tunnel portals without holes or pieces of terrain.** The ground now reaches the headwall on both sides of the road (there were
+  holes down to the sky), no piece of hill hangs in the mouth, and the edges of the terrain tiles no longer cross the inside of a shallow
+  tunnel. Existing maps get it with `-From build`.
+- **No slot in the hillside where a road passes over a tunnel.** The road in the tunnel, even hundreds of metres below, was taken for a
+  lower road right next to the edge, and the hillside was cut to the level of the upper one. Existing maps get it with
+  `-From build`.
+- **No asphalt in the air where a road passes over a tunnel.** There the ground kept its natural slope instead of the platform of
+  the road, and on a hillside up to half of the carriageway had nothing under it (3 m of air at its edge on the hairpins of the Great St
+  Bernard). Its verges, guardrails, signs and rock faces also go on there. And where the ground stuck out through the asphalt by a few
+  centimetres on a steep road, it was lowered by up to 1 m: now, only by what sticks out. Existing maps get it with `-From build`.
 - **The terrain step no longer runs out of memory** (`_ArrayMemoryError` in `terrain_tex.py`, above all in winter with snow). It always
   started 10 processes, of up to 1.4 GB each. Now each one needs about a third less (1.0 GB at most), and there are only as many as fit in the free
   memory of the PC; the log says how many. The textures do not change.

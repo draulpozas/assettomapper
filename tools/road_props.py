@@ -37,7 +37,8 @@ class RoadSpace:
         from scipy.spatial import cKDTree
         from matplotlib.path import Path
         # only kept rows: what was trimmed inside the main carriageway is already asphalt of that road
-        keep = [st.keep for st in strokes]
+        # (nor the roads in a tunnel: over one, the guardrail goes on)
+        keep = [st.keep & (st.free != 2) if hasattr(st, "free") else st.keep for st in strokes]
         self.p = np.vstack([st.xy[k] for st, k in zip(strokes, keep)])
         self.hw = np.concatenate([st.hwv[k] for st, k in zip(strokes, keep)])
         self.sid = np.concatenate([np.full(int(k.sum()), j) for j, (st, k) in enumerate(zip(strokes, keep))])

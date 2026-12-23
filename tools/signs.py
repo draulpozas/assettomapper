@@ -646,8 +646,10 @@ class Clearance:
     def __init__(self, strokes, fillets=()):
         from scipy.spatial import cKDTree
         from matplotlib.path import Path as MPath
-        self.p = np.vstack([st.xy[st.keep] for st in strokes])
-        self.hw = np.concatenate([st.hwv[st.keep] for st in strokes])
+        # (not the roads in a tunnel: a post stands on the hill over them)
+        on = [st.keep & (st.free != 2) if hasattr(st, "free") else st.keep for st in strokes]
+        self.p = np.vstack([st.xy[k] for st, k in zip(strokes, on)])
+        self.hw = np.concatenate([st.hwv[k] for st, k in zip(strokes, on)])
         self.kd = cKDTree(self.p)
         self.rmax = float(self.hw.max()) + SIGN_CLEAR
         self.fil = [(MPath(f["poly"]), np.asarray(f["poly"]).mean(0), max(60, 2 * f.get("reach", 0))) for f in fillets]
@@ -710,6 +712,8 @@ def _spot_struct(st, i, dr, side, w, kind, clear):
     for j in rows:
         if not (0 <= j < len(st.xy)) or ks[j] is not s0:
             continue
+        if j < len(getattr(st, "mouths", {}).get(int(np.sign(side)), ())) and st.mouths[int(np.sign(side))][j]:
+            continue                                     # another road comes in there: there is no wall (covered.py)
         if kind in ("tunnel", "gallery", "cbridge"):
             wall = S_.tunnel_width(st); off, mount = wall - 0.15 - w / 2, ("wall", wall)
         else:

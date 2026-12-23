@@ -412,7 +412,8 @@ def detect_walls(strokes, sample, log=print):
                 for dd in (1.0, 3.5, 6.0):
                     p = st.xy + (side * (st.hwv + dd))[:, None] * st.left
                     d_, j_ = o.tree.query(p)
-                    hit = (d_ < o.hwv[j_] + 0.5) & (o.z[j_] < ze - STACK_DROP)
+                    # (not a road in a tunnel: over one, the hillside was cut down to the edge of the road in a slot)
+                    hit = (d_ < o.hwv[j_] + 0.5) & (o.z[j_] < ze - STACK_DROP) & (o.free[j_] != 2)
                     if o is st:
                         hit &= np.abs(st.s[j_] - st.s) > 40
                     stack |= hit
@@ -484,7 +485,7 @@ def rock_faces(strokes, tz, res=2.5):
     import rocks
     import structures as SX
     rng = np.random.default_rng(12)
-    trees = [(st.tree, st.hwv, st.keep) for st in strokes]
+    trees = [(st.tree, st.hwv, st.keep & (st.free != 2)) for st in strokes]
     out = []
     for st in strokes:
         if not hasattr(st, "wall_rock"):
