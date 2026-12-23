@@ -95,7 +95,7 @@ downloads.
 ## With an AI agent or the command line
 
 Everything the app does is a script in `tools/` and an option in the map's `config.py`, and the two ways can be mixed on
-the same map. [AGENTS.md](AGENTS.md) tells a coding agent (Claude Code, Codex, Cursor…) how to work here; for a chat
+the same map. [AGENTS.md](AGENTS.md) tells an AI agent (Claude Code, Codex, Cursor…) how to make maps here; for a chat
 without access to the repository, give it [docs/llms-full.txt](docs/llms-full.txt), the whole documentation in one file.
 The same steps as commands are in [docs/new-map.md](docs/new-map.md#the-same-steps-as-commands). An agent is most useful
 for what the app does not do: options that are code, odd junctions, and finding out why something looks wrong in the game.
@@ -115,7 +115,8 @@ for what the app does not do: options that are code, odd junctions, and finding 
 | [docs/regions-and-signs.md](docs/regions-and-signs.md) | Sign styles per country, region signs and coats of arms |
 | [docs/ac-csp-notes.md](docs/ac-csp-notes.md) | How AC and CSP behave, and the rules the code follows because of it |
 | [docs/licensing.md](docs/licensing.md) | Licences of the code, assets and data; what to credit when you share a map |
-| [AGENTS.md](AGENTS.md) | Instructions for AI coding agents working on this repository |
+| [AGENTS.md](AGENTS.md) | Instructions for AI agents that make maps |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to change the code: rules, checks and modules |
 
 ## Licence
 

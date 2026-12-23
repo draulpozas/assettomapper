@@ -8,6 +8,9 @@ maps/*
 !maps/_template/
 !maps/testbed/
 
+# private instructions of each developer for their agents
+CLAUDE.local.md
+
 # log of AssettoMapper-Setup.exe
 setup.log
 
