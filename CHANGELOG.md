@@ -59,6 +59,8 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   one reaches such a country, the build log says how to download its boundaries again.
 
 ### Changed
+- **`AGENTS.md` is only for making maps.** What an agent, or a person, needs to change the code (rules, which check for which change, and what
+  each module does) is now in `CONTRIBUTING.md`.
 - **Spanish kilometre posts and curve panels as the official ones.** The kilometres are now plates on a small post, 70 cm above the
   road, framed in the colour of the network of the road (S-572); every 10 km there is a post 1.80 m high on the ground, with the coat of arms of
   the State on the N- roads (S-574) and without it on the others (S-575). The curve panels are bright blue, 1.60 x 0.40 m, with four chevrons
