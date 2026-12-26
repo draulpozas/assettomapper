@@ -3,8 +3,8 @@
 `maps/testbed/` is an invented 2 × 3 km map with a bit of everything the mapper makes. The south is a plain with a
 35 m hill, a village with every building type, stands of the tree species, crops and two roundabouts (a small one and
 a large one with split accesses). The north is a sierra: a pass with hairpins and a viewpoint, a gorge with a river,
-a tunnel and three bridges, a dam and its reservoir, and a hamlet across a border. `tools/synth_map.py` generates all its data (elevation, orthophoto,
-OSM), so nothing is downloaded. It is the map for checking that the installation works and for testing changes to
+a tunnel and three bridges, a dam and its reservoir, and a hamlet across a border. It is drawn in `maps/testbed/testbed.osm`, and
+`tools/synth_map.py` makes all its data from it (elevation, orthophoto, OSM), so nothing is downloaded. To add something to it, see [testbed.md](testbed.md). It is the map for checking that the installation works and for testing changes to
 the code.
 
 ## Build it
@@ -22,7 +22,7 @@ The chain runs these steps, all with `--map testbed`:
 
 | Step | Script | What it does |
 |---|---|---|
-| `synth` | `tools\synth_map.py` | invents the elevation model, orthophoto blocks, roads and buildings in `maps\testbed\data\` |
+| `synth` | `tools\synth_map.py` | makes the elevation model, orthophoto blocks, roads and buildings from `testbed.osm`, in `maps\testbed\data\` |
 | `network` | `tools\network.py` | road network → `maps\testbed\network.json` and `out\network.png` |
 | `terrain` | `tools\terrain_tex.py` | terrain textures from the orthophoto |
 | `trees` | `tools\trees.py` | tree positions and the sprite atlas |

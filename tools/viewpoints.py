@@ -122,9 +122,7 @@ class Pads:
             return
         if not FILE.exists():
             import providers.osm as F
-            F.fetch('[out:json][timeout:120];(node["tourism"="viewpoint"]({b});way["tourism"="viewpoint"]({b});'
-                    'node["amenity"="parking"]({b});way["amenity"="parking"]({b});way["highway"="rest_area"]({b});'
-                    'node["highway"="rest_area"]({b}););out geom tags;'.format(b=F.bbox(200)), FILE)
+            F.viewpoints()
         polys = []
         if FILE.exists():
             T = M.to_utm()

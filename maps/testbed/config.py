@@ -1,5 +1,6 @@
 """Test bench: invented 2 x 3 km map with something of everything the mapper makes. The data are not downloaded:
-tools/synth_map.py generates them (DEM, painted orthophoto, OSM roads, water, forests, buildings, border). The south
+the scene is drawn in testbed.osm, which is edited with JOSM (docs/testbed.md), and tools/synth_map.py makes them from it
+(DEM, painted orthophoto, and the OSM files through the real queries). The south
 2 km are a plain with a village, an industrial estate, stands of each tree species, crops and two roundabouts (a small one
 and a large one with split accesses); the north km is a sierra: a pass with hairpins, a gorge with a river, a tunnel, three
 bridges (one a viaduct over the gorge road), a dam and its reservoir, a stream under the road, two car parks with views, a
@@ -7,7 +8,7 @@ hamlet across a border (Spain / France), a T-junction on a craggy hillside (the 
 speed camera on the plain. Chain: synth_map, network, terrain_tex, trees,
 vineyards, build_track --install.
 
-Invented UTM coordinates: x = 500000 + local, y = 4400000 + local.
+Invented UTM coordinates: x = 500000 + local, y = 4400000 + local. The place is in the Atlantic, where OSM has nothing.
 """
 
 # ------------------------------------------------------------------------------ identity
@@ -24,7 +25,8 @@ EXTRA_DESC = ""
 DATA_CREDITS = "Invented map (tools/synth_map.py)"
 
 # ------------------------------------------------------------------------------ window
-CRS = "EPSG:25830"
+CRS = "EPSG:25828"
+SCENE = "testbed.osm"
 WINDOW = dict(x0=500000.0, y0=4400000.0, w=2000.0, h=3000.0)
 CORRIDOR = None
 SEGMENT = {}
@@ -99,8 +101,8 @@ LAYOUTS = {
 DEFAULT_LAYOUT = "pueblo"
 
 # ------------------------------------------------------------------------------ vegetation
-# test stands: (species, UTM centre, radius m). synth_map.py paints dark canopy in them and tree_weights gives each
-# point the species of the nearest stand, to see each species separately next to the road.
+# test stands: (species, UTM centre, radius m). The woods are drawn in testbed.osm; here, their species: tree_weights
+# gives each point that of the nearest stand, to see each species separately next to the road.
 STANDS = [
     ("pino",     (500450, 4401550), 170),
     ("abeto",    (501000, 4401400), 150),     # on the hill
@@ -164,20 +166,6 @@ def tree_weights(z, shade, smoothstep, xy):
     return {sp: (near == k).astype(float) + 1e-6 for k, (sp, _, _) in enumerate(STANDS)}
 
 
-# crops next to the U-shaped road: synth_map.py writes each parcel in osm.json with these tags and paints its trees
-# (spacing between rows, in the row) or its rows (spacing) in the photo. (tags, local corners, spacing, degrees)
-FIELDS = [
-    (dict(landuse="orchard", trees="olive_trees"),  [(1712, 310), (1880, 310), (1880, 470), (1712, 470)], (7, 7), 8),
-    (dict(landuse="orchard", trees="almond_trees"), [(1712, 480), (1880, 480), (1880, 620), (1712, 620)], (6, 6), 0),
-    (dict(landuse="orchard", trees="apple_trees"),  [(1712, 630), (1880, 630), (1880, 760), (1712, 760)], (5, 4), 20),
-    (dict(landuse="orchard", trees="orange_trees"), [(1120, 130), (1290, 130), (1290, 288), (1120, 288)], (6, 4), 0),
-    (dict(landuse="orchard", trees="avocado"),      [(1300, 130), (1470, 130), (1470, 288), (1300, 288)], (6, 5), 0),
-    (dict(landuse="orchard"),                       [(700, 150), (870, 150), (870, 288), (700, 288)], (8, 8), 30),
-    (dict(landuse="farmland", crop="wheat"),        [(570, 937), (670, 937), (670, 987), (570, 987)], (7, 7), 0),
-    (dict(landuse="farmland", crop="maize"),        [(450, 937), (550, 937), (550, 987), (450, 987)], (7, 7), 0),
-    (dict(landuse="farmland", crop="sunflower"),    [(330, 937), (430, 937), (430, 987), (330, 987)], (7, 7), 0),
-    (dict(landuse="vineyard", crop="grape"),        [(120, 1150), (288, 1150), (288, 1320), (120, 1320)], (2.7,), 70),
-]
 CROPS = "auto"
 # two rows of deciduous trees beside the straight stretch of the west arm of the U (P-1): to look at the leaves that fall on the road in autumn
 TREE_ROWS = [dict(road="P-1", frm=(500300, 4401150), to=(500300, 4401400), species="castano", every=9.0, offset=3.0,

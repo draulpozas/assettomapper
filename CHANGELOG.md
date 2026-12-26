@@ -7,6 +7,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Changed
+
+- **The test map is drawn in an `.osm` file** (`maps/testbed/testbed.osm`), which is edited with JOSM: to add a road or any other test case, draw it
+  and build; no code or config to change. Its relief and its photo come from the tags of the file, and its OSM data from the same Overpass
+  queries as a real map. See [docs/testbed.md](docs/testbed.md). `testbed` is now in the Atlantic (`EPSG:25828`), where OpenStreetMap has nothing.
+
 ## [0.4.0] - 2026-12-23
 
 Seasons with snow, bare rock, field crops, riverside trees and stone guardrails; roads with seven levels of bumpiness; signs, sources and new

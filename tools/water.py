@@ -443,8 +443,7 @@ class Water:
         self.atree = cKDTree(self.abut) if len(self.abut) else None
         if not DAMS.exists():
             import providers.osm as F
-            F.fetch('[out:json][timeout:120];(way["waterway"="dam"]({b});way["man_made"="dam"]({b});'
-                    'way["waterway"~"^(river|stream)$"]({b}););out geom tags;'.format(b=F.bbox(1000)), DAMS)
+            F.dams()
         areas, broken = _areas() if _W.get("lakes", True) else ([], [])
         self.skipped += [f"{n} (its outline does not close in OSM)" for n in broken]
         drawn = {w for a in areas for w in a["ways"]}  # an outline can also have natural=water on its way: only once

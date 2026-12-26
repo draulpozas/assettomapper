@@ -41,6 +41,7 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
 2. **The test map** (about two minutes; installs into AC, replacing `content\tracks\testbed`):
    `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1`. Drive it, and read the validation lines
    of the log ([docs/pipeline.md](docs/pipeline.md#build-log-lines-to-read-every-time)).
+   To test a new element, draw an example of it in `maps/testbed/testbed.osm` ([docs/testbed.md](docs/testbed.md)).
 3. **Before and after.** For a change that should not alter the result (a refactor, a rename), compare the outputs
    of the test map built with and without it: `network.json`, the log of `build_track.py --check` (profiles and
    junction report) and the previews. With Blender, `tools\kn5_preview.py --map testbed --tag before`, then
@@ -57,6 +58,8 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
 - For changes to `tools/gui/` or the config writer, run `tools\gui\selftest.py`, `selftest_roads.py`, `selftest_veg.py`
   and `selftest_starts.py` (they work on copies), and try the page with real clicks. A new config option also needs a line
   in `tools/gui/schema.py`.
+- For changes to `scene_osm.py`, `providers/osm_file.py` or `maps/testbed/testbed.osm`, or for a new Overpass query, run
+  `tools\selftest_scene.py` (a copy of testbed with new roads, no build, about 30 seconds).
 - For changes to `gradeline.py` or `design_profile`, run `tools\selftest_profiles.py` (invented roads, no map).
 - For changes to `curves.py` or `network.smooth_strokes`, run `tools\selftest_curves.py` (invented roads, no map).
 - For changes to `surface.py` (bumpiness levels) run `tools\selftest_surface.py` (invented roads, no build) and
@@ -126,7 +129,8 @@ Also useful:
 | `horizon.py`, `corridor.py` | Horizon ring (`HORIZON`). Corridor mode (`CORRIDOR`): resolution by distance to the roads, corridor wall, and the cut: with `HORIZON`, the terrain ends at `cut` m and the ring starts there. |
 | `network.py` | OSM → strokes and junctions (`INCLUDE`, `WAY_INCLUDE`, `SEGMENT`, `ROUTE`, `LINKS`, cuts, clean-ups). Also the A→B transitions (stub or merged curve), the roundabout rings and the route that junctions do not move (`ROUTE["exact"]`). |
 | `curves.py` | Centreline of each road from its OSM points: the curve with the least change of curvature within a tolerance of them (`network.smooth_strokes`). |
-| `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Invented data for `testbed`. |
+| `synth_roads.py`, `synth_map.py` | Invented roads on real terrain (`SYNTH_ROADS`, test maps). Data of the test maps: from an `.osm` (`testbed`) or invented in code (the other scenes). |
+| `scene_osm.py`, `providers/osm_file.py` | Test map drawn in an `.osm` ([docs/testbed.md](docs/testbed.md)): relief and photo from its tags; and the answers to the Overpass queries. |
 | `road_widths.py`, `widthmap.py` | Asphalt width measured on the orthophoto → `widths.json`; half-width per centreline point (`Stroke.hwv`). |
 | `build_track.py` | Profiles, junctions (`zover`, fillets, verges), kink validation, terrain, meshes, validation, KN5 per sector, layouts, `install()`. `--check` stops after the profiles and the junction report; `--profiles` only looks for steps in the road (rebuild step, and the app after Network). |
 | `gradeline.py` | The bounded least squares of each grade line (`build_track.design_profile`), with banded solves. |

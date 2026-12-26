@@ -26,6 +26,8 @@ jobs:
         run: python tools\network.py --map testbed
       - name: Test map - profiles and junction report
         run: python tools\build_track.py --check --map testbed
+      - name: Test map - drawn in an .osm
+        run: python tools\selftest_scene.py
       - name: Signs and borders of each country
         run: python tools\selftest_countries.py
       - name: Documentation up to date

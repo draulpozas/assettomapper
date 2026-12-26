@@ -5,6 +5,7 @@ a server that fails passes straight to the next one; there is a wait only after 
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
 import time
@@ -68,6 +69,12 @@ def _get(url, data, banned):
         raise RuntimeError("empty answer" if not raw.strip() else f"not JSON: {_snippet(raw)}") from None
 
 
+@functools.cache
+def _scene():
+    from providers import osm_file
+    return osm_file.File(M.SCENE_OSM)
+
+
 WAITS = (5, 10, 15, 30, 60)                 # s waited after each round in which every server failed
 
 
@@ -80,6 +87,11 @@ def fetch(query, out, tries=len(WAITS) + 1):
         return
     out.parent.mkdir(parents=True, exist_ok=True)
     out.with_suffix(".overpassql").write_text(query, encoding="utf-8")
+    if M.SCENE_OSM:                                 # a test map drawn in an .osm file: it answers the query
+        d = _scene().answer(query)
+        out.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        print(f"{out.name}: {len(d['elements'])} elements, from {M.SCENE_OSM.name}")
+        return
     data = urllib.parse.urlencode({"data": query}).encode()
     d, raw, banned = None, None, set()              # servers that answered "banned" / 403 are not used again
     for rnd in range(tries):
@@ -121,6 +133,23 @@ def water_areas(tries=len(WAITS) + 1):
     if "error" in str(d.get("remark", "")) and not d["elements"]:       # the server gave up: an empty answer that is not one
         WATER_AREAS.unlink()
         raise SystemExit(f"{WATER_AREAS.name}: {d['remark']}")
+
+
+DAMS = M.DATA / "osm" / "dams.json"
+VIEWPOINTS = M.DATA / "osm" / "viewpoints.json"
+
+
+def dams():
+    """Dams, and the rivers and streams near the window, in a file of their own."""
+    fetch('[out:json][timeout:120];(way["waterway"="dam"]({b});way["man_made"="dam"]({b});'
+          'way["waterway"~"^(river|stream)$"]({b}););out geom tags;'.format(b=bbox(1000)), DAMS)
+
+
+def viewpoints():
+    """Viewpoints, car parks and rest areas, in a file of their own."""
+    fetch('[out:json][timeout:120];(node["tourism"="viewpoint"]({b});way["tourism"="viewpoint"]({b});'
+          'node["amenity"="parking"]({b});way["amenity"="parking"]({b});way["highway"="rest_area"]({b});'
+          'node["highway"="rest_area"]({b}););out geom tags;'.format(b=bbox(200)), VIEWPOINTS)
 
 
 def power(tries=2):                         # optional data: give up sooner
