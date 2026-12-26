@@ -7,6 +7,13 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- **Speed humps, raised tables, cushions and transverse rumble strips** (`TRAFFIC_CALMING`, on by default), where OpenStreetMap has them: relief of the
+  road itself, with their paint, and the hump sign before them. `dict(height=0.5)` makes the humps half as high, `dict(humps=False)` leaves only the
+  rumble strips, `add` and `remove` correct the places, and `None` turns them all off. An existing map gets them from **build**, which downloads the new data.
+- **Rumble edge line** (`EDGE_RUMBLE`, on by default): on the primary roads with a paved shoulder, outside towns, the edge line has ribs that shake the
+  car and sound (`KEY=RUMBLE`). `dict(roads="N-1, N-2")` chooses the roads, and `None` turns it off.
+
 ## [0.4.0] - 2026-12-23
 
 Seasons with snow, bare rock, field crops, riverside trees and stone guardrails; roads with seven levels of bumpiness; signs, sources and new

@@ -261,6 +261,19 @@ def marks_atlas(rng):
     tip = pts[-1]
     d.polygon([(tip[0] + 22, tip[1] - 70), (tip[0] - 26, tip[1] + 6), (tip[0] + 34, tip[1] + 14)], fill=W_)
     cells["arrow"] = (x0, y0, w, h)
+    # speed humps (calming.py), one lane wide: teeth up the ramp, bars of the short ones, band of a transverse strip
+    x0, y0, w, h = 0, 656, 384, 256
+    for k in range(3):
+        xa = x0 + 8 + k * 126
+        d.polygon([(xa, y0 + h - 8), (xa + 116, y0 + h - 8), (xa + 58, y0 + 12)], fill=W_)
+    cells["teeth"] = (x0, y0, w, h)
+    x0, y0, w, h = 400, 656, 384, 128
+    for k in range(4):
+        d.rectangle([x0 + 24 + k * 96, y0 + 4, x0 + 71 + k * 96, y0 + h - 4], fill=W_)
+    cells["bars"] = (x0, y0, w, h)
+    x0, y0, w, h = 400, 800, 384, 64
+    d.rectangle([x0 + 4, y0 + 4, x0 + w - 4, y0 + h - 4], fill=W_)
+    cells["bar"] = (x0, y0, w, h)
     img = np.asarray(A).astype(np.float32) / 255
     wear = _paint_noise(img.shape[:2], rng, 4)
     img[..., :3] = np.where(img[..., 3:4] > 0, 0.86 * wear[..., None], 0.8)

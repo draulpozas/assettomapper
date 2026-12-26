@@ -221,7 +221,7 @@ off in that country. The others are placed only if something names them (`km_pos
 | Name | Sign | What can be written on it |
 |---|---|---|
 | `curve_r`, `curve_l`, `curves_r`, `curves_l` | dangerous curve, and series of curves, the first one to the right or to the left | |
-| `cross`, `roundabout`, `narrow` | junction, roundabout ahead, the road narrows | |
+| `cross`, `roundabout`, `narrow`, `hump` | junction, roundabout ahead, the road narrows, speed hump | |
 | `yield`, `stop`, `round_ahead` | give way, stop, roundabout (at its entry) | |
 | `adv` | advisory speed, under a curve sign | `{speed}` |
 | `len` | length of a series of curves, under its sign | `{length}` |

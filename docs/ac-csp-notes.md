@@ -37,7 +37,10 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
 - The island kerb of the large roundabouts (`1KERB_roundabout_*`, surface `KEY=KERB`) can be climbed: both sides are
   slopes (0.18 m up in 0.15 m), the feet are 5 cm under the ground and the mesh is the same one that is seen. It is not a
   `1WALL_*`: a vertical face would stop the car dead.
-- Physics surfaces are named by a digit prefix plus the key: `1ROAD_*`, `1GRASS_*`, `1DIRT_*`, `1KERB_*`. `custom_shaders_patch.log` lists
+- The speed humps and the transverse rumble strips (`calming.py`) are relief of `1ROAD_*`, not a surface of their own: the AI line crosses them.
+  The rumble edge line is a surface of its own, `1RUMBLE_*` (`KEY=RUMBLE`), 8 mm over the asphalt; the AI line is fitted without the
+  asphalt under it (`calming.ai_cover`), because a ray that finds it instead of `1ROAD` would crash the game.
+- Physics surfaces are named by a digit prefix plus the key: `1ROAD_*`, `1GRASS_*`, `1DIRT_*`, `1KERB_*`, `1RUMBLE_*`. `custom_shaders_patch.log` lists
   every physics mesh as "Surface type for `NAME`". Use it to confirm what AC loaded.
 
 ## Layouts and Content Manager

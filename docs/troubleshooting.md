@@ -145,6 +145,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | A bridge or tunnel where there is none, or a missing one | OSM tags | `STRUCTURES` (`kind="none"`, force `kind=`, or add with `start=`/`end=`) |
 | A wall where the hillside is gentle, or a missing wall | the DEM sees (or misses) a near-vertical cut | `WALLS = dict(remove=[(x, y)])` or `add=[dict(start=, end=, side=)]` |
 | A sign or warning at the wrong place, or a sign missing | automatic placement from the road geometry | see [regions-and-signs.md](regions-and-signs.md); `tools\sign_views.py` shows each sign close up |
+| Speed humps are missing, or are where there are none | OSM does not have them, or has them in another place; the line `traffic calming` of the log says how many were left out and why | `TRAFFIC_CALMING = dict(add=[dict(at=(x, y), kind="hump")], remove=[(x, y)])` |
+| Speed humps are annoying | they are as high as real ones | `TRAFFIC_CALMING = dict(height=0.5)`, `dict(humps=False)` or `None` (**Advanced config** in the app) |
 | The car falls through a wall or guardrail | a surface named `WALL` in `surfaces.ini` (only in a hand-edited track) | do not define `KEY=WALL` in surfaces.ini (see [ac-csp-notes.md](ac-csp-notes.md)) |
 | A step in a wide river, or a strip of ground across it under a bridge | the map was built before 0.2.1: each outline of OSM was a flat sheet, and the bridges kept the water away | build the map again |
 | `jump of X m in the water at UTM … <-- check` in the build log | a river touches a lake whose level is more than 3 m from the elevation model of the river there, and OSM has no dam between them | look at that point: usually a dam or weir that is missing in OSM, and then the jump is right |

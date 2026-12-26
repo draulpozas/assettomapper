@@ -66,6 +66,9 @@ KEEP_ROUNDABOUTS = True
 ROUNDABOUT_ISLANDS = True
 
 MARKINGS = {"T-3": (False, True)}
+# there is no primary road: the rumble edge line goes on the P-1 (from the start "baches" and up the pass)
+EDGE_RUMBLE = dict(roads="P-1")
+TRAFFIC_CALMING = dict()                # a hump of each kind in the village and transverse strips (CALMING of synth_map.py)
 EDGE_RANGES = {}
 CENTER_RANGES = {}
 

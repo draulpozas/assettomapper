@@ -6,6 +6,7 @@ meet and must match to the millimetre.
 
 The level of each point comes from the road class and its width (DEFAULT_LEVELS) or from SURFACE_OVERRIDES of the config,
 and goes from one to the next over LEVEL_TAPER m. Everything (mesh, verges, markings and decals) reads it from st.surf_lv.
+The speed humps and transverse rumble strips (calming.py) are added to it at their full height, also near a junction.
 No mapcfg at import: the GUI uses LEVELS and resolve_levels() too.
 """
 from __future__ import annotations
@@ -13,6 +14,8 @@ from __future__ import annotations
 import bisect
 
 import numpy as np
+
+import calming
 
 # Absolute values per level: wave = RMS of the undulation (m), roll = side-to-side warp relative to it, rut and edge = depth of
 # the ruts and of the sunken edge (m), chop = RMS of the short waves of 3-6 m (m), holes = potholes per km, hole_min / hole_max
@@ -252,20 +255,24 @@ def paint_rows(st, kind):
 
 
 def mesh_rows(st, s):
-    """Rows of the carriageway mesh, as fractional indices of the 2 m samples s: every 1 m and, on bad roads, also across each
-    pothole, which with 1 m rows kept its depth only when a row happened to fall on its centre."""
+    """Rows of the carriageway mesh, as fractional indices of the 2 m samples s: every 1 m, on the ramps of the humps and rumble
+    strips and, on bad roads, also across each pothole, which with 1 m rows kept its depth only when a row happened to fall on
+    its centre."""
     uu = np.arange(0, len(s) - 1 + 1e-9, 0.5)
     h = st.surf_holes[broken(st, st.surf_holes[:, 0])] if len(st.surf_holes) else st.surf_holes
-    if not len(h):
+    humps = calming.rows(st)
+    if not len(h) and not len(humps):
         return uu
     # the centres first: the rest only where there is room
-    cand = np.concatenate([h[:, 0] + k * h[:, 2] for k in (0, -0.5, 0.5, -1, 1)])
-    cand = cand[(cand > s[0]) & (cand < s[-1])]
+    holes = np.concatenate([h[:, 0] + k * h[:, 2] for k in (0, -0.5, 0.5, -1, 1)]) if len(h) else []
     rows = list(np.interp(uu, np.arange(len(s)), s))
-    for c in cand:
-        k = bisect.bisect(rows, c)
-        if min(c - rows[k - 1], rows[k] - c) > 0.12:
-            rows.insert(k, c)
+    for cand, room in ((humps, calming.ROW_MIN), (holes, 0.12)):
+        for c in cand:
+            if not s[0] < c < s[-1]:
+                continue
+            k = bisect.bisect(rows, c)
+            if min(c - rows[k - 1], rows[k] - c) > room:
+                rows.insert(k, c)
     return np.unique(np.concatenate([uu, np.interp(rows, s, np.arange(len(s)))]).round(9))
 
 
@@ -289,7 +296,7 @@ def displacement(st, s, offs, fade):
         he = _displacement(st, st.s[a:b], offs[edge])
         for c, k in enumerate(edge):
             h[:, k] = np.interp(s, st.s[a:b], he[:, c])
-    return h * np.asarray(fade)[:, None]
+    return h * np.asarray(fade)[:, None] + calming.relief(st, s, offs)
 
 
 def _displacement(st, s, offs):

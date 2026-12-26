@@ -68,6 +68,8 @@ says `sign style: no country boundary found, using the generic signs`.
 - **Narrowing of the carriageway**: a P-17 warning 500 m before each place where the road gets 30 cm or more narrower
   (widths measured on the orthophoto, or `WIDTH_OVERRIDES`), on the right, in the direction in which it narrows. Not inside
   a town. `NARROWING_SIGNS = dict(advance=…, min_drop=…)` or `None`; `tools\selftest_narrow.py` checks it without a build.
+- **Speed humps**: a hump warning (P-15a) 50 m before the first of each series, in each direction, also in towns.
+  `TRAFFIC_CALMING = dict(signs=False)` leaves them out.
 - **Roundabouts** (radius ≥ `ROUNDABOUT_MIN_R`): a roundabout warning, give-way and roundabout signs, and a painted
   give-way line. With `ROUNDABOUT_ISLANDS` the give-way and roundabout signs stand on the right of each entry.
 - **Region signs** at border crossings (below).

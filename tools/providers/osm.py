@@ -146,6 +146,18 @@ def speed_cameras(tries=2):                 # optional data: give up sooner
         raise SystemExit(f"{M.OSM_SPEEDCAMS.name}: {d['remark']}")
 
 
+def traffic_calming(tries=2):               # optional data: give up sooner
+    """Speed humps, raised tables, cushions and transverse rumble strips (nodes, or ways for a raised stretch of street), in a
+    file of their own. Raises SystemExit if they cannot be downloaded."""
+    fetch(('[out:json][timeout:120];(node["traffic_calming"~"bump|hump|table|cushion|rumble_strip"]({b});'
+           'way["traffic_calming"~"bump|hump|table|cushion|rumble_strip"]({b}););out geom tags;').format(b=bbox(200)),
+          M.OSM_CALMING, tries)
+    d = json.loads(M.OSM_CALMING.read_text(encoding="utf-8"))
+    if "error" in str(d.get("remark", "")) and not d["elements"]:
+        M.OSM_CALMING.unlink()
+        raise SystemExit(f"{M.OSM_CALMING.name}: {d['remark']}")
+
+
 def barriers(tries=2):                      # optional data: give up sooner
     """Walls, fences and hedges around the window, the gates on them and the footways (osm.json has no footways, and a
     barrier is open where one crosses it), in a file of their own. Raises SystemExit if they cannot be downloaded."""
