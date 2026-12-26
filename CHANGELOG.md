@@ -7,6 +7,15 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Fixed
+
+- AI line: the points where a ray of AC falls on the edge between two triangles of the road move by a few centimetres, because the
+  ray could miss both and AC would close on loading the track.
+
+### Changed
+
+- `ext_config.ini`: the water includes its CSP materials with the same syntax as the street lights (`[INCLUDE]` with `INCLUDE = …`).
+
 ## [0.4.0] - 2026-12-23
 
 Seasons with snow, bare rock, field crops, riverside trees and stone guardrails; roads with seven levels of bumpiness; signs, sources and new

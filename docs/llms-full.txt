@@ -2020,6 +2020,7 @@ disk.
 | `carriageway kinks: none > 0.08 m (…)`, or `kink X m on REF at S m (UTM …)` (`joins OTHER` if a junction shapes the road there) | the build stops above 0.25 m (`<-- ERROR`). Every place over it is listed, one per 20 m of road, then the 10 worst below it |
 | junction report: `REF junction N: … <-- check` | look at flagged junctions with `junction_views.py --check` |
 | `AI line on the physical carriageway: … 0 without asphalt` | only with `AI_LINE`; otherwise the build stops |
+| `AI line and the edges of the mesh: N points moved off them, 0 still on one` | only with `AI_LINE`. The points still on one are listed: AC could close on loading the track |
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
 | `wide river …: N outline(s), A -> B m (falls …)`, `wide rivers: N jumps > 0.3 m between outlines that touch` | the fall is the one of the real river; 0 jumps (the ones at a dam are counted apart). Each one that is left has its line `jump of … m in the water at UTM …  <-- check` |
 | `water: … N outlines cut at the edge of the terrain; outlines rejected: … (leaves the terrain)` | the cut ones are rivers and reservoirs that go out of the map; the rejected ones have nothing useful inside, or are relations |
@@ -2179,6 +2180,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `meshes outside the track's terrain …: the KN5 is not written` (e.g. `WALL_perimeter`) | something was placed outside the window: a wrong UTM point in the config, or a `WINDOW` whose `x0`, `y0`, `w` or `h` is not in whole km (`new_map.py` makes them whole; a hand-edited or old window may not) | make the four values multiples of 1000 (m) and download again if the window changed; otherwise check the coordinates of `STRUCTURES`, `WALLS`, `VIEWPOINTS`, `FENCES`, `GATES` |
 | `LAYOUTS in the config is empty: …` (the build does not start; `Cannot build: …` in `rebuild.ps1` and the app) | no start point defined | add at least one entry to `LAYOUTS` and set `DEFAULT_LAYOUT` ([new-map.md](new-map.md#5-start-points)) |
 | `AI line with points without carriageway below: AC would close on loading it` (and `AI point i without asphalt: …`) | the AI loop crosses a gap or a tight junction corner | change `LOOP` (other entry or exit points), or set `AI_LINE = False` |
+| `AI point i on an edge of the mesh: UTM …` | a ray of AC for that point falls between two triangles of the road, and moving it a few centimetres was not enough | if AC closes on loading the track, change `LOOP` there (other entry or exit points), or set `AI_LINE = False` |
 | `AI line with N points: AC does not load more than ~32k` | the AI loop is too long | shorten `LOOP` (< ~120 km) |
 | `locked files (Content Manager or AC open?), close them and repeat the installation` | CM or AC has the track open | close them and press **Update starts in AC** in the Spawns & Layouts tab, or run `rebuild.ps1 <id> -From layouts`: it installs the whole built track again |
 | `… has no built track …: build the map first` (updating the starts) | `-From layouts` only works on a map that is already built | press **Generate…**, or run `rebuild.ps1 <id>` |
@@ -2206,7 +2208,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | The track does not appear in Content Manager, or its folder in `content\tracks\<TRACK_ID>\` has only the KN5 files and `extension\` | the track was installed without layouts: `LAYOUTS` was empty in an older version, which installed no `models.ini`, `data\` or `ui\`; or the install was cut short; or `ac_root` points to another AC folder | check the folder as described in [pipeline.md](pipeline.md#after---install-check-the-installed-folder); define a layout and build again; check `ac_root` in `settings.json` |
 | AC closes while loading the track | many possible causes | read `Documents\Assetto Corsa\logs\log.txt` and `custom_shaders_patch.log`; after a crash, `crash_*.report` is a zip with both. See [ac-csp-notes.md](ac-csp-notes.md) |
 | `CANNOT HAVE 0 CARS` | CM launched a layout without spawns (no default layout at the root) | choose the default start (**☆** in the Spawns & Layouts tab, `DEFAULT_LAYOUT`) and press **Update starts in AC**, or run `rebuild.ps1 <id> -From layouts` |
-| Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides | should not happen (the build checks it); press **Update starts in AC** in the Spawns & Layouts tab (`rebuild.ps1 <id> -From layouts`) with the current code, or set `AI_LINE = False` first |
+| Crash in `AISpline::calculateNormals` | an AI line point without asphalt 0.6 m to its sides, or with a ray on the edge between two triangles | should not happen (the build checks it); press **Update starts in AC** in the Spawns & Layouts tab (`rebuild.ps1 <id> -From layouts`) with the current code, or set `AI_LINE = False` first |
 | The loading screen shows an old screenshot | CSP uses the player's own screenshots of that track when the track has no backgrounds | add a cover photo (General tab, or `maps/<id>/covers/cover.jpg`, or `covers/<layout>.jpg` per start) and press Update starts in AC |
 | The road is too wide or too narrow on a stretch | the width measured on the orthophoto is wrong (shoulders, tracks or shadows) | `WIDTH_OVERRIDES` for that stretch, or `WIDTH_CLAMP = (0.75, 1.15)` for the whole map |
 | The road is too bumpy, or too smooth, on a stretch | its bumpiness level comes from its class and width, not from the real road | set the level in the **Widths and bumps** tab (`SURFACE_OVERRIDES`) and rebuild from `build` |
@@ -2723,13 +2725,18 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   plan), and reads their hit surface without checking it. If a side ray lands on anything that is not road
   (`1GRASS` terrain or verge), or on nothing, AC crashes. `sideLeft`/`sideRight` are not used for these rays.
   **So every AI point needs `1ROAD` asphalt under it and 0.6 m to each side.**
+- **A ray exactly on the edge between two triangles may miss both**, with the same crash. The road mesh has a row of vertices every
+  metre, perpendicular to the road: on a straight, the point and its two side rays can be on the same row.
+  [map2lap](https://github.com/zabooz/map2lap) describes this case (it puts its points between two rows); we have not seen it in AC.
+  On testbed no ray was exactly on an edge, but 47 of 2004 points had a side ray less than 1 mm from one.
 - `layouts.fit_to_road` enforces this on every build and relayout:
   - it moves uncovered points onto the asphalt, shifting them up to 3 m sideways until the centre and ±0.9 m are
     over `1ROAD`;
   - it smooths the resulting kinks only where the rays stay valid;
+  - it moves by a few centimetres, along the line, the points with a ray less than 2 mm (`SEAM_GAP`) from an edge of the mesh;
   - it takes the exact mesh height and trims `sideLeft`/`sideRight` to the asphalt.
 
-  The build stops if any point still fails.
+  The build stops if any point still has no asphalt, and warns if one is still on an edge.
 - Keep the loop under about 30 000 points (≈ 120 km at 4 m spacing).
 - For debugging: the minidump inside `crash_*.report` (a zip) has the registers. In that function `rdi` is the point
   index.
@@ -2740,7 +2747,10 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   Planner (lanes, intersections, rules). The reference is `extension/lua/tools/csp-traffic-tool/src` in an AC
   install with CSP.
 - `ext_config.ini` syntax that works:
-  - `[INCLUDE]` with `INCLUDE = common/conditions.ini`, not `[INCLUDE: …]`;
+  - `[INCLUDE]` with `INCLUDE = common/conditions.ini`. The short form `[INCLUDE: common/conditions.ini]` is the same for CSP
+    ([its INI parser](https://github.com/ac-custom-shaders-patch/inipp) documents both, and the official track configs use both), and
+    there may be several sections. The mapper writes only the long one, for the street lights (`conditions.ini`) and the water
+    (`materials_track.ini`);
   - numbered sections such as `[LIGHT_SERIES_0]` and `[MATERIAL_ADJUSTMENT_0]`;
   - `CONDITION = NIGHT_SMOOTH` and `*_OFF` values.
 - GrassFX: `[GRASS_FX] GRASS_MATERIALS = <terrain materials>`. Cut faces and walls are kept out of it, so no grass

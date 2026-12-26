@@ -66,13 +66,18 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   plan), and reads their hit surface without checking it. If a side ray lands on anything that is not road
   (`1GRASS` terrain or verge), or on nothing, AC crashes. `sideLeft`/`sideRight` are not used for these rays.
   **So every AI point needs `1ROAD` asphalt under it and 0.6 m to each side.**
+- **A ray exactly on the edge between two triangles may miss both**, with the same crash. The road mesh has a row of vertices every
+  metre, perpendicular to the road: on a straight, the point and its two side rays can be on the same row.
+  [map2lap](https://github.com/zabooz/map2lap) describes this case (it puts its points between two rows); we have not seen it in AC.
+  On testbed no ray was exactly on an edge, but 47 of 2004 points had a side ray less than 1 mm from one.
 - `layouts.fit_to_road` enforces this on every build and relayout:
   - it moves uncovered points onto the asphalt, shifting them up to 3 m sideways until the centre and ±0.9 m are
     over `1ROAD`;
   - it smooths the resulting kinks only where the rays stay valid;
+  - it moves by a few centimetres, along the line, the points with a ray less than 2 mm (`SEAM_GAP`) from an edge of the mesh;
   - it takes the exact mesh height and trims `sideLeft`/`sideRight` to the asphalt.
 
-  The build stops if any point still fails.
+  The build stops if any point still has no asphalt, and warns if one is still on an edge.
 - Keep the loop under about 30 000 points (≈ 120 km at 4 m spacing).
 - For debugging: the minidump inside `crash_*.report` (a zip) has the registers. In that function `rdi` is the point
   index.
@@ -83,7 +88,10 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   Planner (lanes, intersections, rules). The reference is `extension/lua/tools/csp-traffic-tool/src` in an AC
   install with CSP.
 - `ext_config.ini` syntax that works:
-  - `[INCLUDE]` with `INCLUDE = common/conditions.ini`, not `[INCLUDE: …]`;
+  - `[INCLUDE]` with `INCLUDE = common/conditions.ini`. The short form `[INCLUDE: common/conditions.ini]` is the same for CSP
+    ([its INI parser](https://github.com/ac-custom-shaders-patch/inipp) documents both, and the official track configs use both), and
+    there may be several sections. The mapper writes only the long one, for the street lights (`conditions.ini`) and the water
+    (`materials_track.ini`);
   - numbered sections such as `[LIGHT_SERIES_0]` and `[MATERIAL_ADJUSTMENT_0]`;
   - `CONDITION = NIGHT_SMOOTH` and `*_OFF` values.
 - GrassFX: `[GRASS_FX] GRASS_MATERIALS = <terrain materials>`. Cut faces and walls are kept out of it, so no grass
