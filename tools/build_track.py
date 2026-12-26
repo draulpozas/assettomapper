@@ -2316,7 +2316,8 @@ def surfaces_ini():
     out = SURFACES
     for k, v in ROAD_FEEL.items():
         out = out.replace(f"@{k}@", f"{v * r if k in ('SIN_HEIGHT', 'VIBRATION_GAIN') else v:.4g}")
-    return out
+    import fuel
+    return fuel.surfaces(out)                               # extended physics, only for the refuelling script
 
 
 # No WALL surface: as in Kunos' tracks, the 1WALL_* must not be a drivable surface (if they are,
@@ -2647,12 +2648,14 @@ def _fit_ai(lp, road_nodes, world, off_limits=None):
 
 def _write_layouts(strokes, terrain_mats, world, lp, nodes):
     import cover as cv
+    import fuel
     import layouts as lay
     traffic = lay.traffic_json(strokes, nodes, L) if TRAFFIC else None
     write_ext_config(terrain_mats)
     with open(BUILD / "extension" / "ext_config.ini", "a", encoding="utf-8") as f:
         f.write(lay.EXT_LIGHTS)
         f.write(EXT_EXTRA)
+        f.write(fuel.write_script(BUILD / "extension"))
     scale = 10.0
     wpx, hpx = int(WIN["w"] / scale), int(WIN["h"] / scale)
     net_km = sum(st.s[-1] for st in strokes) / 1000
@@ -2921,9 +2924,13 @@ def main():
     import rocks
     import slopes
     slopes.detect_walls(strokes, sample, log)
+    import fuel
     import viewpoints
-    vp = viewpoints.Pads(strokes)
+    stations = fuel.Stations(strokes)                       # petrol stations: their ground is one more flat area
+    vp = viewpoints.Pads(strokes, stations.outlines())
+    stations.bind(vp)
     log(vp.summary())
+    log(stations.summary())
     surface.prepare(strokes, {n["id"]: (n["x"], n["y"]) for n in NET["nodes"]}, log)
     surface.set_ages(strokes, log)
     for st in strokes:
@@ -3660,6 +3667,38 @@ def main():
             powern.children.append(wnode)
         log(text)
 
+    # petrol stations (fuel.py): canopy, islands with the pumps, price sign, their collision and their lamps
+    made = stations.meshes()
+    if stations.list:
+        log(stations.summary(made))
+        add_tex("svz_fuel.dds", dds.encode_bc(fuel.texture(), "DXT1"))
+        for nm, amb_, spec_ in (("fuel", 0.3, 0.15), ("fuel_sign", 0.3, 0.15), ("fuel_lamp", 0.4, 0.2)):
+            k.materials.append(material(f"svz_{nm}", "svz_fuel.dds", amb=amb_, dif=amb_, spec=spec_, exp=25))
+            mid[nm] = len(k.materials) - 1
+        fueln = kn5.Node("FUEL"); root.children.append(fueln)
+
+        def to_ac(P):
+            return np.column_stack([*L(P[:, 0], P[:, 1]), P[:, 2]])[:, [0, 2, 1]]
+        groups = {}
+        for mat, P, U, T in made["parts"]:
+            groups.setdefault(mat, []).append((to_ac(P), U, T))
+        for mat, lst in sorted(groups.items()):
+            for i, (p, u, t) in enumerate(rp.merge(lst, 30000)):
+                nd = kn5.make_mesh(f"FUEL_{mat}_{i}", p, u, t, mid[mat])
+                nd.lod_out = 1500.0; fueln.children.append(nd)
+        for i, (p, u, t) in enumerate(rp.merge([(to_ac(P), U, T) for P, U, T in made["islands"]], 30000)):
+            fueln.children.append(kn5.make_mesh(f"1ROAD_FUEL_{i}", p, u, t, mid["fuel"]))
+        for i, (P, U, T) in enumerate(made["lamps"]):       # one mesh per lamp: CSP puts a light in each
+            nd = kn5.make_mesh(f"SVZ_FUEL_LAMP_{i}", to_ac(P), U, T, mid["fuel_lamp"])
+            nd.lod_out = 600.0; nd.cast_shadows = False; fueln.children.append(nd)
+        for i, (p, u, t) in enumerate(rp.merge([(to_ac(P), np.zeros((len(P), 2)), T) for P, T in made["walls"]], 20000)):
+            wnode = kn5.make_mesh(f"1WALL_fuel_{i}", p, u, t, mid["concrete"])
+            wnode.visible = True; wnode.renderable = False; wnode.cast_shadows = False      # physics only, as guardrails
+            fueln.children.append(wnode)
+        EXT_EXTRA += fuel.EXT
+    (M.BUILD / fuel.POINTS).write_text(json.dumps([[round(float(v), 2) for v in (L(x_, y_)[0], z_, L(x_, y_)[1])]
+                                                   for x_, y_, z_ in made["pumps"]]), encoding="utf-8")
+
     # fences, low walls and walls (barriers.py): OSM, the fill next to houses and the new FENCES, placed before the trees,
     # which stay clear of them; their meshes come after the signs
     import barriers
@@ -3898,7 +3937,7 @@ def main():
         import villages
         road_xy = np.vstack([st.xy for st in strokes])
         road_hw = np.concatenate([st.hwv for st in strokes])
-        parts, nb, dropped = villages.village_meshes(terrain_sampler(tiles), road_xy, road_hw)
+        parts, nb, dropped = villages.village_meshes(terrain_sampler(tiles), road_xy, road_hw, stations.covers)
         vm = {}
         for nm, img in villages.textures({p_[0] for p_ in parts}).items():     # only the textures that are used
             add_tex(f"svz_bld_{nm}.dds", dds.encode_bc(img, "DXT1"))
@@ -4029,7 +4068,7 @@ def main():
     # street lighting in towns: lamp posts with luminaires; CSP turns on one light per head at night
     import layouts as lay
     import signs as sg2
-    lamps = lay.streetlights(strokes, sg2.towns()[1])
+    lamps = [q_ for q_ in lay.streetlights(strokes, sg2.towns()[1]) if not stations.inside(*q_[0])]     # not in the way into a petrol station
     metal, heads = lay.lamp_meshes(lamps, L)
     add_tex("svz_lamp_metal.dds", dds.encode_bc(np.full((16, 16, 3), (92, 96, 98), np.uint8), "DXT1"))
     add_tex("svz_lamp_glass.dds", dds.encode_bc(np.full((16, 16, 3), (235, 225, 200), np.uint8), "DXT1"))

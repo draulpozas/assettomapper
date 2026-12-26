@@ -145,6 +145,9 @@ SCHEMA = [
                              F("min_lake", "num", 1500.0), F("rocks", "num", 1.0)]),
     O("VIEWPOINTS", _G[6], "dict", {}, "Drivable lay-bys on OSM car parks. Off = none", nullable=True,
       fields=[F("max_dist", "num", 25.0), F("min_area", "num", 30.0), F("max_area", "num", 2500.0), F("max_area_open", "num", 5000.0)]),
+    O("FUEL_STATIONS", _G[6], "dict", {}, "Petrol stations of OpenStreetMap by the roads, with canopy, pumps and price sign. add / remove: "
+      "UTM points. refuel (experimental): a car that stops next to a pump fills its tank; the track then needs CSP to load. Off = none",
+      nullable=True, fields=[F("add", "literal", []), F("remove", "literal", []), F("refuel", "bool", False)]),
     # signs
     O("SIGN_STYLE", _G[7], "choice", "auto", "'auto': from the country of the OSM boundaries",
       choices=["auto", *_SIGN_COUNTRIES], labels=_SIGN_LABELS),

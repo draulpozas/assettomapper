@@ -125,7 +125,7 @@ def osm_shapes():
         x, y = tr.transform([p[0] for p in pts], [p[1] for p in pts])
         return np.column_stack([np.asarray(x) - M.WIN["x0"], np.asarray(y) - M.WIN["y0"]])
 
-    for f in (M.OSM, M.OSM_BUILDINGS, M.DATA / "osm" / "viewpoints.json"):
+    for f in (M.OSM, M.OSM_BUILDINGS, M.DATA / "osm" / "viewpoints.json", M.OSM_FUEL):
         if not f.exists():
             continue
         for e in json.loads(f.read_text(encoding="utf-8"))["elements"]:
@@ -139,7 +139,7 @@ def osm_shapes():
                 ways.append((loc(osm_areas.rings(e)[0][0]), WAYS[t["highway"]]))
             else:
                 is_rock = nat in ("bare_rock", "scree")
-                flat = t.get("tourism") == "viewpoint" or t.get("amenity") == "parking" or t.get("highway") == "rest_area"
+                flat = t.get("tourism") == "viewpoint" or t.get("amenity") in ("parking", "fuel") or t.get("highway") == "rest_area"
                 if not (is_rock or flat or "building" in t or any(t.get(k) in v for k, v in NOT_ROCK.items())):
                     continue
                 out, inn = osm_areas.rings(e)

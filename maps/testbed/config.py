@@ -3,8 +3,8 @@ tools/synth_map.py generates them (DEM, painted orthophoto, OSM roads, water, fo
 2 km are a plain with a village, an industrial estate, stands of each tree species, crops and two roundabouts (a small one
 and a large one with split accesses); the north km is a sierra: a pass with hairpins, a gorge with a river, a tunnel, three
 bridges (one a viaduct over the gorge road), a dam and its reservoir, a stream under the road, two car parks with views, a
-hamlet across a border (Spain / France), a T-junction on a craggy hillside (the Q-1 off the traverse of the P-1), and a
-speed camera on the plain. Chain: synth_map, network, terrain_tex, trees,
+hamlet across a border (Spain / France), a T-junction on a craggy hillside (the Q-1 off the traverse of the P-1), a speed
+camera on the plain, and two petrol stations (one with outline, canopy and shop; the other, a point on a slope). Chain: synth_map, network, terrain_tex, trees,
 vineyards, build_track --install.
 
 Invented UTM coordinates: x = 500000 + local, y = 4400000 + local.

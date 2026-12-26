@@ -146,6 +146,17 @@ def speed_cameras(tries=2):                 # optional data: give up sooner
         raise SystemExit(f"{M.OSM_SPEEDCAMS.name}: {d['remark']}")
 
 
+def fuel(tries=2):                          # optional data: give up sooner
+    """Petrol stations (amenity=fuel) in and around the window, and the building=roof, which say where their canopies are, in a
+    file of their own. Raises SystemExit if they cannot be downloaded."""
+    fetch(('[out:json][timeout:120];(node["amenity"="fuel"]({b});way["amenity"="fuel"]({b});relation["amenity"="fuel"]({b});'
+           'way["building"="roof"]({b}););out geom;').format(b=bbox(200)), M.OSM_FUEL, tries)
+    d = json.loads(M.OSM_FUEL.read_text(encoding="utf-8"))
+    if "error" in str(d.get("remark", "")) and not d["elements"]:
+        M.OSM_FUEL.unlink()
+        raise SystemExit(f"{M.OSM_FUEL.name}: {d['remark']}")
+
+
 def barriers(tries=2):                      # optional data: give up sooner
     """Walls, fences and hedges around the window, the gates on them and the footways (osm.json has no footways, and a
     barrier is open where one crosses it), in a file of their own. Raises SystemExit if they cannot be downloaded."""

@@ -9,6 +9,7 @@ Output: maps/<id>/data/osm/osm.json        roads, rivers, land use, villages, pe
         maps/<id>/data/osm/power.json      overhead power lines and their supports (window + 1 km)
         maps/<id>/data/osm/barriers.json   walls, fences, hedges, their gates and the footways (window + 200 m)
                                            --extras: only these two optional files, those that their option asks for
+        maps/<id>/data/osm/fuel.json       petrol stations and canopies (window + 200 m; also with --extras)
         maps/<id>/data/osm/buildings.json  buildings, churches, lighthouses and residential areas (window + 300 m)
         and the .overpassql queries used, to repeat them by hand if needed.
 The window comes from maps/<id>/config.py (WINDOW, CRS). A file that already exists is not downloaded again
@@ -171,6 +172,8 @@ def extras() -> bool:
         wanted.append((M.OSM_POWER, osm.power))
     if getattr(M.C, "SPEED_CAMERAS", {}) not in (None, False):
         wanted.append((M.OSM_SPEEDCAMS, osm.speed_cameras))
+    if getattr(M.C, "FUEL_STATIONS", {}) not in (None, False):
+        wanted.append((M.OSM_FUEL, osm.fuel))
     fences = barriers.options(M.C)
     if fences is not None and fences["osm"]:
         wanted.append((M.OSM_BARRIERS, osm.barriers))

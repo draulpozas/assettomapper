@@ -148,6 +148,7 @@ these for your region and write it in the config. Each option is described in
 | Bare rock | `ROCKS` | rock texture on rocky ground, natural rock walls above and below the road, rugged hillsides and loose rocks. Look at `out/rock.png` (orange: ground; red: walls) | on |
 | Water | `WATER` | lakes, rivers, streams, dams | on |
 | Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall, on the car parks by the road: up to `max_area` (2500 m²) in built-up areas, up to `max_area_open` (5000 m²) outside them or by a viewpoint | on |
+| Petrol stations | `FUEL_STATIONS` | the stations of OpenStreetMap by the road, with canopy, pumps and price sign, that you can drive through; `add` and `remove` fix what the map has wrong | on |
 | Lighthouses | — | OSM `man_made=lighthouse` becomes an invented tower with a lantern, next to a 1-storey keeper's house; minor harbour lights without a `height` are a 5 m beacon on its own. Set `height` and `colour` in OpenStreetMap if the real one differs much from 15 m and white | on |
 | Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain and France) | off |
 | Tree detection | `CANOPY` | `"dry"` for summer Mediterranean photos where the trees look brown rather than green (olive groves, cork oaks, maquis): otherwise the hills come out almost bare. Look at `out/trees_map.png` | `"green"` |

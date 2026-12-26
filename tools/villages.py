@@ -967,9 +967,9 @@ def house_styles(blds):
     return building_regions.pick(lat, lon, keys)
 
 
-def drawn_buildings(blds, worship, lighthouses, road_xy, road_hw):
+def drawn_buildings(blds, worship, lighthouses, road_xy, road_hw, skip=None):
     """The footprints of load_buildings() that are built as houses: ([(index in blds, simplified ring, tags)], how many
-    are dropped for standing on the road). Also used by houses.py (what stands by each road)."""
+    are dropped for standing on the road). skip(ring): True for those that something else draws (fuel.py). Also used by houses.py (what stands by each road)."""
     from scipy.spatial import cKDTree
     tree = cKDTree(road_xy)
     out, dropped = [], 0
@@ -979,7 +979,7 @@ def drawn_buildings(blds, worship, lighthouses, road_xy, road_hw):
         if corridor.ON and tree.query(poly)[0].min() > max(corridor.DETAIL, float(getattr(_M.C, "BUILDINGS_MAX_DIST", 0))):
             continue                                   # corridor mode: nothing in the far background (BUILDINGS_MAX_DIST extends it)
         p = simplify(poly)
-        if len(p) < 3 or abs(area2(p)) < 6:
+        if len(p) < 3 or abs(area2(p)) < 6 or (skip is not None and skip(p)):
             continue
         # off the carriageway: a building standing on the road (OSM offset) is discarded
         dense = np.vstack([p[i] + np.linspace(0, 1, 8)[:, None] * (p[(i + 1) % len(p)] - p[i]) for i in range(len(p))])
@@ -1017,8 +1017,8 @@ def detached_test(blds):
     return lambda bi: {int(vid[j]) for q in blds[bi][0] for j in vtree.query_ball_point(q, 3.0)} <= {bi}
 
 
-def village_meshes(zfun, road_xy, road_hw):
-    """List of (material, unconverted KN5 pos (x east, y north, z), uv, tris) grouped by tile."""
+def village_meshes(zfun, road_xy, road_hw, skip=None):
+    """List of (material, unconverted KN5 pos (x east, y north, z), uv, tris) grouped by tile. skip: that of drawn_buildings()."""
     from scipy.spatial import cKDTree
     blds, worship = load_buildings()
     rng = np.random.default_rng(7)
@@ -1029,7 +1029,7 @@ def village_meshes(zfun, road_xy, road_hw):
     per_style = defaultdict(int)
     if STYLE is not None or AUTO:
         detached = detached_test(blds)                 # detached houses: no other within 3 m
-    built, dropped = drawn_buildings(blds, worship, lighthouses, road_xy, road_hw)
+    built, dropped = drawn_buildings(blds, worship, lighthouses, road_xy, road_hw, skip)
     for bi, p, tg in built:
         try:
             if STYLE is None and not AUTO:

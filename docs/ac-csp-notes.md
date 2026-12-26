@@ -103,6 +103,12 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
 - Dust and debris under the tyres (SurfacesFX) come from the type of the surface: the `DIRT` of `surfaces.ini` has `_EXT_SURFACE_TYPE=SAND`
   (CSP: EXTRATURF, GRASS, GRAVEL, KERB, OLD, SAND, ICE, SNOW; `_EXT_SURFACE_TYPE_MODIFIER` = LOOSE, REGULAR, FIRM). `SAND` works: the tyres kick up dust. For another look try
   `GRAVEL` or a modifier. `[DIRT]` of `ext_config.ini` is only the colour of the dirt on the tyres.
+- Track scripts and the physics: `[SCRIPT_...]` of `ext_config.ini` runs a Lua script of the track. By the CSP wiki, it may use the
+  physics API only if `surfaces.ini` has `[_SCRIPTING_PHYSICS] ALLOW_TRACK_SCRIPTS = 1` and the track has extended physics
+  (`WAV_PITCH=extended-0` in `[SURFACE_0]`), and AC without CSP crashes on that value. `FUEL_STATIONS = dict(refuel=True)` writes the
+  three, with a script that calls `physics.setCarFuel`. Whether that call works from a track is **not tried yet**. Source: CSP wiki,
+  [extended physics](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-Enabling-extended-physics)
+  and [its options](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-General-extended-physics-options).
 - Water: lakes and sea use one `[Material_Water]` section listing all water materials. Two sections override each
   other.
 
@@ -174,6 +180,9 @@ map and need no config:
 - No wall of a lay-by stands on asphalt: `Pads._walls` makes them all and leaves out the stretches at less than 0.5 m
   (`WALL_CLEAR`) from any carriageway, ramp, corner fill or turning pad, seen from above. Only the road
   of a tunnel more than 10 m under the wall does not count.
+- The ground of a petrol station (`fuel.py`) is a flat area with the rules of the lay-bys, but it only gets a low wall
+  above a drop of more than 1.5 m: it is open to the land around it. Its kerbed islands are 12 cm high with a bevel, and can
+  be driven on.
 - Tight street corners from OSM (radius 1–4 m) are rounded to at least the class half-width + 1.5 m
   (`round_corners`). Otherwise the inner side of the road mesh folds over itself.
 - Vertical profiles: the minor road is anchored to the main road's height along their whole overlap. A road that ends
