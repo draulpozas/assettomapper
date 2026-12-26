@@ -103,6 +103,17 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
 - Dust and debris under the tyres (SurfacesFX) come from the type of the surface: the `DIRT` of `surfaces.ini` has `_EXT_SURFACE_TYPE=SAND`
   (CSP: EXTRATURF, GRASS, GRAVEL, KERB, OLD, SAND, ICE, SNOW; `_EXT_SURFACE_TYPE_MODIFIER` = LOOSE, REGULAR, FIRM). `SAND` works: the tyres kick up dust. For another look try
   `GRAVEL` or a modifier. `[DIRT]` of `ext_config.ini` is only the colour of the dirt on the tyres.
+- Rain (RainFX): `tools/rain.py` puts every material of the KN5 files in the groups of `[RAIN_FX]`. Source:
+  [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-RainFX).
+  - `PUDDLES_MATERIALS` only for the road, with the lines and decals drawn over it. CSP places the puddles itself, from a height map of
+    the track. Whether the ruts and sunken edges of `surface.py` (from a few millimetres to 8 cm) are enough for it has not been checked in AC.
+  - `ROUGH_MATERIALS` takes the reflections away. The terrain needs it, or the grass shines. Bare earth is in `ROUGH` and `SOAKING`: dark and matt.
+  - The edge lines are part of the texture of the carriageway, so those materials go in `LINES_FILTER_MATERIALS` (only the bright parts
+    count as paint). The centre line and the symbols are meshes of their own: `LINES_MATERIALS`.
+  - `[TRACK_OCCLUDER_BOX_n]`: four points of a roof; it does not rain under it. One every 200 m at most of tunnel, gallery or covered
+    viaduct, and shorter in bends. The carriageway of the tunnels (`…_tun`) is in no group.
+  - There is no permeability or drainage per surface: the CSP wiki has no such key for `surfaces.ini`, and no public track or config on GitHub
+    was found with one (December 2026).
 - Water: lakes and sea use one `[Material_Water]` section listing all water materials. Two sections override each
   other.
 

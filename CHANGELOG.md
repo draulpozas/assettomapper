@@ -7,6 +7,13 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+
+- **Rain** (RainFX of CSP): the asphalt can have puddles and gets darker, the bare earth, rock, concrete and stone get darker, the grass and the
+  trees do not shine, the metal and the signs have drops, and the painted lines are slippery. It does not rain inside tunnels, galleries and covered
+  viaducts. CSP makes the puddles itself in the low areas. Existing maps get it with **Update starts in AC** (`rebuild.ps1 <id> -From layouts`),
+  but the dry tunnels and galleries need a build.
+
 ## [0.4.0] - 2026-12-23
 
 Seasons with snow, bare rock, field crops, riverside trees and stone guardrails; roads with seven levels of bumpiness; signs, sources and new

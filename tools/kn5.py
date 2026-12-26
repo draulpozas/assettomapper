@@ -124,6 +124,30 @@ def read(path) -> Kn5:
     return k
 
 
+def material_names(path) -> list[str]:
+    """Names of the materials, without loading the textures or the meshes."""
+    with open(path, "rb") as f:
+        r = _R(b"")
+        r.f = f
+        assert r.raw(6) == b"sc6969", "not a KN5"
+        version = r.i32()
+        if version > 5:
+            r.i32()
+        for _ in range(r.i32()):
+            r.i32(); r.s()
+            size = r.u32()
+            f.seek(size, 1)
+        names = []
+        for _ in range(r.i32()):
+            names.append(r.s())
+            r.s(); r.raw(6 if version > 4 else 2)            # shader; blend, alpha test and depth mode
+            for _ in range(r.i32()):
+                r.s(); r.raw(40)
+            for _ in range(r.i32()):
+                r.s(); r.i32(); r.s()
+        return names
+
+
 def _read_node(r) -> Node:
     cls = r.i32(); name = r.s(); nch = r.i32(); act = bool(r.u8())
     n = Node(name, cls, act)
