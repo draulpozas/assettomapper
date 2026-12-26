@@ -393,7 +393,7 @@ with `tools/fetch_assets.py`.
 | Option | Default | What |
 |---|---|---|
 | `LAYOUTS` | *required* | id → `dict(name, utm=(x, y) village centre, road=through road, toward=(x, y) direction, desc)`. With `finish=(x, y)` (and optional `finish_toward`, `via=[(x, y)…]`) the layout is a timed run from A to B At least one is required: `build_track.py` stops if `LAYOUTS` is empty |
-| `AI_LINE` | `True` (template: `False`) | build the AC AI line (`fast_lane.ai`). Only needed to race the AI; it is the slowest and most fragile part of the build |
+| `AI_LINE` | `True` (template: `False`) | build the AC AI line (`fast_lane.ai`). Only needed to race the AI and for the TV cameras (`TV_CAMERAS`); it is the slowest and most fragile part of the build |
 | `LOOP` | `None` | AI loop: `[(road, (x, y) entry, (x, y) exit), …]` closed. `road` is its name; of several with that name, the one nearest to both points is taken. Linear map: `[(road, A, B), (road, B, A)]`. Keep it under ~30 000 points (≈120 km) |
 | `TV_CAMERAS` | `True` | cameras beside the road that follow the car (F3 in the game and in replays), written to `data/cameras.ini` of every layout and drawn in `out/cameras.png`. AC changes camera by the position of the car along the AI line, so they need `AI_LINE`: they go along the `LOOP`, and a map without it has none. On a road that is not in the loop, the camera nearest along the loop follows the car from far away. `False`: none |
 | `TRAFFIC` | `True` (template: `False`) | CSP traffic (`traffic.json`) in every layout |

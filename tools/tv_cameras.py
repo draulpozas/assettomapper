@@ -131,8 +131,8 @@ class Solid:
         d = target - eye
         L = np.linalg.norm(d[:, :2], axis=1)
         out = np.zeros(len(eye), bool)
-        for a in range(0, len(eye), 20000):
-            s = slice(a, a + 20000)
+        for a in range(0, len(eye), 4000):
+            s = slice(a, a + 4000)
             m = max(2, int(np.ceil(L[s].max() / CELL)) + 1)
             f = np.linspace(0, 1, m)
             q = eye[s, None] + f[None, :, None] * d[s, None]
@@ -167,7 +167,7 @@ def _candidates(line, solid, roofed, pads):
             ok = np.isfinite(ground) & (h - z[i] <= MAX_OVER) & ~solid.taken[at] & (solid.tree[at] < h - 0.5)
             wt = np.full(len(i), w)
             bend = side * line["k"][i]                       # > 0: the inside of the bend
-            wt *= np.where(bend < -1 / 150, 1.3, np.where(bend > 1 / 150, 0.85, 1.0))
+            wt *= np.where(bend < -1 / 300, 1.4, np.where(bend > 1 / 300, 0.75, 1.0))
             low = solid.over(centre[i] + side * (hw[i] + 12.0)[:, None] * left[i])
             wt *= np.where(np.isfinite(low) & (low < z[i] - 5.0), 1.2, 1.0)            # a bridge, or a slope with a view
             if pad is not None:
@@ -339,12 +339,12 @@ def make(lp, nodes, L, W, log=print):
         log("TV cameras: none (no place for them beside the AI line)")
         return None
     size = np.array([(c["b"] - c["a"]) * lay.STEP for c in cams])
-    blind = [c for c in cams if c["seen"] < 0.9]
+    blind = [(i, c) for i, c in enumerate(cams) if c["seen"] < 0.9]
     log(f"TV cameras: {len(cams)} along the AI line, one every {np.median(size):.0f} m (from {size.min():.0f} to {size.max():.0f}), "
         f"{sum(c['tube'] for c in cams)} in tunnels; {len(blind)} do not see all their stretch")
-    for c in sorted(blind, key=lambda c: c["seen"])[:10]:
+    for i, c in sorted(blind, key=lambda b: b[1]["seen"])[:10]:
         x, y = lp["xy"][(c["a"] + c["b"]) // 2] + [_M.WIN["x0"], _M.WIN["y0"]]
-        log(f"   camera {cams.index(c) + 1} sees {c['seen']:.0%} of its stretch: UTM ({x:.0f}, {y:.0f})")
+        log(f"   camera {i + 1} sees {c['seen']:.0%} of its stretch: UTM ({x:.0f}, {y:.0f})")
     _M.OUT.mkdir(parents=True, exist_ok=True)
     plot(cams, line, _M.OUT / "cameras.png")
     return ini(cams, line, L)
