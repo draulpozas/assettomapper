@@ -7,6 +7,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+- **TV cameras** (`TV_CAMERAS`, on by default): cameras beside the road that follow the car with F3 and in replays, on the outside of
+  the bends, in lay-bys and by bridges, each where nothing hides its stretch of road; also inside tunnels. They need the AI line
+  (`AI_LINE`), because the game changes camera by the position of the car on it. An existing map gets them with **Update starts in AC**
+  (`rebuild.ps1 <id> -From layouts`). `out/cameras.png` shows where they are.
+
 ## [0.4.0] - 2026-12-23
 
 Seasons with snow, bare rock, field crops, riverside trees and stone guardrails; roads with seven levels of bumpiness; signs, sources and new

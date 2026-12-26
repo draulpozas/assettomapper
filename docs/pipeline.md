@@ -78,7 +78,7 @@ starts at `terrain` if the config has `TREE_SHADOW`.
   `horizon` the chain includes the orthophoto (and the cadastre with `BUILDINGS_SOURCE = "catastro"`); `horizon` and
   `vines` only run if the config uses them.
 - The step `profiles` only runs in a chain that starts at it or before it: from `terrain` on, `build` does the same check.
-- `-From layouts`: `relayout.py --install` → reference map. Only the starts, the AI line and the traffic of a map that is
+- `-From layouts`: `relayout.py --install` → reference map. Only the starts, the AI line, the TV cameras and the traffic of a map that is
   already built: the world KN5 are not touched. It also deletes the files of the starts that are no longer in `LAYOUTS`.
   It does not include any other change of the config. The other chains skip this step, because `build` does it too.
 - `-NoInstall`: build without copying the track into AC.
@@ -143,7 +143,7 @@ disk.
 12. **Signs, fences and walls** (`barriers.py`), **and street lights.** The signs and the fences are placed before the trees,
     which keep the view of the signs free and are removed from the fences; both are drawn after the trees.
 13. **Validation.**
-14. **Output**: KN5 files per sector, and one more with the meshes of the atlases that several sectors share, then layouts. The AI line is fitted to the asphalt, followed by spawns,
+14. **Output**: KN5 files per sector, and one more with the meshes of the atlases that several sectors share, then layouts. The AI line is fitted to the asphalt, followed by the TV cameras (`tv_cameras.py`), spawns,
     `traffic.json`, maps, ui and covers.
 
 ## Build log lines to read every time
@@ -156,6 +156,7 @@ disk.
 | `carriageway kinks: none > 0.08 m (…)`, or `kink X m on REF at S m (UTM …)` (`joins OTHER` if a junction shapes the road there) | the build stops above 0.25 m (`<-- ERROR`). Every place over it is listed, one per 20 m of road, then the 10 worst below it |
 | junction report: `REF junction N: … <-- check` | look at flagged junctions with `junction_views.py --check` |
 | `AI line on the physical carriageway: … 0 without asphalt` | only with `AI_LINE`; otherwise the build stops |
+| `TV cameras: N along the AI line, one every … m …; N do not see all their stretch` | few or none that do not see their stretch: each has its line with the UTM point; look at `out/cameras.png`. `none, they need the AI line` is right with `AI_LINE = False` |
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
 | `wide river …: N outline(s), A -> B m (falls …)`, `wide rivers: N jumps > 0.3 m between outlines that touch` | the fall is the one of the real river; 0 jumps (the ones at a dam are counted apart). Each one that is left has its line `jump of … m in the water at UTM …  <-- check` |
 | `water: … N outlines cut at the edge of the terrain; outlines rejected: … (leaves the terrain)` | the cut ones are rivers and reservoirs that go out of the map; the rejected ones have nothing useful inside, or are relations |

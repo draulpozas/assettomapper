@@ -90,6 +90,7 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
 - For changes to `direction_signs.py`, `sign_junction.py` or the design `advance`, run `tools\selftest_signs.py` (invented roads,
   no build).
 - For changes to `speed_cameras.py`, run `tools\selftest_speedcams.py` (an invented road, a few seconds).
+- For changes to `tv_cameras.py`, run `tools\selftest_tvcams.py` (invented roads, a few seconds), and look at `out/cameras.png` of a built map.
 - For changes to `sources` of `countries/`, `providers/`, `horizon.py` or `canopy.py`, run `tools\selftest_sources.py` (invented services, no
   downloads, a few seconds).
 - For changes to `countries.py`, `countries/`, `sign_text.py`, `region_signs.py`, `signs.style_at`, `sign_art.py`, `sign_design.py`, `sign_shapes.py`, `sign_junction.py` or anything that depends on the country, run
@@ -144,6 +145,7 @@ Also useful:
 | `speed_cameras.py` | Warning signs 1 km before the speed cameras and average-speed sections of OSM (`SPEED_CAMERAS`), outside towns, in the countries with their designs (Spain). |
 | `narrow_signs.py` | P-17 warning (`NARROWING_SIGNS`) before each place where the width of the road drops by 30 cm or more, in the direction of travel. |
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
+| `tv_cameras.py` | TV cameras (`TV_CAMERAS`, `data/cameras.ini`) along the AI line: candidates beside the road, what each one sees over the meshes of the built track and the trees, and the choice. Plan in `out/cameras.png`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
 | `powerlines.py` | Overhead power lines of OSM (`POWER_LINES`): style of each support, placement, lattice towers, poles, cables, collision, and where no tree may stand. |
 | `trees.py`, `biomes.py`, `tree_mesh.py`, `proc_trees.py`, `tree_grow.py`, `blender_sprites.py`, `blender_proc_trees.py`, `render_sprites.ps1` | Tree placement and atlas (`--preview`: species map only); vegetation biomes, zones and the species catalogue; tree meshes; procedural tree models (catalogue, textures and sprites; `tree_grow.py` grows the crowns by masses, in several forms, and the palms and the clumps of shrubs of the edge of a wood); sprite renders in Blender. |

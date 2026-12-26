@@ -38,7 +38,7 @@ def same(what, got, want):
 def fingerprints(netinputs, configio, src: str) -> None:
     both = lambda s: (netinputs.world_fingerprint(ns := configio.run_source(s)), netinputs.starts_fingerprint(ns))     # noqa: E731
     w, s = both(src)
-    values = dict(LAYOUTS="{}", DEFAULT_LAYOUT="'loma'", LOOP="[('T-1', (0, 0), (1, 1))]", AI_LINE="False", TRAFFIC="False",
+    values = dict(LAYOUTS="{}", DEFAULT_LAYOUT="'loma'", LOOP="[('T-1', (0, 0), (1, 1))]", AI_LINE="False", TV_CAMERAS="False", TRAFFIC="False",
                   LOOP_DESC="'x'", EXTRA_DESC="'x'")
     same("start options tested", sorted(values), sorted(netinputs.START_OPTIONS))
     for k, v in values.items():

@@ -42,6 +42,7 @@ import relayout
 import providers
 import ramps
 import relief
+import tv_cameras
 
 ROOT = M.ROOT
 TRACK_ID = M.C.TRACK_ID
@@ -2618,6 +2619,17 @@ def _road_nodes_from(files):
         del k_
 
 
+def _meshes_from(files):
+    """(first-level group, mesh) of the world KN5 already written, file by file (tv_cameras.py)."""
+    for f in files:
+        k_ = kn5.read(BUILD / f)
+        for group in k_.root.children:
+            for nd in group.walk():
+                if getattr(nd, "cls", 0) == 2:
+                    yield group.name, nd
+        del k_
+
+
 def write_layouts(strokes, terrain_mats, world=(f"{TRACK_ID}.kn5",), road_nodes=None):
     """A shared world KN5 + per layout: KN5 with the grid, models_*.ini, data/, ai/, map.png and ui/.
     road_nodes: 1ROAD meshes of the world (if not given, read from the written KN5) to fit the AI line."""
@@ -2628,7 +2640,13 @@ def write_layouts(strokes, terrain_mats, world=(f"{TRACK_ID}.kn5",), road_nodes=
         log("no AI line (AI_LINE = False in the config)")
     else:
         _fit_ai(lp, road_nodes, world, ramps.on_island(strokes))
-    _write_layouts(strokes, terrain_mats, world, lp, nodes)
+    cameras = None
+    if tv_cameras.on():
+        if lp is None:
+            log("TV cameras: none, they need the AI line (AC changes camera by the position of the car on it)")
+        else:
+            cameras = tv_cameras.make(lp, _meshes_from(world), L, W, log)
+    _write_layouts(strokes, terrain_mats, world, lp, nodes, cameras)
 
 
 def _fit_ai(lp, road_nodes, world, off_limits=None):
@@ -2645,7 +2663,7 @@ def _fit_ai(lp, road_nodes, world, off_limits=None):
         raise SystemExit("AI line with points without carriageway below: AC would close on loading it")
 
 
-def _write_layouts(strokes, terrain_mats, world, lp, nodes):
+def _write_layouts(strokes, terrain_mats, world, lp, nodes, cameras=None):
     import cover as cv
     import layouts as lay
     traffic = lay.traffic_json(strokes, nodes, L) if TRAFFIC else None
@@ -2683,6 +2701,10 @@ def _write_layouts(strokes, terrain_mats, world, lp, nodes):
             (ld / "data" / "traffic.json").write_text(json.dumps(traffic, separators=(",", ":")), encoding="utf-8")
         else:
             (ld / "data" / "traffic.json").unlink(missing_ok=True)      # from an earlier build with traffic (relayout.py)
+        if cameras is not None:
+            (ld / "data" / "cameras.ini").write_text(cameras, encoding="ascii")
+        else:
+            (ld / "data" / "cameras.ini").unlink(missing_ok=True)       # from an earlier build with cameras
         (ld / "data" / "surfaces.ini").write_text(surfaces_ini(), encoding="ascii")
         (ld / "data" / "lighting.ini").write_text("[LIGHTING]\nSUN_PITCH_ANGLE=45\nSUN_HEADING_ANGLE=0\n", encoding="ascii")
         (ld / "data" / "map.ini").write_text(

@@ -242,6 +242,7 @@ SCHEMA = [
     O("DEFAULT_LAYOUT", _G[9], "str", "", "Layout at the root of the track"),
     O("AI_LINE", _G[9], "bool", True, "Build the AC AI line (slowest, most fragile part)"),
     O("LOOP", _G[9], "literal", None, "AI loop: [(road, (x, y) entry, (x, y) exit), …]"),
+    O("TV_CAMERAS", _G[9], "bool", True, "TV cameras beside the road (F3 and replays). They need the AI line"),
     O("TRAFFIC", _G[9], "bool", True, "CSP traffic in every layout"),
     # tools
     O("CANDIDATES", _G[10], "literal", None, "For candidates_map.py"),

@@ -22,7 +22,7 @@ OPTIONS = ("WINDOW", "CRS", "INCLUDE", "WAY_INCLUDE", "WAY_EXCLUDE", "X_CUT", "C
            "TRANSITIONS", "TRANSITION_STUB", "MIN_RADIUS", "SYNTH_ROADS", "SYNTH_TERRAIN")
 # options read only by build_track.write_layouts (and the reference map): none of them changes the world KN5. TURN_PAD is
 # not one of them (it changes meshes)
-START_OPTIONS = ("LAYOUTS", "DEFAULT_LAYOUT", "LOOP", "AI_LINE", "TRAFFIC", "LOOP_DESC", "EXTRA_DESC")
+START_OPTIONS = ("LAYOUTS", "DEFAULT_LAYOUT", "LOOP", "AI_LINE", "TV_CAMERAS", "TRAFFIC", "LOOP_DESC", "EXTRA_DESC")
 BUILT = "inputs.json"                  # in build/: {"world": fingerprint, "starts": fingerprint}
 SPAWN = "svz_spawn_"                   # svz_spawn_<start>.kn5: the KN5 of a start; every other KN5 is the world
 
