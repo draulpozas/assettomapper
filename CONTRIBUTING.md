@@ -79,7 +79,7 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
 - For changes to `water.py`, run `tools\selftest_water.py` (an invented map, no build).
-- For changes to `rocks.py`, `relief.py`, `stones.py` or the natural walls of `slopes.py`, run `tools\selftest_rocks.py` (an invented map, a few seconds), and look at the plan of a real map with
+- For changes to `rocks.py`, `relief.py`, `stones.py` or the walls of `slopes.py`, run `tools\selftest_rocks.py` (an invented map, a few seconds), and look at the plan of a real map with
   `rocks.py --map <id> --out <folder>`, which does not write to the map.
 - For changes to `riverside.py` or `water.shore`, run `tools\selftest_riverside.py` (an invented valley, under a minute; `--trees` also
   runs `trees.py`).

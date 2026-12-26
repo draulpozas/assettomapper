@@ -1576,6 +1576,15 @@ def narrow_verge(p, tz, cover=VERGE_COVER, rough=VERGE_ROUGH):
     return P.reshape(-1, 3)
 
 
+def hold_verge(new, old, by_wall):
+    """The verge `new` (rows of 3 columns) with the rows next to a supporting wall as they were in `old`: neither narrowed nor laid
+    on the terrain, which falls behind the wall (slopes.wall_verge)."""
+    P, Q = (np.asarray(a, float).reshape(-1, 3, 3) for a in (new, old))
+    P = P.copy(); m = by_wall(*W(Q[:, 0, 0], Q[:, 0, 2]))
+    P[m] = Q[m]
+    return P.reshape(-1, 3)
+
+
 def densify_verge(p, tz, tol=VERGE_TOL, step=VERGE_STEP):
     """Adds rows to a verge (rows of 3 columns, an open strip) where the terrain between two of them strays more than
     `tol` from the straight outer edge: its vertices every ~2 m were laid on the terrain, but between them the edge
@@ -3163,6 +3172,7 @@ def main():
     nlow = clamp_under_roads(tiles, strokes, fillets, extra=pad_pts)
     log(f"terrain lowered under the carriageway (safety net): {nlow} vertices")
     tz_v = terrain_sampler(tiles)
+    by_wall = slopes.wall_verge(strokes)
     skirts = {}                                          # (bx, by, 250 m tile) -> [(pos, tris, normals)]
     n_narrow = n_rows0 = n_rows1 = 0
     for name, p, t in pending_verges:
@@ -3176,10 +3186,13 @@ def main():
             n_rows1 += len(p) // 3
             continue
         if "_sunk_" not in name:                          # the sunk one lies under another carriageway
-            q = narrow_verge(p, tz_v, cover)
+            q = hold_verge(narrow_verge(p, tz_v, cover), p, by_wall)
             n_narrow += int(np.any(np.abs(q - p) > 1e-6, axis=1).reshape(-1, 3).any(1).sum())
             p = q
-        p = drape_verge(densify_verge(drape_verge(p, tz_v, cover), tz_v), tz_v, cover)
+            q = densify_verge(hold_verge(drape_verge(p, tz_v, cover), p, by_wall), tz_v)
+            p = hold_verge(drape_verge(q, tz_v, cover), q, by_wall)
+        else:
+            p = drape_verge(densify_verge(drape_verge(p, tz_v, cover), tz_v), tz_v, cover)
         n_rows1 += len(p) // 3
         t = orient_up(p, strip_tris(len(p) // 3, 3))
         lx, ly = W(p[:, 0], p[:, 2])

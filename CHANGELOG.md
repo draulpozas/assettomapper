@@ -7,6 +7,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Changed
+- **Narrower walls below the road.** The coping of the supporting walls of masonry is 0.5 m wide (it was 2.5 m) and the wall stands 1.6 m from the
+  asphalt (3.3 m before), right behind the guardrail. The verge reaches the coping. The walls above the road, the natural rock and
+  the walls with a parapet do not change.
+
 ## [0.4.0] - 2026-12-23
 
 Seasons with snow, bare rock, field crops, riverside trees and stone guardrails; roads with seven levels of bumpiness; signs, sources and new
