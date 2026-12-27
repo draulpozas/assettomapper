@@ -384,9 +384,8 @@ const GENERAL = [
     "supported yet. After changing it, generate «from buildings».", { osm: "OpenStreetMap", catastro: "Cadastre (Spain)" }],
   ["HORIZON", "Distant mountains", "Low-resolution relief and photo up to 15 km around. An extra download: after turning it on, " +
     "generate «from horizon»."],
-  ["AI_LINE", "AI opponents", "Only needed to race against the AI, and for the TV cameras (F3)."],
-  ["TV_CAMERAS", "TV cameras", "Cameras beside the road that follow the car (F3, and in replays). They need AI opponents on: " +
-    "the game changes camera by the position of the car on the AI loop."],
+  ["AI_LINE", "AI lines + TV cameras", "Both go together: opponents to race against, and the cameras beside the road that follow the " +
+    "car (F3, and in replays), which the game changes by the position of the car on the AI line. Slow to generate on large maps."],
   ["TRAFFIC", "Traffic", "CSP traffic: cars driving along the roads in every start."],
 ];
 const GENERAL_NAMES = new Set(GENERAL.map((g) => g[0]));

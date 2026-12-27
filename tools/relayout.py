@@ -36,7 +36,7 @@ def check_config(full_build: bool = False, ai_line: bool = True) -> None:
                          f"({', '.join(starts)}): choose the default one (☆ in the Spawns & Layouts tab). Nothing was changed.")
     if ai_line and getattr(M.C, "AI_LINE", True) and not getattr(M.C, "LOOP", None):
         raise SystemExit("AI_LINE is on but LOOP is empty: mark the AI loop (AI loop in the General tab of the app) or turn "
-                         "the AI line off (untick AI opponents there, or set AI_LINE = False). Nothing was changed.")
+                         "the AI line off (untick AI lines + TV cameras there, or set AI_LINE = False). Nothing was changed.")
 
 
 def build_problem() -> str:

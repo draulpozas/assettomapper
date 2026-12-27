@@ -8,10 +8,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Added
-- **TV cameras** (`TV_CAMERAS`, on by default): cameras beside the road that follow the car with F3 and in replays, on the outside of
-  the bends, in lay-bys and by bridges, each where nothing hides its stretch of road; also inside tunnels. They need the AI line
-  (`AI_LINE`), because the game changes camera by the position of the car on it. An existing map gets them with **Update starts in AC**
-  (`rebuild.ps1 <id> -From layouts`). `out/cameras.png` shows where they are.
+- **TV cameras** (F3 and replays), together with the AI line: **AI opponents** is now **AI lines + TV cameras** in the app (`AI_LINE`, still
+  off in new maps). Cameras beside the road follow the car, on the outside of the bends, in lay-bys and by bridges, each where nothing hides
+  its stretch of road; also inside tunnels. They need the AI line because the game changes camera by the position of the car on it. A map
+  that already has the AI line gets them with **Update starts in AC** (`rebuild.ps1 <id> -From layouts`). `TV_CAMERAS = False` leaves only
+  the line. `out/cameras.png` shows where they are.
 
 ## [0.4.0] - 2026-12-23
 

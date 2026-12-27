@@ -92,7 +92,7 @@ starts at `terrain` if the config has `TREE_SHADOW`.
 `road_widths.py` rewrites `widths.json` and keeps the previous one as `widths.json.bak`; fixed widths belong in
 `WIDTH_OVERRIDES`. `network.py` stores in `network.json` a fingerprint (`inputs`) of the road options it was made from,
 which the GUI uses to say when it is out of date. `build_track.py` stores two more in `build/inputs.json`: the one of the
-options that only change the starts (`LAYOUTS`, `DEFAULT_LAYOUT`, `LOOP`, `AI_LINE`, `TRAFFIC`, `LOOP_DESC`,
+options that only change the starts (`LAYOUTS`, `DEFAULT_LAYOUT`, `LOOP`, `AI_LINE`, `TV_CAMERAS`, `TRAFFIC`, `LOOP_DESC`,
 `EXTRA_DESC`) and the one of the rest of the config. `relayout.py` only stores the first, so a change that still needs a
 build is not forgotten after updating the starts.
 
