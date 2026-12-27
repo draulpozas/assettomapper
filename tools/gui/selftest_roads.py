@@ -58,7 +58,7 @@ def stage(td: Path, src: Path, mid: str) -> None:
 
 def synth_osm(td: Path) -> None:
     """The osm.json of the copy of testbed, from its config: the one in data/ is not in git and may be of an older testbed."""
-    code = "import sys; sys.path.insert(0, sys.argv.pop()); import synth_map as s; s.make_osm(*s.buildings())"
+    code = "import sys; sys.path.insert(0, sys.argv.pop()); import synth_map as s; s.make_osm()"
     subprocess.run([sys.executable, "-c", code, str(TOOLS)], check=True, cwd=TOOLS.parent,
                    env=dict(os.environ, ASSETTOMAPPER_MAP="tb", ASSETTOMAPPER_WORKSPACE=str(td), PYTHONIOENCODING="utf-8"))
 

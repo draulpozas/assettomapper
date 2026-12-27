@@ -33,8 +33,8 @@ CLIP = 60.0                # roads end 60 m from the window edge
 STEP = 2.0
 JUNCTION_MERGE = 22.0      # nodes closer than this are merged into one junction
 
-INCLUDE = M.C.INCLUDE                          # OSM ref -> stroke name
-WAY_INCLUDE = getattr(M.C, "WAY_INCLUDE", {})  # roads without a code by OSM id (name -> way ids)
+INCLUDE = dict(M.C.INCLUDE)                    # OSM ref -> stroke name
+WAY_INCLUDE = dict(getattr(M.C, "WAY_INCLUDE", {}))  # roads without a code by OSM id (name -> way ids)
 X_CUT = getattr(M.C, "X_CUT", {})              # ref -> maximum local x (cut before the edge)
 # ref -> dict(x0=, x1=, y0=, y1=) in local m: box the road is trimmed to (optional keys)
 WAY_EXCLUDE = set(getattr(M.C, "WAY_EXCLUDE", ()))  # way ids left out (e.g. one direction of a dual stretch)
@@ -127,9 +127,32 @@ def _oneway(t):
     return {"yes": 1, "true": 1, "1": 1, "-1": -1}.get(t.get("oneway"), 1 if t.get("junction") in RING_TAGS else 0)
 
 
+def drawn_roads(elements):
+    """A test map drawn in an .osm (SCENE): every road in it is in the map, also those that INCLUDE and WAY_INCLUDE do not
+    name, so that drawing one is enough. By its ref, or else by its name or its id. Tracks and service roads only if named."""
+    named = {it[0] if isinstance(it, tuple) else it for ids in WAY_INCLUDE.values() for it in ids} | WAY_EXCLUDE
+    new = {}
+    for e in elements:
+        t = e.get("tags", {})
+        cls, ref = t.get("highway"), M.osm_ref(t)
+        if e["type"] != "way" or e["id"] in named or ref in INCLUDE or cls not in (*CLASS_RANK, "residential", "living_street"):
+            continue
+        if ref and cls in CLASS_RANK:
+            INCLUDE[ref] = ref
+            new[ref] = 1
+        else:
+            name = ref or t.get("name") or f"way {e['id']}"
+            WAY_INCLUDE.setdefault(name, []).append(e["id"])
+            new[name] = 1
+    if new:
+        print(f"roads drawn in {M.SCENE_OSM.name} that the config does not name: {', '.join(new)}")
+
+
 def load_ways():
     T = M.to_utm()
     d = json.loads(OSM.read_text(encoding="utf-8"))
+    if M.SCENE_OSM:
+        drawn_roads(d["elements"])
     find_rings(d, T)
     ways = []
     # WAY_INCLUDE accepts the way id or (id, (x, y), (x, y)) UTM: only the stretch of the way between those two points

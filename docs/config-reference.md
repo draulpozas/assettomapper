@@ -403,7 +403,7 @@ with `tools/fetch_assets.py`.
 |---|---|---|
 | `CANDIDATES` | `None` | for `candidates_map.py`: `dict(proposed={ref: (label, colour)}, skip={refs}, unnumbered=True)` |
 | `PREVIEW_VIEWS` | `None` | cameras for `kn5_preview.py`: name → `dict(pos=(x, y), h=m, look=(x, y), lh=m, fov=deg)`; default one per layout |
-| `SCENE` | `"village"` | test maps only (`synth_map.py`): `"river"` invents the scene of `maps/testbed/river.py` (wide river, bridge, embankment and lake) instead of the one of `testbed`; `"covered"`, that of `maps/testbed/covered.py` (junctions inside a gallery and a tunnel); any other value than `"village"` leaves out the village (`maps/testbed/lush.py`, the leafy road edges) |
-| `STANDS` | `[]` | test map only (`synth_map.py`): `[(species, (x, y), radius m)]` |
+| `SCENE` | `None` | test maps only (`synth_map.py`): `"<file>.osm"`, next to the config, is a scene drawn in JOSM, as `testbed.osm` ([testbed.md](testbed.md)); every road drawn in it is in the map, also those that `INCLUDE` does not name. `"river"`, `"route"`, `"islands"` and `"covered"` are the scenes in code of the configs with those names in `maps/testbed/`. Without it, or with any other value, three roads and a hill (`maps/testbed/lush.py`) |
+| `STANDS` | `[]` | test map only (`synth_map.py`): `[(species, (x, y), radius m)]`, woods painted in the photo. With a scene in an `.osm`, the woods are those drawn in it |
 | `DEHESA` | `[]` | test map only (`synth_map.py`): `[((x0, y0, x1, y1) UTM, spacing m)]`, lone crowns of 3–7 m of radius painted in the photo (the wooded pasture of `maps/testbed/lush.py`) |
-| `FIELDS` | `[]` | test map only (`synth_map.py`): invented parcels `[(OSM tags, [(x, y) local m…], spacing m, angle degrees)]`, written to `osm.json` and painted in the photo |
+| `FIELDS` | `[]` | test map only (`synth_map.py`): invented parcels `[(OSM tags, [(x, y) local m…], spacing m, angle degrees)]`, written to `osm.json` and painted in the photo. With a scene in an `.osm`, the crops are those drawn in it |

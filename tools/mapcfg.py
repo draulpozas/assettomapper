@@ -79,6 +79,10 @@ OSM_BUILDINGS = DATA / "osm" / "buildings.json"  # buildings and residential are
 OSM_POWER = DATA / "osm" / "power.json"         # overhead power lines and their supports (fetch_osm.py)
 OSM_BARRIERS = DATA / "osm" / "barriers.json"   # walls, fences and hedges (fetch_osm.py)
 OSM_SPEEDCAMS = DATA / "osm" / "speed_cameras.json"   # speed cameras and average-speed sections (fetch_osm.py)
+# test map drawn in an .osm file (SCENE = "<file>.osm"): beside the config, or testbed's own for the copies of its config
+SCENE_OSM = None
+if str(getattr(C, "SCENE", None)).endswith(".osm"):
+    SCENE_OSM = next((f for f in (DIR / C.SCENE, ROOT / "maps" / "testbed" / C.SCENE) if f.exists()), DIR / C.SCENE)
 PNOA = DATA / "pnoa"                             # orthophoto in 1 km blocks (fetch_ortho.py)
 DEM = DATA / "dem"                               # DEM of the window + 1 km (fetch_dem.py)
 DEM_NPY = DEM / "mdt05.npy"                      # row 0 = south
