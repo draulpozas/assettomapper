@@ -58,6 +58,8 @@ disk were made with.
 - speed cameras (`highway=speed_camera`) and the `type=enforcement` relations (average-speed sections) with their member
   nodes, for the window + 200 m, written to `speed_cameras.json` (`SPEED_CAMERAS`; `--extras` downloads it, and the build
   does too if it is missing);
+- petrol stations (`amenity=fuel`) and canopies (`building=roof`) for the window + 200 m, written to `fuel.json`
+  (`FUEL_STATIONS`; `--extras` downloads it, and the build does too if it is missing). Names and brands are not used;
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
 - the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window
   (in practice, a border crossing the window) or that contain the centre of the window, and of the national ones (level

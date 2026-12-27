@@ -122,10 +122,13 @@ def main():
         names = sorted({m.name for f in world for m in kn5.read(bt.BUILD / f).materials})
         mats = [n for n in names if n.startswith("svz_terrain_")]
         special = " ".join(names)
-    # sections of ext_config that depend on what the build made: tunnel lights and the water of lakes and rivers
+    # sections of ext_config that depend on what the build made: tunnel and petrol station lights and the water of lakes and rivers
     if "svz_str_tunnel_lamp" in special:
         import structures
         bt.EXT_EXTRA = structures.EXT_TUNNEL
+    if "svz_fuel_lamp" in special:
+        import fuel
+        bt.EXT_EXTRA += fuel.EXT
     if re.search(r"\bsvz_water\b", special):
         bt.WATER_MATS = ["svz_water"]
     bt.write_layouts(strokes, mats, world)

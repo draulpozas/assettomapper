@@ -7,6 +7,15 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+
+- **Petrol stations** (`FUEL_STATIONS`, on by default): those of OpenStreetMap next to the roads, with paved ground to drive through, canopy,
+  pumps, price sign and lights at night, all of an invented brand. The canopy takes the place and the size of the real one when it is mapped.
+  `add` and `remove` fix what OpenStreetMap has wrong; `None` turns them off. Existing maps get them with `rebuild.ps1 <id> -From build`,
+  which downloads the new `fuel.json`.
+- Refuelling at the pumps (`FUEL_STATIONS = dict(refuel=True)`), **experimental, not tried in the game yet** and off by default: with it the
+  track needs CSP to load.
+
 ## [0.4.0] - 2026-12-23
 
 Seasons with snow, bare rock, field crops, riverside trees and stone guardrails; roads with seven levels of bumpiness; signs, sources and new

@@ -10,6 +10,8 @@ Along those stretches there is no guardrail or edge wall on that side, and no tr
 A flat area between the two arms of a hairpin follows the height of the nearest one, so it has a step where both are as
 near: it is cut there in two levels, with a stone wall from the lower one to WALL_H m over the upper one (_steps).
 
+The petrol stations (fuel.py) use the same flat areas for their ground, also with VIEWPOINTS = None.
+
 Config (optional): VIEWPOINTS = dict(max_dist=25, min_area=30, max_area=2500, max_area_open=5000,
 add=[[(x, y), ...]], remove=[(x, y)]) or VIEWPOINTS = None. add: UTM polygons of lay-bys that OSM does not have.
 """
@@ -47,6 +49,7 @@ STEP_EASE = 7.0      # m around the start of that wall where the heights are eve
 WALL_T = 0.4         # m of thickness of the low walls
 TUBE_H = 10.0        # m over the road of a tunnel from which a wall can stand on the hill above it
 WALL_CLEAR = 0.5     # m: no wall of a flat area nearer than this to any asphalt (_walls, the only place that makes them)
+OPEN_DROP = 1.5      # m: a petrol station has a low wall only where the ground, SLOPE m outside, is this far below it
 VERGE_W = 0.5        # m verge of the road in front of a flat area (straight, so its edge on the flat area is too)
 
 
@@ -115,18 +118,19 @@ class Surroundings:
 
 
 class Pads:
-    def __init__(self, strokes):
+    def __init__(self, strokes, fuel=()):
+        """fuel: outlines of the petrol stations [(closed ring, tags with "fuel": its number)] (fuel.Stations.outlines)."""
         self.pads = []
         self.strokes = strokes
-        if not ON:
+        if not ON and not fuel:
             return
-        if not FILE.exists():
+        if ON and not FILE.exists():
             import providers.osm as F
             F.fetch('[out:json][timeout:120];(node["tourism"="viewpoint"]({b});way["tourism"="viewpoint"]({b});'
                     'node["amenity"="parking"]({b});way["amenity"="parking"]({b});way["highway"="rest_area"]({b});'
                     'node["highway"="rest_area"]({b}););out geom tags;'.format(b=F.bbox(200)), FILE)
         polys = []
-        if FILE.exists():
+        if ON and FILE.exists():
             T = M.to_utm()
             elements = json.loads(FILE.read_text(encoding="utf-8"))["elements"]
             around = None                              # only read if some car park is over max_area
@@ -144,14 +148,18 @@ class Pads:
         for ring in _V.get("add", []):
             g = np.asarray(ring, float) - [X0, Y0]
             polys.append((np.vstack([g, g[:1]]), {"name": "viewpoint"}))
+        polys += fuel
         rm = [np.asarray(p, float) - [X0, Y0] for p in _V.get("remove", [])]
         # only rows at ground level and outside structures
         for g, tags in polys:
             c = g.mean(0)
-            if any(np.linalg.norm(c - q) < 30 for q in rm):
+            if "fuel" not in tags and any(np.linalg.norm(c - q) < 30 for q in rm):
                 continue
             best = None
-            for st in strokes:
+            own = tags.get("road")                      # a typical outline was made for this road; the others only if it cannot be
+            for st in [own] * (own is not None) + strokes:
+                if best is not None and best[1] is own:
+                    break
                 ok = st.keep & (st.free == 0) & ~st.no_verge & ~ramps.rows(st)
                 if not ok.any():
                     continue
@@ -167,8 +175,14 @@ class Pads:
             _, js = st.tree.query(g)
             r0, r1 = max(0, js.min() - 2), min(len(st.xy) - 1, js.max() + 2)
             rows = np.arange(r0, r1 + 1)
-            if (st.free[rows] != 0).any() or st.no_verge[rows].any() or not st.keep[rows].all():
-                continue
+            good = (st.free[rows] == 0) & ~st.no_verge[rows] & st.keep[rows]
+            if not good.all():
+                if "fuel" not in tags or i not in rows[good]:
+                    continue
+                # a station by a junction or a bridge: joined to the road only along the stretch in front of it
+                rows = next(r for r in np.split(rows, np.flatnonzero(np.diff(good.astype(int))) + 1) if i in r)
+                if len(rows) < 4:
+                    continue
             edge = st.xy[rows] + (side * (st.hwv[rows] + 0.05))[:, None] * st.left[rows]   # just outside the asphalt
             pts = np.vstack([g[:-1], edge])
             try:
@@ -176,7 +190,8 @@ class Pads:
             except Exception:
                 continue
             self.pads.append(dict(st=st, side=side, rows=rows, hull=hull, path=MPath(np.vstack([hull, hull[:1]])),
-                                  name=tags.get("name", ""), surface=tags.get("surface", "asphalt")))
+                                  name=tags.get("name", ""), surface=tags.get("surface", "asphalt"),
+                                  fuel=[tags["fuel"]] if "fuel" in tags else []))
         self._merge()
         self._flags()
 
@@ -198,7 +213,7 @@ class Pads:
                     hull = pts[ConvexHull(pts).vertices]
                     rows = np.arange(min(p["rows"][0], q["rows"][0]), max(p["rows"][-1], q["rows"][-1]) + 1)
                     p.update(hull=hull, path=MPath(np.vstack([hull, hull[:1]])), rows=rows,
-                             name=p["name"] or q["name"])
+                             name=p["name"] or q["name"], fuel=p["fuel"] + q["fuel"])
                     del self.pads[b]
                     changed = True
                     break
@@ -481,7 +496,7 @@ class Pads:
     def _hull_edges(self, p):
         """[(points (n, 2) every metre, out normal, arm of each point)] of the sides of the outline, cut at the steps."""
         hull = np.vstack([p["hull"], p["hull"][:1]])
-        for a, b in zip(hull[:-1], hull[1:]):
+        for side, (a, b) in enumerate(zip(hull[:-1], hull[1:])):
             L = np.linalg.norm(b - a)
             if L < 1.0:
                 continue
@@ -492,6 +507,8 @@ class Pads:
                 nrm = -nrm
             d, i = p["st"].tree.query(e)
             wall = (d - p["st"].hwv[i]).min() >= 2.5       # away from the road: low wall; road side: open
+            if p["fuel"]:                                  # a petrol station: only above a drop
+                wall = wall and side in p.get("drops", ())
             arm = self._arm(p, e)
             first = 0
             head = np.zeros((0, 2))
@@ -507,6 +524,25 @@ class Pads:
                 head, first = v[None], m + 1
             yield np.vstack([head, e[first:]]), nrm, int(arm[-1]), wall
 
+    def _drops(self, p, tiles):
+        """Sides of the outline of a petrol station where the natural ground outside is OPEN_DROP m or more below it."""
+        hull, out = np.vstack([p["hull"], p["hull"][:1]]), set()
+        for side, (a, b) in enumerate(zip(hull[:-1], hull[1:])):
+            L = np.linalg.norm(b - a)
+            if L < 1.0:
+                continue
+            e = np.linspace(a, b, max(2, int(L / 2.0) + 1))
+            nrm = np.array([b[1] - a[1], a[0] - b[0]]) / L
+            if p["path"].contains_point(tuple((a + b) / 2 + nrm * 0.5)):
+                nrm = -nrm
+            q, z = e + nrm * SLOPE, self.z_at(p, e)
+            for tx, ty, res, X, Y, H in tiles:
+                r, c = np.rint((q[:, 1] - Y[0, 0]) / res).astype(int), np.rint((q[:, 0] - X[0, 0]) / res).astype(int)
+                m = (r >= 0) & (c >= 0) & (r < H.shape[0]) & (c < H.shape[1])
+                if (z[m] - H[r[m], c[m]] > OPEN_DROP).any():
+                    out.add(side)
+        return out
+
     def _beside_step(self, p, e, arm):
         """Of the points e of a side of the outline at the level arm: the height of the lower level where the terrain has
         gone down to it, next to the end of a step (nan elsewhere)."""
@@ -519,6 +555,10 @@ class Pads:
                     m = np.linalg.norm(e - q["inner"][k], axis=1) < 2.5 * p.get("res", 2.5) + 1.0
                     low[m] = self.z_at(p, e[m], q["arms"][0] if arm == q["arms"][1] else q["arms"][1])
         return low
+
+    def off_asphalt(self, P):
+        """After meshes(): distance from the points P (n, 2) to the nearest asphalt that is not a flat area (_off_asphalt)."""
+        return self._off_asphalt(np.asarray(P, float))
 
     def _off_asphalt(self, P, z=None):
         """Distance seen from above from the points P (n, 2) to the nearest asphalt, whatever it is and at any height: every
@@ -684,6 +724,8 @@ class Pads:
                             np.any((q[:, 0] > tx - res) & (q[:, 0] < tx + 250 + res) & (q[:, 1] > ty - res) & (q[:, 1] < ty + 250 + res))] or [2.5])
             pos = np.column_stack([Q, z])
             t = SX._orient(pos, t, np.tile([0, 0, 1.0], (len(t), 1)))
+            if p["fuel"]:
+                p["drops"] = self._drops(p, tiles)
             pads.append((pos, Q / 4.0, t, p["surface"]))
             walls += self._step_walls(p)
             # low walls: edges of the hull away from the carriageway where the terrain outside drops
@@ -727,5 +769,6 @@ class Pads:
                 for p in self.pads for e in p.get("steps", ()) if len(e["inner"])]
 
     def summary(self):
-        return f"viewpoints: {len(self.pads)} flat areas" + (
+        n = sum(bool(p["fuel"]) for p in self.pads)
+        return f"viewpoints: {len(self.pads)} flat areas" + (f", {n} of them petrol stations" if n else "") + (
             " (" + ", ".join(p["name"] for p in self.pads if p["name"])[:120] + ")" if any(p["name"] for p in self.pads) else "")

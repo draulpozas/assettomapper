@@ -78,6 +78,7 @@ OSM = DATA / "osm" / ("osm_synth.json" if getattr(C, "SYNTH_ROADS", None) else "
 OSM_BUILDINGS = DATA / "osm" / "buildings.json"  # buildings and residential areas (fetch_osm.py)
 OSM_POWER = DATA / "osm" / "power.json"         # overhead power lines and their supports (fetch_osm.py)
 OSM_BARRIERS = DATA / "osm" / "barriers.json"   # walls, fences and hedges (fetch_osm.py)
+OSM_FUEL = DATA / "osm" / "fuel.json"           # petrol stations and canopies (fetch_osm.py)
 OSM_SPEEDCAMS = DATA / "osm" / "speed_cameras.json"   # speed cameras and average-speed sections (fetch_osm.py)
 PNOA = DATA / "pnoa"                             # orthophoto in 1 km blocks (fetch_ortho.py)
 DEM = DATA / "dem"                               # DEM of the window + 1 km (fetch_dem.py)

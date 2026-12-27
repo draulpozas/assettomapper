@@ -75,6 +75,7 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
   a few seconds).
 - For changes to `dirt.py`, run `tools\selftest_dirt.py` (invented terrain, no build, a few seconds).
 - For changes to `viewpoints.py`, run `tools\selftest_viewpoints.py` (invented hairpins, no build, a few seconds).
+- For changes to `fuel.py` or `viewpoints.py`, run `tools\selftest_fuel.py` (invented petrol stations, no build, a few seconds).
 - For changes to `field_crops.py`, run `tools\selftest_fields.py` (an invented field, no build, a few seconds).
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
@@ -131,6 +132,7 @@ Also useful:
 | `build_track.py` | Profiles, junctions (`zover`, fillets, verges), kink validation, terrain, meshes, validation, KN5 per sector, layouts, `install()`. `--check` stops after the profiles and the junction report; `--profiles` only looks for steps in the road (rebuild step, and the app after Network). |
 | `gradeline.py` | The bounded least squares of each grade line (`build_track.design_profile`), with banded solves. |
 | `structures.py`, `slopes.py`, `water.py`, `viewpoints.py` | Bridges and tunnels from OSM tags; cut faces and retaining walls; lakes, rivers and dams; lay-bys. All on by default, off with `= None`. |
+| `fuel.py` | Petrol stations of OSM: outline (a flat area of `viewpoints.py`), canopy, pumps, sign, collision and lamps, and the optional refuelling script (`FUEL_STATIONS`). |
 | `covered.py` | Junctions inside galleries and tunnels: cuts the walls, walkways and roofs of each road where they enter the other one, and makes those of the corners. Used by `structures.meshes`. |
 | `rocks.py` | Where the ground is bare rock (`build/rock.npz`, plan `out/rock.png`): slope of the raw DEM for the walls, the photo for rocky ground, OSM rock areas and cliffs (`ROCKS`). Also the procedural rock texture and where no natural wall may go (`KeepOut`). Used by `terrain_tex.py` (ground) and `slopes.py` (walls). |
 | `relief.py`, `stones.py` | Reads the DEM for every script (smoothed) and makes the rugged hillsides away from the roads; loose rocks and outcrops with their collision (`ROCKS["relief"]`, `ROCKS["stones"]`). |

@@ -827,6 +827,33 @@ def make_power():
     M.OSM_POWER.write_text(json.dumps({"elements": els}), encoding="utf-8")
 
 
+# ------------------------------------------------------------------------------ petrol stations
+# one with its outline, its canopy and a shop, by the straight of the T-1; and one that is only a point, on the slope of the T-3
+FUEL_AREA = [(600, 308), (662, 308), (662, 344), (600, 344)]
+FUEL_ROOF = [(622, 317), (644, 317), (644, 329), (622, 329)]
+FUEL_SHOP = [(625, 334), (641, 334), (641, 342), (625, 342)]
+FUEL_POINT = (1017, 1180)
+
+
+def make_fuel():
+    """fuel.json (tools/fuel.py), and the canopy and the shop in buildings.json."""
+    T = M.to_lonlat()
+
+    def ll(q):
+        lon, lat = T.transform(np.array([p[0] for p in q], float) + X0, np.array([p[1] for p in q], float) + Y0)
+        return [dict(lat=float(a), lon=float(o)) for o, a in zip(lon, lat)]
+    els = []
+    if SCENE == "village":
+        way = lambda i, tags, q: dict(type="way", id=i, tags=tags, geometry=ll(q + q[:1]))
+        roof = way(900002, dict(building="roof"), FUEL_ROOF)
+        els = [way(900001, dict(amenity="fuel"), FUEL_AREA), roof,
+               dict(type="node", id=900004, tags=dict(amenity="fuel"), **ll([FUEL_POINT])[0])]
+        d = json.loads(M.OSM_BUILDINGS.read_text(encoding="utf-8"))
+        d["elements"] += [roof, way(900003, dict(building="retail"), FUEL_SHOP)]
+        M.OSM_BUILDINGS.write_text(json.dumps(d), encoding="utf-8")
+    M.OSM_FUEL.write_text(json.dumps({"elements": els}), encoding="utf-8")
+
+
 # ------------------------------------------------------------------------------ walls and fences
 # (tags, points) in local coordinates, to test barriers.py
 BARRIERS = [
@@ -1050,6 +1077,7 @@ def main():
     make_osm(blds, worship)
     make_power()
     make_barriers()
+    make_fuel()
     make_ortho(blds, dem)
     make_chm()
     print(f"invented map {M.MAP_ID}: {len(blds)} buildings, {len(getattr(M.C, 'STANDS', []))} stands -> {M.DATA}")
