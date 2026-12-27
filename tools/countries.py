@@ -322,7 +322,7 @@ def _every(v):
 # ---- designs: the drawings of the signs (sign_design.py)
 # The signs whose drawing is that of the design with their name, and what can be written on each one between {}. The code puts
 # them where they are needed; a country without one of them does not have that sign.
-FIXED = {**dict.fromkeys(("curve_r", "curve_l", "curves_r", "curves_l", "cross", "narrow", "roundabout", "yield", "stop",
+FIXED = {**dict.fromkeys(("curve_r", "curve_l", "curves_r", "curves_l", "cross", "narrow", "hump", "roundabout", "yield", "stop",
                           "round_ahead", "radar_tramo"), ()),
          "adv": ("speed",), "len": ("length",), "dist": ("length",), "radar": ("speed",)}
 TEXTS = {**dict.fromkeys(("town", "townend"), ("name", "first", "others")), "pass": ("name", "first", "others", "altitude"),

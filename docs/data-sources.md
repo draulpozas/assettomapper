@@ -58,6 +58,8 @@ disk were made with.
 - speed cameras (`highway=speed_camera`) and the `type=enforcement` relations (average-speed sections) with their member
   nodes, for the window + 200 m, written to `speed_cameras.json` (`SPEED_CAMERAS`; `--extras` downloads it, and the build
   does too if it is missing);
+- speed humps and transverse rumble strips (`traffic_calming=bump`, `hump`, `table`, `cushion`, `rumble_strip`), for the window + 200 m,
+  written to `traffic_calming.json` (`TRAFFIC_CALMING`; `--extras` downloads it, and the build does too if it is missing);
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
 - the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window
   (in practice, a border crossing the window) or that contain the centre of the window, and of the national ones (level

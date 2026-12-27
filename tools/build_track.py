@@ -34,6 +34,7 @@ import structures as SX
 import surface
 import widthmap
 import asphalt as asph
+import calming
 from meshutil import orient_up, strip_tris, tex_grass, tile_noise
 
 import mapcfg as M
@@ -2386,6 +2387,22 @@ IS_PITLANE=0
 VIBRATION_GAIN=0.12
 VIBRATION_LENGTH=0.5
 
+[SURFACE_4]
+KEY=RUMBLE
+FRICTION=0.96
+DAMPING=0
+WAV=kerb.wav
+WAV_PITCH=1.3
+FF_EFFECT=1
+DIRT_ADDITIVE=0
+IS_VALID_TRACK=1
+BLACK_FLAG_TIME=0
+SIN_HEIGHT=0
+SIN_LENGTH=0
+IS_PITLANE=0
+VIBRATION_GAIN=0.3
+VIBRATION_LENGTH=0.5
+
 """
 
 
@@ -2609,18 +2626,18 @@ def install():
 
 
 def _road_nodes_from(files):
-    """1ROAD meshes of the world KN5 already written (for relayout.py), file by file."""
+    """1ROAD and 1RUMBLE meshes of the world KN5 already written (for relayout.py), file by file."""
     for f in files:
         k_ = kn5.read(BUILD / f)
         for nd in k_.root.walk():
-            if getattr(nd, "cls", 0) == 2 and nd.name.startswith("1ROAD"):
+            if getattr(nd, "cls", 0) == 2 and nd.name.startswith(("1ROAD", "1RUMBLE")):
                 yield nd
         del k_
 
 
 def write_layouts(strokes, terrain_mats, world=(f"{TRACK_ID}.kn5",), road_nodes=None):
     """A shared world KN5 + per layout: KN5 with the grid, models_*.ini, data/, ai/, map.png and ui/.
-    road_nodes: 1ROAD meshes of the world (if not given, read from the written KN5) to fit the AI line."""
+    road_nodes: 1ROAD and 1RUMBLE meshes of the world (if not given, read from the written KN5) to fit the AI line."""
     import layouts as lay
     nodes = {n["id"]: (n["x"], n["y"]) for n in NET["nodes"]}
     lp = lay.loop_path(strokes, nodes) if AI_LINE else None
@@ -2634,7 +2651,10 @@ def write_layouts(strokes, terrain_mats, world=(f"{TRACK_ID}.kn5",), road_nodes=
 def _fit_ai(lp, road_nodes, world, off_limits=None):
     import layouts as lay
     log(f"AI line: {len(lp['xy'])} points; looking for the carriageway under the loop")
-    cover = lay.RoadCover(lay.road_triangles(road_nodes if road_nodes is not None else _road_nodes_from(world), lp["xy"]), off_limits)
+    nodes = road_nodes if road_nodes is not None else _road_nodes_from(world)
+    tri = lay.road_triangles([n for n in nodes if n.name.startswith("1ROAD")], lp["xy"])
+    rumble = lay.road_triangles([n for n in nodes if n.name.startswith("1RUMBLE")], lp["xy"])
+    cover = calming.ai_cover(tri, rumble, off_limits) if len(rumble) else lay.RoadCover(tri, off_limits)
     log(f"AI line: {len(cover.tri)} carriageway triangles; fitting")
     moved, trimmed, bad = lay.fit_to_road(lp, cover)
     log(f"AI line on the physical carriageway: {moved} points moved onto the asphalt, {trimmed} edges trimmed, {bad} without asphalt")
@@ -2928,6 +2948,7 @@ def main():
     surface.set_ages(strokes, log)
     for st in strokes:
         surface.superelevation(st)
+    calming.prepare(strokes, {n["id"]: (n["x"], n["y"]) for n in NET["nodes"]}, log, download="--check" not in sys.argv)
     log("superelevation: max " + ", ".join(f"{st.ref} {np.abs(st.e).max() * 100:.1f} %" for st in strokes))
     log(f"corner fills: {len(fillets)}")
     junction_report(strokes)
@@ -3406,6 +3427,10 @@ def main():
                 if any(n["id"] in [e for e in st_.ends if isinstance(e, int)] for st_ in strokes)]
     strips, worn_strips, marks_p, stud_p = [], [], [], []
     stats = []
+    edge_cfg, edge_town, rumble = calming.edge_options(), None, []
+    if edge_cfg is not None:
+        import signs as sg0
+        edge_town = sg0._town_rows(strokes)
     for st in strokes:
         grids = road_grid(st)
         if mk.center(st):
@@ -3425,6 +3450,13 @@ def main():
         # the edge line is painted in the texture at edge_line / class hw of the half-width, and the carriageway is
         # stretched to st.hwv: the column of the grid (in units of st.hw) where the line lies is edge_line * st.hw / class hw
         stud_p += mk.studs(st, grids, L, SECTIONS[st.cls]["edge_line"] * st.hw / SECTIONS[st.cls]["hw"])
+        for Q, UV in calming.paint(st, grids, mk.rect_world, mcells):
+            marks_p.append(mk.grid_mesh(Q, UV))
+        if edge_town is not None:
+            for side in (1, -1):
+                ok = calming.edge_rows(st, side, SECTIONS[st.cls], edge_town[id(st)], edge_cfg,
+                                       mk.edges_at(st, st.s) & (surface.paint(st, st.s) == surface.PAINTED))
+                rumble += calming.edge_meshes(st, grids, side, ok, SECTIONS[st.cls])
         if st.splits:
             strips += [mk.grid_mesh(Q, UV) for Q, UV in ramps.paint(st, SECTIONS[st.cls]["edge_line"] if mk.edges(st) else None, L)]
             marks_p += [mk.grid_mesh(Q, UV) for Q, UV in ramps.give_way(st, mk.rect_world, mcells["yield"], L)]
@@ -3437,6 +3469,22 @@ def main():
             nd.lod_out = lod_; nd.cast_shadows = False
             mnode.children.append(nd)
     log(f"road markings: solid centre line (some direction) {', '.join(stats)}; symbols {len(marks_p)}; cat's eyes {len(stud_p)}")
+
+    # rumble edge line: over the painted one, with its own surface (KEY=RUMBLE)
+    if rumble:
+        add_tex("svz_rumble.dds", dds.encode_bc((np.clip(calming.edge_texture(np.random.default_rng(41)), 0, 1) * 255).astype(np.uint8), "DXT5"))
+        m_ = kn5.Material("svz_rumble", alpha_tested=True)
+        for pn, val in (("ksAmbient", 0.27), ("ksDiffuse", 0.27), ("ksSpecular", 0.1), ("ksSpecularEXP", 30.0),
+                        ("ksEmissive", 0.0), ("ksAlphaRef", 0.5)):
+            m_.prop(pn, val)
+        m_.textures = [("txDiffuse", 0, "svz_rumble.dds")]
+        k.materials.append(m_)
+        for i, (p, u, t) in enumerate(rp0.merge(rumble, 30000, tile=250.0)):
+            nd = kn5.make_mesh(f"1RUMBLE_{i}", p, u, t, len(k.materials) - 1)
+            nd.lod_out = 450.0; nd.cast_shadows = False
+            misc.children.append(nd)
+    if edge_cfg is not None:
+        log(f"rumble edge line: {sum(np.ptp(u[:, 1]) for _, u, _ in rumble) / 1000:.1f} km (both sides added)")
 
     # invisible perimeter wall at the terrain edge (of the cut, in a corridor that is cut)
     wp, wt = [], []
@@ -4022,8 +4070,8 @@ def main():
         log(f"barriers: {len(barn.children)} meshes, {ntri / 1000:.0f} k triangles")
 
 
-    road_nodes = [n for n in roads.children + misc.children if n.cls == 2 and n.name.startswith("1ROAD")]
-    validate(strokes, tiles, [n for n in road_nodes if not n.name.startswith("1ROAD_TUN")], fillets, holes)
+    road_nodes = [n for n in roads.children + misc.children if n.cls == 2 and n.name.startswith(("1ROAD", "1RUMBLE"))]
+    validate(strokes, tiles, [n for n in road_nodes if n.name.startswith("1ROAD") and not n.name.startswith("1ROAD_TUN")], fillets, holes)
     junction_views(strokes, fillets, M.OUT / "junctions.png")
 
     # street lighting in towns: lamp posts with luminaires; CSP turns on one light per head at night

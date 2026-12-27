@@ -108,6 +108,12 @@ SCHEMA = [
     O("ROAD_AGE", _G[5], "num", None, "Age of the asphalt of every road, 0 (new: dark, fine) to 1 (old: light, coarse). None = random for each road, always the same one", nullable=True),
     O("AGE_OVERRIDES", _G[5], "literal", [], "[dict(road=, frm=(x, y), to=(x, y), age=0 (new) to 1 (old))]: age of the asphalt of a stretch"),
     O("ROAD_ROUGHNESS", _G[5], "num", 1.0, "Roughness of the asphalt grain, visual (relief, contrast) and felt (light vibration of the car); 0 = glass"),
+    O("TRAFFIC_CALMING", _G[5], "dict", {}, "Speed humps, raised tables and cushions (humps) and transverse rumble strips (strips) of "
+      "OpenStreetMap, with their paint and the hump sign (signs). They are felt when driving: height 0.5 = half as high. Off = none",
+      nullable=True, fields=[F("humps", "bool", True), F("strips", "bool", True), F("signs", "bool", True), F("height", "num", 1.0)]),
+    O("EDGE_RUMBLE", _G[5], "dict", {}, "Edge line with ribs that shakes the car and sounds, outside towns. roads: auto = the primary roads "
+      "with a paved shoulder of min_shoulder m or more, or road names separated by commas. Off = none", nullable=True,
+      fields=[F("roads", "str", "auto"), F("min_shoulder", "num", 0.6)]),
     O("WIDTH_CLAMP", _G[5], "literal", None, "(min, max) factor of the class width, e.g. (0.75, 1.15)"),
     O("MARKINGS", _G[5], "literal", {}, "road -> (edge lines, centre line); roads not listed: (True, True)"),
     O("EDGE_RANGES", _G[5], "literal", {}, "ref -> [(s_from, s_to)]: edge lines only there"),

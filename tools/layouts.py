@@ -215,7 +215,7 @@ def road_triangles(nodes, near, radius=25.0):
         m = np.isfinite(d)
         if m.any():
             out.append(tri[m])
-    return np.concatenate(out)
+    return np.concatenate(out) if out else np.zeros((0, 3, 3))
 
 
 class RoadCover:

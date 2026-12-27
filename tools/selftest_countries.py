@@ -100,6 +100,7 @@ def make_map(ws, panels):
         (d / "signs" / f"{code}.json").write_text(json.dumps(spec), encoding="utf-8")
     (d / "data" / "osm" / "osm.json").write_text('{"elements": []}', encoding="utf-8")
     (d / "data" / "osm" / "speed_cameras.json").write_text('{"elements": []}', encoding="utf-8")
+    (d / "data" / "osm" / "traffic_calming.json").write_text('{"elements": []}', encoding="utf-8")
 
 
 def lonlat(p):
@@ -406,7 +407,7 @@ TOWN, TWO = "Peñaranda del Río", "Villafría / Ibarrondo"
 def sign_pieces(c):
     """{name: (image, (width, height) in m, image of the back)} of every sign of a country."""
     has = countries.signs(c)["designs"]
-    keys = {k: f"{k}:{c}" for k in ("curve_r", "curve_l", "curves_r", "curves_l", "cross", "narrow", "roundabout", "yield", "stop", "round_ahead")}
+    keys = {k: f"{k}:{c}" for k in ("curve_r", "curve_l", "curves_r", "curves_l", "cross", "narrow", "hump", "roundabout", "yield", "stop", "round_ahead")}
     keys |= {k: f"{k}:{c}" for k in ("chev_l", "chev_r")}
     for kind in ("town", "townend"):
         keys |= {kind: f"{kind}:{c}:{TOWN}", f"{kind}_two_lines": f"{kind}:{c}:{TWO}", f"{kind}_short": f"{kind}:{c}:Oz"}
@@ -1003,7 +1004,7 @@ def generic_checks():
         got = changed(pt, sign_pieces("xa"))
         check(got == ["stop"] and art.lift("stop:xa") == 2.0 and art.lift("stop:pt") == 1.5, f"its own STOP, higher: that sign and no other {got}")
         got = changed(pt, sign_pieces("xb"))
-        check(got == ["cross", "curve_l", "curve_r", "curves_l", "curves_r", "narrow", "roundabout", "yield"], f"one colour: all the warnings yellow {got}")
+        check(got == ["cross", "curve_l", "curve_r", "curves_l", "curves_r", "hump", "narrow", "roundabout", "yield"], f"one colour: all the warnings yellow {got}")
         keys = [art.km_key("xc", "N-1", km, "primary") for km in (7, 20, 200)] + ["stop:pt", "stop:xc", "stop:xa"]
         A = art.draw_atlas(keys)
         check([A.size[k] for k in keys[:3]] == [(0.4, 0.725), (0.3, 1.2), (0.5, 2.0)] and [art.lift(k) for k in keys[:3]] == [0, -0.2, 0],

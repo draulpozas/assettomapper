@@ -729,7 +729,7 @@ def make_osm(blds, worship):
         bels.append(dict(type="node", id=nid, lat=lat, lon=lon, tags=dict(amenity="place_of_worship", religion="christian")))
         nid += 1
     M.OSM_BUILDINGS.write_text(json.dumps({"elements": bels}), encoding="utf-8")
-    for f in ("dams.json", "water_areas.json", "viewpoints.json"):                   # no dams, rivers or car parks
+    for f in ("dams.json", "water_areas.json", "viewpoints.json", M.OSM_CALMING.name):                   # no dams, rivers or car parks
         (M.DATA / "osm" / f).write_text('{"elements": []}', encoding="utf-8")
     if SCENE == "village":
         write_mountain_extras(geom, nid)
@@ -762,9 +762,16 @@ def mountain_areas():
             (dict(natural="peak", name="Pico de la Hoz", ele="764"), [PEAKS[1][0]])]
 
 
+# one of each kind of hump along the Calle Mayor (T-2), from the start "pueblo" to the east, and two sets of transverse rumble
+# strips: on the P-1, in front of the start "baches", and on the south side of the U
+CALMING = [(840, 1000, "hump"), (900, 1000, "bump"), (1060, 1000, "table"), (1130, 1000, "cushion"),
+           (300, 1640, "rumble_strip"), (700, 300, "rumble_strip")]
+
+
 def write_mountain_extras(geom, nid):
-    """dams.json, viewpoints.json, speed_cameras.json and boundaries.json of the scene "village": as fetch_osm.py would
-    write them, with what the scene has (the reservoir dam, two car parks with views, a speed camera, a border)."""
+    """dams.json, viewpoints.json, speed_cameras.json, traffic_calming.json and boundaries.json of the scene "village": as
+    fetch_osm.py would write them, with what the scene has (the reservoir dam, two car parks with views, a speed camera, speed
+    humps, a border)."""
     T = M.to_lonlat()
 
     def node(i, x, y, tags):
@@ -782,6 +789,8 @@ def write_mountain_extras(geom, nid):
     (M.DATA / "osm" / "viewpoints.json").write_text(json.dumps({"elements": views}), encoding="utf-8")
     cams = [node(nid + 7, CAMERA[0], CAMERA[1], dict(highway="speed_camera", maxspeed=CAMERA[2]))]
     M.OSM_SPEEDCAMS.write_text(json.dumps({"elements": cams}), encoding="utf-8")
+    calm = [node(nid + 30 + k, x, y, dict(traffic_calming=kind)) for k, (x, y, kind) in enumerate(CALMING)]
+    M.OSM_CALMING.write_text(json.dumps({"elements": calm}), encoding="utf-8")
     south = [(-1500, -1500), (3500, -1500)] + BORDER_Y[::-1] + [(-1500, -1500)]
     north = BORDER_Y + [(3500, 4500), (-1500, 4500), BORDER_Y[0]]
     rels = []

@@ -532,6 +532,9 @@ def place(strokes, find_main, tz=None):
     # P-17 before the places where the carriageway gets narrower (narrow_signs.py)
     import narrow_signs
     out += narrow_signs.signs(rds, town_of)
+    # P-15a before the speed humps (calming.py)
+    import calming
+    out += calming.signs(rds)
     out = of_country(out)
     for x in out:
         x["st"], x["i"] = piece(x["st"], x["i"])

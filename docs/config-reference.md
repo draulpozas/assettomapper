@@ -128,11 +128,26 @@ See [data-sources.md](data-sources.md).
 | `ROAD_AGE` | `None` | age of the asphalt, from `0` (new: dark, fine) to `1` (old: light grey, exposed coarse aggregate). `None`: each road gets a random age that does not change along it, and is the same on every rebuild (it comes from the map id and the road's name, so it changes only if the road is renamed or merged with another: fix it then with `AGE_OVERRIDES`). Where the bumpiness level is 4 or more the random age is at least 0.4: bad asphalt is not new, but old asphalt can be in good condition. A number gives every road that age. The texture is one of three: new, middle and old |
 | `AGE_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), age=0 to 1)]`: age of the asphalt of a stretch between two UTM points of one road, as `SURFACE_OVERRIDES` does for the bumpiness; it beats `ROAD_AGE` and the level rule. The change of texture is sharp, like a resurfaced stretch. Visual only |
 | `ROAD_ROUGHNESS` | `1.0` | how rough the asphalt grain is: the relief of its normal map (the same for every age) and the contrast of its stones, and the tiny bumps and vibration the car feels on `ROAD` (`SIN_HEIGHT` and `VIBRATION_GAIN` of `surfaces.ini`, which scale with it). `0` = glass; above `1.5` it is coarse |
+| `TRAFFIC_CALMING` | `dict()` (on) | speed humps and transverse rumble strips of OSM (`traffic_calming=bump`, `hump`, `table`, `cushion`, `rumble_strip`; `data/osm/traffic_calming.json`, downloaded by the build if missing), or `None`: `dict(humps=True, strips=True, signs=True, height=1.0, add=[dict(at=(x, y), kind="hump")], remove=[(x, y)])`. `humps` and `strips` turn each group on or off; `signs`: the hump sign 50 m before the first of each series; `height`: factor of the height of the humps, up to 2; `add` takes the same kinds; `remove` takes out those of OSM within 15 m. They are [relief of the road](#speed-humps-and-rumble-strips) |
+| `EDGE_RUMBLE` | `dict()` (on) | edge line with ribs that shakes the car and sounds, outside towns and away from junctions and tunnels: `dict(roads="auto", min_shoulder=0.6)` or `None`. `roads`: `"auto"` = the primary roads (also motorway and trunk) where the asphalt goes on `min_shoulder` m or more beyond the line (a carriageway of 6.8 m or more), or names, `"N-1, N-2"` or a list, whatever their class and shoulder. Only where the edge line is painted |
 | `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
 | `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
 | `CENTER_MIN_WIDTH` | `6.0` | m: roads not listed in `MARKINGS` / `CENTER_RANGES` get a centre line where the carriageway is at least this wide; narrower stretches only where OSM has `lane_markings=yes`. Edge lines are always drawn unless `MARKINGS` says otherwise |
 | `SIDE_FOLLOW` | `True` | terrain beside the road keeps the natural slope: only the height difference between the road and the natural ground at the end of the verge fades out (14–50 m). `False` = old behaviour, a blend with the horizontal plane of the road level (flat ledge on hillsides) |
 | `CENTER_RANGES` | `{}` | ref → `[((x, y), (x, y))]`: centre line only between those points |
+
+### Speed humps and rumble strips
+
+| Kind | Height | Length |
+|---|---|---|
+| `hump` | 6 cm | 4 m, round |
+| `bump` | 5 cm | 0.9 m |
+| `table` | 10 cm | 4 m flat and two ramps of 2.5 m |
+| `cushion` | 6.5 cm | 3.5 m, one on each lane |
+| `rumble_strip` | 1 cm | 5 bands of 0.5 m, one every 1.5 m |
+
+They go down to the edge of the asphalt in the last 35 cm. One that falls on a junction moves up to 25 m along the road, or is left out (the
+log says how many). Only the ones on the roads of the map are made.
 
 ### Bumpiness levels
 

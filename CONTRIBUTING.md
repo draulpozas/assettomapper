@@ -96,6 +96,7 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
   `tools\selftest_countries.py` (an invented map, no build, about a minute). For a change that must not alter any sign, save them
   before with `--snapshot <folder>` and check them after with `--compare <folder>` (piece by piece, exact).
 - For changes to `stone_rails.py`, run `tools\selftest_stone_rails.py` (invented roads, a few seconds).
+- For changes to `calming.py`, or to `mesh_rows` and `displacement` of `surface.py`, run `tools\selftest_calming.py` (invented roads, a few seconds).
 - For changes to `narrow_signs.py`, run `tools\selftest_narrow.py` (invented roads, a few seconds).
 
 Also useful:
@@ -143,6 +144,7 @@ Also useful:
 | `locale_defaults.py` | What a new map takes from its place (`new_map` of `country.json`): the country detected or chosen, its sources and notes, and the CRS. Used by `new_map.py` and the app. |
 | `speed_cameras.py` | Warning signs 1 km before the speed cameras and average-speed sections of OSM (`SPEED_CAMERAS`), outside towns, in the countries with their designs (Spain). |
 | `narrow_signs.py` | P-17 warning (`NARROWING_SIGNS`) before each place where the width of the road drops by 30 cm or more, in the direction of travel. |
+| `calming.py` | Speed humps and transverse rumble strips of OSM (`TRAFFIC_CALMING`): where they go, their relief (added by `surface.displacement`), rows of the mesh, paint and signs. Rumble edge line (`EDGE_RUMBLE`): its mesh `1RUMBLE_*`, and the asphalt without it for the AI line. |
 | `layouts.py`, `relayout.py` | AI line (fitted to the asphalt), starts, traffic.json, street lights. `relayout.py` (`rebuild.ps1 -From layouts`) regenerates only the layouts of a built map, from `build/profiles.npz`. |
 | `osm_areas.py` | Rings of the areas of OSM: closed ways, and relations with their members joined (lakes, orchards). |
 | `powerlines.py` | Overhead power lines of OSM (`POWER_LINES`): style of each support, placement, lattice towers, poles, cables, collision, and where no tree may stand. |

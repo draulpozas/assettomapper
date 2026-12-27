@@ -79,6 +79,7 @@ OSM_BUILDINGS = DATA / "osm" / "buildings.json"  # buildings and residential are
 OSM_POWER = DATA / "osm" / "power.json"         # overhead power lines and their supports (fetch_osm.py)
 OSM_BARRIERS = DATA / "osm" / "barriers.json"   # walls, fences and hedges (fetch_osm.py)
 OSM_SPEEDCAMS = DATA / "osm" / "speed_cameras.json"   # speed cameras and average-speed sections (fetch_osm.py)
+OSM_CALMING = DATA / "osm" / "traffic_calming.json"   # speed humps and rumble strips (fetch_osm.py)
 PNOA = DATA / "pnoa"                             # orthophoto in 1 km blocks (fetch_ortho.py)
 DEM = DATA / "dem"                               # DEM of the window + 1 km (fetch_dem.py)
 DEM_NPY = DEM / "mdt05.npy"                      # row 0 = south
