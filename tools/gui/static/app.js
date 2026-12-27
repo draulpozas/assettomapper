@@ -429,7 +429,7 @@ function renderGeneral() {
     if (name === "BUILDING_STYLE") [help, names] = houseStyles();
     if (names) c.node.querySelectorAll("option").forEach((x) => (x.textContent = names[x.value] ?? x.textContent));
     if (name === "AI_LINE") {
-      help += cur.loop.exists ? " It drives the loop below." : " It needs a loop: mark it below.";
+      help += cur.loop.exists ? " The AI drives the loop below." : " It needs a loop: mark it below.";
       if (!cur.loop.exists && !c.get()) c.node.disabled = true;
     }
     addOption(box, o, c, label, help);
