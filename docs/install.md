@@ -10,7 +10,8 @@ and run it. It does the rest of this page with a window and no console:
    `%USERPROFILE%\AssettoMapper`; a folder with other files in it gets an `AssettoMapper` subfolder);
 2. finds Python 3.13, or downloads the official installer from python.org (for your user only, no administrator;
    it checks that the installer is signed by the Python Software Foundation);
-3. creates `.venv` and installs `requirements.txt`;
+3. creates `.venv`, checks that it really has Python 3.13 and installs `requirements.txt`. If Python cannot be made to work,
+   a message says what is wrong and what to do;
 4. finds your Assetto Corsa folder in the Steam libraries (or you choose it with **Browse…**) and writes `settings.json`;
 5. downloads the shared assets (about 330 MB; it resumes if it is interrupted);
 6. optionally adds a shortcut on the desktop and starts the app.
