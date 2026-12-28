@@ -1,12 +1,13 @@
 """Creates a new map in maps/<id>/ from maps/_template/config.py.
 
 Usage:  .venv\\Scripts\\python.exe tools\\new_map.py <id> --center <lat> <lon> --size <width_km> <height_km>
-                                                [--name "Name"] [--country <ISO>] [--crs EPSG:258xx] [--activate]
+                                                [--name "Name"] [--country <ISO>] [--crs EPSG:<UTM zone>] [--activate]
   <id>      folder and AC track name (lower case, no spaces: e.g. picos_europa)
   --center  centre of the window in degrees (as Google Maps gives it: lat, lon)
   --size    size of the window in km (e.g. 27 x 13); rounded to whole km, and the window starts on a whole km
             (the build needs that)
-  --crs     by default the ETRS89 UTM zone that matches the longitude (EPSG:25828 to 25838), except in a country
+  --crs     by default the UTM zone that matches the longitude (ETRS89 in Europe, EPSG:25828 to 25838; WGS 84 in the rest
+            of the world, EPSG:326xx, or 327xx in the southern hemisphere), except in a country
             whose elevation service only serves one (crs in its countries/<ISO>/country.json): in Spain EPSG:25830,
             the only one of the IGN (DEM_SOURCE "ign"). Eastern or western parts of Spain then get a slightly rotated
             and scaled grid (a few tenths of a percent), which is fine
@@ -81,13 +82,13 @@ def main():
         fixed = locale_defaults.country_crs(lat, lon, country)          # (country, the CRS it fixes) or None
         if crs is None:
             crs = locale_defaults.utm_crs(lat, lon, country)
-            zone = f"EPSG:258{locale_defaults.utm_zone(lon):02d}"
+            zone = locale_defaults.utm_of(lat, lon)
             if fixed and crs != zone:
                 print(f"{fixed[0]}: using {crs} instead of {zone}, the only zone its elevation service serves")
             fixed = None
     except ValueError as e:
         raise SystemExit(str(e))
-    if fixed and crs.startswith("EPSG:258") and crs != fixed[1]:
+    if fixed and crs != fixed[1]:
         print(f"{fixed[0]}: its elevation service only serves {fixed[1]}; with {crs} the relief is resampled")
     from pyproj import Transformer
     tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)

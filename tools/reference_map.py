@@ -7,6 +7,7 @@ Output: maps/<id>/out/reference_map.png
 from __future__ import annotations
 
 import json
+import textwrap
 
 import matplotlib
 
@@ -326,9 +327,10 @@ def main():
     else:
         ax.legend(handles=leg, loc=where, fontsize=10, framealpha=0.9, ncol=2)
     fig.suptitle(f"{bt.TRACK_NAME} — drivable roads ({total:.0f} km)", fontsize=20, weight="bold", y=0.985)
-    zone = bt.M.CRS.split(":")[1][-2:]
-    credit = providers.credits(" · ")
-    fig.text(0.5, 0.012, f"{credit} · UTM coordinates {zone}N (km)", ha="center", fontsize=9, color="#555")
+    code = bt.M.CRS.split(":")[1]
+    zone = code[-2:] + ("S" if code.startswith("327") else "N")
+    foot = textwrap.fill(f"{providers.credits(' · ')} · UTM coordinates {zone} (km)", int(fig.get_figwidth() / 0.075))      # 9 pt letters
+    fig.text(0.5, 0.008, foot, ha="center", va="bottom", fontsize=9, color="#555")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUT, dpi=130)
     print("map:", OUT)

@@ -174,8 +174,11 @@ def _fetch_dem_one(name, **more):
     x0, y0, x1, y1 = _box()
     out = dem.grid(src, x0, y0, x1, y1, step=r)
     if np.isnan(out).any():                                # no data (outside the country, sea): the neighbour
-        print(f"  {np.isnan(out).sum()} pixels without data: filled with the neighbour")
+        nobody = np.isnan(out)
+        print(f"  {nobody.sum()} pixels without data: filled with the neighbour")
         out = dem.neighbour(out)
+        if src["type"] in dem.worlddem.TYPES:              # these have the whole world: it is the sea
+            out[dem.open_sea(nobody)] = 0
     _save_dem(out, r, dem.label_of(src, x0, y0, x1, y1), **more)
 
 

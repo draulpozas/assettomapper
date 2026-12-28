@@ -5,6 +5,8 @@
   countries/<ISO>/entry.json     panel of the entry to the country; its code is the name of the folder
   countries/<ISO>/regions/       panels <ISO>-<...>.json of its regions and provinces, and their images
   countries/_<name>/signs.json   preset: what the signs of several countries share, with the same fields as "signs"
+  countries/_world/sources.json  the reserve: the sources of the places that no country serves (world()), with the same
+                                 fields as "sources"
 
 A map's own signs/ folder (map_dir/signs/) wins over them. The former common folder signs/regions/ is still read for
 what AssettoMapper did not ship there (legacy_notes() says what to do with it). This module does not import mapcfg: it
@@ -62,6 +64,7 @@ def _read(path):
 
 # ------------------------------------------------------------------------------ country.json
 # In the code a country is its ISO code in lower case (es), as in the options of a map and the keys of the signs.
+WORLD = "_world"                        # the folder of the sources of the whole world
 PRESET = "_europe"                      # what the signs of a country without "inherit" start from, and those of a place whose
                                         # country is not known or has no folder
 
@@ -688,6 +691,8 @@ def _address_with(*names):
 
 
 _address = _address_with("w", "h", "epsg", "zone")
+TILE = ("z", "x", "y")                                  # what the address of a tile has, and what that of a GeoTIFF for each
+CELL = ("lat", "lon", "lat10", "lon10", "N", "E")       # degree can have (providers/worlddem.py)
 
 
 def _source_crs(v):
@@ -714,13 +719,17 @@ VEGETATION = {"url": (_request, REQUIRED), "crs": (_source_crs, REQUIRED), "res"
 HORIZON = {"layer": (_text, None), "res": (_metres, REQUIRED), "tile": (_metres, None), "label": (_text, REQUIRED)}
 SOURCES = {
     "elevation": {
-        "type": (_one_of("wcs", "wms", "swisstopo"), REQUIRED), "url": (_address, REQUIRED), "layer": (_text, None),
+        "type": (_one_of("wcs", "wms", "swisstopo", "terrarium", "cog"), REQUIRED),
+        "url": (_address_with("w", "h", "epsg", "zone", *TILE, *CELL), REQUIRED), "layer": (_text, None),
         "crs": (_served_crs, None), "res": (_metres, 5.0), "tile": (_metres, 5000.0),
         "sea": (_one_of("nodata", "zero", "zero or less"), None), "fallback": (_text, None),
+        "zoom": (_whole(20), None), "index": (_address_with(), None), "best": (_metres, None), "filler": (_text, None),
+        "smooth": (_number, 1),
         "label": (_text, REQUIRED), "credit": (_text, REQUIRED),
         "horizon": (HORIZON, None), "vegetation": (VEGETATION, None)},
     "orthophoto": {
         "url": (_address, REQUIRED), "layer": (_text, None), "version": (_text, "1.3.0"), "crs": (_served_crs, None),
+        "res": (_metres, None),
         "credit": (_text, REQUIRED)},
     "buildings": {
         "type": (_one_of("inspire", "dgc", "araba"), REQUIRED), "url": (_address_with("layer", "epsg"), REQUIRED),
@@ -733,8 +742,21 @@ SOURCE_OPTION = {"elevation": "DEM_SOURCE", "orthophoto": "ORTHO", "buildings": 
 
 def _source_problems(s, where):
     """What the fields of a source say against each other."""
-    if s.get("type") != "swisstopo" and "{x0}" not in s["url"] and not s["layer"]:
+    kind, used = s.get("type"), set(re.findall(r"\{(\w+)\}", s["url"]))
+    if kind not in ("swisstopo", "terrarium", "cog") and "{x0}" not in s["url"] and not s["layer"]:
         yield f"{where}layer: missing (or write the whole request in url)"
+    if kind == "terrarium" and used != set(TILE):
+        yield f"{where}url: the address of the tiles must have {{z}}, {{x}} and {{y}}, and nothing else"
+    elif kind == "terrarium" and not s["zoom"]:
+        yield f"{where}zoom: missing"
+    elif kind == "cog" and used - set(CELL):
+        yield f"{where}url: between {{}} the address of a GeoTIFF can only have {', '.join(CELL)}"
+    elif kind not in ("terrarium", "cog") and used & {*TILE, *CELL}:
+        yield f"{where}url: {{{min(used & {*TILE, *CELL})}}} is only for the types terrarium and cog"
+    if kind != "terrarium":
+        for f in ("zoom", "index", "best", "filler"):
+            if s.get(f):
+                yield f"{where}{f}: only for the type terrarium"
     if s.get("sea") and (s["fallback"] or s["type"] == "swisstopo"):
         yield f"{where}sea: not together with fallback or with the type swisstopo"
 
@@ -765,8 +787,9 @@ def _unknown_names(sources_, new_maps_, known):
     """(country, message) for each name of a source, in another source or in new_map, that no country has."""
     for c, kinds in sources_.items():
         for name, s in kinds["elevation"].items():
-            if s["fallback"] and s["fallback"] not in known["elevation"]:
-                yield c, f"sources.elevation.{name}.fallback: unknown source {s['fallback']!r}"
+            for field in ("fallback", "filler"):
+                if s[field] and s[field] not in known["elevation"]:
+                    yield c, f"sources.elevation.{name}.{field}: unknown source {s[field]!r}"
     for c, spec in new_maps_.items():
         places = [("new_map.options", spec["options"])]
         places += [(f"new_map.zones: zone {k + 1}: options", z["options"]) for k, z in enumerate(spec["zones"] or ())]
@@ -872,6 +895,7 @@ class _Loaded(NamedTuple):
     new_maps: dict                      # {country: its new_map block, with its name}
     sources: dict                       # {kind: {name: source}} of all the countries
     by_country: dict                    # {country: {kind: {name: source}}}
+    world: dict                         # {option of config.py: source} of the places that no country serves
 
 
 @functools.lru_cache(maxsize=None)
@@ -880,7 +904,7 @@ def _load(folder):
     from it."""
     raw, names, new, from_, bad, wrong = {}, {}, {}, {}, [], set()
     known = {kind: {} for kind in SOURCES}              # {name: country} of the sources
-    where = "countries/{}/country.json: ".format
+    where = lambda c: f"countries/{c}/{'sources' if c == WORLD else 'country'}.json: "
     at = lambda c: f"countries/{c}/signs.json: " if _PRESET.match(c) else where(c) + "signs."
     presets = sorted(d.name for d in folder.glob("_*") if _PRESET.match(d.name) and (d / "signs.json").is_file())
     for p in presets:
@@ -930,6 +954,33 @@ def _load(folder):
         if mine:
             bad += mine
             wrong.add(c)
+    reserve = {}
+    if (folder / WORLD / "sources.json").is_file():
+        mine, at_world = [], where(WORLD)
+        try:
+            spec = _read(folder / WORLD / "sources.json")
+        except SystemExit as e:
+            spec = {"sources": {}}
+            mine.append(str(e))
+        mine += [f"{at_world}{k}: unknown field (known: options, sources)" for k in spec if k not in ("options", "sources")]
+        if isinstance(spec.get("sources"), dict):
+            from_[WORLD] = _sources(spec["sources"], at_world + "sources.", mine)
+            for kind, some in from_[WORLD].items():
+                mine += [f"{at_world}sources.{kind}.{n}: countries/{known[kind][n]} has a source with that name"
+                         for n in some if n in known[kind]]
+                known[kind] |= {n: known[kind].get(n, WORLD) for n in some}
+        else:
+            mine.append(f"{at_world}sources: must be an object {{...}}")
+        try:
+            reserve = _options(spec.get("options", {}))
+            mine += [f"{at_world}options: {o}: unknown source {n!r}" for kind, o in SOURCE_OPTION.items()
+                     if (n := reserve.get(o)) and n not in known[kind]]
+        except ValueError as e:
+            mine.append(f"{at_world}options: {e}")
+        if mine:
+            bad += mine
+            wrong.add(WORLD)
+            reserve = {}
     ok = {c: spec for c, spec in from_.items() if c not in wrong}
     for c, msg in list(_unknown_names(ok, {c: spec for c, spec in new.items() if c not in wrong}, known)):
         bad.append(where(c) + msg)
@@ -974,7 +1025,7 @@ def _load(folder):
     own = {c.lower(): names[c] for c, s in raw.items() if c in names and c.lower() in signs_ and s.keys() - {"inherit"}}
     new_maps_ = {c.lower(): dict(name=names[c], **new[c]) for c in new if c not in wrong}
     by_country = {c.lower(): kinds for c, kinds in from_.items() if c not in wrong}
-    return _Loaded(signs_, line, sorted(bad), own, new_maps_, sources_, by_country)
+    return _Loaded(signs_, line, sorted(bad), own, new_maps_, sources_, by_country, reserve)
 
 
 def problems():
@@ -1018,6 +1069,11 @@ def sources_of(code, kind):
     return sorted(_load(COUNTRIES_DIR).by_country.get(code, {}).get(kind, {}))
 
 
+def world(kind):
+    """Name of the source of a kind for a place that no country serves (countries/_world), or None."""
+    return _load(COUNTRIES_DIR).world.get(SOURCE_OPTION[kind])
+
+
 def source(kind, value):
     """The source that an option of config.py says (SOURCE_OPTION): the name of one of a country, or, for the elevation, a
     dict with the fields of one. It stops if there is none, or something wrong in it or in a country.json."""
@@ -1033,8 +1089,9 @@ def source(kind, value):
     host = re.sub(r"^\w+://|[/?].*", "", str(value.get("url")))
     got = _fields(dict(label=host, credit=f"Relief © {host}") | value, SOURCES[kind], option + ": ", bad)
     bad += [] if bad else _source_problems(got, option + ": ")
-    if not bad and got["fallback"] and got["fallback"] not in known:
-        bad.append(f"{option}: fallback: unknown source {got['fallback']!r} (known: {', '.join(known)})")
+    for field in ("fallback", "filler"):
+        if not bad and got.get(field) and got[field] not in known:
+            bad.append(f"{option}: {field}: unknown source {got[field]!r} (known: {', '.join(known)})")
     if bad:
         raise SystemExit("\n".join(bad))
     return got

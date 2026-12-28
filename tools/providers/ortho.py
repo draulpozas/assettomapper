@@ -10,6 +10,9 @@ inside its zone, the other one elsewhere, blended over ~30 m. where = name of a 
 "Valais/Wallis": the real border) or "swiss" (swissALTI3D coverage, data/dem/swiss_mask.npy). match=True: the colour
 of that source is matched (mean and contrast per channel) to the other one, measured on blocks along the border.
 Run fetch_dem (and fetch_osm) first.
+A source with `res` (m a pixel; 10 for the satellite photo of countries/_world) is asked for no finer than that and enlarged, and
+where only sources of COARSE m or more serve, a block of COARSE_PX px is enough (most_px()). fine(x, y) says where the photo is
+good enough to measure on it (road_widths.py).
 Interface: block(x0, y0, n) -> JPEG bytes of the 1 km block with SW corner (x0, y0) (map CRS), n x n px; the zones
 and the colour match are applied inside. prepare() goes before the first one, and fresh(file) says if a block on disk is of this ORTHO. URLS are the GetMap templates ({x0} {y0} {x1} {y1} {n}) at the centre of the window.
 To add a source that is not a WMS, give block() another branch (or a new entry type in ORTHO).
@@ -28,6 +31,7 @@ _W = _M.WIN
 X0, Y0 = int(_W["x0"]), int(_W["y0"])
 NBX, NBY = int(-(-_W["w"] // 1000)), int(-(-_W["h"] // 1000))
 DEFAULT = "pnoa"
+COARSE, COARSE_PX = 3.0, 512            # m a pixel from which a photo only gives colour, and the side of its blocks
 
 
 def _source(o):
@@ -130,6 +134,35 @@ def colour_match():
               f"offset {np.round(off, 1)}")
 
 
+def _coarse(o):
+    return (o.get("res") or 0) >= COARSE
+
+
+def fine(x, y):
+    """Is the photo at local points (arrays) of a source with the detail to measure on it?"""
+    import numpy as np
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    if not AUTO:
+        return np.full(x.shape, not any(_coarse(o) for o in _OL))
+    from providers import ortho_union
+    L = ortho_union.land()
+    good = np.array([not _coarse(ortho_union.source(n)) for n in L.names])
+    if good.all():
+        return np.ones(x.shape, bool)
+    c = np.clip(((x - L.x0) / L.step).astype(int), 0, L.own.shape[1] - 1)
+    r = np.clip(((y - L.y0) / L.step).astype(int), 0, L.own.shape[0] - 1)
+    return good[L.own[r, c]]
+
+
+def most_px(bx, by, n):
+    """n px for the 1 km block bx, by, or fewer if no source there has more detail."""
+    if n <= COARSE_PX:
+        return n
+    import numpy as np
+    at = np.meshgrid(bx * 1000 + np.arange(2.5, 1000, 5), by * 1000 + np.arange(2.5, 1000, 5))
+    return n if fine(*at).any() else COARSE_PX
+
+
 def _get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "AssettoMapper-terrain-tool/0.1"})
     data = urllib.request.urlopen(req, timeout=120).read()
@@ -162,13 +195,19 @@ def picture(o, x0, y0, n, size=1000, get=_get_block):
     """JPEG of the square of size m with SW corner (x0, y0) (map CRS) at n x n px of one source: as the service gives it in the CRS
     of the map, or asked in the CRS that it has there and reprojected. get(template, x0, y0, n, size) downloads it."""
     src, crs = request.place(o, _M.CRS, x0 + size / 2, y0 + size / 2)
-    if crs == _M.CRS:
-        return get(request.getmap(src, crs), x0, y0, n, size)
     import math
     from PIL import Image
+    m = max(size / n, o.get("res") or 0)
+    if crs == _M.CRS:
+        k = math.ceil(size / m)
+        data = get(request.getmap(src, crs), x0, y0, k, size)
+        if k == n:
+            return data
+        out = io.BytesIO()
+        Image.open(io.BytesIO(data)).convert("RGB").resize((n, n), Image.BICUBIC).save(out, "JPEG", quality=92)
+        return out.getvalue()
     # corners NW, SW, SE, NE; in 5 km, the straight lines between them are 4 cm off at most
     U, V = request.transformer(_M.CRS, crs).transform([x0, x0, x0 + size, x0 + size], [y0 + size, y0, y0, y0 + size])
-    m = size / n
     a, b = math.floor(min(U) - 3 * m), math.floor(min(V) - 3 * m)
     side = math.ceil(max(max(U) - a, max(V) - b) + 3 * m)
     k = math.ceil(side / m)

@@ -31,6 +31,7 @@ def fetch(bx, by):
         n = corridor.block_px(bx, by, inside)
     else:                                               # area: 2048 inside, 512 outside; all sea: SEA_PX
         n = corridor.SEA_PX if corridor.sea_frac(bx, by) >= 0.995 else 2048 if inside else 512
+    n = _P.most_px(bx, by, n)
     if f.exists() and f.stat().st_size > 2000 and _P.fresh(f):
         from PIL import Image
         try:
@@ -64,6 +65,7 @@ def main():
         px = [corridor.block_px(bx, by, 0 <= bx < NBX and 0 <= by < NBY) if corridor.ON else
               corridor.SEA_PX if corridor.sea_frac(bx, by) >= 0.995 else 2048 if 0 <= bx < NBX and 0 <= by < NBY else 512
               for bx, by in todo]
+        px = [_P.most_px(bx, by, n) for (bx, by), n in zip(todo, px)]
         print((corridor.summary() if corridor.ON else "area") + ": blocks " + ", ".join(f"{n} px × {px.count(n)}" for n in sorted(set(px), reverse=True)))
     with ThreadPoolExecutor(6) as ex:
         for i, r in enumerate(ex.map(lambda t: fetch(*t), todo)):

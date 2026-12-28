@@ -9,7 +9,8 @@ the country) that the place is in.
 The country comes from the boundaries of OpenStreetMap (data/osm/boundaries.json: border_map.Areas), and beyond what they
 cover from the rough outlines of new_map (countries/<ISO>/country.json). The source of a country is the one that a new map
 takes there (its options and those of its zones), or the only one that it has of that kind. A country without sources takes
-those of the nearest one that has them. Where the grid touches several zones of one country, the whole country takes the source of
+the one of the whole world (countries/_world, locale_defaults.world_source()); the sea and what is not known, that of the
+nearest one that has it. Where the grid touches several zones of one country, the whole country takes the source of
 the largest, and the others only fill what that one lacks: the outline of a zone is rough, the end of its data is not.
 
 The joining itself is in providers/dem.py (relief) and providers/ortho_union.py (photo); the ring of HORIZON uses both.
@@ -117,9 +118,19 @@ def country_cells(x0, y0, res, nx, ny):
     return names, grid
 
 
+def _places(cells, x0, y0, res):
+    """[(lat, lon)] of some of the cells of a grid, every km or so."""
+    k = max(1, int(1000 / res))
+    r, c = np.nonzero(cells[::k, ::k])
+    if not len(r):
+        r, c = (a[:1] // k for a in np.nonzero(cells))
+    lon, lat = M.to_lonlat().transform(x0 + (c * k + 0.5) * res + M.WIN["x0"], y0 + (r * k + 0.5) * res + M.WIN["y0"])
+    return list(zip(np.atleast_1d(lat).tolist(), np.atleast_1d(lon).tolist()))
+
+
 def share(kind, x0, y0, res, nx, ny, has=lambda name: True):
     """The Share of a grid with its south-west corner at x0, y0 (local metres). has(name) -> bool leaves out a source: its
-    country then takes the nearest one, as those that have none. It stops if no country there has any."""
+    country then takes the nearest one. It stops if there is none for any place there, not even of the whole world."""
     codes, land = country_cells(x0, y0, res, nx, ny)
     names, own = [None], np.zeros((ny, nx), np.uint8)               # 0 = without a source
     spare = []
@@ -135,6 +146,8 @@ def share(kind, x0, y0, res, nx, ny, has=lambda name: True):
         if not code or not cells.any():
             continue
         name, zones = locale_defaults.source_names(code, kind)
+        if not name and not zones:
+            name = locale_defaults.world_source(kind, _places(cells, x0, y0, res))[0]
         put(name, cells)
         for zname, area in reversed(zones):                         # the first zone wins, as in locale_defaults
             put(zname, cells & _outline(area, x0, y0, res, nx, ny))
@@ -143,6 +156,9 @@ def share(kind, x0, y0, res, nx, ny, has=lambda name: True):
             n[0] = 0
             own[cells & (own > 0)] = n.argmax()
             spare += [names[i] for i in np.nonzero(n)[0] if i != n.argmax()]
+    if len(names) == 1:                                             # nobody there is known: the world
+        every = np.ones_like(own, bool)
+        put(locale_defaults.world_source(kind, _places(every, x0, y0, res))[0], every)
     if len(names) == 1:
         option = countries.SOURCE_OPTION[kind]
         raise SystemExit(f'{option} = "auto": no country of this window has a source of its own: set {option} '

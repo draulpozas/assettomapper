@@ -46,7 +46,7 @@ press a button. It downloads the data, builds the track and installs it into Ass
 - Python 3.13.
 - About 2–10 GB of free disk per map. 16 GB of RAM is enough for maps of up to ~30 × 15 km.
 - Optional: Blender 4.2, only to re-render tree sprites or to make previews without opening AC.
-- Data sources: the built-in ones cover Spain (IGN), Italy (TINITALY + regional WMS), Switzerland (swisstopo) and France (IGN).
+- Data sources: the built-in ones cover Spain (IGN), Italy (TINITALY + regional WMS), Switzerland (swisstopo) and France (IGN). The rest of the world has the national models of Mapterhorn or, where there are none, a coarser relief (15–30 m), with a satellite photo.
   OpenStreetMap works everywhere. Other regions need a data source, often only a URL in the config (see
   [docs/data-sources.md](docs/data-sources.md)).
 
@@ -566,9 +566,10 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
    name, and press **Create map**. For an area, choose one that closes at least one loop of interesting road, for example
    a pass plus the valley below it, with the main villages a few hundred metres inside the edges. 10 × 10 km is a good
    start.
-2. Read the note under the map: it says which sources of relief and photo the place brings (Spain, France, Italy and Switzerland have
-   them), and if the window **crosses a border**, those of each side. There is nothing to choose. In a country without sources, set `DEM_SOURCE` and `ORTHO` in **Advanced
-   config** before downloading, and **Save**. See [data-sources.md](data-sources.md).
+2. Read the note under the map: it says which sources of relief and photo the place brings,
+   and if the window **crosses a border**, those of each side. There is nothing to choose. Spain, France, Italy and Switzerland have sources of their own; the rest of the
+   world has [others](data-sources.md#places-without-sources-of-their-own), and the note says their resolution and what will be worse. To use a better one, set `DEM_SOURCE` and
+   `ORTHO` in **Advanced config** before downloading, and **Save**. See [data-sources.md](data-sources.md).
 3. **Map data** and **Elevation**: click each step. The map data takes a few minutes, or more when the public servers are
    busy; lines such as `round 1/4, <server>: HTTP 504` are normal.
 4. **Roads.** In an area map, open the **Roads** tab, tick **show candidates** and click the roads you want. Village
@@ -620,8 +621,8 @@ east–west and 8 km north–south, centred on the point.
 ```
 
 This creates `maps/my_valley/config.py` from `maps/_template/config.py`. It prints the CRS and the SW corner of the
-window. `--size` is in km. The window is stored in metres, in the ETRS89 UTM zone of the longitude
-(EPSG:258NN), unless you pass `--crs`. **In Spain the default is always EPSG:25830**, see
+window. `--size` is in km. The window is stored in metres, in the UTM zone of the place (ETRS89 in Europe, EPSG:258NN; WGS 84 elsewhere,
+EPSG:326NN or, in the southern hemisphere, 327NN), unless you pass `--crs`. **In Spain the default is always EPSG:25830**, see
 [the CRS in Spain](#the-crs-in-spain).
 
 The country is detected from the centre of the window, with rough borders (1 or 2 km off in places). Near a border, check the `place:`
@@ -644,8 +645,9 @@ Open the config and fill in the identity part:
   config uses ("© OpenStreetMap contributors" + relief + orthophoto). Give your own `ORTHO` or `CATASTRO_SOURCE`
   entries a `credit=`, or write the whole text here (see [licensing.md](licensing.md)).
 
-Check the data sources (see [data-sources.md](data-sources.md)). `new_map.py` writes them in Spain, France, Italy and Switzerland,
-and in the others you choose them now:
+Check the data sources (see [data-sources.md](data-sources.md)). `new_map.py` writes them. Outside Spain, France, Italy
+and Switzerland they are [those of the whole world](data-sources.md#places-without-sources-of-their-own): read in the `place:` line, or under the window in the app,
+what resolution the relief has there and what will be worse:
 
 - `DEM_SOURCE` for the elevation and `ORTHO` for the orthophoto. `"auto"`, which a window over a border gets, is the source of each country
   on its side ([a map that crosses a border](data-sources.md#a-map-that-crosses-a-border));
@@ -669,8 +671,7 @@ When you draw the window (in the app) or run `new_map.py`, the place of its cent
 (`new_map` of [`countries/<ISO>/country.json`](../countries/README.md#new-maps)): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the two halves of the rest of Italy have
 their own), `SIGN_STYLE_DEFAULT` and, in Álava and Navarre, `CATASTRO_SOURCE`. The log prints a `place:` line for each; the
 app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Countries without sources yet
-(all but Spain, Italy, Switzerland and France) and places outside every country get none: set `DEM_SOURCE` and `ORTHO` yourself
-([data-sources.md](data-sources.md)). `BUILDINGS_SOURCE` stays `"osm"`: the cadastre is a long download, so you choose it.
+(all but Spain, Italy, Switzerland and France) and places outside every country get [those of the whole world](data-sources.md#places-without-sources-of-their-own). `BUILDINGS_SOURCE` stays `"osm"`: the cadastre is a long download, so you choose it.
 
 The template is made for inland Spain (Castilian houses); its trees come from the biome proposed for the place. Before the first build, decide each of
 these for your region and write it in the config. Each option is described in
@@ -1475,7 +1476,7 @@ These have no default. The template sets all of them.
 | `TRACK_NAME_SHORT` | `"My valley"` | short name (CM, HUD) |
 | `COUNTRY`, `CITY` | `"Spain"`, `"Rascafría"` | `ui_track.json` fields |
 | `TAGS` | `["freeroam", "mountain"]` | CM tags |
-| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude, or takes the one its country fixes in [`country.json`](../countries/README.md#new-maps): EPSG:25830 for all of Spain, the only zone of the IGN elevation service) |
+| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM, in metres; `new_map.py` picks it from the place, in any part of the world, or takes the one its country fixes in [`country.json`](../countries/README.md#new-maps): EPSG:25830 for all of Spain, the only zone of the IGN elevation service) |
 | `WINDOW` | `dict(x0=430000, y0=4515000, w=10000, h=8000)` | SW corner and size in m (CRS units). All four **in whole km** (multiples of 1000): `new_map.py` makes them so; keep it when editing by hand, or the build stops with `meshes outside the track's terrain` |
 | `INCLUDE` | `{"M-604": "M-604"}` | OSM `ref` → stroke name. Two refs with the same name are joined into one road |
 | `MARKINGS` | `{"M-611": (False, True)}` | `(edge lines, centre line)` per road; roads not listed: `(True, True)` |
@@ -1555,8 +1556,8 @@ See [data-sources.md](data-sources.md).
 
 | Option | Default | What |
 |---|---|---|
-| `DEM_SOURCE` | `"ign"` | `"auto"` = the source of each country on its side of the border ([how](data-sources.md#a-map-that-crosses-a-border)); `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"`, `"rgealti"` (France, 5 m), any other elevation source of `countries/`, or a `dict` with the fields of your own ([adding a source](data-sources.md#adding-a-source)). It also decides whether there is relief for `HORIZON` and heights for `TREE_HEIGHTS` |
-| `ORTHO` | `None` = `"pnoa"` | `"auto"` = the photo of each country on its side of the border ([how](data-sources.md#a-map-that-crosses-a-border)); name of an orthophoto source of `countries/` (`"pnoa"`, `"toscana"`, `"swissimage"`… [list](data-sources.md#orthophoto-ortho)); `dict(url=, layer=, version=, crs=, credit=)` for any WMS (`credit`: its attribution in the data credits); a list of them (`dict(source=name)` for one with a name) with `where=` / `match=True` to mix sources by zone |
+| `DEM_SOURCE` | `"ign"` | `"auto"` = the source of each country on its side of the border ([how](data-sources.md#a-map-that-crosses-a-border)); `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"`, `"rgealti"` (France, 5 m); `"mapterhorn"`, `"gem15"` and `"gedtm30"` ([the rest of the world](data-sources.md#places-without-sources-of-their-own)), any other elevation source of `countries/`, or a `dict` with the fields of your own ([adding a source](data-sources.md#adding-a-source)). It also decides whether there is relief for `HORIZON` and heights for `TREE_HEIGHTS` |
+| `ORTHO` | `None` = `"pnoa"` | `"auto"` = the photo of each country on its side of the border ([how](data-sources.md#a-map-that-crosses-a-border)); name of an orthophoto source of `countries/` (`"pnoa"`, `"toscana"`, `"swissimage"`, `"sentinel2"` for the whole world at 10 m… [list](data-sources.md#orthophoto-ortho)); `dict(url=, layer=, version=, crs=, credit=)` for any WMS (`credit`: its attribution in the data credits); a list of them (`dict(source=name)` for one with a name) with `where=` / `match=True` to mix sources by zone |
 | `DESHADOW` | `False` | remove the relief shading baked into the orthophoto (dark north slopes) |
 | `OVERPASS_URLS` | `None` = built-in list | Overpass servers to use |
 | `BUILDINGS_SOURCE` | `"osm"` | `"catastro"` = building footprints from a cadastre (`fetch_buildings.py`) |
@@ -1572,7 +1573,7 @@ See [data-sources.md](data-sources.md).
 
 | Option | Default | What |
 |---|---|---|
-| `ROAD_WIDTHS` | `True` | use `widths.json` (measured by `road_widths.py`); `False` = width of the road class |
+| `ROAD_WIDTHS` | `True` | use `widths.json` (measured by `road_widths.py`, or taken from OSM where the photo is too coarse to measure); `False` = width of the road class |
 | `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
 | `SURFACE_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), level=0 to 6, or None for the default)]`: bumpiness of a stretch between two UTM points of one road. The levels, and the default of each road, are [below](#bumpiness-levels) |
 | `ROAD_AGE` | `None` | age of the asphalt, from `0` (new: dark, fine) to `1` (old: light grey, exposed coarse aggregate). `None`: each road gets a random age that does not change along it, and is the same on every rebuild (it comes from the map id and the road's name, so it changes only if the road is renamed or merged with another: fix it then with `AGE_OVERRIDES`). Where the bumpiness level is 4 or more the random age is at least 0.4: bad asphalt is not new, but old asphalt can be in good condition. A number gives every road that age. The texture is one of three: new, middle and old |
@@ -2124,6 +2125,7 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `DEM_SOURCE: unknown source …`, `ORTHO: unknown source …`, `CATASTRO_SOURCE: unknown source …` | a typo in the name, or a source that was added to a `country.json` that is not in this copy | the message lists the names there are; [data-sources.md](data-sources.md) |
 | `HORIZON: the elevation source of this map (…) has no ring DEM` | only an elevation source with `horizon` has it: `"ign"`, in Spain, and `"rgealti"`, in France | `HORIZON = None`, or add `horizon` to the source ([countries/README.md](../countries/README.md#elevation)) |
 | `WARNING: no photo on N km of <road> (UTM x, y)` | the photo is blank (white or black) at less than 100 m from that road: its source does not cover it, usually because it is across a border | if it says `set ORTHO = "auto"`, do that in **Advanced config** and generate the map «from ortho» ([how](data-sources.md#a-map-that-crosses-a-border)). If not, no source of `countries/` has it: another WMS in `ORTHO`, or a window without that stretch. The build goes on |
+| `relief from: GEM-15 … %, GEDTM30 … %`, and large banks or walls next to the road | the place has no national model of 5 m or better: the relief is one of the whole world, some metres off | normal there ([what to expect](data-sources.md#places-without-sources-of-their-own)). If the country has a better model, [add it](data-sources.md#adding-a-source) |
 | `WARNING: no relief on N km of <road> (UTM x, y)` | the same with the elevation model: the road goes over cells without data, at exactly 0 m or taken for sea | the same with `DEM_SOURCE`, «from dem» |
 | `WARNING: the border could not be downloaded` | Overpass did not answer, and `"auto"` needs `boundaries.json` | the map goes on with a rough border. Generate it again later «from osm» |
 | `HORIZON: N % of the ring is in the area of …, that has no ring DEM` | `"auto"`, and a country without a coarse model (Italy, Switzerland) in too much of the ring | a smaller `km` in `HORIZON`, or `HORIZON = None` |
@@ -2274,10 +2276,10 @@ ORTHO = "auto"
 
 A new map gets them by itself when its window (or the 2 km around it) touches countries with different sources; the note under the map in the
 app, or the `place:` line of `new_map.py`, says which ones. Each option is separate: a window over two photos of Italy only gets
-`ORTHO = "auto"`. It works for any countries that have sources in `countries/`, two or more, and in any projection:
+`ORTHO = "auto"`. It works for any countries, two or more, and in any projection:
 
 - **Whose each place is**: the source that a new map of that country would take there. The border is the one of OpenStreetMap
-  (`boundaries.json`). If it cannot be downloaded, a rough outline is used, which may be kilometres off, and the log says so: generate the map again later «from osm». A country without sources takes those of the nearest one that has them. Where the window
+  (`boundaries.json`). If it cannot be downloaded, a rough outline is used, which may be kilometres off, and the log says so: generate the map again later «from osm». A country without sources takes [those of the whole world](#places-without-sources-of-their-own). Where the window
   touches two photos of the same country, the one with more area is used, and the other where that one ends.
 - **Relief**: the step between the two models is spread over some 200 m. The log gives it: it was 0.3–0.4 m between Spain, France
   and Switzerland, and 4–6 m (over 20 m on steep ground) with TINITALY.
@@ -2348,6 +2350,8 @@ possible.
 | `"auto"` | the ones above, each in its country | | [a map that crosses a border](#a-map-that-crosses-a-border) |
 | `"rgealti"` | RGE ALTI, IGN France, WMS of the Géoplateforme | 5 m, bare earth | France, only in the UTM zone of the place: see [France](#france) |
 
+| `"mapterhorn"`, `"gem15"`, `"gedtm30"` | national models by Mapterhorn; GEM-15; GEDTM30 | 5 m or better; 15 m; 30 m | the whole world: see [places without sources of their own](#places-without-sources-of-their-own) |
+
 The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05_meta.json`. The horizon ring
 (`HORIZON`, `tools/horizon.py`) uses the coarse model of the elevation source (`horizon` in its fields). Of the built-in ones,
 `"ign"` (MDT25) and `"rgealti"` (asked for at 25 m) have it.
@@ -2393,10 +2397,37 @@ stayed land, and the sea took some strips of low sand next to the lagoons. Check
 
 There is no French cadastre nor `TREE_HEIGHTS`: the buildings come from OSM, and the trees have the heights of `TREE_SIZES`.
 
+### Places without sources of their own
+
+A new map in a country that has no sources in `countries/` (all but Spain, Italy, Switzerland and France), or in no known country, gets those of the
+whole world (`countries/_world/sources.json`). Only the part of each file that the map needs is downloaded, a few MB. The elevation is
+the first of these that has something there:
+
+| Name | Source | Resolution | Where |
+|---|---|---|---|
+| `"mapterhorn"` | [Mapterhorn](https://mapterhorn.com), tiles made from the national models | 5 m or better (1 m in Austria, for example) | where there is such a model; its index says it. What Mapterhorn fills with Copernicus GLO-30 inside its tiles is left out |
+| `"gem15"` | [GEM-15](https://github.com/google-research/google-research/tree/master/gem_15) v1.1, Google, bare earth, experimental | 15 m | nearly all the rest. It has holes on very steep walls and in some countries (China) |
+| `"gedtm30"` | [GEDTM30](https://zenodo.org/records/18887460) v1.2, OpenGeoHub, bare earth | 30 m | everywhere |
+
+- **Holes** are filled with the next one of the table, moved to the height of the first at the edge, so that they leave no step. `fetch_dem.py` prints how much
+  comes from each one (`relief from: …`) and writes it in `mdt05_meta.json` (`used`), with the version of the model.
+- **What to expect.** With `"mapterhorn"`, the same as in the countries with sources. On nine mountain roads, the height was off by less than 4.4 m on 95 %
+  of the road with `"gem15"`, and by less than 8.1 m with `"gedtm30"`: there the cuts, banks and walls next to the road are larger than the real ones, and
+  short dips and crests are lost. The app says it under the window, before anything is downloaded, and `new_map.py` in its `place:` line.
+- **The grade line of the roads is smoothed more** on a coarse model (3 times as much on `"gem15"`, 5 on `"gedtm30"`: `smooth` of the source), because its
+  noise would be felt as bumps. `data/dem/coarse.npy` says where.
+- **The photo** is `"sentinel2"`, 10 m a pixel. It only gives the ground its colour. No road can be measured on it, so `road_widths.py` takes the width that
+  OpenStreetMap gives (`width`), and that of the road class where it gives none. Vineyard rows and the crowns of orchards are not found either.
+- **Traffic and signs are always for driving on the right**, also where people drive on the left.
+- The licence of each national model of Mapterhorn is different. The credits of the map name the ones used, and the app warns when one
+  is not a usual open licence: read it before you share the map ([licensing.md](licensing.md)).
+
+A source of the country is still better if it has 5 m or less and the reserve does not: add it ([adding a source](#adding-a-source)).
+
 ### Other models
 
 A 5 m bare-earth model gives good road cuts. With a coarser or surface model (Copernicus GLO-30, which includes trees
-and buildings), road profiles are noisier: you need a source of your own, see below.
+and buildings), road profiles are noisier.
 
 ## Orthophoto (`ORTHO`)
 
@@ -2431,6 +2462,7 @@ ORTHO = [dict(source="swissimage", where="Valais/Wallis"), dict(source="agea2012
 | `"sardegna"` | 2022, Regione Sardegna | Sardinia |
 | `"swissimage"` | SWISSIMAGE, swisstopo | Switzerland |
 | `"bdortho"` | BD ORTHO, IGN France | France, in the UTM zone of the place ([France](#france)) |
+| `"sentinel2"` | Sentinel-2 cloudless 2017, EOX, 10 m | the whole world ([only for the colour](#places-without-sources-of-their-own)). The 2017 one, because later years do not allow commercial use |
 
 - An entry of the list is `dict(source=name, …)`, or a `dict(url=, layer=, …)` of your own.
 - `crs` in a dict of your own: what the WMS serves, if that of the map is not in it. `"EPSG:326{zone}"` for one that only has WGS 84; a code, or a
@@ -2464,10 +2496,9 @@ blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cel
 ## Other countries
 
 1. **OSM** works as it is.
-2. **Elevation**: look for a national DEM (lidar, 1–5 m) served by WCS or as downloadable tiles. If there is none,
-   use Copernicus GLO-30 or EU-DEM.
-3. **Orthophoto**: most national mapping agencies have a WMS: Portugal DGT, Italy PCN,
-   Switzerland swisstopo. If it serves JPEG, `ORTHO = dict(url=, layer=)` is enough, with `crs=` if it does not have the map's CRS. Check the
+2. **Elevation**: a new map gets [that of the whole world](#places-without-sources-of-their-own). Where it is `"gem15"` or `"gedtm30"`, look for a national
+   DEM (lidar, 1–5 m) served by WCS.
+3. **Orthophoto**: a new map gets the satellite one, blurred next to the road. Most national mapping agencies have a WMS (Portugal DGT, for example). If it serves JPEG, `ORTHO = dict(url=, layer=)` is enough, with `crs=` if it does not have the map's CRS. Check the
    licence first.
 4. **Signs**: `es`, `it`, `ch` and `fr` have theirs ([regions-and-signs.md](regions-and-signs.md)).
    Elsewhere, the roads have generic European signs. Pick another country's with `SIGN_STYLE` (whole map), or write what is
@@ -2938,6 +2969,10 @@ share a track** (a download, a mod site, a server), these are the obligations of
 | TINITALY 1.1 (INGV, Italy) | CC BY 4.0 | Credit "TINITALY/01 – INGV" |
 | swisstopo swissALTI3D, SWISSIMAGE | Swiss open government data (OGD), free use with attribution | Credit "© swisstopo" |
 | IGN France RGE ALTI, BD ORTHO | [Licence Ouverte](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) | Credit "© IGN France", with the date of the data if you know it |
+| Mapterhorn (`"mapterhorn"`) | that of each national model: [mapterhorn.com/attribution](https://mapterhorn.com/attribution) | Credit Mapterhorn and the producers. The credits of the map name them with their licences, from the index of Mapterhorn, which goes by tiles of some km: near a border it can name one too many. Read the licence of the ones that are not Creative Commons or another open one (Japan, for example) before you share the map |
+| GEM-15 v1.1 (`"gem15"`) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Credit "GEM-15 v1.1 © Google" |
+| GEDTM30 v1.2 (`"gedtm30"`) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Credit "GEDTM30 v1.2 © OpenGeoHub" |
+| Sentinel-2 cloudless 2017 (`"sentinel2"`) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (the photos from 2018 on are not: they forbid commercial use) | Credit "Sentinel-2 cloudless 2017 (s2maps.eu) by EOX IT Services GmbH, contains modified Copernicus Sentinel data 2017" |
 | Regional Italian orthophotos (e.g. Regione Toscana), PCN | usually CC BY 4.0; check each service | Credit the provider |
 | Spanish Catastro (DGC) | free use with attribution | Credit "Dirección General del Catastro" |
 | Cadastre of Álava, Navarra | CC BY 4.0 | Credit "© Diputación Foral de Álava" / "Gobierno de Navarra" |
@@ -2953,7 +2988,7 @@ credits go at the foot of the reference map (`out/reference_map.png`).
   (CC BY 4.0); Orthophoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)`.
 - **An `ORTHO` or `CATASTRO_SOURCE` entry of your own** should carry its credit: `dict(url=, layer=, credit="Orthophoto
   © Regione Toscana (CC BY 4.0)")`. Without it, the credit is the server's host name (orthophoto) or the `name`
-  (cadastre). A new DEM source needs an entry in `CREDIT` in `tools/providers/dem.py`.
+  (cadastre). A `DEM_SOURCE` of your own, too.
 - **`DATA_CREDITS`** replaces the whole text. Always include "© OpenStreetMap contributors". For example:
 
 ```python
@@ -3384,7 +3419,7 @@ and `{zone}` its UTM zone (`30`; not in `buildings`).
 - a list of the ones it has: `["EPSG:25830", "EPSG:25829", "EPSG:25831"]`;
 - `"EPSG:326{zone}"`, for a service that has all the UTM zones, but only in WGS 84 (or `"EPSG:258{zone}"`, in ETRS89).
 
-A map is in one CRS, ETRS89 (`EPSG:258xx`), also where it crosses into the zone, or the country, of another one. The service is
+A map is in one CRS, in Europe ETRS89 (`EPSG:258xx`) and elsewhere WGS 84 (`EPSG:326xx`, or `EPSG:327xx` in the southern hemisphere), also where it crosses into the zone, or the country, of another one. The service is
 asked in the CRS of the map if it has it (the coordinates of ETRS89 and WGS 84 are the same); if not, in that of the zone of the place, or in
 the first of the list, and the answer is brought to the grid of the map. A service may give an error or an empty answer far
 from the zone that each place belongs to: try it there too, and write only the ones that work.
@@ -3469,6 +3504,7 @@ A WMS that gives JPEG.
 | `layer` | text | **required** with the address of a service | layer, or several separated by commas |
 | `version` | text | `"1.3.0"` | version of the WMS; `"1.1.1"` for an old one |
 | `crs` | text or list | that of the map | [CRS that the service has](#the-address) |
+| `res` | number | that of the map | metres per pixel, for a coarse photo: it is asked for at that size and enlarged, and from 3 m on no road is measured on it |
 | `credit` | text | **required** | attribution |
 
 ```json
@@ -3506,6 +3542,30 @@ Cadastres with the outline of each building, in the CRS of the map (`BUILDINGS_S
 }
 ```
 
+### The whole world: `_world/sources.json`
+
+The reserve: the sources of the places that no country serves ([what they are](../docs/data-sources.md#places-without-sources-of-their-own)). It has `sources`,
+with the same fields as those of a country, and `options`, with the name that a new map writes in `DEM_SOURCE` and `ORTHO`. The elevation
+in `options` is the first of a chain: the program goes along its `fallback` to the first source that has something in the place.
+
+A country with sources of only one kind takes the other one from here. When you add a country, its own sources are worth it only if they are better than these.
+
+Two more types of elevation are for services that are not asked for a box. They can also be used in a country or in one map:
+
+- `"terrarium"`: tiles of a web map with the heights in their colours. `url` has `{z}`, `{x}` and `{y}`. A tile that does not exist is a place without data;
+- `"cog"`: a GeoTIFF in tiles for the whole world, or one for each degree, read by ranges of bytes. `url` can have the south-west corner of the degree, as `{lat}`
+  and `{lon}` (`45`, `m35`), `{lat10}` and `{lon10}` (that of 10 degrees: `p40`, `m40`), or `{N}` and `{E}` (`N45`, `W005`). Its CRS is read from the file.
+
+Their fields are those of [elevation](#elevation), without `layer`, `crs` nor `tile`, and these. `sea` can go together with `fallback`:
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `zoom` | whole number | **required** in `terrarium` | zoom of the tiles for the relief of the map |
+| `index` | text | none | `terrarium`: a PMTiles file that says which models each tile is made of, with their resolution, producer and licence |
+| `best` | number | any | `terrarium`: only the models of this many metres or finer count |
+| `filler` | text | none | `terrarium`: name of the elevation source that the service fills its gaps with. Where the tiles are a copy of it, they count as without data |
+| `smooth` | number | `1` | how much more the grade line of the roads is smoothed on this model. For any type |
+
 ### In one map only
 
 The same fields work in the `config.py` of a map, as a dict instead of a name: a way to try a source before adding it here, or to
@@ -3532,15 +3592,15 @@ app or with `tools/new_map.py`); the values are written into its `config.py`, so
 |---|---|---|---|
 | `area` | list of polygons, each a list of `[longitude, latitude]` | **required** | a map is of this country if the centre of its window is inside one of them |
 | `priority` | number | `0` | where the areas of two countries overlap, the higher one wins. Spain has `1`, for its enclave of Llívia inside France |
-| `crs` | text, `"EPSG:25830"` | the ETRS89 UTM zone of the longitude | projection of its new maps, when its elevation service serves only one |
+| `crs` | text, `"EPSG:25830"` | the UTM zone of the place | projection of its new maps, when its elevation service serves only one |
 | `options` | object | none | names written into `config.py`: `DEM_SOURCE`, `ORTHO` and `CATASTRO_SOURCE` (a [source](#sources), of this country or of another) and `SIGN_STYLE_DEFAULT` (a country) |
-| `notes` | list of texts | a line saying that the sources have to be chosen | what was chosen and why. `new_map.py` prints them, the app shows the first one |
+| `notes` | list of texts | what the sources of the whole world are like there | what was chosen and why. `new_map.py` prints them, the app shows the first one |
 | `zones` | list of objects with `name`, `area`, `options` and `notes` | none | parts of the country with other sources. The first zone that holds the place adds its `options` to those of the country (and wins over them), and its `notes`, if any, replace them. An enclave with the sources of the country goes first, with only `name` and `area` |
 
 The areas of the countries are rough outlines, on land usually within 1 km of the border and in places 2 km or more off
 (mountains), and loose at sea: enough to propose, not a border. Neighbours have the same points on the border they share, so that there is no gap or overlap
 between them: move a point in both files. Near a border the user can choose the country (`new_map.py --country`, or the
-**Country** list of the app). A country with a folder and no sources has only its `area`.
+**Country** list of the app). A country with a folder and no sources has only its `area`, and its maps take [those of the whole world](#the-whole-world-_worldsourcesjson).
 
 If the window of the map, or the 2 km around it, touches places with other sources (another country, or another zone of the same one), its `DEM_SOURCE` or
 `ORTHO` is `"auto"` instead of a name: each place then takes the source that `options` and `zones` say here, inside the border of

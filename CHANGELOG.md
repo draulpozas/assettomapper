@@ -7,6 +7,21 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+
+- **Maps anywhere in the world, also where the country has no sources yet.** The relief is that of a national model of 5 m or better where
+  [Mapterhorn](https://mapterhorn.com) has one (Austria, Norway, Slovenia, Japan, New Zealand…), and GEM-15 (15 m) or GEDTM30 (30 m) in the rest, with the holes of one filled by the
+  next without a step. The ground takes its colour from a Sentinel-2 photo (10 m). Only a few MB are downloaded. The app and `new_map.py` say which model the
+  place has, its resolution and what will be worse, before any download; the credits of the map name the sources used.
+  [What to expect](docs/data-sources.md#places-without-sources-of-their-own).
+- Maps in any UTM zone, also in the southern hemisphere.
+- Where the photo is too coarse to measure the roads, their width is that of OpenStreetMap (`width`) or, without it, that of the class.
+- The grade line of the roads is smoothed more on a coarse elevation model.
+
+### Changed
+
+- With `"auto"`, a country without sources takes those of the whole world, not those of its neighbour. A map of that kind changes when its elevation and photo are downloaded again.
+
 ### Fixed
 
 - **The setup checks that `.venv` really has Python 3.13 (64-bit).** When the Python 3.13 of the PC was installed inside the environment of another

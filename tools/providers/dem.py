@@ -6,11 +6,13 @@ Types:
   wcs, wms      GeoTIFF of the bare ground, asked by tiles in the CRS of the service; if its grid is not that of the map,
                 resampled with a cubic spline
   swisstopo     the STAC catalogue of swissALTI3D (1 km tiles of 2 m, cache in data/dem/swissalti3d)
+  terrarium, cog   the models of the whole world of countries/_world, read in pieces (worlddem.py)
 Where the source has no data:
   sea           rule that tells the sea: "nodata", "zero" or "zero or less" (water()). The sea becomes a generated floor
                 (SEA_DEPTH in the config: depth at the coast, slope and maximum)
   fallback      another source fills it, blended over 200 m; leaves data/dem/swiss_mask.npy (True = the first source has
-                data) for the orthophoto by zone (ORTHO with where="swiss")
+                data) for the orthophoto by zone (ORTHO with where="swiss"). In the types terrarium and cog, one after another,
+                each moved to the height of the one before (worlddem.chain())
   neither       the neighbour
 DEM_SOURCE = "auto": the source of each country on its side of the border, blended along it, and where one has no data, the
 other (union(), join(); who serves each cell is in sources_union.py).
@@ -28,7 +30,7 @@ import tifffile
 
 import countries
 import mapcfg as _M
-from providers import request
+from providers import request, worlddem
 
 RES = 5.0
 # sea floor where the DEM has no data: depth (m) at the coast, descent per m of distance, maximum
@@ -107,6 +109,15 @@ def coast(h, water, res=RES):
     return np.isin(lab, edge[edge > 0])
 
 
+def open_sea(water):
+    """The part of the mask `water` that is sea where the source has the whole world: no country ends there, so all of it that
+    reaches the edge of the grid is, at the foot of a cliff too."""
+    from scipy.ndimage import label
+    lab, _ = label(water)
+    edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    return np.isin(lab, edge[edge > 0])
+
+
 def void(raw, rule):
     """Pixels where a source with that rule for the sea has no height: at sea, outside its country, or missing."""
     if rule == "zero":
@@ -135,7 +146,12 @@ def water(out, rule, res=RES):
 
 def grid(src, x0, y0, x1, y1, step=RES, voids=False):
     """A WCS or WMS source over the box (map CRS), at step m with centres at x0 + step / 2... (row 0 = north). NaN = sea (by its
-    rule) or, for a source without a rule, no data. voids: NaN wherever void() says, without telling the sea apart."""
+    rule) or, for a source without a rule, no data. voids: NaN wherever void() says, without telling the sea apart. One of the
+    world comes with its fallbacks, and its NaN are always as with voids."""
+    if src["type"] in worlddem.TYPES:
+        out, parts = worlddem.chain(src, _M.CRS, x0, y0, x1, y1, step)
+        PARTS.extend(parts)
+        return out
     src, ask = request.place(src, _M.CRS, (x0 + x1) / 2, (y0 + y1) / 2)
     rule, crs, r = src["sea"], request.crs_of(src, ask), src["res"]
     if r == step and request.same_grid(_M.CRS, crs, x0, y0):
@@ -231,7 +247,8 @@ def swisstopo(src, x0, y0, x1, y1):
 
 
 def _own(src, x0, y0, x1, y1, **kw):
-    """What the source itself has in the box (NaN = nothing), without its fallback; None if it has no tile there."""
+    """What the source itself has in the box (NaN = nothing), without its fallback (one of the world, with it); None if it has no
+    tile there."""
     return swisstopo(src, x0, y0, x1, y1) if src["type"] == "swisstopo" else grid(src, x0, y0, x1, y1, **kw)
 
 
@@ -310,11 +327,15 @@ def union(x0, y0, x1, y1):
     s = sources_union.share("elevation", x0 - W["x0"], y0 - W["y0"], RES, nx, ny)
     if len(s.names) == 1:
         return (*fetch(countries.source("elevation", s.names[0]), x0, y0, x1, y1), s.names, GAPS)
+    PARTS.clear()
     own, srcs, raw = s.own[::-1], [countries.source("elevation", n) for n in s.names], []
     for i, (n, src) in enumerate(zip(s.names, srcs)):
         print(f"  {n}: {(own == i).mean() * 100:.0f} % of the box", flush=True)
+        before = len(PARTS)
         g = _own(src, x0, y0, x1, y1, **({} if src["type"] == "swisstopo" else dict(voids=True)))
         raw.append(np.full((ny, nx), np.nan, np.float32) if g is None else g)
+        for p in PARTS[before:]:                               # what is seen of it: its side of the border
+            p.mask = p.mask & (own == i)
         if src["type"] == "swisstopo":
             _M.DEM.mkdir(parents=True, exist_ok=True)
             np.save(_M.DEM / "swiss_mask.npy", np.isfinite(raw[-1])[::-1].copy())
@@ -323,7 +344,7 @@ def union(x0, y0, x1, y1):
         raise SystemExit(f"{', '.join(s.names)}: no data in this window")
     seam_report(raw, own, s.names)
     whole = neighbour(out)
-    sea = coast(whole, nobody) if any(src["sea"] for src in srcs) else np.zeros_like(nobody)
+    sea = coast(whole, nobody) if any(tells_sea(src) for src in srcs) else np.zeros_like(nobody)
     label = " + ".join(label_of(src, x0, y0, x1, y1) for src in srcs)
     gaps = nobody & ~sea
     if gaps.any():
@@ -363,14 +384,35 @@ def label_of(src, x0, y0, x1, y1):
     return request.fill(src["label"], request.place(src, _M.CRS, (x0 + x1) / 2, (y0 + y1) / 2)[1])
 
 
+def tells_sea(src):
+    """Does a source, or for one of the world one of its fallbacks, say what is sea?"""
+    return bool(src["sea"] or (src["type"] in worlddem.TYPES and src["fallback"]
+                               and tells_sea(countries.source("elevation", src["fallback"]))))
+
+
 GAPS = None               # of the last fetch(): cells without data that took the height of the neighbour, or None
+PARTS = []                # of the last fetch() or union(): what each source of the world gave (worlddem.Part, row 0 = north)
 
 
 def fetch(src, x0, y0, x1, y1):
     """(grid, sea mask or None, label) of the box: see above."""
     global GAPS
     GAPS = None
+    PARTS.clear()
     label = label_of(src, x0, y0, x1, y1)
+    if src["type"] in worlddem.TYPES:
+        out = grid(src, x0, y0, x1, y1)
+        nobody = np.isnan(out)
+        if nobody.all():
+            raise SystemExit(f"{label}: no data in this window")
+        label = " + ".join(p.src["label"] for p in PARTS)
+        out = neighbour(out)
+        sea = open_sea(nobody) if tells_sea(src) else np.zeros_like(nobody)
+        GAPS = nobody & ~sea
+        if not sea.any():
+            return out, None, label
+        out[sea] = np.nan
+        return out, sea_floor(out), label + "; sea = generated floor"
     if src["fallback"]:
         return blended(src, x0, y0, x1, y1), None, label
     out = _own(src, x0, y0, x1, y1)

@@ -27,9 +27,10 @@ order: green is done, orange is next. Every tab is described in [gui.md](gui.md)
    name, and press **Create map**. For an area, choose one that closes at least one loop of interesting road, for example
    a pass plus the valley below it, with the main villages a few hundred metres inside the edges. 10 × 10 km is a good
    start.
-2. Read the note under the map: it says which sources of relief and photo the place brings (Spain, France, Italy and Switzerland have
-   them), and if the window **crosses a border**, those of each side. There is nothing to choose. In a country without sources, set `DEM_SOURCE` and `ORTHO` in **Advanced
-   config** before downloading, and **Save**. See [data-sources.md](data-sources.md).
+2. Read the note under the map: it says which sources of relief and photo the place brings,
+   and if the window **crosses a border**, those of each side. There is nothing to choose. Spain, France, Italy and Switzerland have sources of their own; the rest of the
+   world has [others](data-sources.md#places-without-sources-of-their-own), and the note says their resolution and what will be worse. To use a better one, set `DEM_SOURCE` and
+   `ORTHO` in **Advanced config** before downloading, and **Save**. See [data-sources.md](data-sources.md).
 3. **Map data** and **Elevation**: click each step. The map data takes a few minutes, or more when the public servers are
    busy; lines such as `round 1/4, <server>: HTTP 504` are normal.
 4. **Roads.** In an area map, open the **Roads** tab, tick **show candidates** and click the roads you want. Village
@@ -81,8 +82,8 @@ east–west and 8 km north–south, centred on the point.
 ```
 
 This creates `maps/my_valley/config.py` from `maps/_template/config.py`. It prints the CRS and the SW corner of the
-window. `--size` is in km. The window is stored in metres, in the ETRS89 UTM zone of the longitude
-(EPSG:258NN), unless you pass `--crs`. **In Spain the default is always EPSG:25830**, see
+window. `--size` is in km. The window is stored in metres, in the UTM zone of the place (ETRS89 in Europe, EPSG:258NN; WGS 84 elsewhere,
+EPSG:326NN or, in the southern hemisphere, 327NN), unless you pass `--crs`. **In Spain the default is always EPSG:25830**, see
 [the CRS in Spain](#the-crs-in-spain).
 
 The country is detected from the centre of the window, with rough borders (1 or 2 km off in places). Near a border, check the `place:`
@@ -105,8 +106,9 @@ Open the config and fill in the identity part:
   config uses ("© OpenStreetMap contributors" + relief + orthophoto). Give your own `ORTHO` or `CATASTRO_SOURCE`
   entries a `credit=`, or write the whole text here (see [licensing.md](licensing.md)).
 
-Check the data sources (see [data-sources.md](data-sources.md)). `new_map.py` writes them in Spain, France, Italy and Switzerland,
-and in the others you choose them now:
+Check the data sources (see [data-sources.md](data-sources.md)). `new_map.py` writes them. Outside Spain, France, Italy
+and Switzerland they are [those of the whole world](data-sources.md#places-without-sources-of-their-own): read in the `place:` line, or under the window in the app,
+what resolution the relief has there and what will be worse:
 
 - `DEM_SOURCE` for the elevation and `ORTHO` for the orthophoto. `"auto"`, which a window over a border gets, is the source of each country
   on its side ([a map that crosses a border](data-sources.md#a-map-that-crosses-a-border));
@@ -130,8 +132,7 @@ When you draw the window (in the app) or run `new_map.py`, the place of its cent
 (`new_map` of [`countries/<ISO>/country.json`](../countries/README.md#new-maps)): `COUNTRY` and the tags, `DEM_SOURCE`, `ORTHO` (Tuscany, Sardinia and the two halves of the rest of Italy have
 their own), `SIGN_STYLE_DEFAULT` and, in Álava and Navarre, `CATASTRO_SOURCE`. The log prints a `place:` line for each; the
 app shows the first one under the window. They are written in the **Advanced config** tab under the window, so check them. Countries without sources yet
-(all but Spain, Italy, Switzerland and France) and places outside every country get none: set `DEM_SOURCE` and `ORTHO` yourself
-([data-sources.md](data-sources.md)). `BUILDINGS_SOURCE` stays `"osm"`: the cadastre is a long download, so you choose it.
+(all but Spain, Italy, Switzerland and France) and places outside every country get [those of the whole world](data-sources.md#places-without-sources-of-their-own). `BUILDINGS_SOURCE` stays `"osm"`: the cadastre is a long download, so you choose it.
 
 The template is made for inland Spain (Castilian houses); its trees come from the biome proposed for the place. Before the first build, decide each of
 these for your region and write it in the config. Each option is described in

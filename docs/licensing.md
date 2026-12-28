@@ -39,6 +39,10 @@ share a track** (a download, a mod site, a server), these are the obligations of
 | TINITALY 1.1 (INGV, Italy) | CC BY 4.0 | Credit "TINITALY/01 – INGV" |
 | swisstopo swissALTI3D, SWISSIMAGE | Swiss open government data (OGD), free use with attribution | Credit "© swisstopo" |
 | IGN France RGE ALTI, BD ORTHO | [Licence Ouverte](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) | Credit "© IGN France", with the date of the data if you know it |
+| Mapterhorn (`"mapterhorn"`) | that of each national model: [mapterhorn.com/attribution](https://mapterhorn.com/attribution) | Credit Mapterhorn and the producers. The credits of the map name them with their licences, from the index of Mapterhorn, which goes by tiles of some km: near a border it can name one too many. Read the licence of the ones that are not Creative Commons or another open one (Japan, for example) before you share the map |
+| GEM-15 v1.1 (`"gem15"`) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Credit "GEM-15 v1.1 © Google" |
+| GEDTM30 v1.2 (`"gedtm30"`) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Credit "GEDTM30 v1.2 © OpenGeoHub" |
+| Sentinel-2 cloudless 2017 (`"sentinel2"`) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (the photos from 2018 on are not: they forbid commercial use) | Credit "Sentinel-2 cloudless 2017 (s2maps.eu) by EOX IT Services GmbH, contains modified Copernicus Sentinel data 2017" |
 | Regional Italian orthophotos (e.g. Regione Toscana), PCN | usually CC BY 4.0; check each service | Credit the provider |
 | Spanish Catastro (DGC) | free use with attribution | Credit "Dirección General del Catastro" |
 | Cadastre of Álava, Navarra | CC BY 4.0 | Credit "© Diputación Foral de Álava" / "Gobierno de Navarra" |
@@ -54,7 +58,7 @@ credits go at the foot of the reference map (`out/reference_map.png`).
   (CC BY 4.0); Orthophoto PNOA © Instituto Geográfico Nacional (CC BY 4.0)`.
 - **An `ORTHO` or `CATASTRO_SOURCE` entry of your own** should carry its credit: `dict(url=, layer=, credit="Orthophoto
   © Regione Toscana (CC BY 4.0)")`. Without it, the credit is the server's host name (orthophoto) or the `name`
-  (cadastre). A new DEM source needs an entry in `CREDIT` in `tools/providers/dem.py`.
+  (cadastre). A `DEM_SOURCE` of your own, too.
 - **`DATA_CREDITS`** replaces the whole text. Always include "© OpenStreetMap contributors". For example:
 
 ```python
