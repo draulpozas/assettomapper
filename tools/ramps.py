@@ -668,5 +668,14 @@ def on_island(strokes):
           for P in [sp["island"]["raised"]] if P is not None]
     if not ps:
         return None
-    return lambda q: np.logical_or.reduce([p.contains_points(np.atleast_2d(q), radius=0.05) | p.contains_points(np.atleast_2d(q), radius=-0.05)
-                                           for p in ps])
+    lo = np.array([p.vertices.min(0) for p in ps]) - 1.0; hi = np.array([p.vertices.max(0) for p in ps]) + 1.0
+
+    def on(q):
+        q = np.atleast_2d(q)
+        out = np.zeros(len(q), bool)
+        near = ((q[:, None] >= lo) & (q[:, None] <= hi)).all(2)         # (points, islands): the outline only of the ones close by
+        for i in np.flatnonzero(near.any(0)):
+            k = near[:, i]
+            out[k] |= ps[i].contains_points(q[k], radius=0.05) | ps[i].contains_points(q[k], radius=-0.05)
+        return out
+    return on

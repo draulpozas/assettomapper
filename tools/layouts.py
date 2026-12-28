@@ -221,6 +221,8 @@ def road_triangles(nodes, near, radius=25.0):
 class RoadCover:
     """Query of the physical carriageway in plan: height of the 1ROAD mesh under a point (nan if there is none)."""
 
+    CELL = 2.0            # m: the triangles near a point are looked up once per square of this side (fit_to_road asks again and again nearby)
+
     def __init__(self, tri, blocked=None):
         """blocked: function (points (n, 2)) -> which of them are not road whatever is under them (ramps.on_island)."""
         from scipy.spatial import cKDTree
@@ -229,21 +231,32 @@ class RoadCover:
         self.c = tri[:, :, :2].mean(1)
         self.kd = cKDTree(self.c)
         self.r = float(np.linalg.norm(tri[:, :, :2] - self.c[:, None, :], axis=2).max()) + 1e-3
+        self.lo = tri[:, :, :2].min(1) - 1e-3; self.hi = tri[:, :, :2].max(1) + 1e-3        # more than the tolerance of height()
+        self._cells = {}
+
+    def _near(self, p):
+        """What height() needs of the triangles whose box touches the square of CELL m where p is."""
+        key = int(np.floor(p[0] / self.CELL)), int(np.floor(p[1] / self.CELL))
+        if key not in self._cells:
+            lo = np.array(key) * self.CELL; hi = lo + self.CELL
+            idx = np.array(self.kd.query_ball_point((lo + hi) / 2, self.r + self.CELL), int)
+            T = self.tri[idx[((self.lo[idx] <= hi) & (self.hi[idx] >= lo)).all(1)]]
+            a, b, c = T[:, 0], T[:, 1], T[:, 2]
+            v0 = c[:, :2] - a[:, :2]; v1 = b[:, :2] - a[:, :2]
+            den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
+            ok = np.abs(den) > 1e-12
+            self._cells[key] = a, b, c, v0, v1, np.where(ok, den, 1.0), ok
+        return self._cells[key]
 
     def height(self, p, zref):
-        idx = self.kd.query_ball_point(p, self.r)
-        if not idx or (self.blocked is not None and self.blocked(p)[0]):
+        a, b, c, v0, v1, den, ok = self._near(p)
+        if not len(a):
             return np.nan
-        T = self.tri[idx]
-        a, b, c = T[:, 0], T[:, 1], T[:, 2]
-        v0 = c[:, :2] - a[:, :2]; v1 = b[:, :2] - a[:, :2]; v2 = p[None, :] - a[:, :2]
-        den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
-        ok = np.abs(den) > 1e-12
-        den = np.where(ok, den, 1.0)
+        v2 = p[None, :] - a[:, :2]
         u = (v2[:, 0] * v1[:, 1] - v1[:, 0] * v2[:, 1]) / den
         w = (v0[:, 0] * v2[:, 1] - v2[:, 0] * v0[:, 1]) / den
         ins = ok & (u >= -1e-6) & (w >= -1e-6) & (u + w <= 1 + 1e-6)
-        if not ins.any():
+        if not ins.any() or (self.blocked is not None and self.blocked(p)[0]):
             return np.nan
         z = (a[:, 2] + u * (c[:, 2] - a[:, 2]) + w * (b[:, 2] - a[:, 2]))[ins]
         return float(z[np.argmin(np.abs(z - zref))])

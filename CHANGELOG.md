@@ -7,8 +7,23 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+
+- **Where the time of a build goes.** The last line of the log of `build_track.py` gives its total time, the most memory it used and the slowest parts.
+- **`tools/compare_builds.py`** tells whether two builds of a map are the same and, inside the KN5, which meshes, materials and textures are not. For
+  changes of the code that should not alter the result.
+
+### Changed
+
+- **The AI line is fitted to the asphalt about 4 times faster**, with the same result (69 s to 16 s on the test map). It counts in every build and
+  in **Update starts in AC**.
+
 ### Fixed
 
+- **The vineyards step no longer runs out of memory on a PC with little free.** It always started 6 processes; now it starts those that fit, like the
+  terrain textures, and each one takes far less.
+- **Update starts in AC (`rebuild.ps1 <id> -From layouts`) gives the same AI line as the whole build.** It took the walkways of bridges and tunnels
+  for carriageway, so the edges of the line could go up onto them.
 - **The setup checks that `.venv` really has Python 3.13 (64-bit).** When the Python 3.13 of the PC was installed inside the environment of another
   project, `.venv` got the older Python of that project and pip failed with `No matching distribution found for contourpy`. Now the setup
   repairs it. If Python or its libraries cannot be installed, a message says what is wrong and what to do.

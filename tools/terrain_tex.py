@@ -13,7 +13,6 @@ Output: maps/<id>/build/tex/blk_<bx>_<by>_{d,m}.dds, detail_*.dds, maps/<id>/out
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -26,6 +25,7 @@ import biomes
 import corridor
 import dds
 import dirt
+import parallel
 import ramps
 import relief
 import rocks
@@ -432,37 +432,7 @@ def process_block(bx, by, sample, tree, rad, img=None, size_m=1000.0):
 
 
 PROCESS_GB = 1.1          # most memory of a worker process: a block of 2048 px, in winter with snow
-SPARE_GB = 1.0            # left free for the rest of the PC
-
-
-def free_gb():
-    """Memory that can still be used, in GB: the RAM or what Windows can still promise (RAM + page file), the smaller one.
-    None if it is not known."""
-    if os.name != "nt":
-        return None
-    import ctypes
-
-    class Status(ctypes.Structure):
-        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
-            (k, ctypes.c_ulonglong) for k in ("ram", "ram_free", "commit", "commit_free", "virt", "virt_free", "ext")]
-    st = Status(length=ctypes.sizeof(Status))
-    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
-        return None
-    return min(st.ram_free, st.commit_free) / 2 ** 30
-
-
-def workers(free, most=10):
-    """Worker processes that fit in the free memory (GB, None = not known): 1 to most."""
-    if free is None:
-        return most
-    return max(1, min(most, int((free - SPARE_GB) / PROCESS_GB)))
-
-
-def pool_size():
-    free = free_gb()
-    n = workers(free)
-    print(f"{n} processes" + (f" ({free:.1f} GB of memory free)" if free is not None else ""), flush=True)
-    return n
+PROCESSES = 10            # at most
 
 
 def _init_work(tree, rad, dem):
@@ -533,8 +503,6 @@ def main():
     (OUT / "flat_nm.dds").write_bytes(dds.encode_bc(flat, "DXT1"))
 
     from concurrent.futures import ProcessPoolExecutor
-    # the worker processes do no linear algebra, and OpenBLAS reserves about 60 MB in each one for every core of the PC
-    os.environ["OPENBLAS_NUM_THREADS"] = "1"
     blocks = sorted(PNOA.glob("blk_*.jpg"))
     todo = [b for b in (tuple(map(int, f.stem.split("_")[1:])) for f in blocks) if corridor.kept(*b)]
     if corridor.CUT is not None:                      # the road may have moved since the photo was downloaded
@@ -545,7 +513,8 @@ def main():
                              "changed): run tools/fetch_ortho.py, and tools/horizon.py")
     sizes = {}
     try:
-        with ProcessPoolExecutor(max_workers=pool_size(), initializer=_init_work, initargs=(tree, rad, SMOOTH)) as ex:
+        with ProcessPoolExecutor(max_workers=parallel.pool_size(PROCESS_GB, PROCESSES), initializer=_init_work,
+                                 initargs=(tree, rad, SMOOTH)) as ex:
             for k, (bx, by, size) in enumerate(ex.map(_work, todo)):
                 sizes[size] = sizes.get(size, 0) + 1
                 if k % 12 == 0:
@@ -558,7 +527,7 @@ def main():
         hz = [b for b in (tuple(map(int, f.stem.split("_")[1:])) for f in sorted(horizon.PNOA.glob("hz_*.jpg"))) if b in used]
         if len(hz) < len(used):
             raise SystemExit("HORIZON in the config but no orthophoto of the ring: run tools/horizon.py")
-        with ProcessPoolExecutor(max_workers=pool_size()) as ex:
+        with ProcessPoolExecutor(max_workers=parallel.pool_size(PROCESS_GB, PROCESSES)) as ex:
             list(ex.map(_work_hz, hz))
         mask = np.zeros((16, 16, 4), np.uint8); mask[..., 0] = 255          # all grass grain (not seen from afar)
         (OUT / "hz_mask.dds").write_bytes(dds.encode_bc(mask, "DXT5"))

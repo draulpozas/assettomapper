@@ -41,9 +41,12 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
 2. **The test map** (about two minutes; installs into AC, replacing `content\tracks\testbed`):
    `powershell -ExecutionPolicy Bypass -File maps\testbed\chain.ps1`. Drive it, and read the validation lines
    of the log ([docs/pipeline.md](docs/pipeline.md#build-log-lines-to-read-every-time)).
-3. **Before and after.** For a change that should not alter the result (a refactor, a rename), compare the outputs
-   of the test map built with and without it: `network.json`, the log of `build_track.py --check` (profiles and
-   junction report) and the previews. With Blender, `tools\kn5_preview.py --map testbed --tag before`, then
+3. **Before and after.** For a change that should not alter the result (a refactor, a rename, faster code), compare the
+   outputs of the test map built with and without it: `tools\compare_builds.py --map testbed --save before`, then
+   `--against before` after building with the change, says which files, meshes and textures are different (none, if all is
+   well). Run the chain twice before saving: `trees.py` reads the vineyards of the previous build, and the first one has
+   none. Compare also `network.json` and the log of `build_track.py --check` (profiles and junction report). With
+   Blender, `tools\kn5_preview.py --map testbed --tag before`, then
    `--tag after`, gives pictures to compare pixel by pixel. For a change that should alter the result, say in the
    pull request what changes and show it.
 4. **Roads, junctions, terrain and signs**: make a small test map of your own, with invented roads on real terrain
@@ -75,6 +78,8 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
   a few seconds).
 - For changes to `dirt.py`, run `tools\selftest_dirt.py` (invented terrain, no build, a few seconds).
 - For changes to `viewpoints.py`, run `tools\selftest_viewpoints.py` (invented hairpins, no build, a few seconds).
+- For changes to `parallel.py`, `compare_builds.py`, `layouts.RoadCover` or `ramps.on_island`, run `tools\selftest_parallel.py --map testbed`
+  (invented triangles, no build, a few seconds).
 - For changes to `field_crops.py`, run `tools\selftest_fields.py` (an invented field, no build, a few seconds).
 - For changes to `cover.py` or the cover photo of the General tab, run `tools\selftest_cover.py` (invented images, a few seconds) and
   `tools\gui\selftest_cover.py` (the server, on a copy of testbed's config).
