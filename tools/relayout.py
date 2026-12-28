@@ -100,7 +100,8 @@ def main():
               f"{M.MAP_ID} -Full). Nothing was changed."
     if {f"s{d['id']}" for d in bt.NET["strokes"]} != set(prof.files):
         raise SystemExit(changed.format("network.json has other roads"))
-    for d in bt.NET["strokes"]:
+    order = {name: i for i, name in enumerate(prof.files)}        # the order in which the build solved them: the same files come out
+    for d in sorted(bt.NET["strokes"], key=lambda d: order[f"s{d['id']}"]):
         st = bt.Stroke(d)
         xyz = prof[f"s{st.id}"]
         if len(xyz) != len(st.xy) or not np.allclose(xyz[:, :2], st.xy):

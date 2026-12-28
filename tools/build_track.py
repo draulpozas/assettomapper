@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
 import sys
 import time
@@ -38,6 +39,7 @@ from meshutil import orient_up, strip_tris, tex_grass, tile_noise
 
 import mapcfg as M
 import netinputs
+import parallel
 import relayout
 import providers
 import ramps
@@ -74,8 +76,22 @@ VERGE_W = 4.0
 VERGE_DROP = 0.30        # m the green verge drops over its 4 m (gentle ditch, ~7 %: one can get back onto the carriageway)
 
 
+_START, _TIMES = time.perf_counter(), []               # (time.perf_counter(), text) of each line of the log
+
+
 def log(*a):
+    _TIMES.append((time.perf_counter(), " ".join(map(str, a))))
     print(f"[{time.strftime('%H:%M:%S')}]", *a, flush=True)
+
+
+def slowest(n=8):
+    """Where the time of the build went, for the log: total, memory and the n lines that took longest to come out (nearly all are
+    written when their work is done)."""
+    ends = [t for t, _ in _TIMES]
+    took = sorted(((t - t0, i) for i, (t0, t) in enumerate(zip([_START, *ends], ends))), reverse=True)[:n]
+    mem = parallel.peak_gb()
+    return (f"time: {ends[-1] - _START:.0f} s" + (f", up to {mem:.1f} GB of memory" if mem else "") + "; the slowest: "
+            + ", ".join(f"{re.split('[:;,(]', _TIMES[i][1].strip())[0].strip()[:50]} {dt:.0f} s" for dt, i in took))
 
 
 # ------------------------------------------------------------------------------ base terrain
@@ -2609,11 +2625,12 @@ def install():
 
 
 def _road_nodes_from(files):
-    """1ROAD meshes of the world KN5 already written (for relayout.py), file by file."""
+    """1ROAD meshes of the world KN5 already written (for relayout.py), file by file. Not the walkways of bridges and tunnels
+    (1ROAD_STR_*): the build does not count them as carriageway either, or the edges of the AI line would go up onto them."""
     for f in files:
         k_ = kn5.read(BUILD / f)
         for nd in k_.root.walk():
-            if getattr(nd, "cls", 0) == 2 and nd.name.startswith("1ROAD"):
+            if getattr(nd, "cls", 0) == 2 and nd.name.startswith("1ROAD") and not nd.name.startswith("1ROAD_STR"):
                 yield nd
         del k_
 
@@ -4104,6 +4121,7 @@ def main():
     netinputs.write_built(M.DIR, world=M.INPUTS["world"])
     write_layouts(strokes, terrain_mats, world, road_nodes)
     log("KN5: " + ", ".join(f"{f} {(BUILD / f).stat().st_size / 1e6:.0f} MB" for f in world))
+    log(slowest())
 
     if "--install" in sys.argv:
         install()

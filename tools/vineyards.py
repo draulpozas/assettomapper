@@ -24,6 +24,7 @@ from scipy.spatial import cKDTree
 
 import crops
 import dds
+import parallel
 import seasons
 import widthmap
 from trees import load_dem
@@ -43,6 +44,8 @@ STEP = 3.0                # m between vertices along the row
 HEADLAND = 2.0            # free headland inside the plot (m)
 PX = 1000.0 / 2048        # m per orthophoto pixel
 VINE_H = 1.25             # height of the vine with leaves (m)
+PROCESS_GB = 0.45         # most memory of a worker process of detect(): a block with all its cells
+PROCESSES = 6             # at most
 TEX_LEN = 4.8             # m of row covered by the texture (4 vines every 1.2 m)
 # the map's vineyard (maps/<id>/config.py, VINEYARDS):
 #   None / False -> no vineyard;  "auto" -> only if OSM has vineyard plots near the roads, max_z from their height;
@@ -353,7 +356,9 @@ def detect(road, hw, dem):
             want &= (dem(X, Y) < VINE_MAX_Z) & south_of_crest(X, Y)
             if want.any():
                 jobs.append((bx, by, want))
-    with ProcessPoolExecutor(6) as ex:
+    if not jobs:
+        return V, A
+    with ProcessPoolExecutor(parallel.pool_size(PROCESS_GB, PROCESSES)) as ex:
         for bx, by, v, a in ex.map(detect_block, jobs):
             r0 = (NBY - 1 - by) * NCELL; c0 = bx * NCELL
             V[r0:r0 + NCELL, c0:c0 + NCELL] = v; A[r0:r0 + NCELL, c0:c0 + NCELL] = a

@@ -164,6 +164,7 @@ disk.
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
 | `speed cameras: N fixed + M sections in OSM -> A + B signs, …` | the cameras of OSM and the signs they got; the rest say why not (not on a road of the map, without 1000 m of road before them, in a town, in a country without these signs, on a junction, repeated) |
+| `time: N s, up to N GB of memory; the slowest: …` | the last line of `build_track.py`: where its time went. Each part has the name of the line of the log that ends it |
 | `direction signs: … goes on at UTM …` | the towns reached past each end of the network; `no town off the network in the OSM data`: none within the window + 3 km, or only ones already on the network |
 
 ## After `--install`: check the installed folder
@@ -187,6 +188,7 @@ cut short: read the end of the log. Then open Content Manager and see that the t
 | `junction_views.py --check` / `--curves` | `out/junctions_check.txt`, `out/curves_check.txt`: holes (m² without asphalt) and steps per junction or tight curve | — |
 | `struct_views.py` | `out/structures_3d/` | — |
 | `sign_views.py` | `out/signs_3d.png` | Blender |
+| `compare_builds.py --save <tag>` / `--against <tag>` | `out/build_<tag>.json`; which files, meshes, materials and textures of the build are not those of the saved one | — |
 | `kn5_preview.py [--tag x]` | `out/preview/<view>[_x].png` from `PREVIEW_VIEWS` | Blender |
 
 ## Sizes seen
