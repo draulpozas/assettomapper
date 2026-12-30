@@ -2945,14 +2945,17 @@ def main():
     # one colour texture per class and age (the ones in use); the normal map of the aggregate is shared by all of them
     bins_by_cls = {}
     for st in strokes:
-        bins_by_cls.setdefault(st.cls, set()).update(np.unique(st.age_bin).tolist())
+        bins_by_cls.setdefault(st.cls, set()).update(np.unique(st.lane_bin).tolist())
+    road_bins = {(st.cls, b) for st in strokes for b in np.unique(st.age_bin).tolist()}
     worn_cls = sorted({st.cls for st in strokes if (surface.paint(st, st.s) == surface.WORN).any()})    # level 5: worn lines
     for cls, sec in SECTIONS.items():
         for b in sorted(bins_by_cls.get(cls, ())):
             age = surface.AGE_BIN_AGES[b]
+            # those only of resurfaced stretches have their own draws: the other textures are the same with and without them
+            trng = rng if (cls, b) in road_bins else np.random.default_rng([31, b])
             for ek in ("e", "n"):        # with / without edge lines; the centre line is a separate mesh (markings.py)
                 add_tex(f"svz_road_{cls}_{ek}_a{b}.dds", dds.encode_bc(tex_road(2 * sec["hw"], sec["edge_line"] if ek == "e" else None,
-                                                                                  None, rng, cls, age=age), "DXT1"))
+                                                                                  None, trng, cls, age=age), "DXT1"))
             if cls in worn_cls:
                 add_tex(f"svz_road_{cls}_w_a{b}.dds", dds.encode_bc(tex_road(2 * sec["hw"], sec["edge_line"], None,
                                                                               np.random.default_rng(29), cls, worn=True, age=age), "DXT1"))
@@ -3037,17 +3040,25 @@ def main():
         tun_x = tun | np.r_[tun[1:], False] | np.r_[False, tun[:-1]]      # one row of overlap with the outside carriageway
         spl = ramps.rows(st) & ~tun                        # beside the ramps of a split access: no edge lines
         spl_x = spl | ((np.r_[spl[1:], False] | np.r_[False, spl[:-1]]) & ~tun)
+        ages = surface.age_pieces(st)                      # one piece per stretch of each age of asphalt, or per lane
+        cut = bool((st.lane_bin != st.age_bin[:, None]).any())
+        whole = [(sf, surface.normals(P.reshape(-1, 3), orient_up(P.reshape(-1, 3), strip_tris(*P.shape[:2]))).reshape(P.shape))
+                 for sf, _o, P, _f in road_grid(st)] if cut else []
+        offs = surface.columns(st.hw)
         for rows, tag, suf in ((~tun & ~spl, "", ""), (spl_x, "SPLIT_", ""), (tun_x, "TUN_", "_t")):
             if not (rows & st.keep).any():
                 continue
             for state, stag, line in ((surface.PAINTED, "", "e"), (surface.WORN, "WORN_", "w"), (surface.BARE, "BARE_", "n")):
                 pi = 0
-                for ab in sorted(bins_by_cls[st.cls]):          # one piece per stretch of each age of asphalt
-                    for p, u, t in road_mesh(st, rows & surface.paint_rows(st, state) & surface.age_rows(st, ab)):
+                for age_r, side, ab in ages:
+                    for p, u, t in road_mesh(st, rows & surface.paint_rows(st, state) & age_r):
                         s_mid = float(np.mean(u[:, 1])) * DASH          # v = s / DASH: the edge lines may go by stretches
                         ek = line if bool(mk.edges_at(st, s_mid)) and tag != "SPLIT_" else "n"
+                        nrm = surface.joint_normals(whole, u[::len(offs), 1] * DASH, p, t) if cut else None
+                        if side:
+                            p, u, t, nrm = surface.half(offs, p, u, t, side, nrm)
                         roads.children.append(kn5.make_mesh(f"1ROAD_{tag}{stag}{st.ref}_{st.id}_{pi}", p, u, t,
-                                                            mid[f"{st.cls}_{ek}_a{ab}{suf}"]))
+                                                            mid[f"{st.cls}_{ek}_a{ab}{suf}"], normals=nrm))
                         pi += 1
         for side in (1, -1):
             for pi, (p, u, t) in enumerate(verge_mesh(st, side)):

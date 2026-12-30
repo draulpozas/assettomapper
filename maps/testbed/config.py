@@ -40,6 +40,14 @@ SURFACE_OVERRIDES = [
     dict(road="T-1", frm=(501336, 4400300), to=(501700, 4400622), level=5),
     dict(road="T-1", frm=(501700, 4400622), to=(501700, 4400920), level=6),
 ]
+# the three kinds of resurfaced stretch, on the T-1 after the small roundabout: both lanes at once, both apart, and one lane
+AGE_OVERRIDES = [
+    dict(road="T-1", frm=(500300, 4400800), to=(500300, 4400600), age="fresh", lane="left"),
+    dict(road="T-1", frm=(500300, 4400800), to=(500300, 4400600), age="fresh", lane="right"),
+    dict(road="T-1", frm=(500520, 4400300), to=(500720, 4400300), age="fresh", lane="right"),
+    dict(road="T-1", frm=(500560, 4400300), to=(500780, 4400300), age="fresh", lane="left"),
+    dict(road="T-1", frm=(500980, 4400300), to=(501200, 4400300), age="fresh", lane="right"),
+]
 TURN_PAD = 6.0
 
 # ------------------------------------------------------------------------------ road network

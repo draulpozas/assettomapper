@@ -44,6 +44,8 @@ WIDTH_OVERRIDES = []
 # bumpiness of a stretch, from 0 (perfectly smooth) to 6 (barely drivable), over the default of its class and width.
 # E.g. dict(road="M-501", frm=(x, y), to=(x, y), level=4)
 SURFACE_OVERRIDES = []
+# stretches with asphalt of another age, on both lanes or on one, along the roads of bumpiness 1 to 4: 0 = none, 2 = twice as many
+RESURFACED = 1.0
 TURN_PAD = 6.0         # m the turning pad at the ends sticks out of the carriageway (the AI turns round on it)
 
 # ------------------------------------------------------------------------------ road network (network.py)
