@@ -174,6 +174,10 @@ map and need no config:
 - No wall of a lay-by stands on asphalt: `Pads._walls` makes them all and leaves out the stretches at less than 0.5 m
   (`WALL_CLEAR`) from any carriageway, ramp, corner fill or turning pad, seen from above. Only the road
   of a tunnel more than 10 m under the wall does not count.
+- Car parks off the road (`car_parks.py`) are 10 cm under the edge of the asphalt where they join it, and the terrain 15 cm under them.
+  Their outline (car park + ways in − asphalt − houses) is the zero line of a distance field on a 0.5 m grid, so any shape works, and
+  their height is a thin plate over the terrain, which takes out its bumps. The bays are paint 8 mm over that mesh (`MARK_BAYS_*`),
+  drawn up to 300 m.
 - Tight street corners from OSM (radius 1–4 m) are rounded to at least the class half-width + 1.5 m
   (`round_corners`). Otherwise the inner side of the road mesh folds over itself.
 - Vertical profiles: the minor road is anchored to the main road's height along their whole overlap. A road that ends

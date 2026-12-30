@@ -134,6 +134,8 @@ disk.
    `data/osm/water_areas.json` (downloaded here if it is missing). Their islands keep the ground and the trees, and so does
    the part of a reservoir's outline that is dry in the elevation model. An outline that goes out of the map is cut 30 m
    before the end of the terrain, with the heights of the part inside (not those of a relation, which are left out whole).
+   Car parks off the road (`car_parks.py`) come after the lay-bys, from `data/osm/car_parks.json` (also downloaded here if it is
+   missing) and the ways of `osm.json` that lead to them.
 9. **Guardrails**: solid collision prisms. On narrow, worn roads above a large drop they are of granite blocks
    (`stone_rails.py`, `STONE_GUARDRAILS`); the `guardrails:` line of the log gives the km of each.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
@@ -162,6 +164,7 @@ disk.
 | `barriers: …`, `barriers by style: …`, `barriers left out: …` | km of fences and walls by source and style, and what the build removed and why |
 | `rock:`, `natural rock walls:`, `relief:`, `loose rocks:` | share of rock near the roads, area of the natural walls, growth of the terrain mesh, and number of rocks; check `out/rock.png` if it is not what the place looks like |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
+| `car parks: N of M off the road in OSM; left out: …`, `car parks: N bays painted …` | the car parks made, and why the others were not: no way in from a road of the map, their way in blocked, too steep (over 18 %), too small (100 m²) or too large, or at the edge of the map |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
 | `speed cameras: N fixed + M sections in OSM -> A + B signs, …` | the cameras of OSM and the signs they got; the rest say why not (not on a road of the map, without 1000 m of road before them, in a town, in a country without these signs, on a junction, repeated) |
 | `direction signs: … goes on at UTM …` | the towns reached past each end of the network; `no town off the network in the OSM data`: none within the window + 3 km, or only ones already on the network |

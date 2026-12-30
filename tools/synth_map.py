@@ -827,6 +827,46 @@ def make_power():
     M.OSM_POWER.write_text(json.dumps({"elements": els}), encoding="utf-8")
 
 
+# ------------------------------------------------------------------------------ car parks
+# off the road: one with two aisles behind the houses of the T-2, one without aisles on the slope of the T-3, one of gravel; and by
+# the T-1, one next to the road with its bays drawn. (tags, points) in local coordinates, for car_parks.py
+CAR_PARKS = [
+    (dict(amenity="parking", parking="surface", surface="asphalt"), [(722, 1050), (756, 1050), (790, 1052), (788, 1085), (722, 1084)]),
+    (dict(amenity="parking", parking="surface"), [(1042, 1056), (1088, 1060), (1085, 1090), (1040, 1086)]),
+    (dict(amenity="parking", parking="surface", surface="gravel"), [(925, 1105), (956, 1108), (954, 1132), (926, 1130)]),
+    (dict(amenity="parking", parking="surface"), [(860, 305), (895, 305), (895, 318), (860, 318)]),
+    (dict(amenity="parking", parking="underground"), [(1500, 960), (1540, 960), (1540, 985), (1500, 985)]),
+]
+CAR_BAYS = [[(x, 312.5), (x + 2.5, 312.5), (x + 2.5, 317.5), (x, 317.5)] for x in np.arange(862.5, 892, 2.5)]
+CAR_WAYS = [(dict(highway="service"), [(747, 1000), (747, 1059), (747, 1075)]),
+            (dict(highway="service", service="parking_aisle"), [(747, 1059), (726, 1059), (726, 1075), (747, 1075), (785, 1075), (785, 1059), (747, 1059)]),
+            (dict(highway="service"), [(1000, 1071), (1020, 1070), (1041, 1071)]),
+            (dict(highway="service"), [(1000, 1118), (950, 1118)])]
+
+
+def make_car_parks():
+    """car_parks.json (tools/car_parks.py), and the ways into them in osm.json."""
+    T = M.to_lonlat()
+
+    def geom(q):
+        lon, lat = T.transform(np.array([p[0] for p in q], float) + X0, np.array([p[1] for p in q], float) + Y0)
+        return [dict(lat=round(float(a), 7), lon=round(float(o), 7)) for o, a in zip(lon, lat)]
+    way = lambda i, tags, q: dict(type="way", id=i, tags=tags, geometry=geom(q))  # noqa: E731
+    els = []
+    if SCENE == "village":
+        els = [way(910001 + i, tg, q + q[:1]) for i, (tg, q) in enumerate(CAR_PARKS)]
+        els += [way(910101 + i, dict(amenity="parking_space"), q + q[:1]) for i, q in enumerate(CAR_BAYS)]
+        d = json.loads(M.OSM.read_text(encoding="utf-8"))
+        d["elements"] += [way(910201 + i, tg, q) for i, (tg, q) in enumerate(CAR_WAYS)]
+        M.OSM.write_text(json.dumps(d), encoding="utf-8")
+        f = M.DATA / "osm" / "viewpoints.json"            # the same car parks, as each query of fetch_osm.py gets them
+        d = json.loads(f.read_text(encoding="utf-8"))
+        els += [e for e in d["elements"] if e.get("tags", {}).get("amenity") == "parking"]
+        d["elements"] += els[:len(CAR_PARKS)]
+        f.write_text(json.dumps(d), encoding="utf-8")
+    M.OSM_CARPARKS.write_text(json.dumps({"elements": els}), encoding="utf-8")
+
+
 # ------------------------------------------------------------------------------ walls and fences
 # (tags, points) in local coordinates, to test barriers.py
 BARRIERS = [
@@ -989,6 +1029,8 @@ def make_ortho(blds, dem=None):
                         dr.line(P(q), fill=(62, 80, 78), width=max(1, int(3 * s)))
                 for q in (VIEW_PARK, DAM_PARK):
                     dr.polygon(P(q), fill=(132, 126, 114))
+                for tg, q in CAR_PARKS[:4]:
+                    dr.polygon(P(q), fill=(150, 138, 116) if tg.get("surface") == "gravel" else (96, 96, 94))
                 dr.line(P([(1592, DAM_Y + 2), (1718, DAM_Y + 2)]), fill=(176, 172, 164), width=max(1, int(7 * s)))
             for hw, p in asphalt():
                 dr.line(P(p), fill=(78, 78, 76), width=max(1, int(2 * hw * s)))
@@ -1050,6 +1092,7 @@ def main():
     make_osm(blds, worship)
     make_power()
     make_barriers()
+    make_car_parks()
     make_ortho(blds, dem)
     make_chm()
     print(f"invented map {M.MAP_ID}: {len(blds)} buildings, {len(getattr(M.C, 'STANDS', []))} stands -> {M.DATA}")

@@ -146,6 +146,17 @@ def speed_cameras(tries=2):                 # optional data: give up sooner
         raise SystemExit(f"{M.OSM_SPEEDCAMS.name}: {d['remark']}")
 
 
+def car_parks(tries=2):                     # optional data: give up sooner
+    """Car parks (amenity=parking, ways and relations) in and around the window and the bays drawn in them (amenity=parking_space),
+    in a file of their own. Raises SystemExit if they cannot be downloaded."""
+    fetch(('[out:json][timeout:120];(way["amenity"="parking"]({b});relation["amenity"="parking"]({b});'
+           'way["amenity"="parking_space"]({b}););out geom;').format(b=bbox(200)), M.OSM_CARPARKS, tries)
+    d = json.loads(M.OSM_CARPARKS.read_text(encoding="utf-8"))
+    if "error" in str(d.get("remark", "")) and not d["elements"]:
+        M.OSM_CARPARKS.unlink()
+        raise SystemExit(f"{M.OSM_CARPARKS.name}: {d['remark']}")
+
+
 def barriers(tries=2):                      # optional data: give up sooner
     """Walls, fences and hedges around the window, the gates on them and the footways (osm.json has no footways, and a
     barrier is open where one crosses it), in a file of their own. Raises SystemExit if they cannot be downloaded."""

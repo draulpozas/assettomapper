@@ -2924,6 +2924,9 @@ def main():
     import viewpoints
     vp = viewpoints.Pads(strokes)
     log(vp.summary())
+    import car_parks
+    lots = car_parks.CarParks(strokes, vp.pads, [(f["mesh"][0], f["mesh"][2]) for f in fillets])   # those off the road, and the bays
+    log(lots.summary())
     surface.prepare(strokes, {n["id"]: (n["x"], n["y"]) for n in NET["nodes"]}, log)
     surface.set_ages(strokes, log)
     for st in strokes:
@@ -3156,10 +3159,18 @@ def main():
             cols = [e_ + n_ * w_ for w_ in (0.0, 0.5, viewpoints.EDGE_W)]
             p_ = np.stack([np.column_stack([*L(c_[:, 0], c_[:, 1])[:1], z_, L(c_[:, 0], c_[:, 1])[1]]) for c_ in cols], 1)
             pending_verges.append((f"1GRASS_verge_pad_{i_}", p_.reshape(-1, 3), None))
+    # car parks off the road: after the flat areas, on the terrain with the roads in it
+    lot_meshes, n_ = lots.meshes(tiles, terrain_sampler(tiles))
+    if lot_meshes:
+        log(lots.summary() + f"; terrain levelled at {n_} vertices")
+        for i_, (e_, nrm_, z_) in enumerate(lots.edges()):
+            cols = [e_ + nrm_ * w_ for w_ in (0.0, 0.5, car_parks.EDGE_W)]
+            p_ = np.stack([np.column_stack([*L(c_[:, 0], c_[:, 1])[:1], z_, L(c_[:, 0], c_[:, 1])[1]]) for c_ in cols], 1)
+            pending_verges.append((f"1GRASS_verge_park_{i_}", p_.reshape(-1, 3), None))
     # pads: their vertices, the midpoints of their triangles and of their sides, for the terrain's safety net (the same
     # points as validate(): an edge of the flat area next to a cut slope)
     pad_pts = [np.vstack([P_, P_[T_].mean(1)] + [(P_[T_[:, a_]] + P_[T_[:, b_]]) / 2 for a_, b_ in ((0, 1), (1, 2), (2, 0))])
-               for P_, U_, T_, s_ in vp_pads]
+               for P_, U_, T_, s_ in [*vp_pads, *lot_meshes]]
     nlow = clamp_under_roads(tiles, strokes, fillets, extra=pad_pts)
     log(f"terrain lowered under the carriageway (safety net): {nlow} vertices")
     tz_v = terrain_sampler(tiles)
@@ -3224,7 +3235,7 @@ def main():
     if rmask is not None:
         import villages
         houses = villages.footprint_mask(margin=rocks.KeepOut.HOUSE)
-    keep_rock = rocks.KeepOut(strokes, vp.pads, houses)
+    keep_rock = rocks.KeepOut(strokes, vp.pads + lots.areas(), houses)
     faces = slopes.Faces(strokes, natural=sample, rock=rmask, keep_out=keep_rock)
     import field_crops
     fields = field_crops.Fields()
@@ -3504,6 +3515,29 @@ def main():
     for i_, (P_, U_, T_, surf_) in enumerate(vp_pads):          # drivable parking areas of the viewpoints
         X_, Z_ = L(P_[:, 0], P_[:, 1])
         roads.children.append(kn5.make_mesh(f"1ROAD_PAD_{i_}", np.column_stack([X_, P_[:, 2], Z_]), U_, T_, mid["plain"]))
+    for i_, (P_, U_, T_, paved_) in enumerate(lot_meshes):      # car parks off the road: asphalt, or the photo of the terrain
+        X_, Z_ = L(P_[:, 0], P_[:, 1])
+        pos_, c_ = np.column_stack([X_, P_[:, 2], Z_]), np.floor(P_[T_][:, :, :2].mean(1) / 1000).astype(int)
+        for b_, (bx, by) in enumerate([(0, 0)] if paved_ else np.unique(c_, axis=0).tolist()):
+            t_ = T_ if paved_ else T_[(c_ == (bx, by)).all(1)]
+            v_, t_ = np.unique(t_, return_inverse=True)
+            uv_, mat_ = (U_[v_], mid["plain"]) if paved_ else (block_uv(P_[v_, 0], P_[v_, 1], bx, by), block_mat(bx, by))
+            roads.children.append(kn5.make_mesh(f"1ROAD_PARK_{i_}_{b_}", pos_[v_], uv_, t_.reshape(-1, 3), mat_))
+    bays = lots.paint(vp_pads)
+    if bays:
+        add_tex("svz_bays.dds", dds.encode_bc((np.clip(car_parks.texture(np.random.default_rng(41)), 0, 1) * 255).astype(np.uint8), "DXT5"))
+        m_ = kn5.Material("svz_bays", alpha_tested=True)
+        for pn, val in (("ksAmbient", 0.27), ("ksDiffuse", 0.27), ("ksSpecular", 0.1), ("ksSpecularEXP", 30.0),
+                        ("ksEmissive", 0.0), ("ksAlphaRef", 0.5)):
+            m_.prop(pn, val)
+        m_.textures = [("txDiffuse", 0, "svz_bays.dds")]
+        k.materials.append(m_)
+        flat_ = [(np.column_stack([*L(P_[:, 0], P_[:, 1]), P_[:, 2]])[:, [0, 2, 1]], U_, T_) for P_, U_, T_ in bays]
+        for i_, (p_, u_, t_) in enumerate(rp.merge(flat_, 30000, tile=250.0)):
+            nd = kn5.make_mesh(f"MARK_BAYS_{i_}", p_, u_, t_, len(k.materials) - 1)
+            nd.lod_out = 300.0; nd.cast_shadows = False
+            mnode.children.append(nd)
+        log(f"car parks: {lots.nbays} bays painted, {len(bays)} lines")
     wmeshes = []
     for nm_, *m_ in wat.meshes(terrain_sampler(tiles, holes)):
         m_ = corridor.trim(*m_)                             # beyond the cut of a corridor there is no bed for the water
@@ -3666,6 +3700,8 @@ def main():
     bdrops = []
     if vp.pads:
         bdrops.append(("viewpoint", vp.drop))
+    if lots.lots:
+        bdrops.append(("car park", lambda x, y: lots.drop(x, y, 0.3)))
     if wat.lakes or wat.flows:
         bdrops.append(("water", wat.drop))
     if any(st.splits for st in strokes):
@@ -3808,6 +3844,8 @@ def main():
             drops.append(villages.footprint_mask())
         if vp.pads:                                    # nor inside the viewpoints
             drops.append(vp.drop)
+        if lots.lots:                                  # nor in the car parks off the road
+            drops.append(lots.drop)
         if any(st.splits for st in strokes):           # nor on the ramps of the split accesses
             drops.append(ramps.drop(0.5))
         if stone_drop is not None:                     # nor on the rocks
@@ -4030,6 +4068,7 @@ def main():
     import layouts as lay
     import signs as sg2
     lamps = lay.streetlights(strokes, sg2.towns()[1])
+    lamps = [q_ for q_ in lamps if not lots.drop(*q_[0], 0.5)]          # none in the way into a car park
     metal, heads = lay.lamp_meshes(lamps, L)
     add_tex("svz_lamp_metal.dds", dds.encode_bc(np.full((16, 16, 3), (92, 96, 98), np.uint8), "DXT1"))
     add_tex("svz_lamp_glass.dds", dds.encode_bc(np.full((16, 16, 3), (235, 225, 200), np.uint8), "DXT1"))

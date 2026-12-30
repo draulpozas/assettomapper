@@ -136,6 +136,8 @@ class Pads:
                 g = np.array([T.transform(p["lon"], p["lat"]) for p in e["geometry"]]) - [X0, Y0]
                 if len(g) < 4 or not MIN_AREA <= _area(g) <= MAX_AREA_OPEN:
                     continue
+                if e.get("tags", {}).get("parking") in ("underground", "multi-storey", "rooftop"):
+                    continue
                 if _area(g) > MAX_AREA:
                     around = around or Surroundings(elements)
                     if _area(g) > around.max_area(g):
