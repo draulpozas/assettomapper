@@ -3501,11 +3501,24 @@ def main():
     sparts += slopes.wall_parts(strokes, terrain_sampler(tiles))
     sparts += [q_ for q_ in wat.dam_parts() if corridor.on_ground(q_[2][:, 0], q_[2][:, 1]).all()]
     sparts += vp_walls
+    import culverts                                        # headwall and opening where a stream goes under the embankment of a road
+    cul_tz = terrain_sampler(tiles, holes)
+    cul = culverts.place(strokes, wat, cul_tz, log)
+    for i_, m_ in enumerate(cul):
+        sparts += m_.parts()
+        ground_ = m_.earth(cul_tz, wat)
+        if ground_ is not None:
+            P_, T_ = ground_
+            X_, Z_ = L(P_[:, 0], P_[:, 1])
+            bx, by = (int(np.floor(v_ / 1000)) for v_ in P_[:, :2].mean(0))
+            verges.children.append(kn5.make_mesh(f"1GRASS_culvert_{i_}", np.column_stack([X_, P_[:, 2], Z_]),
+                                                 block_uv(P_[:, 0], P_[:, 1], bx, by), T_, block_mat(bx, by)))
+    cul_drop = culverts.drop(cul) if cul else None         # no trees, rocks nor fences in front of them
     for i_, (P_, U_, T_, surf_) in enumerate(vp_pads):          # drivable parking areas of the viewpoints
         X_, Z_ = L(P_[:, 0], P_[:, 1])
         roads.children.append(kn5.make_mesh(f"1ROAD_PAD_{i_}", np.column_stack([X_, P_[:, 2], Z_]), U_, T_, mid["plain"]))
     wmeshes = []
-    for nm_, *m_ in wat.meshes(terrain_sampler(tiles, holes)):
+    for nm_, *m_ in wat.meshes(cul_tz) + culverts.water_meshes(cul):
         m_ = corridor.trim(*m_)                             # beyond the cut of a corridor there is no bed for the water
         if m_ is not None:
             wmeshes.append((nm_, *m_))
@@ -3668,6 +3681,8 @@ def main():
         bdrops.append(("viewpoint", vp.drop))
     if wat.lakes or wat.flows:
         bdrops.append(("water", wat.drop))
+    if cul:
+        bdrops.append(("culvert", cul_drop))
     if any(st.splits for st in strokes):
         bdrops.append(("ramp", ramps.drop(0.8)))
     barrier_lines, bgone, bplan = barriers.build(strokes, tz, space, rail_sides, bdrops)
@@ -3700,7 +3715,7 @@ def main():
         smask = rocks.load(log)
         no_ = [keep_rock, vineyards.in_vineyard(), villages.footprint_mask() if M.OSM_BUILDINGS.exists() else None,
                ramps.drop(stones.EDGE_BIG) if any(st.splits for st in strokes) else None,
-               wat.drop if wat.lakes or wat.flows else None,
+               wat.drop if wat.lakes or wat.flows else None, cul_drop,
                (lambda x, y: barriers.tree_mask(barrier_lines, x, y)) if barrier_lines else None]
         no_ = [f_ for f_ in no_ if f_ is not None]
         seen = [(x["p"], x["face"]) for x in list(sgl) + list(chev) + list(rsl) if "p" in x and "face" in x]
@@ -3745,7 +3760,7 @@ def main():
         t0 = time.time()
         smask = rocks.load(log)                        # their colour: that of the rock of the map (None: grey)
         no_ = [keep_rock, vineyards.in_vineyard(), villages.footprint_mask() if M.OSM_BUILDINGS.exists() else None,
-               ramps.drop(0.8) if any(st.splits for st in strokes) else None,
+               ramps.drop(0.8) if any(st.splits for st in strokes) else None, cul_drop,
                (lambda x, y: barriers.tree_mask(barrier_lines, x, y)) if barrier_lines else None]
         no_ = [f_ for f_ in no_ if f_ is not None]
         hw_ = np.concatenate([st.hwv[st.keep] for st in strokes])
@@ -3816,6 +3831,8 @@ def main():
             drops.append(slopes.rock_foot(strokes))
         if wat.lakes or wat.flows:                     # nor in the lakes and wide rivers
             drops.append(wat.drop)
+        if cul:                                        # nor in front of the culverts
+            drops.append(cul_drop)
         if barrier_lines:                              # nor in the fences and walls
             drops.append(lambda x, y: barriers.tree_mask(barrier_lines, x, y))
         drops = [d_ for d_ in drops if d_ is not None]
