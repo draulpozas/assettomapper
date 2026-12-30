@@ -7,8 +7,16 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+
+- **Car parks off the road, with painted bays** (`CAR_PARKS`, on by default): those of OpenStreetMap inside towns, paved and flat, with their way in along
+  the streets that lead to them. The bays are those drawn in OpenStreetMap or, without them, rows along the aisles; also in the lay-bys
+  next to the road that were already made. Gravel ones keep the ground of the photo and have no paint. `None` turns it off. Existing maps get
+  them with `rebuild.ps1 <id> -From build`, which downloads the new `car_parks.json`.
+
 ### Fixed
 
+- Underground, multi-storey and rooftop car parks no longer make a lay-by next to the road.
 - **The setup checks that `.venv` really has Python 3.13 (64-bit).** When the Python 3.13 of the PC was installed inside the environment of another
   project, `.venv` got the older Python of that project and pip failed with `No matching distribution found for contourpy`. Now the setup
   repairs it. If Python or its libraries cannot be installed, a message says what is wrong and what to do.

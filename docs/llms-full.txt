@@ -687,6 +687,7 @@ these for your region and write it in the config. Each option is described in
 | Bare rock | `ROCKS` | rock texture on rocky ground, natural rock walls above and below the road, rugged hillsides and loose rocks. Look at `out/rock.png` (orange: ground; red: walls) | on |
 | Water | `WATER` | lakes, rivers, streams, dams | on |
 | Lay-bys | `VIEWPOINTS` | drivable lay-bys with a low wall, on the car parks by the road: up to `max_area` (2500 m²) in built-up areas, up to `max_area_open` (5000 m²) outside them or by a viewpoint | on |
+| Car parks | `CAR_PARKS` | the car parks off the road, as in towns, with their way in along the streets of OpenStreetMap (up to `max_access`, 150 m), and painted bays in all of them, also in the lay-bys | on |
 | Lighthouses | — | OSM `man_made=lighthouse` becomes an invented tower with a lantern, next to a 1-storey keeper's house; minor harbour lights without a `height` are a 5 m beacon on its own. Set `height` and `colour` in OpenStreetMap if the real one differs much from 15 m and white | on |
 | Distant relief | `HORIZON` | a 15 km ring of low-resolution relief and photo around the window (views from passes; Spain and France) | off |
 | Tree detection | `CANOPY` | `"dry"` for summer Mediterranean photos where the trees look brown rather than green (olive groves, cork oaks, maquis): otherwise the hills come out almost bare. Look at `out/trees_map.png` | `"green"` |
@@ -1625,6 +1626,7 @@ The level changes over 30 m, and the irregularities fade out from 75 to 45 m bef
 | `STONE_GUARDRAILS` | `dict()` (on) | rows of old granite blocks instead of the metal guardrail, on narrow, worn roads above a large drop (mountain passes): `dict(width=6.5, level=2, drop=30, reach=60, min_len=200)` or `None` (metal everywhere). They only stand where there would be a guardrail, on each side by itself, where the carriageway is narrower than `width` m, its [bumpiness level](#bumpiness-levels) is `level` or more, and the natural terrain gets more than `drop` m below the edge of the road within `reach` m of it (30 m in 60 m: a hillside of 50 % on average), on stretches of `min_len` m or longer (gaps of up to 60 m are joined). The age of the asphalt does not count. To change one stretch, use `WIDTH_OVERRIDES` or `SURFACE_OVERRIDES`. No edge posts next to them |
 | `BARRIERS` | `dict()` (on) | fences, low walls and walls beside the roads: `dict(osm=True, fill=True, house_dist=40.0, offset=3.0, reach=50.0)`. `osm`: the `barrier` lines of OpenStreetMap (`data/osm/barriers.json`) up to `reach` m from the road. `fill`: invented ones next to the houses whose front is 10 to `house_dist` m from the road, about `offset` m (±1) from the asphalt, with a gap in front of each house. `None` = neither; `FENCES` are still drawn. See [Fences and walls](#fences-and-walls) |
 | `VIEWPOINTS` | `{}` (on) | drivable lay-bys on OSM car parks by the road (between two arms of a hairpin at different heights, in two levels with a wall): `dict(max_dist=25, min_area=30, max_area=2500, max_area_open=5000, add=[[(x, y)…]], remove=[(x, y)])` or `None`. Car parks of `min_area` to `max_area` m² everywhere; up to `max_area_open` m² outside built-up areas (not in `landuse=residential`, not near a place node, fewer than 8 buildings within 100 m) or with a `tourism=viewpoint` within 150 m |
+| `CAR_PARKS` | `{}` (on) | car parks of OSM off the road (`amenity=parking`: those that `VIEWPOINTS` does not make), with their way in, and painted bays in all of them: `dict(max_area=10000, max_access=150, bays=True, remove=[(x, y)])` or `None` (neither). The way in follows the ways of OSM (`service`, `residential`…) up to `max_access` m from a road of the map; a car park less than 8 m from a road is joined straight to it, and one without a way in is left out. Bays: those drawn in OSM (`amenity=parking_space`), else rows along its aisles (`service` ways inside it), else invented ones. No paint where `surface` is not paved (`gravel`, `ground`…). `remove`: no car park and no bays within 30 m of these UTM points |
 
 ## Signs
 
@@ -1999,6 +2001,8 @@ disk.
    `data/osm/water_areas.json` (downloaded here if it is missing). Their islands keep the ground and the trees, and so does
    the part of a reservoir's outline that is dry in the elevation model. An outline that goes out of the map is cut 30 m
    before the end of the terrain, with the heights of the part inside (not those of a relation, which are left out whole).
+   Car parks off the road (`car_parks.py`) come after the lay-bys, from `data/osm/car_parks.json` (also downloaded here if it is
+   missing) and the ways of `osm.json` that lead to them.
 9. **Guardrails**: solid collision prisms. On narrow, worn roads above a large drop they are of granite blocks
    (`stone_rails.py`, `STONE_GUARDRAILS`); the `guardrails:` line of the log gives the km of each.
 10. **Markings**: centre line by sight distance, STOP and give-way, arrows, cat's eyes.
@@ -2027,6 +2031,7 @@ disk.
 | `barriers: …`, `barriers by style: …`, `barriers left out: …` | km of fences and walls by source and style, and what the build removed and why |
 | `rock:`, `natural rock walls:`, `relief:`, `loose rocks:` | share of rock near the roads, area of the natural walls, growth of the terrain mesh, and number of rocks; check `out/rock.png` if it is not what the place looks like |
 | `structures:`, `grade separation:`, `walls:`, `water`, `viewpoints` | one line per structure: check the list matches reality |
+| `car parks: N of M off the road in OSM; left out: …`, `car parks: N bays painted …` | the car parks made, and why the others were not: no way in from a road of the map, their way in blocked, too steep (over 18 %), too small (100 m²) or too large, or at the edge of the map |
 | `curves: …`, `direction signs: …`, `passes: …`, `region signs: …` | numbers of signs; warnings name what is missing |
 | `speed cameras: N fixed + M sections in OSM -> A + B signs, …` | the cameras of OSM and the signs they got; the rest say why not (not on a road of the map, without 1000 m of road before them, in a town, in a country without these signs, on a junction, repeated) |
 | `direction signs: … goes on at UTM …` | the towns reached past each end of the network; `no town off the network in the OSM data`: none within the window + 3 km, or only ones already on the network |
@@ -2168,6 +2173,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | Message / symptom | Cause | What to do |
 |---|---|---|
 | `kink of X m in the carriageway (> 0.25 m): step or bump`, with the list `kink X m on REF at S m (UTM …)  <-- ERROR  joins OTHER`; **This network will not build** in the app; `FAILED in profiles` | a step or bump in the final road surface, usually at a junction or a structure. Common causes: a link that joins a road at another height than it can climb to (a short link between two levels of a hillside), or a bridge that OpenStreetMap does not tag, so two levels are joined | in the app, press **Show on map** in the notice and click the red marker: it shows the warnings around it and names the other road there, if any (not necessarily the cause). Usual fixes: leave the link out or join it elsewhere (`INCLUDE`, `WAY_EXCLUDE`, `LINKS`), add the missing bridge (`STRUCTURES`), a wrong grade separation (`GRADE_SEP_REMOVE`), a road width that is too large at a junction (`WIDTH_OVERRIDES`), or a false structure (`STRUCTURES` with `kind="none"`). After a change of the roads, run **Network** again (`rebuild.ps1 <id> -From network`): `-From profiles` checks the network as it is |
+| no car parks in the town, no painted bays; `WARNING: car_parks.json NOT downloaded` | Overpass failed, or OpenStreetMap has none there | `fetch_osm.py --extras`, then `rebuild.ps1 <id> -From build` |
+| `car parks: … left out: N without a way in from a road of the map` | no way of OpenStreetMap joins them to a road of the map in less than `max_access` m | add the street to the map, or raise `CAR_PARKS = dict(max_access=…)` |
 | no power lines; `WARNING: no power lines: no data/osm/power.json` | the lines were not downloaded (Overpass failed, or the map is older), or OpenStreetMap has none there | `fetch_osm.py --extras`, then `rebuild.ps1 <id> -From trees`. `power lines: none to draw` means OSM has no line near a road inside the map |
 | no fences from OpenStreetMap; `no data/osm/barriers.json: only the fill and the FENCES` | the lines were not downloaded (Overpass failed, or the map is older) | `fetch_osm.py --extras`, then `rebuild.ps1 <id> -From trees` |
 | a wall or a fence where there is none, or one that is in the way | the fill is invented, and OpenStreetMap can be old | `BARRIERS_REMOVE` (one piece or a stretch of road), or `BARRIERS = dict(fill=False)` |
@@ -2306,6 +2313,8 @@ disk were made with.
 - speed cameras (`highway=speed_camera`) and the `type=enforcement` relations (average-speed sections) with their member
   nodes, for the window + 200 m, written to `speed_cameras.json` (`SPEED_CAMERAS`; `--extras` downloads it, and the build
   does too if it is missing);
+- car parks (`amenity=parking`, ways and relations) and the bays drawn in them (`amenity=parking_space`), for the window + 200 m, written
+  to `car_parks.json` (`CAR_PARKS`; `--extras` downloads it, and the build does too if it is missing);
 - roads, rivers, land use, places, peaks and passes for the window + 3 km;
 - the ids of the administrative boundaries (admin levels 4, 6 and 7) that have a member within 500 m of the window
   (in practice, a border crossing the window) or that contain the centre of the window, and of the national ones (level
@@ -2834,6 +2843,10 @@ map and need no config:
 - No wall of a lay-by stands on asphalt: `Pads._walls` makes them all and leaves out the stretches at less than 0.5 m
   (`WALL_CLEAR`) from any carriageway, ramp, corner fill or turning pad, seen from above. Only the road
   of a tunnel more than 10 m under the wall does not count.
+- Car parks off the road (`car_parks.py`) are 10 cm under the edge of the asphalt where they join it, and the terrain 15 cm under them.
+  Their outline (car park + ways in − asphalt − houses) is the zero line of a distance field on a 0.5 m grid, so any shape works, and
+  their height is a thin plate over the terrain, which takes out its bumps. The bays are paint 8 mm over that mesh (`MARK_BAYS_*`),
+  drawn up to 300 m.
 - Tight street corners from OSM (radius 1–4 m) are rounded to at least the class half-width + 1.5 m
   (`round_corners`). Otherwise the inner side of the road mesh folds over itself.
 - Vertical profiles: the minor road is anchored to the main road's height along their whole overlap. A road that ends
