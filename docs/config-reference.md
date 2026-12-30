@@ -126,7 +126,8 @@ See [data-sources.md](data-sources.md).
 | `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
 | `SURFACE_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), level=0 to 6, or None for the default)]`: bumpiness of a stretch between two UTM points of one road. The levels, and the default of each road, are [below](#bumpiness-levels) |
 | `ROAD_AGE` | `None` | age of the asphalt, from `0` (new: dark, fine) to `1` (old: light grey, exposed coarse aggregate). `None`: each road gets a random age that does not change along it, and is the same on every rebuild (it comes from the map id and the road's name, so it changes only if the road is renamed or merged with another: fix it then with `AGE_OVERRIDES`). Where the bumpiness level is 4 or more the random age is at least 0.4: bad asphalt is not new, but old asphalt can be in good condition. A number gives every road that age. The texture is one of three: new, middle and old |
-| `AGE_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), age=0 to 1)]`: age of the asphalt of a stretch between two UTM points of one road, as `SURFACE_OVERRIDES` does for the bumpiness; it beats `ROAD_AGE` and the level rule. The change of texture is sharp, like a resurfaced stretch. Visual only |
+| `AGE_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), age=0 to 1)]`: age of the asphalt of a stretch between two UTM points of one road, as `SURFACE_OVERRIDES` does for the bumpiness; it beats `ROAD_AGE` and the level rule. The change of texture is sharp, like a resurfaced stretch. `age="fresh"` is asphalt just laid, darker than new. With `lane="left"` or `lane="right"` (as seen going from `frm` to `to`) it changes one lane only; with two, one per lane, each lane starts and ends where you want. The whole width is visual only; a lane follows the rules of the [resurfaced stretches](#resurfaced-stretches): newer asphalt than that of the road has no potholes, cracks or patches. `RESURFACED` puts nothing where this option sets the age |
+| `RESURFACED` | `1.0` | stretches with asphalt of another age along the roads of level 1 to 4 ([below](#resurfaced-stretches)): `0` = none, `1` = the usual ones, `2` = twice as many |
 | `ROAD_ROUGHNESS` | `1.0` | how rough the asphalt grain is: the relief of its normal map (the same for every age) and the contrast of its stones, and the tiny bumps and vibration the car feels on `ROAD` (`SIN_HEIGHT` and `VIBRATION_GAIN` of `surfaces.ini`, which scale with it). `0` = glass; above `1.5` it is coarse |
 | `WIDTH_CLAMP` | `None` | `(min, max)`: limit the measurement to that factor of the class width, e.g. `(0.75, 1.15)` where light shoulders or tracks read as asphalt |
 | `EDGE_RANGES` | `{}` | ref → `[(s_from, s_to)]` (m along the road): edge lines only on those stretches |
@@ -160,6 +161,33 @@ A road without an override gets its level from its class and the width of its ca
 | tertiary (also unclassified) | 3 | 3 | 2 | 2 |
 
 The level changes over 30 m, and the irregularities fade out from 75 to 45 m before a junction or a map end, whatever the level.
+
+### Resurfaced stretches
+
+Roads of bumpiness level 1 to 4 have stretches with asphalt of another age (`RESURFACED`), of three kinds: both lanes start and end
+together; both are resurfaced, but each one starts and ends 10 to 80 m from the other; or one lane only. Levels 0, 5 and 6 have none.
+
+| Level | Length with another asphalt | Of it, one lane only |
+|---|---|---|
+| 1 | 5 % | 20 % |
+| 2 | 12 % | 35 % |
+| 3 | 20 % | 50 % |
+| 4 | 12 % | 60 % |
+
+- They are 150 to 800 m long on both lanes and 40 to 300 m on one. Where the road is narrower than 5.5 m, always the whole width.
+- There are none less than 75 m from a junction or a map end, on bridges, in tunnels, or where `AGE_OVERRIDES` sets the age. A
+  road with many junctions has fewer, because the long ones do not fit.
+- They are the same on every build.
+- Asphalt newer than that of the road has no potholes, cracks or patches (on one lane, only that lane loses them); older asphalt
+  keeps them. The undulation, the ruts and the sunken edge are those of the level of the road in both, so there is no step between lanes.
+- To choose one by hand, use `AGE_OVERRIDES` with `lane=`:
+
+```python
+AGE_OVERRIDES = [
+    dict(road="M-501", frm=(x1, y1), to=(x2, y2), age="fresh", lane="right"),     # one lane...
+    dict(road="M-501", frm=(x3, y3), to=(x4, y4), age="fresh", lane="left"),      # ...and the other, a bit further on
+]
+```
 
 ## Structures, slopes and water (on by default)
 

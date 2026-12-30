@@ -4,7 +4,8 @@ On very bad roads (surface.BROKEN), also craters, washed-out asphalt and areas w
 They match the physical irregularities (surface.py): each physical pothole gets its decal; the patches and the
 alligator cracking go where the surface is worse (env) and the edge cracks where the edge is sunken (e1).
 The mesh of each decal is made of the exact vertices of the carriageway (build_track.road_grid) raised 4 mm, so it
-follows every deformation without sinking or floating. Visual only (no physics), visible up to 150 m. Those of the very bad
+follows every deformation without sinking or floating. Visual only (no physics), visible up to 150 m. None goes on a lane with newer
+asphalt than its road (surface.renewed): it is left out after its draws, so that the others stay where they were. Those of the very bad
 roads have soft edges (a blended texture, draw_worn_atlas) and lie over the road markings, which they dirty and break.
 """
 from __future__ import annotations
@@ -249,6 +250,17 @@ def place(st, grids, A, rng, worn=None):
     ones: (decals, blended decals, counts)."""
     hw = st.hw; lane_c = hw / 2
     out, soft, counts = [], [], {}
+    def room(s0, half_len, o_lo, o_hi):
+        """(o_lo, o_hi) cut at the centreline if the asphalt of the other lane is newer than that of the road, or None if that of
+        its own lane is, or if too little is left."""
+        lanes = surface.renewed_lanes(st, s0 - half_len - 1.0, s0 + half_len + 1.0)       # 1 m: the vertices it is snapped to
+        if not any(lanes):
+            return o_lo, o_hi
+        left = o_lo + o_hi > 0
+        if lanes[0 if left else 1]:
+            return None
+        lo, hi = (max(o_lo, 0.0), o_hi) if left else (o_lo, min(o_hi, 0.0))
+        return (lo, hi) if hi - lo > 0.6 * (o_hi - o_lo) else None
     def add_soft(kind, s0, half_len, oc, half_w, lift):
         cells = worn.cells[kind]
         cell = cells[rng.integers(len(cells))]
@@ -256,7 +268,8 @@ def place(st, grids, A, rng, worn=None):
             cell = (cell[0], cell[3], cell[2], cell[1])
         for g in grids:
             if g[0][0] <= s0 - half_len and s0 + half_len <= g[0][-1]:
-                r = _rect(g, s0 - half_len, s0 + half_len, oc - half_w, oc + half_w, cell, rng.random() < 0.5, True, lift)
+                flip, w = rng.random() < 0.5, room(s0, half_len, oc - half_w, oc + half_w)
+                r = _rect(g, s0 - half_len, s0 + half_len, *w, cell, flip, True, lift) if w else None
                 if r is not None:
                     soft.append(r); counts[kind] = counts.get(kind, 0) + 1
                 return
@@ -265,7 +278,8 @@ def place(st, grids, A, rng, worn=None):
         cell = cells[rng.integers(len(cells))]
         for g in grids:
             if g[0][0] <= s0 - half_len and s0 + half_len <= g[0][-1]:
-                r = _rect(g, s0 - half_len, s0 + half_len, max(o_lo, -hw), min(o_hi, hw), cell, **kw)
+                w = room(s0, half_len, max(o_lo, -hw), min(o_hi, hw))
+                r = _rect(g, s0 - half_len, s0 + half_len, *w, cell, **kw) if w else None
                 if r is not None:
                     out.append(r); counts[kind] = counts.get(kind, 0) + 1
                 return
@@ -287,7 +301,7 @@ def place(st, grids, A, rng, worn=None):
                 oc = (1 if i % 2 else -1) * rng.uniform(0.15, 1) * max(hw - 0.6 * half_w, 0)
                 add_soft(kind, cand[i], rng.uniform(2.5, 5.0), oc, half_w, LIFT_WORN)
     # one decal per physical pothole (30 % as sunken patching)
-    for s0, o0, r, dep in st.surf_holes:
+    for s0, o0, r, dep in st.surf_holes_all:
         if worn is not None and surface.broken(st, s0):
             add_soft("crater", s0, CRATER * r, o0, CRATER * r, LIFT_CRATER)
         elif rng.random() < 0.3:

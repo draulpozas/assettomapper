@@ -132,15 +132,34 @@ def set_levels(strokes, log=None):
 # ------------------------------------------------------------------------------ age of the asphalt
 # 0 = new (dark, fine), 1 = old (light, coarse aggregate). Each road gets a random age that does not change along it (the
 # same road always gets the same one); ROAD_AGE fixes it for all, AGE_OVERRIDES sets stretches. There are three textures per
-# class: new, middle and old (AGE_BIN_AGES), changing where the age crosses AGE_EDGES.
-AGE_BIN_AGES = (0.15, 0.50, 0.85)
+# class: new, middle and old (AGE_BIN_AGES), changing where the age crosses AGE_EDGES. The last one, FRESH, is darker than new:
+# asphalt just laid, only in resurfaced stretches (below) and with age="fresh" in AGE_OVERRIDES.
+FRESH = 3
+AGE_BIN_AGES = (0.15, 0.50, 0.85, -1.0)
+AGE_BIN_NAMES = ("new", "middle", "old", "fresh")
 AGE_EDGES = (1 / 3, 2 / 3)
 BAD_MIN_AGE = 0.40                 # a random age is raised to this where the level is 4 or more: bad asphalt is not new
 
+# Resurfaced stretches (option RESURFACED): along the roads of level 1 to 4, stretches of another age: both lanes at once, both
+# with their own start and end, or one lane only. The mesh is cut along its centreline, where there is always a column, and each
+# half takes the texture of an age. None closer than 75 m to a junction or a map end (surf_fade), nor on a bridge or in a tunnel,
+# nor where AGE_OVERRIDES sets the age. Waves, ruts and the sunken edge do not change, so there is no step between lanes.
+RESURF_SHARE = (0.0, 0.05, 0.12, 0.20, 0.12, 0.0, 0.0)     # share of the length of a road with another asphalt, by level
+RESURF_LANE = (0.0, 0.20, 0.35, 0.50, 0.60, 0.0, 0.0)      # of it, share with one lane only
+RESURF_BOTH_M, RESURF_LANE_M = (150.0, 800.0), (40.0, 300.0)       # m: length of a stretch, both lanes and one lane
+RESURF_STAGGER, RESURF_STAGGER_M = 0.5, (10.0, 80.0)       # share of those of both lanes that start and end apart, and m apart
+RESURF_GAP_M = 40.0                # m between two of them, at least
+RESURF_MAX_SHARE = 0.8             # however large RESURFACED is
+RESURF_WIDE = 5.5                  # m: narrower roads are always resurfaced whole
+RESURF_BINS = ((FRESH, 2), (FRESH,), (FRESH, 0), (2,))     # by age of the road, those of its stretches: only the ones told apart
+HOLE_PAD = 2.5                     # m beyond a pothole that its decal can reach along the road
+
 
 def check_age(v):
+    if v == "fresh":
+        return AGE_BIN_AGES[FRESH]
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1:
-        raise ValueError(f"age={v!r}: a number from 0 (new) to 1 (old)")
+        raise ValueError(f"age={v!r}: a number from 0 (new) to 1 (old), or 'fresh' (just laid)")
     return float(v)
 
 
@@ -152,13 +171,27 @@ def random_age(key):
     return (zlib.crc32(f"{M.MAP_ID}:{key}".encode()) % 100000) / 100000
 
 
+def age_bin(age):
+    """Texture (index of AGE_BIN_AGES) of each age."""
+    return np.where(np.asarray(age) < 0, FRESH, np.digitize(age, AGE_EDGES))
+
+
+def newer(a, b):
+    """True where the asphalt of bin a is newer than that of bin b."""
+    rank = np.array([1, 2, 3, 0])
+    return rank[a] < rank[b]
+
+
 def set_ages(strokes, log=None):
-    """st.age (per row) and st.age_bin (0, 1, 2): after set_levels (it needs st.surf_lv)."""
+    """st.age (per row), st.age_bin (its texture), st.lane_bin (the same per lane, left and right, with the resurfaced stretches)
+    and st.renewed (lanes with newer asphalt than their road, which lose their potholes): after prepare."""
     import mapcfg as M
     fixed = getattr(M.C, "ROAD_AGE", None)
     over = list(getattr(M.C, "AGE_OVERRIDES", None) or [])
     for o in over:
         check_age(o.get("age"))
+        if o.get("lane") not in (None, "left", "right"):
+            raise ValueError(f"AGE_OVERRIDES: lane={o['lane']!r}: 'left' or 'right', going from frm to to, or None for the whole width")
     for st in strokes:
         n = len(st.s)
         if fixed is not None:
@@ -166,28 +199,179 @@ def set_ages(strokes, log=None):
         else:
             a = random_age(st.ref or f"id{st.id}")
             st.age = np.where(st.surf_lv >= BROKEN - 0.5, max(a, BAD_MIN_AGE), a)
-    spans = override_spans([st.xy for st in strokes], over, np.array([M.WIN["x0"], M.WIN["y0"]], float))
+        st.age_fixed = np.zeros(n, bool)
+    origin = np.array([M.WIN["x0"], M.WIN["y0"]], float)
+    spans = override_spans([st.xy for st in strokes], over, origin)
+    lanes = []
     for o, sp in zip(over, spans):
         if sp is None:
             if log:
                 log(f"   WARNING: AGE_OVERRIDES {o.get('road', '?')} {o['frm']} -> {o['to']}: on no road, ignored")
             continue
         k, i, j = sp
-        strokes[k].age[i:j + 1] = float(o["age"])
+        st = strokes[k]
+        st.age_fixed[i:j + 1] = True
+        if o.get("lane"):
+            first, last = (int(np.argmin(np.linalg.norm(st.xy - (np.array(o[u], float) - origin), axis=1))) for u in ("frm", "to"))
+            lanes.append((st, i, j, int((o["lane"] == "left") != (first < last)), check_age(o["age"])))      # 0 = left of the stroke
+        else:
+            st.age[i:j + 1] = check_age(o["age"])
     km = np.zeros(len(AGE_BIN_AGES))
     for st in strokes:
-        st.age_bin = np.digitize(st.age, AGE_EDGES)
+        st.age_bin = age_bin(st.age)
+        st.lane_bin = np.column_stack([st.age_bin, st.age_bin])
         np.add.at(km, st.age_bin, np.gradient(st.s) / 1000)
     if log:
-        log("asphalt age: " + ", ".join(f"{n} {v:.1f} km" for n, v in zip(("new", "middle", "old"), km))
+        log("asphalt age: " + ", ".join(f"{n} {v:.1f} km" for n, v in zip(AGE_BIN_NAMES, km) if n != "fresh" or v)
             + (f"; ROAD_AGE = {fixed}" if fixed is not None else "")
             + (f"; AGE_OVERRIDES: {sum(s is not None for s in spans)} of {len(over)} applied" if over else ""))
+    resurface(strokes, log)
+    for st, i, j, col, age in lanes:                     # over those of the whole width, whatever their order in the config
+        st.lane_bin[i:j + 1, col] = age_bin(age)
+        st.renewed[i:j + 1, col] = newer(st.lane_bin[i:j + 1, col], st.age_bin[i:j + 1])
+    for st in strokes:
+        st.surf_holes = st.surf_holes_all[~lost_holes(st)]
 
 
-def age_rows(st, b):
-    """Rows of the carriageway of age bin b, and the first row of the next stretch so the pieces meet without a gap."""
-    m = st.age_bin == b
-    return m | np.r_[False, m[:-1]]
+def resurface(strokes, log=None):
+    """The random stretches of RESURFACED (it multiplies RESURF_SHARE; 0 = none): changes st.lane_bin and st.renewed, whose row i
+    stands for the asphalt from row i to the next one, and leaves them in st.resurfaced: [((row from, row to) of the left lane or
+    None, the same of the right lane, bin)]. The draw comes from the map, the road and the place, so it is the same on every build
+    and one road does not change that of another."""
+    import zlib
+    import mapcfg as M
+    amount = getattr(M.C, "RESURFACED", 1.0)
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 0 <= amount < np.inf:
+        raise ValueError(f"RESURFACED={amount!r}: a number: 0 = none, 1 = the default, more = more stretches")
+    tot = dict(whole=0.0, apart=0.0, lane=0.0)
+    for st in strokes:
+        st.resurfaced = []
+        st.renewed = np.zeros((len(st.s), 2), bool)
+        if not amount:
+            continue
+        wide = 2 * np.asarray(st.hwv) >= RESURF_WIDE - 1e-6
+        ok = (st.surf_fade >= 1) & (st.surf_lv >= 0.5) & (st.surf_lv <= 4.5) & ~st.age_fixed & st.keep & (np.asarray(st.free) == 0)
+        idx = np.flatnonzero(ok)
+        for r in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):
+            if len(r) < 2:
+                continue
+            c = np.round((st.xy[r[len(r) // 2]] + [M.WIN["x0"], M.WIN["y0"]]) / 10).astype(int)
+            rng = np.random.default_rng(zlib.crc32(f"{M.MAP_ID}:{st.ref}:{c[0]}:{c[1]}:asphalt".encode()))
+            for a, b, col in _draw(st, r, wide, amount, rng):
+                new = int(rng.choice(RESURF_BINS[st.age_bin[a]]))
+                ends = [[a, b], [a, b]]
+                kind = "whole"
+                if col is not None:
+                    ends[1 - col] = None
+                    kind = "lane"
+                elif wide[a:b + 1].all() and rng.random() < RESURF_STAGGER:
+                    kind = "apart"
+                    room = (st.s[b] - st.s[a] - RESURF_LANE_M[0]) / 2            # the lanes always overlap
+                    for e, sign in ((0, 1), (1, -1)):                            # at each end, one lane at random falls short
+                        d = rng.uniform(RESURF_STAGGER_M[0] + 1, min(RESURF_STAGGER_M[1] - 1, room))
+                        ends[rng.integers(2)][e] = int(np.argmin(np.abs(st.s - (st.s[(a, b)[e]] + sign * d))))
+                for k, en in enumerate(ends):
+                    if en is not None:
+                        st.lane_bin[en[0]:en[1], k] = new
+                        st.renewed[en[0]:en[1], k] = newer(new, st.age_bin[en[0]:en[1]])
+                st.resurfaced.append((*(None if en is None else tuple(en) for en in ends), new))
+                tot[kind] += st.s[b] - st.s[a]
+    if log and amount:
+        log(f"resurfaced: {sum(len(st.resurfaced) for st in strokes)} stretches: whole width {tot['whole']:.0f} m, lanes apart "
+            f"{tot['apart']:.0f} m, one lane {tot['lane']:.0f} m, of {sum(st.s[-1] for st in strokes) / 1000:.1f} km")
+
+
+def _draw(st, r, wide, amount, rng):
+    """Stretches of a run of rows r without junctions: (first row, last row, None = both lanes, 0 = left, 1 = right)."""
+    s, end, first = st.s[r[0]], st.s[r[-1]], True
+    lv = np.arange(MAX_LEVEL + 1)
+    mean = [np.mean(RESURF_BOTH_M), np.mean(RESURF_LANE_M)]
+    while s < end - RESURF_LANE_M[0]:
+        here = np.interp(s, st.s, st.surf_lv)
+        p = min(RESURF_MAX_SHARE, amount * np.interp(here, lv, RESURF_SHARE))
+        q = np.interp(here, lv, RESURF_LANE) if wide[np.searchsorted(st.s, s)] else 0.0
+        pl = (q / mean[1]) / (q / mean[1] + (1 - q) / mean[0])                   # by number, so that q is by length
+        if not (first and rng.random() < p):                                     # the run may begin with a stretch
+            gap = (pl * mean[1] + (1 - pl) * mean[0]) * (1 - p) / p
+            s += rng.exponential(gap) if first else RESURF_GAP_M + rng.exponential(max(gap - RESURF_GAP_M, 0.0))
+        first = False
+        one = rng.random() < pl
+        lo, hi = RESURF_LANE_M if one else RESURF_BOTH_M
+        n = rng.uniform(lo, hi)
+        a = int(np.searchsorted(st.s, s))
+        b = min(int(np.searchsorted(st.s, s + n, "right")) - 1, int(r[-1]))
+        if one and a < b and not wide[a:b + 1].all():                            # up to where the road narrows
+            b = a + int(np.argmin(wide[a:b + 1])) - 1
+        if a < b and st.s[b] - st.s[a] >= lo - 1e-6:
+            yield a, b, int(rng.integers(2)) if one else None
+            s = st.s[b]
+        else:
+            s += RESURF_LANE_M[0]
+
+
+def renewed(st, s, o):
+    """True where the asphalt at (s, o) is newer than that of its road: no potholes there. On the centreline, if either lane is."""
+    s, o = np.asarray(s, float), np.asarray(o, float)
+    w = st.renewed[np.clip(np.searchsorted(st.s, s, "right") - 1, 0, len(st.s) - 1)]
+    return np.where(o > 0, w[..., 0], np.where(o < 0, w[..., 1], w.any(-1)))
+
+
+def renewed_lanes(st, s0, s1):
+    """(left, right): whether some of that lane between s0 and s1 has newer asphalt than its road."""
+    i = max(int(np.searchsorted(st.s, s0, "right")) - 1, 0)
+    j = max(int(np.searchsorted(st.s, s1, "left")), i + 1)
+    return tuple(st.renewed[i:j].any(0).tolist())
+
+
+def lost_holes(st):
+    """Which of st.surf_holes_all are in a lane with newer asphalt than its road, or so close to it that their decal would be."""
+    if not len(st.surf_holes_all) or not st.renewed.any():
+        return np.zeros(len(st.surf_holes_all), bool)
+    return np.array([renewed_lanes(st, s - r - HOLE_PAD, s + r + HOLE_PAD)[0 if o > 0 else 1] for s, o, r, _ in st.surf_holes_all])
+
+
+def age_pieces(st):
+    """[(rows, side, bin)]: pieces of the carriageway of one age: side 0 = whole width, 1 = left half, -1 = right half. The rows
+    include the first one of the next piece, so that they meet without a gap."""
+    out = []
+    for a, b in np.unique(st.lane_bin, axis=0).tolist():
+        at = np.flatnonzero((st.lane_bin == (a, b)).all(1))
+        for r in np.split(at, np.flatnonzero(np.diff(at) > 1) + 1):          # one by one: two of them may be a single row apart
+            m = np.zeros(len(st.lane_bin), bool)
+            m[r[0]:r[-1] + 2] = True
+            out += [(m, 0, a)] if a == b else [(m, 1, a), (m, -1, b)]
+    return out
+
+
+def half(offs, pos, uv, tris, side, nrm):
+    """One half of a carriageway mesh (rows x offs vertices), cut along the centreline, where there is always a column."""
+    c = int(np.argmin(np.abs(offs)))
+    col = np.arange(len(pos)) % len(offs)
+    keep = col >= c if side > 0 else col <= c
+    new = np.cumsum(keep) - 1
+    return pos[keep], uv[keep], new[tris[keep[tris].all(1)]], nrm[keep]
+
+
+def normals(pos, tris):
+    """Normals of the vertices: those kn5.make_mesh computes."""
+    fn = np.cross(pos[tris[:, 1]] - pos[tris[:, 0]], pos[tris[:, 2]] - pos[tris[:, 0]])
+    out = np.zeros_like(pos)
+    for k in range(3):
+        np.add.at(out, tris[:, k], fn)
+    return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
+
+
+def joint_normals(grids, s, pos, tris, tol=1e-6):
+    """Normals of a piece of carriageway (s of its rows) taken from the whole road (grids: (s, normals (rows, columns, 3)) per
+    contiguous stretch), so that the light does not show where the mesh is cut. Rows outside the grids keep their own."""
+    n = normals(pos, tris).reshape(len(s), -1, 3)
+    for sf, N in grids:
+        m = (s >= sf[0] - tol) & (s <= sf[-1] + tol)
+        if m.any():
+            j = np.clip(np.searchsorted(sf, s[m]), 1, len(sf) - 1)
+            t = np.clip((s[m] - sf[j - 1]) / (sf[j] - sf[j - 1]), 0, 1)[:, None, None]
+            n[m] = N[j - 1] * (1 - t) + N[j] * t
+    return n.reshape(-1, 3)
 
 
 def param(st, s, name):
@@ -224,6 +408,8 @@ def prepare(strokes, nodes, log=None):
         lo, hi = param(st, s0, "hole_min"), param(st, s0, "hole_max")
         r = r * param(st, s0, "hole_size")
         st.surf_holes = np.column_stack([s0, o0, r, lo + u * (hi - lo)])[keep]
+        st.surf_holes_all = st.surf_holes                         # set_ages takes those of the renewed asphalt out of surf_holes
+        st.renewed = np.zeros((len(st.s), 2), bool)
 
 
 def broken(st, s):
@@ -320,7 +506,10 @@ def _displacement(st, s, offs):
         if not near.any():
             continue
         d = np.hypot((s[near, None] - s0), (o - o0)) / r
-        h[near] -= dep * np.where(d < 1, 0.5 * (1 + np.cos(np.pi * d)), 0.0)
+        bowl = dep * np.where(d < 1, 0.5 * (1 + np.cos(np.pi * d)), 0.0)
+        if st.renewed.any():
+            bowl[renewed(st, s[near, None], o)] = 0.0             # a pothole does not go into the renewed lane beside it
+        h[near] -= bowl
     return h
 
 

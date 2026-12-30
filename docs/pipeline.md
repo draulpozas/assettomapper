@@ -125,7 +125,8 @@ disk.
    fillets and elbow discs fill the gaps.
 3. **Verges**: trimmed to the free width.
 4. **Surface**: bumps, ruts, edge sag and potholes by bumpiness level (the `bumpiness:` line of the log gives the km of each
-   level and the overrides applied), and superelevation.
+   level and the overrides applied), and superelevation. The age of the asphalt and the stretches with another one, on both lanes or
+   on one (the `asphalt age:` and `resurfaced:` lines): there the mesh is cut along the centreline.
 5. **Meshes**: 1 m rows across the road, split into chunks of about 300 m.
 6. **Decals**: cracks and patches.
 7. **Terrain**: 250 m tiles; 2.5 m cells near junctions, then 5/10/20/40 m with distance. It is shaped to the road

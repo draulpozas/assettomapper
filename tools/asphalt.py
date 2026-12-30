@@ -4,7 +4,7 @@ The CC0 grain (Asphalt033) is almost flat, so the rough look is made here, proce
 as the road texture repeats every DASH m along the road). The layers of the grain are drawn once (`layers`); the colour of a
 road of a given age and the normal map are both made from them, so what is lit and what is bright agree.
 
-age: 0 = new (dark, fine, bitumen-rich), 1 = old (light grey, exposed coarse aggregate).
+age: 0 = new (dark, fine, bitumen-rich), 1 = old (light grey, exposed coarse aggregate), below 0 = just laid (darker still).
 roughness: multiplier of the relief and of the stone contrast; 1 = default.
 
 The normal map is the same for every age (and is stored uncompressed: DXT1 cannot hold a two-dimensional noise and draws
@@ -18,6 +18,7 @@ from scipy.ndimage import gaussian_filter
 H, W = 2048, 1024              # texels along the road (DASH m) and across it
 # mean grey of the texture at age 0 and 1 (AC lights it with ksAmbient / ksDiffuse ~0.25)
 TONE_NEW, TONE_OLD = 0.23, 0.36
+TONE_FRESH = 0.17              # just laid (age below 0): the grain of new asphalt, darker
 AGE_NORMAL = 0.5               # age whose stone layers make the (shared) normal map
 SS = 2                         # the grain is drawn at SS x the texture and averaged down: round, band-limited stones,
                                # not texel-sized specks that show as diamonds when the camera is close to the road
@@ -82,7 +83,7 @@ def colour(L, width, age, roughness, tracks=True):
     """Colour (float (h, w, 3), mean ~ the tone of the age) of a road of `width` m."""
     a = float(np.clip(age, 0, 1)); r = float(roughness)
     h, w = L["fine"].shape
-    tone = TONE_NEW + (TONE_OLD - TONE_NEW) * a
+    tone = TONE_FRESH if age < 0 else TONE_NEW + (TONE_OLD - TONE_NEW) * a
     contrast = (0.10 + 0.13 * a) * (0.6 + 0.4 * r)
     g = 1.0 + contrast * (0.55 * _stones(L, a) - 0.32 * L["pits"]) + 0.015 * L["grain"]
     g *= 1.0 + 0.07 * L["macro"]

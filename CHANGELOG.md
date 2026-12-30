@@ -7,6 +7,13 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+
+- **Resurfaced stretches of road.** Roads of bumpiness level 1 to 4 have stretches with asphalt of another age: both lanes at once, both with
+  their own start and end, or one lane only. Newer asphalt has no potholes, cracks or patches. There is a new, darker tone for asphalt just laid.
+  `RESURFACED` sets how many (`0` = none), and `AGE_OVERRIDES` takes `lane="left"` or `"right"` to choose them by hand, and `age="fresh"`.
+  Existing maps get them when they are built again (from `build`).
+
 ### Fixed
 
 - **The setup checks that `.venv` really has Python 3.13 (64-bit).** When the Python 3.13 of the PC was installed inside the environment of another
