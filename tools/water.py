@@ -22,8 +22,8 @@
 
 Data: data/osm/osm.json (lakes and rivers), data/osm/dams.json (dams, rivers and streams) and data/osm/water_areas.json (the
 relations); these two are downloaded if missing.
-Config (optional): WATER = dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500, rocks=1.0) or WATER = None.
-rocks = how many round rocks along the banks (bank_rocks.py; 1 = normal, 0 = none).
+Config (optional): WATER = dict(lakes=True, rivers=True, stream_reach=400, min_lake=1500, rocks=1.0, culverts=True) or WATER = None.
+rocks = how many round rocks along the banks (bank_rocks.py; 1 = normal, 0 = none). culverts = their mouths (culverts.py).
 """
 from __future__ import annotations
 
@@ -937,6 +937,28 @@ class Water:
         return n
 
     # --------------------------------------------------------------------------------------------- meshes
+    def runs(self, rv):
+        """Rows of the ribbon of a river or stream that are drawn, in stretches: not next to the roads nor under a sheet, nor behind
+        the mouth of a culvert (culverts.py)."""
+        keep = ~self.near_road(rv["c"], 1.0, rv["low"]) & ~self.under_sheet(rv["c"])
+        keep[rv.get("cut", [])] = False
+        keep = np.flatnonzero(keep)
+        return [r for r in np.split(keep, np.flatnonzero(np.diff(keep) > 1) + 1) if len(r) >= 3]
+
+    def ribbon(self, rv, rr, tz=None):
+        """(left edge, right edge, their heights) of the ribbon at the rows rr. tz: as in meshes."""
+        c, z, w = rv["c"], rv["z"], rv["w"]
+        t = np.gradient(c, axis=0); t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
+        lf = np.column_stack([-t[:, 1], t[:, 0]])
+        L_ = c[rr] + lf[rr] * (w / 2 + 0.5); R_ = c[rr] - lf[rr] * (w / 2 + 0.5)
+        if tz is None:
+            return L_, R_, z[rr], z[rr]
+        zl, zr = tz(L_[:, 0], L_[:, 1]), tz(R_[:, 0], R_[:, 1])          # on the finished terrain, each edge at its height
+        zc = tz(c[rr, 0], c[rr, 1])
+        zl = np.where(np.isfinite(zl), zl, z[rr]); zr = np.where(np.isfinite(zr), zr, z[rr])
+        zc = np.where(np.isfinite(zc), zc, z[rr])
+        return L_, R_, np.minimum(zl, zc) + 0.07, np.minimum(zr, zc) + 0.07
+
     def meshes(self, tz=None):
         """[(name, local pos (n, 3), uv, tris)] of the water sheets, with the faces upwards. tz: height of the terrain
         mesh (rivers and streams rest on it: the DEM is at another resolution and hid them in places)."""
@@ -973,26 +995,12 @@ class Water:
             for part, (pp, uu, tt) in enumerate(_split_grid(pos, tris)):
                 out.append((f"WATER_wide_{k}_{part}", pp, uu, up(pp, tt)))
         for k, rv in enumerate(self.rivers):
-            c, z, w = rv["c"], rv["z"], rv["w"]
-            t = np.gradient(c, axis=0); t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
-            lf = np.column_stack([-t[:, 1], t[:, 0]])
-            keep = ~self.near_road(c, 1.0, rv["low"]) & ~self.under_sheet(c)
-            for run in np.split(np.flatnonzero(keep), np.flatnonzero(np.diff(np.flatnonzero(keep)) > 1) + 1):
-                if len(run) < 3:
-                    continue
+            for run in self.runs(rv):
                 for a in range(0, len(run) - 1, 80):                     # pieces of 240 m
                     rr = run[a:a + 81]
                     if len(rr) < 2:
                         continue
-                    L_ = c[rr] + lf[rr] * (w / 2 + 0.5); R_ = c[rr] - lf[rr] * (w / 2 + 0.5)
-                    if tz is not None:                         # on the finished terrain, each edge at its height
-                        zl, zr = tz(L_[:, 0], L_[:, 1]), tz(R_[:, 0], R_[:, 1])
-                        zc = tz(c[rr, 0], c[rr, 1])
-                        zl = np.where(np.isfinite(zl), zl, z[rr]); zr = np.where(np.isfinite(zr), zr, z[rr])
-                        zc = np.where(np.isfinite(zc), zc, z[rr])
-                        zl = np.minimum(zl, zc) + 0.07; zr = np.minimum(zr, zc) + 0.07
-                    else:
-                        zl = zr = z[rr]
+                    L_, R_, zl, zr = self.ribbon(rv, rr, tz)
                     pos = np.vstack([np.column_stack([L_, zl]), np.column_stack([R_, zr])])
                     m = len(rr)
                     tris = []

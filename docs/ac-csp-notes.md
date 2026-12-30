@@ -213,6 +213,10 @@ map and need no config:
   natural ground, so the step from the bed to the ground is never seen.
 - Water stays 7 m away from the carriageways and the abutments, because an embankment fills that space. Under the deck of a
   bridge there is no embankment, so the water goes on; where it would be less than 0.5 m below the deck, it stays away.
+- Where a stream or river (ribbon) stops at an embankment that it crosses, `culverts.py` puts the mouth of a culvert at the foot of the
+  slope, measured on the finished terrain. The terrain has no hole: the opening is 0.5 m deep with a dark plane behind, and earth
+  with the texture of the terrain (`1GRASS_culvert_*`) closes the ground behind the headwall. Nothing of it is less than 3 m from the asphalt,
+  so the AI line never meets a wall there.
 - Sea (see [data-sources.md](data-sources.md#the-sea)): flat 1 km tiles at 0 m with no physics. The material uses CSP's `SEA` water type.
 
 ## Rock

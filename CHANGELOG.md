@@ -7,6 +7,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+
+- **Mouths of the culverts** (`WATER["culverts"]`, on by default): where a stream or river of OpenStreetMap goes under the embankment of a road, it
+  enters and leaves through a headwall with a pipe or a box (by its width), wing walls and a dark opening, at the height of the water. Until now the
+  water just stopped before the embankment. The road and its embankment do not change. An existing map gets them when it is built again from `build`.
+
 ### Fixed
 
 - **The setup checks that `.venv` really has Python 3.13 (64-bit).** When the Python 3.13 of the PC was installed inside the environment of another

@@ -140,9 +140,10 @@ SCHEMA = [
       nullable=True, fields=[F("ground", "bool", True), F("faces", "bool", True), F("relief", "bool", True),
                              F("stones", "num", 1.0),
                              F("kind", "choice", "limestone", ["limestone", "schist", "granite"])]),
-    O("WATER", _G[6], "dict", {}, "Lakes, rivers, streams, dams from OSM. rocks: how many round rocks on the banks (0 = none). Off = none",
+    O("WATER", _G[6], "dict", {}, "Lakes, rivers, streams, dams from OSM. rocks: how many round rocks on the banks (0 = none); "
+      "culverts: mouths where a stream goes under a road. Off = none",
       nullable=True, fields=[F("lakes", "bool", True), F("rivers", "bool", True), F("stream_reach", "num", 400.0),
-                             F("min_lake", "num", 1500.0), F("rocks", "num", 1.0)]),
+                             F("min_lake", "num", 1500.0), F("rocks", "num", 1.0), F("culverts", "bool", True)]),
     O("VIEWPOINTS", _G[6], "dict", {}, "Drivable lay-bys on OSM car parks. Off = none", nullable=True,
       fields=[F("max_dist", "num", 25.0), F("min_area", "num", 30.0), F("max_area", "num", 2500.0), F("max_area_open", "num", 5000.0)]),
     # signs

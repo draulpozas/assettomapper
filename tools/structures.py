@@ -13,7 +13,7 @@ network.json need not be regenerated), plus STRUCTURES in the map's config (UTM 
 Types (automatic from the span and the clearance under the grade line, measured on the DEM; a bridge that crosses
 OSM water (a wide river or lake outline, a river or canal line) is never a culvert, whatever the DEM says: many DEMs have
 no channel under a bridge. Force `kind="culvert"` in STRUCTURES to undo it):
-  culvert  culvert or drainage work: embankment as before and parapets on both sides.
+  culvert  culvert or drainage work: embankment as before and parapets on both sides (its mouths, if a stream passes: culverts.py).
   bridge   slab or girders: deck, parapets with collision, abutments and piers every <= 25 m; natural terrain below.
   viaduct  tall piers every <= 50 m and box-girder deck.
   tunnel   tube with vault, walkways, lights (CSP); portal with a headwall and a hole in the terrain.
@@ -1201,13 +1201,14 @@ def textures(rng):
     out["walk"] = np.dstack([k, k, k * 0.98])
     out["tunnel_walk"] = out["walk"]
     out["tunnel_lamp"] = np.full((16, 16, 3), 0.95)
+    out["culvert_dark"] = np.full((16, 16, 3), 0.03)            # the inside of a pipe (culverts.py)
     return {k_: (np.clip(v, 0, 1) * 255).astype(np.uint8) for k_, v in out.items()}
 
 
 # material lighting: the tunnel lining barely receives ambient light (there is no sky inside)
 MAT_LIGHT = {"concrete": (0.30, 0.32), "stone": (0.28, 0.30), "whitewash": (0.32, 0.34), "portal": (0.30, 0.32),
              "walk": (0.27, 0.27), "tunnel": (0.07, 0.25), "tunnel_walk": (0.06, 0.25), "tunnel_lamp": (0.5, 0.5),
-             "gallery": (0.22, 0.30), "panel": (0.26, 0.30)}
+             "gallery": (0.22, 0.30), "panel": (0.26, 0.30), "culvert_dark": (0.05, 0.05)}
 
 EXT_TUNNEL = """
 [LIGHT_SERIES_9]
