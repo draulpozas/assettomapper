@@ -37,9 +37,23 @@ press a button. It downloads the data, builds the track and installs it into Ass
 - Python 3.13.
 - About 2–10 GB of free disk per map. 16 GB of RAM is enough for maps of up to ~30 × 15 km.
 - Optional: Blender 4.2, only to re-render tree sprites or to make previews without opening AC.
-- Data sources: the built-in ones cover Spain (IGN), Italy (TINITALY + regional WMS), Switzerland (swisstopo) and France (IGN).
-  OpenStreetMap works everywhere. Other regions need a data source, often only a URL in the config (see
-  [docs/data-sources.md](docs/data-sources.md)).
+- Data sources: the built-in ones cover Spain (IGN), Italy (TINITALY + regional WMS), Switzerland (swisstopo) and France (IGN). The rest of the world has the national models of Mapterhorn or, where there are none, a coarser relief (15–30 m), with a satellite photo.
+  OpenStreetMap works everywhere. More countries will get sources of their own in future versions. Until then, you can add a
+  better one yourself, often only a URL in the config (see [docs/data-sources.md](docs/data-sources.md)).
+
+## Supported countries and the rest of the world
+
+You can make a map anywhere, but it looks closest to the real place in the regions that AssettoMapper knows. The others get something generic:
+
+| | Specific in | Everywhere else |
+|---|---|---|
+| Relief and photo | Spain, Italy, Switzerland and France | those of the whole world, often less detailed ([what to expect](docs/data-sources.md#places-without-sources-of-their-own)) |
+| Road signs | Spain, Italy, Switzerland and France | [generic European signs](docs/regions-and-signs.md) |
+| Vegetation (biome) | Spain, Portugal, the Pyrenees, the Alps, Tuscany, Sardinia and Corsica | a generic mix of trees, or that of high mountains ([biomes](docs/config-reference.md#biomes)) |
+| Style of the buildings | Spain, the Pyrenees, the Alps, Tuscany, Sardinia and Corsica | a generic style ([building styles](docs/config-reference.md#building-styles)) |
+
+The biome and the building style go by region, not by country: the Austrian Alps get alpine houses, and the north of France gets the
+generic ones. You can choose another biome or building style from the list for any map.
 
 ## Install
 

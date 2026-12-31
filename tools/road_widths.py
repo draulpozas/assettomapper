@@ -7,6 +7,8 @@ near the centreline and its edges are the strongest jump in brightness + saturat
 ditch or white edge line).
 Then neighbouring groups with similar widths are merged into stretches (the road usually has a stable width; a clear
 and sustained change, such as entering a village or housing estate, opens a new stretch).
+Where the photo is too coarse to see a road (the satellite one of countries/_world), the width that OpenStreetMap gives, if
+any (osm_widths()); where it gives none, that of the class.
 
 Usage:  .venv\\Scripts\\python.exe tools\\road_widths.py [--map <id>]
 Output: maps/<id>/widths.json  {road: [[x, y, width_m], ...]} UTM, one point per group of ~500 m with the width of
@@ -17,6 +19,7 @@ Output: maps/<id>/widths.json  {road: [[x, y, width_m], ...]} UTM, one point per
 from __future__ import annotations
 
 import json
+import re
 
 import numpy as np
 from PIL import Image
@@ -50,7 +53,9 @@ def _blk(bx, by):
 
 
 def ortho(x, y):
-    """RGB (0..1) of the orthophoto at local points (bilinear); NaN outside the downloaded blocks."""
+    """RGB (0..1) of the orthophoto at local points (bilinear); NaN outside the downloaded blocks and where the photo is too coarse
+    to see a road in it."""
+    from providers import ortho as photo
     x = np.asarray(x, float); y = np.asarray(y, float)
     out = np.full(x.shape + (3,), np.nan)
     bx = np.floor(x / 1000).astype(int); by = np.floor(y / 1000).astype(int)
@@ -62,6 +67,7 @@ def ortho(x, y):
         n = im.shape[0]
         c = (x[m] - kx * 1000) / 1000 * n - 0.5; r = (ky * 1000 + 1000 - y[m]) / 1000 * n - 0.5
         out[m] = np.stack([map_coordinates(im[..., k], [r, c], order=1, mode="nearest") for k in range(3)], -1)
+    out[~photo.fine(x, y)] = np.nan
     return out
 
 
@@ -164,6 +170,58 @@ def stroke_groups(st):
     return s, p, out
 
 
+EVERY = 100.0           # m between the points of a road whose widths are those of OSM
+OSM_MIN, OSM_MAX = 2.5, 16.0
+
+
+def _osm_ways():
+    """(points of the OSM roads that say their width, one per metre or so, local; their widths)."""
+    pts, ws = [np.empty((0, 2))], [np.empty(0)]
+    if M.OSM.exists():
+        T = M.to_utm()
+        for e in json.loads(M.OSM.read_text(encoding="utf-8"))["elements"]:
+            t = e.get("tags") or {}
+            m = re.match(r"\s*(\d+(?:[.,]\d+)?)\s*(m\b|$)", t.get("width") or t.get("est_width") or "")
+            if e.get("type") != "way" or "highway" not in t or not m or len(e.get("geometry") or ()) < 2:
+                continue
+            w = float(m[1].replace(",", "."))
+            if not OSM_MIN <= w <= OSM_MAX:
+                continue
+            g = np.column_stack(T.transform([q["lon"] for q in e["geometry"]], [q["lat"] for q in e["geometry"]])) - [WIN["x0"], WIN["y0"]]
+            s = np.r_[0, np.cumsum(np.hypot(*np.diff(g, axis=0).T))]
+            at = np.linspace(0, s[-1], max(int(s[-1]), 2))
+            pts.append(np.column_stack([np.interp(at, s, g[:, 0]), np.interp(at, s, g[:, 1])]))
+            ws.append(np.full(len(at), w))
+    return np.vstack(pts), np.concatenate(ws)
+
+
+_OSM = None
+
+
+def osm_widths(st, default):
+    """[(s, width)] every EVERY m of the parts of a road where the photo cannot be measured, with the width of OSM or, where it has
+    none, that of the class; empty if OSM has no width there."""
+    from providers import ortho as photo
+    from scipy.spatial import cKDTree
+    global _OSM
+    p = np.array(st["pts"], float)
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    at = np.arange(min(EVERY, s[-1]) / 2, s[-1], EVERY)
+    q = np.column_stack([np.interp(at, s, p[:, 0]), np.interp(at, s, p[:, 1])])
+    coarse = ~photo.fine(q[:, 0], q[:, 1])
+    if not coarse.any():
+        return []
+    if _OSM is None:
+        pts, ws = _osm_ways()
+        _OSM = cKDTree(pts) if len(pts) else None, ws
+    if _OSM[0] is None:
+        return []
+    d, j = _OSM[0].query(q[coarse])
+    if d.min() > 4.0:
+        return []
+    return [(float(a), float(_OSM[1][k]) if e <= 4.0 else default) for a, e, k in zip(at[coarse], d, j)]
+
+
 def segments(groups, default):
     """Merges neighbouring groups of similar width into stretches of constant width (median of their measurements).
     Returns the list of widths per group (groups without a measurement take that of the neighbouring stretch)."""
@@ -225,8 +283,17 @@ def main():
     for st in NET["strokes"]:
         default = 2 * SECTIONS[st["cls"]]["hw"]
         s, p, groups = stroke_groups(st)
-        if not groups:
+        said = osm_widths(st, default)
+        for at, w in said:
+            out.setdefault(st["ref"], []).append([round(float(np.interp(at, s, p[:, 0]) + WIN["x0"]), 1),
+                                                  round(float(np.interp(at, s, p[:, 1]) + WIN["y0"]), 1), round(w, 2)])
+        if said:
+            ws = sorted({w for _, w in said})
+            print(f"{st['ref']:16} {s[-1] / 1000:5.2f} km  photo too coarse to measure: width of OpenStreetMap or of the class, "
+                  + ", ".join(f"{w:.1f} m" for w in ws))
+        if not groups and not said:
             print(f"{st['ref']:16} {s[-1] / 1000:5.2f} km  no profiles: default width {default:.1f} m")
+        if not groups:
             continue
         ws = segments(groups, default)
         pts = out.setdefault(st["ref"], [])
@@ -252,6 +319,9 @@ def main():
         print(f"previous widths kept in {bak}")
     OUT.write_text(text, encoding="utf-8")
     print(f"written {OUT}")
+    if not diag:
+        print("nothing measured on the photo: the widths are those of OpenStreetMap or of the class of each road")
+        return
     nc = 6; nr = int(np.ceil(len(diag) / nc))
     fig, axs = plt.subplots(nr, nc, figsize=(18, 2.6 * nr), squeeze=False)
     for ax in axs.ravel():

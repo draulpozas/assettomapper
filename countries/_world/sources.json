@@ -1,0 +1,58 @@
+{
+  "options": {"DEM_SOURCE": "mapterhorn", "ORTHO": "sentinel2"},
+  "sources": {
+    "elevation": {
+      "mapterhorn": {
+        "type": "terrarium",
+        "url": "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp",
+        "zoom": 14,
+        "index": "https://download.mapterhorn.com/coverage-index.pmtiles",
+        "best": 5,
+        "res": 5,
+        "filler": "glo30",
+        "fallback": "gem15",
+        "label": "Mapterhorn, national models of 5 m or better",
+        "credit": "Relief © Mapterhorn and its sources (mapterhorn.com/attribution)",
+        "horizon": {"res": 25, "label": "Mapterhorn, 25 m"}
+      },
+      "gem15": {
+        "type": "cog",
+        "url": "https://storage.googleapis.com/climate-and-sustainability/gem-15_v1.1.0/{lat10}_{lon10}/w{lon}s{lat}/dtm/zall/mosaic.tif",
+        "res": 15,
+        "fallback": "gedtm30",
+        "smooth": 3,
+        "label": "GEM-15 v1.1 DTM (Google, experimental), 15 m",
+        "credit": "Relief GEM-15 v1.1 © Google (CC BY 4.0)",
+        "horizon": {"res": 25, "label": "GEM-15 v1.1 DTM (Google, experimental), 25 m"}
+      },
+      "gedtm30": {
+        "type": "cog",
+        "url": "https://s3.opengeohub.org/global/dtm/v1.2/gedtm_rf_m_30m_s_20060101_20151231_go_epsg.4326.3855_v1.2.tif",
+        "res": 30,
+        "sea": "zero",
+        "smooth": 5,
+        "label": "GEDTM30 v1.2 (OpenGeoHub), 30 m",
+        "credit": "Relief GEDTM30 v1.2 © OpenGeoHub (CC BY 4.0)",
+        "horizon": {"res": 25, "label": "GEDTM30 v1.2 (OpenGeoHub), 30 m"}
+      },
+      "glo30": {
+        "type": "cog",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_{N}_00_{E}_00_DEM/Copernicus_DSM_COG_10_{N}_00_{E}_00_DEM.tif",
+        "res": 30,
+        "sea": "zero",
+        "smooth": 5,
+        "label": "Copernicus GLO-30, 30 m, with the trees and the buildings",
+        "credit": "Relief Copernicus GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved"
+      }
+    },
+    "orthophoto": {
+      "sentinel2": {
+        "url": "https://tiles.maps.eox.at/wms",
+        "layer": "s2cloudless-2017_3857",
+        "crs": "EPSG:3857",
+        "res": 10,
+        "credit": "Photo Sentinel-2 cloudless 2017 (s2maps.eu) by EOX IT Services GmbH, contains modified Copernicus Sentinel data 2017 (CC BY 4.0)"
+      }
+    }
+  }
+}

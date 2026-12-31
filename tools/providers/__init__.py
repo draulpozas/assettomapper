@@ -8,7 +8,9 @@ config.py, as before:
     module      config option                 types of service                            written by
     osm         OVERPASS_URLS (servers)       Overpass API (roads, land use, places,       tools/fetch_osm.py
                                               boundaries, buildings)
-    dem         DEM_SOURCE                    WCS, WMS, STAC catalogue of swisstopo        tools/fetch_dem.py
+    dem         DEM_SOURCE                    WCS, WMS, STAC catalogue of swisstopo;       tools/fetch_dem.py
+                                              tiles and GeoTIFF of the whole world
+                                              (worlddem.py)
     ortho       ORTHO                         WMS, several by zone (where="swiss" / OSM    tools/fetch_ortho.py
                                               boundary name)
     buildings   CATASTRO_SOURCE               INSPIRE WFS, those of the DGC and Álava      tools/fetch_buildings.py
@@ -46,9 +48,23 @@ def credits(sep="; "):
     relief = getattr(M.C, "DEM_SOURCE", "ign")
     if relief == "auto":
         import sources_union
-        relief = " and ".join(dict.fromkeys(countries.source("elevation", n)["credit"] for n in sources_union.used("elevation")))
+        names = sources_union.used("elevation")
     else:
-        relief = countries.source("elevation", relief)["credit"]
+        names = [relief]
+    # what the relief on disk was really made of, for the models of the world (fetch_dem.py); a source that is a dict has no name
+    made = {}
+    if M.DEM_META.exists():
+        import json
+        made = json.loads(M.DEM_META.read_text(encoding="utf-8")).get("credits", {})
+    relief = []
+    for n in names:
+        src = countries.source("elevation", n)
+        relief.append(made.get(n, src["credit"]) if isinstance(n, str) else src["credit"])
+        while made and src["fallback"]:                        # and those that filled its holes
+            if src["fallback"] in made:
+                relief.append(made[src["fallback"]])
+            src = countries.source("elevation", src["fallback"])
+    relief = " and ".join(dict.fromkeys(relief))
     parts = [osm.CREDIT, relief, ortho.credit()]
     if getattr(M.C, "BUILDINGS_SOURCE", "osm") == "catastro":
         from providers import buildings

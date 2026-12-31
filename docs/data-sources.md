@@ -26,10 +26,10 @@ ORTHO = "auto"
 
 A new map gets them by itself when its window (or the 2 km around it) touches countries with different sources; the note under the map in the
 app, or the `place:` line of `new_map.py`, says which ones. Each option is separate: a window over two photos of Italy only gets
-`ORTHO = "auto"`. It works for any countries that have sources in `countries/`, two or more, and in any projection:
+`ORTHO = "auto"`. It works for any countries, two or more, and in any projection:
 
 - **Whose each place is**: the source that a new map of that country would take there. The border is the one of OpenStreetMap
-  (`boundaries.json`). If it cannot be downloaded, a rough outline is used, which may be kilometres off, and the log says so: generate the map again later «from osm». A country without sources takes those of the nearest one that has them. Where the window
+  (`boundaries.json`). If it cannot be downloaded, a rough outline is used, which may be kilometres off, and the log says so: generate the map again later «from osm». A country without sources takes [those of the whole world](#places-without-sources-of-their-own). Where the window
   touches two photos of the same country, the one with more area is used, and the other where that one ends.
 - **Relief**: the step between the two models is spread over some 200 m. The log gives it: it was 0.3–0.4 m between Spain, France
   and Switzerland, and 4–6 m (over 20 m on steep ground) with TINITALY.
@@ -100,6 +100,8 @@ possible.
 | `"auto"` | the ones above, each in its country | | [a map that crosses a border](#a-map-that-crosses-a-border) |
 | `"rgealti"` | RGE ALTI, IGN France, WMS of the Géoplateforme | 5 m, bare earth | France, only in the UTM zone of the place: see [France](#france) |
 
+| `"mapterhorn"`, `"gem15"`, `"gedtm30"` | national models by Mapterhorn; GEM-15; GEDTM30 | 5 m or better; 15 m; 30 m | the whole world: see [places without sources of their own](#places-without-sources-of-their-own) |
+
 The output is always `data/dem/mdt05.npy` (a 5 m grid, window + 1 km) and `mdt05_meta.json`. The horizon ring
 (`HORIZON`, `tools/horizon.py`) uses the coarse model of the elevation source (`horizon` in its fields). Of the built-in ones,
 `"ign"` (MDT25) and `"rgealti"` (asked for at 25 m) have it.
@@ -145,10 +147,37 @@ stayed land, and the sea took some strips of low sand next to the lagoons. Check
 
 There is no French cadastre nor `TREE_HEIGHTS`: the buildings come from OSM, and the trees have the heights of `TREE_SIZES`.
 
+### Places without sources of their own
+
+A new map in a country that has no sources in `countries/` (all but Spain, Italy, Switzerland and France), or in no known country, gets those of the
+whole world (`countries/_world/sources.json`). Only the part of each file that the map needs is downloaded, a few MB. The elevation is
+the first of these that has something there:
+
+| Name | Source | Resolution | Where |
+|---|---|---|---|
+| `"mapterhorn"` | [Mapterhorn](https://mapterhorn.com), tiles made from the national models | 5 m or better (1 m in Austria, for example); the map gets it at 5 m | where there is such a model; its index says it. What Mapterhorn fills with Copernicus GLO-30 inside its tiles is left out |
+| `"gem15"` | [GEM-15](https://github.com/google-research/google-research/tree/master/gem_15) v1.1, Google, bare earth, experimental | 15 m | nearly all the rest. It has holes on very steep walls and in some countries (China) |
+| `"gedtm30"` | [GEDTM30](https://zenodo.org/records/18887460) v1.2, OpenGeoHub, bare earth | 30 m | everywhere |
+
+- **Holes** are filled with the next one of the table, moved to the height of the first at the edge, so that they leave no step. `fetch_dem.py` prints how much
+  comes from each one (`relief from: …`) and writes it in `mdt05_meta.json` (`used`), with the version of the model.
+- **What to expect.** With `"mapterhorn"`, the same as in the countries with sources. On nine mountain roads, the height was off by less than 4.4 m on 95 %
+  of the road with `"gem15"`, and by less than 8.1 m with `"gedtm30"`: there the cuts, banks and walls next to the road are larger than the real ones, and
+  short dips and crests are lost. The app says it under the window, before anything is downloaded, and `new_map.py` in its `place:` line.
+- **The grade line of the roads is smoothed more** on a coarse model (3 times as much on `"gem15"`, 5 on `"gedtm30"`: `smooth` of the source), because its
+  noise would be felt as bumps. `data/dem/coarse.npy` says where.
+- **The photo** is `"sentinel2"`, 10 m a pixel. It only gives the ground its colour. No road can be measured on it, so `road_widths.py` takes the width that
+  OpenStreetMap gives (`width`), and that of the road class where it gives none. Vineyard rows and the crowns of orchards are not found either.
+- **Traffic and signs are always for driving on the right**, also where people drive on the left.
+- The licence of each national model of Mapterhorn is different. The credits of the map name the ones used, and the app warns when one
+  is not a usual open licence: read it before you share the map ([licensing.md](licensing.md)).
+
+A source of the country is still better if it has 5 m or less and the reserve does not: add it ([adding a source](#adding-a-source)).
+
 ### Other models
 
 A 5 m bare-earth model gives good road cuts. With a coarser or surface model (Copernicus GLO-30, which includes trees
-and buildings), road profiles are noisier: you need a source of your own, see below.
+and buildings), road profiles are noisier.
 
 ## Orthophoto (`ORTHO`)
 
@@ -183,6 +212,7 @@ ORTHO = [dict(source="swissimage", where="Valais/Wallis"), dict(source="agea2012
 | `"sardegna"` | 2022, Regione Sardegna | Sardinia |
 | `"swissimage"` | SWISSIMAGE, swisstopo | Switzerland |
 | `"bdortho"` | BD ORTHO, IGN France | France, in the UTM zone of the place ([France](#france)) |
+| `"sentinel2"` | Sentinel-2 cloudless 2017, EOX, 10 m | the whole world ([only for the colour](#places-without-sources-of-their-own)). The 2017 one, because later years do not allow commercial use |
 
 - An entry of the list is `dict(source=name, …)`, or a `dict(url=, layer=, …)` of your own.
 - `crs` in a dict of your own: what the WMS serves, if that of the map is not in it. `"EPSG:326{zone}"` for one that only has WGS 84; a code, or a
@@ -216,10 +246,9 @@ blocks a client for hours (HTTP 403) after many requests. The cache per 1 km cel
 ## Other countries
 
 1. **OSM** works as it is.
-2. **Elevation**: look for a national DEM (lidar, 1–5 m) served by WCS or as downloadable tiles. If there is none,
-   use Copernicus GLO-30 or EU-DEM.
-3. **Orthophoto**: most national mapping agencies have a WMS: Portugal DGT, Italy PCN,
-   Switzerland swisstopo. If it serves JPEG, `ORTHO = dict(url=, layer=)` is enough, with `crs=` if it does not have the map's CRS. Check the
+2. **Elevation**: a new map gets [that of the whole world](#places-without-sources-of-their-own). Where it is `"gem15"` or `"gedtm30"`, look for a national
+   DEM (lidar, 1–5 m) served by WCS.
+3. **Orthophoto**: a new map gets the satellite one, blurred next to the road. Most national mapping agencies have a WMS (Portugal DGT, for example). If it serves JPEG, `ORTHO = dict(url=, layer=)` is enough, with `crs=` if it does not have the map's CRS. Check the
    licence first.
 4. **Signs**: `es`, `it`, `ch` and `fr` have theirs ([regions-and-signs.md](regions-and-signs.md)).
    Elsewhere, the roads have generic European signs. Pick another country's with `SIGN_STYLE` (whole map), or write what is

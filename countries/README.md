@@ -408,7 +408,7 @@ and `{zone}` its UTM zone (`30`; not in `buildings`).
 - a list of the ones it has: `["EPSG:25830", "EPSG:25829", "EPSG:25831"]`;
 - `"EPSG:326{zone}"`, for a service that has all the UTM zones, but only in WGS 84 (or `"EPSG:258{zone}"`, in ETRS89).
 
-A map is in one CRS, ETRS89 (`EPSG:258xx`), also where it crosses into the zone, or the country, of another one. The service is
+A map is in one CRS, in Europe ETRS89 (`EPSG:258xx`) and elsewhere WGS 84 (`EPSG:326xx`, or `EPSG:327xx` in the southern hemisphere), also where it crosses into the zone, or the country, of another one. The service is
 asked in the CRS of the map if it has it (the coordinates of ETRS89 and WGS 84 are the same); if not, in that of the zone of the place, or in
 the first of the list, and the answer is brought to the grid of the map. A service may give an error or an empty answer far
 from the zone that each place belongs to: try it there too, and write only the ones that work.
@@ -493,6 +493,7 @@ A WMS that gives JPEG.
 | `layer` | text | **required** with the address of a service | layer, or several separated by commas |
 | `version` | text | `"1.3.0"` | version of the WMS; `"1.1.1"` for an old one |
 | `crs` | text or list | that of the map | [CRS that the service has](#the-address) |
+| `res` | number | that of the map | metres per pixel, for a coarse photo: it is asked for at that size and enlarged, and from 3 m on no road is measured on it |
 | `credit` | text | **required** | attribution |
 
 ```json
@@ -530,6 +531,30 @@ Cadastres with the outline of each building, in the CRS of the map (`BUILDINGS_S
 }
 ```
 
+### The whole world: `_world/sources.json`
+
+The reserve: the sources of the places that no country serves ([what they are](../docs/data-sources.md#places-without-sources-of-their-own)). It has `sources`,
+with the same fields as those of a country, and `options`, with the name that a new map writes in `DEM_SOURCE` and `ORTHO`. The elevation
+in `options` is the first of a chain: the program goes along its `fallback` to the first source that has something in the place.
+
+A country with sources of only one kind takes the other one from here. When you add a country, its own sources are worth it only if they are better than these.
+
+Two more types of elevation are for services that are not asked for a box. They can also be used in a country or in one map:
+
+- `"terrarium"`: tiles of a web map with the heights in their colours. `url` has `{z}`, `{x}` and `{y}`. A tile that does not exist is a place without data;
+- `"cog"`: a GeoTIFF in tiles for the whole world, or one for each degree, read by ranges of bytes. `url` can have the south-west corner of the degree, as `{lat}`
+  and `{lon}` (`45`, `m35`), `{lat10}` and `{lon10}` (that of 10 degrees: `p40`, `m40`), or `{N}` and `{E}` (`N45`, `W005`). Its CRS is read from the file.
+
+Their fields are those of [elevation](#elevation), without `layer`, `crs` nor `tile`, and these. `sea` can go together with `fallback`:
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `zoom` | whole number | **required** in `terrarium` | zoom of the tiles for the relief of the map |
+| `index` | text | none | `terrarium`: a PMTiles file that says which models each tile is made of, with their resolution, producer and licence |
+| `best` | number | any | `terrarium`: only the models of this many metres or finer count |
+| `filler` | text | none | `terrarium`: name of the elevation source that the service fills its gaps with. Where the tiles are a copy of it, they count as without data |
+| `smooth` | number | `1` | how much more the grade line of the roads is smoothed on this model. For any type |
+
 ### In one map only
 
 The same fields work in the `config.py` of a map, as a dict instead of a name: a way to try a source before adding it here, or to
@@ -556,15 +581,15 @@ app or with `tools/new_map.py`); the values are written into its `config.py`, so
 |---|---|---|---|
 | `area` | list of polygons, each a list of `[longitude, latitude]` | **required** | a map is of this country if the centre of its window is inside one of them |
 | `priority` | number | `0` | where the areas of two countries overlap, the higher one wins. Spain has `1`, for its enclave of Llívia inside France |
-| `crs` | text, `"EPSG:25830"` | the ETRS89 UTM zone of the longitude | projection of its new maps, when its elevation service serves only one |
+| `crs` | text, `"EPSG:25830"` | the UTM zone of the place | projection of its new maps, when its elevation service serves only one |
 | `options` | object | none | names written into `config.py`: `DEM_SOURCE`, `ORTHO` and `CATASTRO_SOURCE` (a [source](#sources), of this country or of another) and `SIGN_STYLE_DEFAULT` (a country) |
-| `notes` | list of texts | a line saying that the sources have to be chosen | what was chosen and why. `new_map.py` prints them, the app shows the first one |
+| `notes` | list of texts | what the sources of the whole world are like there | what was chosen and why. `new_map.py` prints them, the app shows the first one |
 | `zones` | list of objects with `name`, `area`, `options` and `notes` | none | parts of the country with other sources. The first zone that holds the place adds its `options` to those of the country (and wins over them), and its `notes`, if any, replace them. An enclave with the sources of the country goes first, with only `name` and `area` |
 
 The areas of the countries are rough outlines, on land usually within 1 km of the border and in places 2 km or more off
 (mountains), and loose at sea: enough to propose, not a border. Neighbours have the same points on the border they share, so that there is no gap or overlap
 between them: move a point in both files. Near a border the user can choose the country (`new_map.py --country`, or the
-**Country** list of the app). A country with a folder and no sources has only its `area`.
+**Country** list of the app). A country with a folder and no sources has only its `area`, and its maps take [those of the whole world](#the-whole-world-_worldsourcesjson).
 
 If the window of the map, or the 2 km around it, touches places with other sources (another country, or another zone of the same one), its `DEM_SOURCE` or
 `ORTHO` is `"auto"` instead of a name: each place then takes the source that `options` and `zones` say here, inside the border of

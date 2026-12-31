@@ -92,6 +92,8 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
 - For changes to `speed_cameras.py`, run `tools\selftest_speedcams.py` (an invented road, a few seconds).
 - For changes to `sources` of `countries/`, `providers/`, `horizon.py` or `canopy.py`, run `tools\selftest_sources.py` (invented services, no
   downloads, a few seconds).
+- For changes to `providers/worlddem.py`, `countries/_world/` or what a place without sources takes, run `tools\selftest_world.py` (invented services, no
+  downloads, a few seconds).
 - For changes to `countries.py`, `countries/`, `sign_text.py`, `region_signs.py`, `signs.style_at`, `sign_art.py`, `sign_design.py`, `sign_shapes.py`, `sign_junction.py` or anything that depends on the country, run
   `tools\selftest_countries.py` (an invented map, no build, about a minute). For a change that must not alter any sign, save them
   before with `--snapshot <folder>` and check them after with `--compare <folder>` (piece by piece, exact).

@@ -113,13 +113,13 @@ def shipped_checks():
     print("1. the sources of countries/")
     check(countries.problems() == [], f"no problems {countries.problems()}")
     names = {k: list(countries.sources(k)) for k in countries.SOURCES}
-    check(names == dict(elevation=["ign", "rgealti", "swiss+tinitaly", "tinitaly"],
-                        orthophoto=["agea2012", "agea2012_east", "bdortho", "pnoa", "sardegna", "swissimage", "toscana"],
+    check(names == dict(elevation=["gedtm30", "gem15", "glo30", "ign", "mapterhorn", "rgealti", "swiss+tinitaly", "tinitaly"],
+                        orthophoto=["agea2012", "agea2012_east", "bdortho", "pnoa", "sardegna", "sentinel2", "swissimage", "toscana"],
                         buildings=["araba", "dgc", "navarra"]), f"names {names}")
     urls = []
     for k in countries.SOURCES:
         for s in countries.sources(k).values():
-            urls += [s["url"]] + ([s["vegetation"]["url"]] if s.get("vegetation") else [])
+            urls += [s["url"]] + ([s["index"]] if s.get("index") else []) + ([s["vegetation"]["url"]] if s.get("vegetation") else [])
     hosts = {urllib.parse.urlparse(u).netloc for u in urls}
     tools = Path(__file__).resolve().parent
     left = [f"{f.name}: {h}" for f in tools.rglob("*.py") if not f.name.startswith("selftest")
@@ -247,7 +247,7 @@ def elevation_checks():
     horizon.DEM_NPY.unlink()
     M.C.DEM_SOURCE = "tinitaly"
     msg = stops(horizon.fetch_dem)
-    check(msg is not None and "tinitaly" in msg and "with one: ign" in msg, f"a source without it: {msg}")
+    check(msg is not None and "tinitaly" in msg and "with one: " in msg and "ign" in msg, f"a source without it: {msg}")
     del M.C.HORIZON, M.C.DEM_SOURCE
 
 

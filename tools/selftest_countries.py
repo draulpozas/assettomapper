@@ -1186,7 +1186,12 @@ PLACES = [
     ("Perpignan", 42.70, 2.89, "France", 25831, "rgealti", None, "bdortho", "fr"),
     ("Chamonix", 45.924, 6.869, "France", 25832, "rgealti", None, "bdortho", "fr"),
     ("Nice", 43.70, 7.26, "France", 25832, "rgealti", None, "bdortho", "fr"),
-    ("London", 51.51, -0.13, "", 25830, None, None, None, None),
+    ("London", 51.51, -0.13, "", 25830, "gem15", None, "sentinel2", None),
+    ("Innsbruck", 47.27, 11.39, "Austria", 25832, "gem15", None, "sentinel2", None),
+    ("Reykjavik", 64.1, -21.9, "", 32627, "gem15", None, "sentinel2", None),
+    ("Kazan", 55.8, 49.1, "", 32639, "gem15", None, "sentinel2", None),
+    ("Cape Town", -33.9, 18.4, "", 32734, "gem15", None, "sentinel2", None),
+    ("Quito, just south of the equator", -0.2, -78.5, "", 32717, "gem15", None, "sentinel2", None),
 ]
 
 
@@ -1262,6 +1267,8 @@ def refused(f):
 
 def new_map_checks():
     print("12. what a new map takes from its place")
+    from providers import worlddem
+    worlddem.best_at = lambda points: ("gem15", [])         # without asking the index of the tiles (selftest_world.py)
     for name, lat, lon, *want in PLACES:
         got = list(proposed(lat, lon))
         check(got == want, f"{name}: {got}")
@@ -1275,11 +1282,10 @@ def new_map_checks():
         check(not wrong, f"{option} {source or 'of the country'}, {places.count(';') + 1} places {wrong}")
     notes = locale_defaults.propose(43.26, -2.94)["notes"]
     check("Biscay" in notes[-1] and notes[0].startswith("Spain:"), f"Bilbao: {notes[-1]}")
-    check(locale_defaults.propose(51.51, -0.13)["notes"][0].startswith("no known elevation or orthophoto source"),
-          "London: no known source")
-    for name, lon in (("Iceland", -21.9), ("Kazan", 49.1)):
-        msg = refused(lambda: locale_defaults.utm_crs(55.8, lon))
-        check(msg is not None and "--crs" in msg, f"{name}, outside the zones 28 to 38: {msg}")
+    note = locale_defaults.propose(51.51, -0.13)["notes"][0]
+    check(all(w in note for w in ("relief gem15, 15 m", "photo sentinel2, 10 m", "driving on the right")), f"London: {note}")
+    msg = refused(lambda: locale_defaults.utm_crs(87, 10))
+    check(msg is not None and "no UTM zone" in msg, f"next to the pole: {msg}")
     check(locale_defaults.utm_crs(28.1, -15.4) == "EPSG:25828" and locale_defaults.utm_crs(55.7, 37.6) == "EPSG:25837",
           "the zones at both ends")
 
@@ -1298,7 +1304,7 @@ def new_map_checks():
         check(locale_defaults.propose(lat, lon)["country"] == "France"
               and (p["country"], int(crs[5:]), p["options"].get("SIGN_STYLE_DEFAULT")) == ES_MADRID, f"{name}, with ES: {crs}, {p['options']}")
     p = locale_defaults.propose(40.42, -3.70, "pt")
-    check(p["country"] == "Portugal" and p["options"] == {} and "set DEM_SOURCE and ORTHO" in p["notes"][0]
+    check(p["country"] == "Portugal" and p["options"] == dict(DEM_SOURCE="gem15", ORTHO="sentinel2") and p["notes"][0].startswith("Portugal: no sources of its own: ")
           and locale_defaults.utm_crs(40.42, -3.70, "PT") == "EPSG:25830" and locale_defaults.utm_crs(41.39, 2.17, "PT") == "EPSG:25831",
           f"Madrid with PT: no sources, the zone of the longitude ({p['notes'][0]})")
     check(locale_defaults.propose(43.0, -1.2, "ES")["options"].get("CATASTRO_SOURCE") == "navarra"

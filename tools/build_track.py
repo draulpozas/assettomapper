@@ -84,6 +84,21 @@ def load_dem():
     return relief.sampler(relief.smoothed()), relief.extent()
 
 
+def coarseness(P):
+    """How much more the grade line of a road is smoothed: 1 on the relief of a country, and what the model of the world under it
+    asks for (coarse.npy, fetch_dem.py), the mean over the road."""
+    f = M.DEM / "coarse.npy"
+    if not f.exists():
+        return 1.0
+    global _COARSE
+    if _COARSE is None:
+        _COARSE = relief.sampler(np.load(f))
+    return float(np.mean(_COARSE(P[:, 0], P[:, 1])))
+
+
+_COARSE = None
+
+
 # ------------------------------------------------------------------------------ grade lines
 def design_profile(t, gmax, anchors=(), ds=10.0, smooth=120.0, w_anchor=60.0, w=None):
     """Least squares against the terrain, |grade| <= gmax, smooth vertical curves and anchors (index, height).
@@ -363,7 +378,8 @@ def solve_profiles(strokes, sample, nodes):
             # flat; otherwise it alone has to make up the height difference this one leaves)
             zm = float((zr[0] + zr[-1]) / 2)
             anchors = [(0, zm), (len(st.xy) - 1, zm)]
-        st.z = design_profile(zr, gmax, anchors, w=w_fit)
+        st._smooth = 120.0 * coarseness(st.xy)
+        st.z = design_profile(zr, gmax, anchors, smooth=st._smooth, w=w_fit)
         # ends tied to two already solved roads with more height difference than the landings allow (short
         # stretch between a junction and a roundabout): repeated with a steeper grade; otherwise the join
         # would have to make up the difference at once (1.9 m kink)
@@ -375,7 +391,7 @@ def solve_profiles(strokes, sample, nodes):
                 break
             g0 = float(gmax.min())
             gmax = np.maximum(gmax, np.minimum(gmax * f, 0.20))
-            st.z = design_profile(zr, gmax, anchors, w=w_fit)
+            st.z = design_profile(zr, gmax, anchors, smooth=st._smooth, w=w_fit)
             log(f"  grade line {st.ref}: does not reach both of its ends ({res:.1f} m) with {g0 * 100:.0f} % next to them: "
                 f"up to {float(gmax.min()) * 100:.0f} %")
         st._pargs = (zr, gmax, list(anchors), w_fit)
@@ -420,7 +436,7 @@ def retie(solved):
             continue
         gmax = _follow(st, gmax, new)
         st._pargs = (t, gmax, new, w)
-        z = design_profile(t, gmax, new, w=w)
+        z = design_profile(t, gmax, new, smooth=st._smooth, w=w)
         st.dev = st.dev + z - st.z
         st.z = z
         log(f"  grade line {st.ref}: solved again, the road it joins has moved {moved:.1f} m at a grade separation")
@@ -540,7 +556,7 @@ def grade_separation(strokes, nodes):
                 f"{a.xy[r[0], 0] + WIN['x0']:.0f} {a.xy[r[0], 1] + WIN['y0']:.0f}): {a.ref} >= {clear:.1f} m above")
         a.structs.sort(key=lambda s_: s_.i0)
         a._pargs = (a._pargs[0], a._pargs[1], anchors, a._pargs[3])
-        a.z = design_profile(*a._pargs[:3], w=a._pargs[3])
+        a.z = design_profile(*a._pargs[:3], smooth=a._smooth, w=a._pargs[3])
 
 def _smooth01(x):
     x = np.clip(x, 0, 1)

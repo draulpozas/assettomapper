@@ -25,7 +25,7 @@ These have no default. The template sets all of them.
 | `TRACK_NAME_SHORT` | `"My valley"` | short name (CM, HUD) |
 | `COUNTRY`, `CITY` | `"Spain"`, `"Rascafría"` | `ui_track.json` fields |
 | `TAGS` | `["freeroam", "mountain"]` | CM tags |
-| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM; `new_map.py` picks it from the longitude, or takes the one its country fixes in [`country.json`](../countries/README.md#new-maps): EPSG:25830 for all of Spain, the only zone of the IGN elevation service) |
+| `CRS` | `"EPSG:25830"` | projected CRS of the map (UTM, in metres; `new_map.py` picks it from the place, in any part of the world, or takes the one its country fixes in [`country.json`](../countries/README.md#new-maps): EPSG:25830 for all of Spain, the only zone of the IGN elevation service) |
 | `WINDOW` | `dict(x0=430000, y0=4515000, w=10000, h=8000)` | SW corner and size in m (CRS units). All four **in whole km** (multiples of 1000): `new_map.py` makes them so; keep it when editing by hand, or the build stops with `meshes outside the track's terrain` |
 | `INCLUDE` | `{"M-604": "M-604"}` | OSM `ref` → stroke name. Two refs with the same name are joined into one road |
 | `MARKINGS` | `{"M-611": (False, True)}` | `(edge lines, centre line)` per road; roads not listed: `(True, True)` |
@@ -105,8 +105,8 @@ See [data-sources.md](data-sources.md).
 
 | Option | Default | What |
 |---|---|---|
-| `DEM_SOURCE` | `"ign"` | `"auto"` = the source of each country on its side of the border ([how](data-sources.md#a-map-that-crosses-a-border)); `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"`, `"rgealti"` (France, 5 m), any other elevation source of `countries/`, or a `dict` with the fields of your own ([adding a source](data-sources.md#adding-a-source)). It also decides whether there is relief for `HORIZON` and heights for `TREE_HEIGHTS` |
-| `ORTHO` | `None` = `"pnoa"` | `"auto"` = the photo of each country on its side of the border ([how](data-sources.md#a-map-that-crosses-a-border)); name of an orthophoto source of `countries/` (`"pnoa"`, `"toscana"`, `"swissimage"`… [list](data-sources.md#orthophoto-ortho)); `dict(url=, layer=, version=, crs=, credit=)` for any WMS (`credit`: its attribution in the data credits); a list of them (`dict(source=name)` for one with a name) with `where=` / `match=True` to mix sources by zone |
+| `DEM_SOURCE` | `"ign"` | `"auto"` = the source of each country on its side of the border ([how](data-sources.md#a-map-that-crosses-a-border)); `"ign"` (Spain, 5 m), `"tinitaly"` (Italy, 10 m), `"swiss+tinitaly"`, `"rgealti"` (France, 5 m); `"mapterhorn"`, `"gem15"` and `"gedtm30"` ([the rest of the world](data-sources.md#places-without-sources-of-their-own)), any other elevation source of `countries/`, or a `dict` with the fields of your own ([adding a source](data-sources.md#adding-a-source)). It also decides whether there is relief for `HORIZON` and heights for `TREE_HEIGHTS` |
+| `ORTHO` | `None` = `"pnoa"` | `"auto"` = the photo of each country on its side of the border ([how](data-sources.md#a-map-that-crosses-a-border)); name of an orthophoto source of `countries/` (`"pnoa"`, `"toscana"`, `"swissimage"`, `"sentinel2"` for the whole world at 10 m… [list](data-sources.md#orthophoto-ortho)); `dict(url=, layer=, version=, crs=, credit=)` for any WMS (`credit`: its attribution in the data credits); a list of them (`dict(source=name)` for one with a name) with `where=` / `match=True` to mix sources by zone |
 | `DESHADOW` | `False` | remove the relief shading baked into the orthophoto (dark north slopes) |
 | `OVERPASS_URLS` | `None` = built-in list | Overpass servers to use |
 | `BUILDINGS_SOURCE` | `"osm"` | `"catastro"` = building footprints from a cadastre (`fetch_buildings.py`) |
@@ -122,7 +122,7 @@ See [data-sources.md](data-sources.md).
 
 | Option | Default | What |
 |---|---|---|
-| `ROAD_WIDTHS` | `True` | use `widths.json` (measured by `road_widths.py`); `False` = width of the road class |
+| `ROAD_WIDTHS` | `True` | use `widths.json` (measured by `road_widths.py`, or taken from OSM where the photo is too coarse to measure); `False` = width of the road class |
 | `WIDTH_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), width=m or None)]`: fixed width on a stretch (kept when re-measuring) |
 | `SURFACE_OVERRIDES` | `[]` | `[dict(road=, frm=(x, y), to=(x, y), level=0 to 6, or None for the default)]`: bumpiness of a stretch between two UTM points of one road. The levels, and the default of each road, are [below](#bumpiness-levels) |
 | `ROAD_AGE` | `None` | age of the asphalt, from `0` (new: dark, fine) to `1` (old: light grey, exposed coarse aggregate). `None`: each road gets a random age that does not change along it, and is the same on every rebuild (it comes from the map id and the road's name, so it changes only if the road is renamed or merged with another: fix it then with `AGE_OVERRIDES`). Where the bumpiness level is 4 or more the random age is at least 0.4: bad asphalt is not new, but old asphalt can be in good condition. A number gives every road that age. The texture is one of three: new, middle and old |

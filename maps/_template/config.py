@@ -26,7 +26,7 @@ LOOP_DESC = ""
 EXTRA_DESC = "the local roads"
 
 # ------------------------------------------------------------------------------ window
-CRS = "{{CRS}}"            # UTM ETRS89. Spain: always EPSG:25830, the only zone the IGN elevation service serves
+CRS = "{{CRS}}"            # UTM zone. Spain: always EPSG:25830, the only zone the IGN elevation service serves
 WINDOW = dict(x0={{X0}}, y0={{Y0}}, w={{W}}, h={{H}})   # SW corner and size (m); all four in WHOLE km (the build needs it)
 
 # ------------------------------------------------------------------------------ corridor mode (linear map)
