@@ -282,7 +282,8 @@ and run it. It does the rest of this page with a window and no console:
    `%USERPROFILE%\AssettoMapper`; a folder with other files in it gets an `AssettoMapper` subfolder);
 2. finds Python 3.13, or downloads the official installer from python.org (for your user only, no administrator;
    it checks that the installer is signed by the Python Software Foundation);
-3. creates `.venv` and installs `requirements.txt`;
+3. creates `.venv`, checks that it really has Python 3.13 and installs `requirements.txt`. If Python cannot be made to work,
+   a message says what is wrong and what to do;
 4. finds your Assetto Corsa folder in the Steam libraries (or you choose it with **Browse…**) and writes `settings.json`;
 5. downloads the shared assets (about 330 MB; it resumes if it is interrupted);
 6. optionally adds a shortcut on the desktop and starts the app.
@@ -2098,6 +2099,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `no active map: use --map <id> or write the id in maps/active.txt` | no map selected | add `--map <id>`, or run `new_map.py … --activate` |
 | `…config.py does not exist (create the map with tools/new_map.py)` | wrong id, or the map is in another workspace | check `maps/`; with a workspace (`ASSETTOMAPPER_WORKSPACE` or `"workspace"` in `settings.json`), the maps are in `<workspace>\maps\` |
 | `missing …network.json: run tools/network.py --map <id>` | a step that needs the network ran before `network.py` | run `network.py` |
+| pip: `No matching distribution found for contourpy==…` (or another library) when `.venv` is created | `.venv` has another version of Python (`.venv\Scripts\python.exe -V` says which one). The Python 3.13 of the PC may be installed inside the environment of another project, whose version it copies | run `AssettoMapper-Setup.exe` again (after 0.4.0 it checks the version and repairs it). By hand: install Python 3.13 (64-bit) in its usual folder, delete `.venv` and repeat [install.md](install.md), step 2 |
+| The setup says that Python 3.13 is inside the environment of another project | the only Python 3.13 of the PC was installed in the `.venv` of that project | nothing, while that folder stays where it is. To stop depending on it, uninstall that Python 3.13 (that project will need one again), install it in its usual folder and run the setup again |
 | `ModuleNotFoundError: No module named 'numpy'` (or another module) | run with the system Python | always use `.venv\Scripts\python.exe` |
 | `KeyError: 'files'` in `fetch_assets.py`, or `StopIteration` in `terrain_tex.py` at `*_Color.jpg` | the shared assets are not installed, or `assets\sprites` was unzipped by hand and has the zip's own `.pack.json` (fixed in 0.3.1) | `.venv\Scripts\python.exe tools\fetch_assets.py`; `rebuild.ps1` now says it before the build starts |
 | A `.ps1` script "cannot be loaded because running scripts is disabled" | PowerShell execution policy | run it as `powershell -ExecutionPolicy Bypass -File <script>` |
