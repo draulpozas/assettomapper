@@ -240,8 +240,9 @@ SCHEMA = [
     # game
     O("LAYOUTS", _G[9], "literal", {}, "id -> dict(name, utm, road, toward, desc[, finish=…]): start points"),
     O("DEFAULT_LAYOUT", _G[9], "str", "", "Layout at the root of the track"),
-    O("AI_LINE", _G[9], "bool", True, "Build the AC AI line (slowest, most fragile part)"),
+    O("AI_LINE", _G[9], "bool", True, "AI lines + TV cameras: build the AC AI line, which the cameras need (slowest, most fragile part)"),
     O("LOOP", _G[9], "literal", None, "AI loop: [(road, (x, y) entry, (x, y) exit), …]"),
+    O("TV_CAMERAS", _G[9], "bool", True, "TV cameras beside the road (F3 and replays), with AI_LINE on. Off = the AI line without cameras"),
     O("TRAFFIC", _G[9], "bool", True, "CSP traffic in every layout"),
     # tools
     O("CANDIDATES", _G[10], "literal", None, "For candidates_map.py"),

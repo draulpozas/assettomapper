@@ -384,7 +384,8 @@ const GENERAL = [
     "supported yet. After changing it, generate «from buildings».", { osm: "OpenStreetMap", catastro: "Cadastre (Spain)" }],
   ["HORIZON", "Distant mountains", "Low-resolution relief and photo up to 15 km around. An extra download: after turning it on, " +
     "generate «from horizon»."],
-  ["AI_LINE", "AI opponents", "Only needed to race against the AI."],
+  ["AI_LINE", "AI lines + TV cameras", "Both go together: opponents to race against, and the cameras beside the road that follow the " +
+    "car (F3, and in replays), which the game changes by the position of the car on the AI line. Slow to generate on large maps."],
   ["TRAFFIC", "Traffic", "CSP traffic: cars driving along the roads in every start."],
 ];
 const GENERAL_NAMES = new Set(GENERAL.map((g) => g[0]));
@@ -428,7 +429,7 @@ function renderGeneral() {
     if (name === "BUILDING_STYLE") [help, names] = houseStyles();
     if (names) c.node.querySelectorAll("option").forEach((x) => (x.textContent = names[x.value] ?? x.textContent));
     if (name === "AI_LINE") {
-      help += cur.loop.exists ? " It drives the loop below." : " It needs a loop: mark it below.";
+      help += cur.loop.exists ? " The AI drives the loop below." : " It needs a loop: mark it below.";
       if (!cur.loop.exists && !c.get()) c.node.disabled = true;
     }
     addOption(box, o, c, label, help);

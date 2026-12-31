@@ -74,6 +74,15 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
 
   The build stops if any point still fails.
 - Keep the loop under about 30 000 points (≈ 120 km at 4 m spacing).
+- **TV cameras** (`data/cameras.ini`, `tv_cameras.py`): `IN_POINT` and `OUT_POINT` are the position of the car along this line, from
+  0 to 1. The `OUT_POINT` of a camera is the `IN_POINT` of the next one; the first starts at 0 and the last ends at 1. Without an AI
+  line AC only uses the first camera of the file, so none is written. More sets would be `cameras_1.ini`, `cameras_2.ini`…
+  The format comes from the documentation of modders ([Hagn](https://site.hagn.io/assettocorsa/modding/tracks/data/cameras-ini),
+  [btb2ac](https://github.com/David3Dev/btb2ac)), not from a track of Kunos.
+  That position is not the share of the plain length: AC adds up 1000 steps of a Catmull-Rom curve between each two points, in single
+  precision, so a metre far from the origin of the KN5 counts for more (`tv_cameras.game_length`). The formula and its check against
+  positions read in the game are of [real-roads-assetto-corsa](https://github.com/Monomas11/real-roads-assetto-corsa); we have not
+  checked it in the game.
 - For debugging: the minidump inside `crash_*.report` (a zip) has the registers. In that function `rdi` is the point
   index.
 

@@ -7,6 +7,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Added
+
+- **TV cameras** (F3 and replays), together with the AI line: **AI opponents** is now **AI lines + TV cameras** in the app (`AI_LINE`, still
+  off in new maps). Cameras beside the road follow the car, on the outside of the bends, in lay-bys and by bridges, each where nothing hides
+  its stretch of road; also inside tunnels. They need the AI line because the game changes camera by the position of the car on it. A map
+  that already has the AI line gets them with **Update starts in AC** (`rebuild.ps1 <id> -From layouts`). `TV_CAMERAS = False` leaves only
+  the line. `out/cameras.png` shows where they are.
+
 ### Fixed
 
 - **The setup checks that `.venv` really has Python 3.13 (64-bit).** When the Python 3.13 of the PC was installed inside the environment of another

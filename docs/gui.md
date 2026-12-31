@@ -282,7 +282,7 @@ and reports each one left in `out/` are listed with their date and open in a tab
 Tab **Rebuild** asks `rebuild.ps1 -DryRun` which steps the current options would run (the «from»
 selector, **full**, **don't install**) and says what each step redoes. A chain runs every step after the one it starts
 at. **Generate…** shows the same list, and what it overwrites, before it starts. If the map cannot be built yet (no
-start, or **AI opponents** on without an **AI loop**), it says so and starts nothing; the tab shows the same message.
+start, or **AI lines + TV cameras** on without an **AI loop**), it says so and starts nothing; the tab shows the same message.
 
 **full** runs the whole chain, from the downloads to the reference map, and keeps what is already downloaded (see
 `-Full` in [pipeline.md](pipeline.md#running-a-long-chain)). It comes ticked until the map is built for the first time.
@@ -351,7 +351,7 @@ it to the Recycle Bin after asking. The track installed in Assetto Corsa is not 
 
 **Open** loads `config.py` into two forms. **General** has the basic settings under plain names: track name, short name,
 place, country, description language, season, house style, where the buildings come from, distant mountains
-(`HORIZON`), AI opponents, the AI loop (below), traffic and the **Cover photo**. The photo is uploaded at once (it is not part of
+(`HORIZON`), AI lines + TV cameras (`AI_LINE`: one option, because the cameras need the AI line), the AI loop (below), traffic and the **Cover photo**. The photo is uploaded at once (it is not part of
 **Save**) and used as the cover in Content Manager and on the loading screen for every start without its own `covers/<start>.jpg`;
 it applies the next time you press **Update starts in AC**. It must be JPEG, PNG or WebP, up to 25 MB, landscape (4:3 to 21:9) and
 at least 1280 × 720 px; it is cropped to 16:9 around the centre. Some need the build to start at an earlier step, and their
