@@ -188,6 +188,10 @@ SIDE_MARGIN = 0.3
 # checking: if either falls on something that is not carriageway (terrain, verge) or on nothing, it closes.
 RAY_OFF = 0.6
 RAY_MARGIN = 0.3
+# A vertical ray exactly on the edge between two triangles can miss both. On a straight road the mesh rows are perpendicular
+# to the line, so the point and its two side rays can be on the same row: no ray may be nearer than this to an edge
+# (more than the rounding of the KN5 and of fast_lane.ai, floats: up to 1 mm at 15 km from the origin).
+SEAM_GAP = 0.002
 
 
 def _rays_ok(cover, P, Z, i):
@@ -198,6 +202,47 @@ def _rays_ok(cover, P, Z, i):
     perp = np.array([-d[1], d[0]]) / nd
     return all(not np.isnan(cover.height(P[i] + e * perp, Z[i]))
                for e in (0.0, RAY_OFF, -RAY_OFF, RAY_OFF + RAY_MARGIN, -(RAY_OFF + RAY_MARGIN)))
+
+
+def _rays_off_seams(cover, P, Z, i):
+    """The three rays AC casts for point i fall inside a triangle, not on an edge."""
+    d = P[i] - P[i - 1]
+    perp = np.array([-d[1], d[0]]) / max(np.linalg.norm(d), 1e-6)
+    return all(cover.off_seam(P[i] + e * perp, Z[i]) for e in (0.0, RAY_OFF, -RAY_OFF))
+
+
+def _leave_seams(cover, P, Z):
+    """Moves (in P and Z) the points with a ray on an edge of the mesh, by a few centimetres and first along the line, so that
+    it keeps its shape. Returns (points moved, indices that are still on an edge)."""
+    n = len(P)
+    # (along, to the side), the nearest first
+    steps = sorted(((a, b) for a in np.arange(-0.45, 0.451, 0.03) for b in (0.0, -0.03, 0.03, -0.08, 0.08)),
+                   key=lambda o: abs(o[0]) + 3 * abs(o[1]))
+    moved = set()
+    left = [i for i in range(n) if not _rays_off_seams(cover, P, Z, i)]
+    for _ in range(3):                                      # moving a point turns the side rays of the next one
+        for i in left:
+            if _rays_off_seams(cover, P, Z, i):
+                continue
+            j = (i + 1) % n
+            P0, Z0 = P[i].copy(), Z[i]
+            d = P0 - P[i - 1]; d /= max(np.linalg.norm(d), 1e-6)
+            next_ok = _rays_off_seams(cover, P, Z, j)
+            for a, b in steps:
+                q = P0 + a * d + b * np.array([-d[1], d[0]])
+                h = cover.height(q, Z0)
+                if np.isnan(h):
+                    continue
+                P[i], Z[i] = q, h
+                if (_rays_off_seams(cover, P, Z, i) and _rays_ok(cover, P, Z, i) and _rays_ok(cover, P, Z, j)
+                        and (not next_ok or _rays_off_seams(cover, P, Z, j))):
+                    moved.add(i)
+                    break
+                P[i], Z[i] = P0, Z0
+        left = [i for i in range(n) if not _rays_off_seams(cover, P, Z, i)]
+        if not left:
+            break
+    return len(moved), left
 
 
 def road_triangles(nodes, near, radius=25.0):
@@ -248,6 +293,19 @@ class RoadCover:
         z = (a[:, 2] + u * (c[:, 2] - a[:, 2]) + w * (b[:, 2] - a[:, 2]))[ins]
         return float(z[np.argmin(np.abs(z - zref))])
 
+    def off_seam(self, p, zref):
+        """Whether p is inside a triangle, SEAM_GAP or more from its edges (of the carriageway at the height zref: not a
+        road above or below)."""
+        T = self.tri[self.kd.query_ball_point(p, self.r)]
+        T = T[(T[:, :, 2].min(1) < zref + 1.0) & (T[:, :, 2].max(1) > zref - 1.0)]
+        if not len(T):
+            return False
+        A = T[:, :, :2]; E = np.roll(A, -1, axis=1) - A
+        area = E[:, 0, 0] * E[:, 1, 1] - E[:, 0, 1] * E[:, 1, 0]
+        side = E[:, :, 0] * (p[1] - A[:, :, 1]) - E[:, :, 1] * (p[0] - A[:, :, 0])
+        gap = side * np.sign(area)[:, None] / np.maximum(np.linalg.norm(E, axis=2), 1e-9)
+        return bool((gap.min(1) >= SEAM_GAP).any())
+
     def nearest_inside(self, p, zref):
         """Centroid of the nearest carriageway triangle (with a height similar to zref)."""
         d, idx = self.kd.query(p, k=32)
@@ -260,7 +318,8 @@ class RoadCover:
 def fit_to_road(lp, cover):
     """Fits the line onto the physical carriageway: moves the points that fall outside (inner corners of the
     junctions) to the nearest asphalt, takes the exact height of the mesh and trims each edge (sideLeft/sideRight) to
-    where there is still asphalt below. Returns (points moved, edges trimmed, failures)."""
+    where there is still asphalt below. Returns (points moved, edges trimmed, failures). lp["seams"]: points moved off the
+    edges of the mesh, and indices of those that stay on one."""
     P = lp["xy"].copy(); Z = lp["z"].copy(); n = len(P)
     moved = 0; touched = set()
     for i in range(n):
@@ -331,6 +390,7 @@ def fit_to_road(lp, cover):
                 P[i], Z[i] = P0, Z0
         if not changed:
             break
+    seams = _leave_seams(cover, P, Z)                       # the last move: nothing after it may put a ray on an edge
     t = np.roll(P, -1, 0) - np.roll(P, 1, 0); t /= np.linalg.norm(t, axis=1, keepdims=True)
     head = np.unwrap(np.arctan2(t[:, 1], t[:, 0]))
     sig = max(1.0, 6.0 / STEP)
@@ -349,7 +409,7 @@ def fit_to_road(lp, cover):
             sides[i] = max(d, 0.0)
     bad_idx = [i for i in range(n) if np.isnan(Z[i]) or not _rays_ok(cover, P, Z, i)]
     bad = len(bad_idx)
-    lp.update(xy=P, z=Z, t=t, k=k, side_l=side_l, side_r=side_r, bad=bad_idx)
+    lp.update(xy=P, z=Z, t=t, k=k, side_l=side_l, side_r=side_r, bad=bad_idx, seams=seams)
     return moved, trimmed, bad
 
 

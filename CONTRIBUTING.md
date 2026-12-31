@@ -96,6 +96,7 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
   `tools\selftest_countries.py` (an invented map, no build, about a minute). For a change that must not alter any sign, save them
   before with `--snapshot <folder>` and check them after with `--compare <folder>` (piece by piece, exact).
 - For changes to `stone_rails.py`, run `tools\selftest_stone_rails.py` (invented roads, a few seconds).
+- For changes to `layouts.fit_to_road`, run `tools\selftest_ai_seams.py` (an invented ring road, about half a minute).
 - For changes to `narrow_signs.py`, run `tools\selftest_narrow.py` (invented roads, a few seconds).
 
 Also useful:

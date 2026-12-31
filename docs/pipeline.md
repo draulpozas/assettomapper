@@ -156,6 +156,7 @@ disk.
 | `carriageway kinks: none > 0.08 m (…)`, or `kink X m on REF at S m (UTM …)` (`joins OTHER` if a junction shapes the road there) | the build stops above 0.25 m (`<-- ERROR`). Every place over it is listed, one per 20 m of road, then the 10 worst below it |
 | junction report: `REF junction N: … <-- check` | look at flagged junctions with `junction_views.py --check` |
 | `AI line on the physical carriageway: … 0 without asphalt` | only with `AI_LINE`; otherwise the build stops |
+| `AI line and the edges of the mesh: N points moved off them, 0 still on one` | only with `AI_LINE`. The points still on one are listed: AC could close on loading the track |
 | `road markings: solid centre line …` | % of solid centre line per road; compare with the orthophoto |
 | `wide river …: N outline(s), A -> B m (falls …)`, `wide rivers: N jumps > 0.3 m between outlines that touch` | the fall is the one of the real river; 0 jumps (the ones at a dam are counted apart). Each one that is left has its line `jump of … m in the water at UTM …  <-- check` |
 | `water: … N outlines cut at the edge of the terrain; outlines rejected: … (leaves the terrain)` | the cut ones are rivers and reservoirs that go out of the map; the rejected ones have nothing useful inside, or are relations |

@@ -2457,7 +2457,7 @@ SHAPE_WIDTH = 1.0
     if has_sea() or WATER_MATS:
         # sea surface with CSP's water material (Material_Water template from materials_track.ini, like
         # the lakes of Kunos' tracks); without CSP the blue ksPerPixel of svz_sea remains
-        cfg += "\n[INCLUDE: common/materials_track.ini]\n"
+        cfg += "\n[INCLUDE]\nINCLUDE = common/materials_track.ini\n"
     if has_sea() or WATER_MATS:
         # a single section: two [Material_Water] with the same name override each other in CSP's ini (with sea, the inland
         # water also goes as SEA: small lakes)
@@ -2638,6 +2638,11 @@ def _fit_ai(lp, road_nodes, world, off_limits=None):
     log(f"AI line: {len(cover.tri)} carriageway triangles; fitting")
     moved, trimmed, bad = lay.fit_to_road(lp, cover)
     log(f"AI line on the physical carriageway: {moved} points moved onto the asphalt, {trimmed} edges trimmed, {bad} without asphalt")
+    off_seams, on_seams = lp["seams"]
+    log(f"AI line and the edges of the mesh: {off_seams} points moved off them, {len(on_seams)} still on one")
+    for i in on_seams[:20]:
+        x, y = lp["xy"][i]
+        log(f"   AI point {i} on an edge of the mesh: UTM ({x + WIN['x0']:.0f}, {y + WIN['y0']:.0f}); AC could close on loading the track")
     if bad:
         for i in lp["bad"][:20]:
             x, y = lp["xy"][i]

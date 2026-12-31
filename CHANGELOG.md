@@ -9,9 +9,15 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ### Fixed
 
+- AI line: the points where a ray of AC falls on the edge between two triangles of the road move by a few centimetres, because the
+  ray could miss both and AC would close on loading the track.
 - **The setup checks that `.venv` really has Python 3.13 (64-bit).** When the Python 3.13 of the PC was installed inside the environment of another
   project, `.venv` got the older Python of that project and pip failed with `No matching distribution found for contourpy`. Now the setup
   repairs it. If Python or its libraries cannot be installed, a message says what is wrong and what to do.
+
+### Changed
+
+- `ext_config.ini`: the water includes its CSP materials with the same syntax as the street lights (`[INCLUDE]` with `INCLUDE = …`).
 
 ## [0.4.0] - 2026-12-23
 
