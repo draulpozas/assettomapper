@@ -95,6 +95,8 @@ They apply to people and to AI agents. [AGENTS.md](AGENTS.md) explains the folde
 - For changes to `countries.py`, `countries/`, `sign_text.py`, `region_signs.py`, `signs.style_at`, `sign_art.py`, `sign_design.py`, `sign_shapes.py`, `sign_junction.py` or anything that depends on the country, run
   `tools\selftest_countries.py` (an invented map, no build, about a minute). For a change that must not alter any sign, save them
   before with `--snapshot <folder>` and check them after with `--compare <folder>` (piece by piece, exact).
+- For changes to `rain.py`, or for a new material of the track (it needs a rule there), run `tools\selftest_rain.py` (an invented map, no
+  build, under a minute).
 - For changes to `stone_rails.py`, run `tools\selftest_stone_rails.py` (invented roads, a few seconds).
 - For changes to `narrow_signs.py`, run `tools\selftest_narrow.py` (invented roads, a few seconds).
 

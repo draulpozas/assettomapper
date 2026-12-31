@@ -2431,7 +2431,7 @@ def _ascii(s):
     return unicodedata.normalize("NFKD", s.replace("©", "(c)")).encode("ascii", "ignore").decode("ascii")
 
 
-def write_ext_config(terrain_mats):
+def write_ext_config(terrain_mats, materials):
     (BUILD / "extension").mkdir(parents=True, exist_ok=True)
     cfg = f"""[ABOUT]
 AUTHOR = AssettoMapper
@@ -2472,6 +2472,14 @@ UseNormalMapTwice = 1
 """
     if fx:
         cfg += fx[1]
+    import rain
+    dry = rain.load()
+    cfg += rain.rain_fx(materials) + rain.occluders(dry or [], L)
+    lost = sorted(m for m in materials if rain.classify(m) is None)
+    log(f"rain: {len(materials)} materials, "
+        + (f"{len(dry)} dry boxes over covered roads" if dry is not None else
+           "no dry boxes: the map was built before them, build it again if it has tunnels or galleries")
+        + (f"; without a rule in rain.py: {', '.join(lost)}" if lost else ""))
     (BUILD / "extension" / "ext_config.ini").write_text(cfg, encoding="utf-8")
 
 
@@ -2649,7 +2657,7 @@ def _write_layouts(strokes, terrain_mats, world, lp, nodes):
     import cover as cv
     import layouts as lay
     traffic = lay.traffic_json(strokes, nodes, L) if TRAFFIC else None
-    write_ext_config(terrain_mats)
+    write_ext_config(terrain_mats, {m for f in world for m in kn5.material_names(BUILD / f)})
     with open(BUILD / "extension" / "ext_config.ini", "a", encoding="utf-8") as f:
         f.write(lay.EXT_LIGHTS)
         f.write(EXT_EXTRA)
@@ -4101,6 +4109,8 @@ def main():
     world = write_sectors(k)
     # grade lines before the layouts: if the AI line fails, relayout.py can redo them without repeating the build
     np.savez_compressed(M.BUILD / "profiles.npz", **{f"s{st.id}": np.column_stack([st.xy, st.z, st.e]) for st in strokes})
+    import rain
+    rain.save(rain.boxes(strokes))              # relayout.py does not know the structures
     netinputs.write_built(M.DIR, world=M.INPUTS["world"])
     write_layouts(strokes, terrain_mats, world, road_nodes)
     log("KN5: " + ", ".join(f"{f} {(BUILD / f).stat().st_size / 1e6:.0f} MB" for f in world))
