@@ -12,7 +12,14 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 - **Rain** (RainFX of CSP): the asphalt can have puddles and gets darker, the bare earth, rock, concrete and stone get darker, the grass and the
   trees do not shine, the metal and the signs have drops, and the painted lines are slippery. It does not rain inside tunnels, galleries and covered
   viaducts. CSP makes the puddles itself in the low areas. Existing maps get it with **Update starts in AC** (`rebuild.ps1 <id> -From layouts`),
-  but the dry tunnels and galleries need a build.
+  but the dry tunnels and galleries need a build. **It needs a version of CSP with rain**: the free one has none, only the preview builds (Patreon).
+  Without it the map should look as before (not checked in the game).
+
+### Fixed
+
+- **The setup checks that `.venv` really has Python 3.13 (64-bit).** When the Python 3.13 of the PC was installed inside the environment of another
+  project, `.venv` got the older Python of that project and pip failed with `No matching distribution found for contourpy`. Now the setup
+  repairs it. If Python or its libraries cannot be installed, a message says what is wrong and what to do.
 
 ## [0.4.0] - 2026-12-23
 

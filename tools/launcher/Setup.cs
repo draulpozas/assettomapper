@@ -6,13 +6,13 @@
 //      release and, if that is newer (or the installed one is unknown), asks whether to update. Updating unzips the
 //      release over the code, and never touches maps\<id>, settings.json, assets, .venv or the tracks installed in AC;
 //      a git clone is not overwritten (use git pull);
-//   2. finds Python 3.13, or downloads the official installer (per user, no admin) and checks that it is signed by the
-//      Python Software Foundation;
-//   3. creates .venv and installs requirements.txt;
+//   2. finds Python 3.13 (64-bit), or downloads the official installer (per user, no admin) and checks that it is signed by
+//      the Python Software Foundation;
+//   3. creates .venv, checks that it really has Python 3.13 (see EnsureVenv) and installs requirements.txt;
 //   4. writes settings.json with the Assetto Corsa folder (found in the Steam libraries, or chosen with Browse);
 //   5. runs tools\fetch_assets.py (CC0 textures and the tree sprite pack; resumable; a new pack comes with an update);
 //   6. optionally puts a shortcut on the desktop and starts the app.
-// Everything is also written to setup.log. Command line (no window, for support):
+// If Python stops it, a message says why and what to do (Problem). Everything is also written to setup.log. Command line (no window, for support):
 //   AssettoMapper-Setup.exe --silent [--dir "<install folder>"] [--ac-root "<folder>"] [--skip-assets] [--update] [--lang es]
 // (--update accepts a newer version; without it a silent run only says that there is one.)
 // Build: tools\launcher\build.ps1 (C# 5: the compiler that comes with Windows).
@@ -49,6 +49,8 @@ class Installer
     public bool Update;                     // the user accepted to update the code of a folder that has it
     public Action<string> Sink;             // one line of the log (a line that starts with '\r' replaces the last one)
     public Action<int, string> Step;        // 1..6 and its title
+    public string Problem = "";             // why it stopped and what the user has to do (the window shows it)
+    public string Notice = "";              // something the user has to know although it worked (the window shows it)
 
     public Installer(string root, Action<string> sink, Action<int, string> step)
     {
@@ -67,6 +69,14 @@ class Installer
     {
         if (!s.StartsWith("\r")) WriteLog(s);
         if (Sink != null) Sink(s);
+    }
+
+    // Logs what is wrong and what to do about it, and keeps it for the window. Returns false.
+    bool Fail(string s)
+    {
+        Problem = s;
+        Log(s);
+        return false;
     }
 
     string Venv { get { return Path.Combine(Root, ".venv", "Scripts", "python.exe"); } }
@@ -288,22 +298,59 @@ class Installer
     }
 
     // ------------------------------------------------------------------------------------------------ 2. python
-    static bool IsPython313(string exe)
+    // The version that `exe` really runs, with its bits ("3.13 64"); null if it does not run.
+    static string PythonKind(string exe)
     {
-        if (exe == null || !File.Exists(exe)) return false;
-        string v = Quick(exe, "--version");
-        return v != null && v.StartsWith("Python 3.13");
+        if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
+        return Quick(exe, "-c \"import sys;print('%d.%d %d'%(sys.version_info[0],sys.version_info[1],64 if sys.maxsize>2**32 else 32))\"");
     }
 
-    string FindPython()
+    // The libraries only have packages for the 64-bit Python.
+    static bool IsPython313(string exe) { return PythonKind(exe) == "3.13 64"; }
+
+    // The python.exe of the Python 3.13 that Windows has registered, "" if there is none. The file may not exist any more.
+    static string RegisteredPython()
+    {
+        foreach (string hive in new string[] { "HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE" })
+            try
+            {
+                string key = hive + @"\Software\Python\PythonCore\3.13\InstallPath";
+                string exe = Registry.GetValue(key, "ExecutablePath", null) as string;
+                if (!string.IsNullOrEmpty(exe)) return exe;
+                string dir = Registry.GetValue(key, "", null) as string;
+                if (!string.IsNullOrEmpty(dir)) return Path.Combine(dir, "python.exe");
+            }
+            catch { }
+        return "";
+    }
+
+    // Every Python 3.13 of this PC that runs, without repeating any.
+    static List<string> FindPythons()
     {
         string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "";
         string pf = Environment.GetEnvironmentVariable("ProgramFiles") ?? "";
-        string fromPy = Quick("py", "-3.13 -c \"import sys;print(sys.executable)\"");
+        var found = new List<string>();
         foreach (string c in new string[] {
-            fromPy, Path.Combine(local, "Programs", "Python", "Python313", "python.exe"), Path.Combine(pf, "Python313", "python.exe") })
-            if (IsPython313(c)) return c;
-        return null;
+            Quick("py", "-3.13 -c \"import sys;print(sys.executable)\""), Path.Combine(local, "Programs", "Python", "Python313", "python.exe"),
+            Path.Combine(pf, "Python313", "python.exe"), RegisteredPython() })
+            if (!found.Exists(delegate(string f) { return string.Equals(f, c, StringComparison.OrdinalIgnoreCase); }) && IsPython313(c)) found.Add(c);
+        return found;
+    }
+
+    // What the user can do when neither the Python 3.13 of this PC nor the official installer works. `where`: the Python
+    // that Windows has, "" if none (it has to be uninstalled first: Windows does not install the same version twice).
+    static string PythonHelp(string where)
+    {
+        bool has = where.Length > 0;
+        return Loc.T(
+            (has ? "Windows has a Python 3.13 registered in this place, but it does not work for AssettoMapper:\r\n" + where + "\r\n\r\n" : "") + "What to do:\r\n"
+            + (has ? "1. In Windows Settings > Apps, uninstall \"Python 3.13\". If that folder belongs to another project, that project will need a Python again.\r\n" : "")
+            + (has ? "2" : "1") + ". Install Python 3.13 (Windows installer, 64-bit) from python.org/downloads/windows, in the folder that it proposes.\r\n"
+            + (has ? "3" : "2") + ". Run this setup again.",
+            (has ? "Windows tiene registrado un Python 3.13 en este sitio, pero no sirve para AssettoMapper:\r\n" + where + "\r\n\r\n" : "") + "Qué hacer:\r\n"
+            + (has ? "1. En Configuración de Windows > Aplicaciones, desinstala \"Python 3.13\". Si esa carpeta es de otro proyecto, ese proyecto necesitará un Python otra vez.\r\n" : "")
+            + (has ? "2" : "1") + ". Instala Python 3.13 (Windows installer, 64-bit) desde python.org/downloads/windows, en la carpeta que propone.\r\n"
+            + (has ? "3" : "2") + ". Ejecuta este instalador otra vez.");
     }
 
     bool Download(string url, string dest)
@@ -338,29 +385,32 @@ class Installer
         }
     }
 
-    public string EnsurePython()
+    // The Pythons 3.13 to try, best first; it installs one if there is none. Null if that fails.
+    public List<string> EnsurePython()
     {
         Step(2, "Python 3.13");
-        string py = FindPython();
-        if (py != null) { Log(Loc.T("Python found: ", "Python encontrado: ") + py); return py; }
-        Log(Loc.T("Python 3.13 is not installed. Downloading the official installer (python.org, about 25 MB).",
-                  "Python 3.13 no está instalado. Descargando el instalador oficial (python.org, unos 25 MB)."));
+        List<string> pys = FindPythons();
+        if (pys.Count > 0) { Log(Loc.T("Python found: ", "Python encontrado: ") + string.Join(", ", pys.ToArray())); return pys; }
+        Log(Loc.T("Python 3.13 (64-bit) is not installed. Downloading the official installer (python.org, about 25 MB).",
+                  "Python 3.13 (64 bits) no está instalado. Descargando el instalador oficial (python.org, unos 25 MB)."));
         string exe = Path.Combine(Path.GetTempPath(), "python-" + PythonVersion + "-amd64.exe");
-        if (!Download("https://www.python.org/ftp/python/" + PythonVersion + "/python-" + PythonVersion + "-amd64.exe", exe)) return null;
+        if (!Download("https://www.python.org/ftp/python/" + PythonVersion + "/python-" + PythonVersion + "-amd64.exe", exe))
+        {
+            Fail(Loc.T("AssettoMapper needs Python 3.13, which was not found on this PC, and its installer could not be downloaded. Check the internet connection and run this setup again.\r\n\r\nIf it fails again, install it yourself. ",
+                       "AssettoMapper necesita Python 3.13, que no se encuentra en este PC, y no se ha podido descargar su instalador. Comprueba la conexión a internet y ejecuta este instalador otra vez.\r\n\r\nSi vuelve a fallar, instálalo tú. ") + PythonHelp(RegisteredPython()));
+            return null;
+        }
+        string bad = null;
         try
         {
             var cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(exe));
-            if (cert.Subject.IndexOf("Python Software Foundation", StringComparison.OrdinalIgnoreCase) < 0)
-            {
-                Log(Loc.T("The downloaded installer is not signed by the Python Software Foundation (" + cert.Subject + "). Not running it.",
-                          "El instalador descargado no está firmado por la Python Software Foundation (" + cert.Subject + "). No se ejecuta."));
-                return null;
-            }
+            if (cert.Subject.IndexOf("Python Software Foundation", StringComparison.OrdinalIgnoreCase) < 0) bad = cert.Subject;
         }
-        catch (Exception e)
+        catch (Exception e) { bad = e.Message; }
+        if (bad != null)
         {
-            Log(Loc.T("The downloaded installer has no valid signature (" + e.Message + "). Not running it.",
-                      "El instalador descargado no tiene una firma válida (" + e.Message + "). No se ejecuta."));
+            Fail(Loc.T("The downloaded Python installer is not signed by the Python Software Foundation (" + bad + "), so it was not run.\r\n\r\n",
+                       "El instalador de Python descargado no está firmado por la Python Software Foundation (" + bad + "), así que no se ha ejecutado.\r\n\r\n") + PythonHelp(RegisteredPython()));
             return null;
         }
         Log(Loc.T("Installing Python " + PythonVersion + " for this user (no administrator needed)...",
@@ -368,43 +418,85 @@ class Installer
         string o;
         int code = Run(exe, "/quiet InstallAllUsers=0 PrependPath=0 Include_launcher=0 Include_test=0 Include_doc=0 Shortcuts=0", out o, null);
         try { File.Delete(exe); } catch { }
-        if (code != 0) { Log(Loc.T("The Python installer ended with code " + code + ".", "El instalador de Python terminó con el código " + code + ".")); return null; }
-        py = FindPython();
-        if (py == null) Log(Loc.T("Python was installed but cannot be found. Close this window and run the setup again.",
-                                  "Python se instaló pero no se encuentra. Cierra esta ventana y ejecuta el instalador otra vez."));
-        else Log(Loc.T("Python installed: ", "Python instalado: ") + py);
-        return py;
+        pys = FindPythons();
+        if (pys.Count == 0)
+        {
+            Fail(Loc.T("AssettoMapper needs Python 3.13, and it could not be installed (the Python installer ended with code " + code + ").\r\n\r\n",
+                       "AssettoMapper necesita Python 3.13 y no se ha podido instalar (el instalador de Python terminó con el código " + code + ").\r\n\r\n") + PythonHelp(RegisteredPython()));
+            return null;
+        }
+        Log(Loc.T("Python installed: ", "Python instalado: ") + pys[0]);
+        return pys;
     }
 
     // ------------------------------------------------------------------------------------------------ 3. venv
-    public bool EnsureVenv(string py)
+    // Creates .venv with `py`. True if the Python of the new .venv really is 3.13. `self`: with `py` itself as the base.
+    bool MakeVenv(string py, bool self)
+    {
+        string dir = Path.Combine(Root, ".venv"), o;
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        string how = self ? "-c \"import sys,venv;sys._base_executable=sys.executable;venv.create(sys.argv[1],with_pip=True)\"" : "-m venv";
+        int code = Run(py, how + " \"" + dir + "\"", out o, null);
+        string kind = PythonKind(Venv);
+        if (code == 0 && kind == "3.13 64") return true;
+        string why = code != 0 ? Loc.T("error code ", "código de error ") + code
+            : kind == null ? Loc.T("its Python does not start", "su Python no arranca")
+            : Loc.T("it has Python ", "tiene Python ") + kind.Replace(" ", Loc.T(" of ", " de ")) + Loc.T(" bits, not 3.13 of 64 bits", " bits, no 3.13 de 64 bits");
+        Log(Loc.T("The .venv made with ", "El .venv creado con ") + py + Loc.T(" does not work: ", " no sirve: ") + why + ".");
+        return false;
+    }
+
+    // A Python 3.13 that was installed inside the environment of another project (a folder with a pyvenv.cfg) says that it is
+    // 3.13, but it takes the version of that environment as its base: "-m venv" makes, for example, a 3.7 one, and pip then
+    // finds no libraries for it. So the result is what counts: with each Python, first the normal way, then itself as the base.
+    public bool EnsureVenv(List<string> pys)
     {
         Step(3, Loc.T("Python environment and libraries", "Entorno de Python y librerías"));
         string o;
-        if (!IsPython313(Venv))
+        if (IsPython313(Venv)) Log(Loc.T(".venv is there.", ".venv ya existe."));
+        else
         {
-            string dir = Path.Combine(Root, ".venv");
-            if (Directory.Exists(dir))
-            {
-                Log(Loc.T("The existing .venv does not work: creating it again.", "El .venv que hay no funciona: se crea de nuevo."));
-                try { Directory.Delete(dir, true); } catch (Exception e) { Log(Loc.T("Cannot remove .venv: ", "No se puede borrar .venv: ") + e.Message); return false; }
-            }
+            if (Directory.Exists(Path.Combine(Root, ".venv"))) Log(Loc.T("The existing .venv does not work: creating it again.", "El .venv que hay no funciona: se crea de nuevo."));
             Log(Loc.T("Creating .venv ...", "Creando .venv ..."));
-            if (Run(py, "-m venv \"" + dir + "\"", out o, null) != 0 || !File.Exists(Venv)) { Log(Loc.T("Could not create .venv.", "No se pudo crear .venv.")); return false; }
+            string used = null;
+            bool self = false;
+            try
+            {
+                used = pys.Find(delegate(string py) { return MakeVenv(py, false); });
+                if (used == null)
+                {
+                    Log(Loc.T("Trying again in another way ...", "Probando de otra forma ..."));
+                    used = pys.Find(delegate(string py) { return MakeVenv(py, true); });
+                    self = used != null;
+                }
+            }
+            catch (Exception e)
+            {
+                return Fail(Loc.T("The folder .venv could not be replaced: " + e.Message + "\r\n\r\nClose AssettoMapper and any window that uses that folder, and run this setup again.",
+                                  "No se ha podido reemplazar la carpeta .venv: " + e.Message + "\r\n\r\nCierra AssettoMapper y cualquier ventana que use esa carpeta, y ejecuta este instalador otra vez."));
+            }
+            if (used == null)
+                return Fail(Loc.T("AssettoMapper needs a Python 3.13 environment (.venv), and the Python 3.13 of this PC cannot create it.\r\n\r\n",
+                                  "AssettoMapper necesita un entorno de Python 3.13 (.venv), y el Python 3.13 de este PC no puede crearlo.\r\n\r\n") + PythonHelp(pys[0]));
+            if (self)
+            {
+                string dir = Path.GetDirectoryName(used);
+                Notice = Loc.T("The Python 3.13 of this PC is not in its usual place, but inside the environment of another project:\r\n" + dir
+                               + "\r\n\r\nAssettoMapper works with it, but do not delete or move that folder: AssettoMapper would stop working.",
+                               "El Python 3.13 de este PC no está en su sitio normal, sino dentro del entorno de otro proyecto:\r\n" + dir
+                               + "\r\n\r\nAssettoMapper funciona con él, pero no borres ni muevas esa carpeta: AssettoMapper dejaría de funcionar.");
+                Log(Notice);
+            }
         }
-        else Log(Loc.T(".venv is there.", ".venv ya existe."));
         Log(Loc.T("Installing the libraries of requirements.txt (about 250 MB the first time; a few minutes) ...",
                   "Instalando las librerías de requirements.txt (unos 250 MB la primera vez; unos minutos) ..."));
         int code = Run(Venv, "-m pip install --disable-pip-version-check -r requirements.txt", out o, null);
-        if (code != 0)
-        {
-            Log(Loc.T("pip failed (code " + code + ").", "pip falló (código " + code + ")."));
-            if (o.Contains("SSL") || o.Contains("CERTIFICATE"))
-                Log(Loc.T("pip cannot verify the certificate: an antivirus or a proxy that scans HTTPS, most likely. Turn that off for python.exe, or set SSL_CERT_FILE to the .pem of your company (docs/troubleshooting.md).",
-                          "pip no puede verificar el certificado: lo más probable es un antivirus o un proxy que analiza HTTPS. Desactívalo para python.exe, o pon SSL_CERT_FILE con el .pem de tu empresa (docs/troubleshooting.md)."));
-            return false;
-        }
-        return true;
+        if (code == 0) return true;
+        if (o.Contains("SSL") || o.Contains("CERTIFICATE"))
+            return Fail(Loc.T("The Python libraries could not be downloaded: pip cannot verify the certificate. The most likely cause is an antivirus or a proxy that scans HTTPS. Turn that off for python.exe, or set SSL_CERT_FILE to the .pem of your company (docs/troubleshooting.md), and run this setup again.",
+                              "No se han podido descargar las librerías de Python: pip no puede verificar el certificado. Lo más probable es un antivirus o un proxy que analiza HTTPS. Desactívalo para python.exe, o pon SSL_CERT_FILE con el .pem de tu empresa (docs/troubleshooting.md), y ejecuta este instalador otra vez."));
+        return Fail(Loc.T("The Python libraries could not be installed (pip ended with code " + code + "). Check the internet connection and the free disk space, and run this setup again.\r\n\r\nIf it fails again, setup.log says why, just above this message.",
+                          "No se han podido instalar las librerías de Python (pip terminó con el código " + code + "). Comprueba la conexión a internet y el espacio libre en disco, y ejecuta este instalador otra vez.\r\n\r\nSi vuelve a fallar, setup.log dice por qué, justo encima de este mensaje."));
     }
 
     // ------------------------------------------------------------------------------------------------ 4. settings
@@ -516,9 +608,8 @@ class Installer
     {
         Log(Loc.T("Folder: ", "Carpeta: ") + Root);
         if (!EnsureCode()) return false;
-        string py = EnsurePython();
-        if (py == null) return false;
-        if (!EnsureVenv(py)) return false;
+        List<string> pys = EnsurePython();
+        if (pys == null || !EnsureVenv(pys)) return false;
         if (!WriteSettings()) return false;
         if (!FetchAssets()) return false;
         Step(6, Loc.T("Done", "Terminado"));
@@ -714,6 +805,7 @@ class SetupForm : Form
                 if (ok)
                 {
                     bar.Value = 6; stepLabel.Text = Loc.T("Done.", "Terminado.");
+                    if (ins.Notice.Length > 0) MessageBox.Show(this, ins.Notice, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     if (start) { Launch(); Close(); }
                     else { finished = true; go.Enabled = true; Texts(); }
                 }
@@ -723,6 +815,7 @@ class SetupForm : Form
                                            "Algo falló: lee las últimas líneas del registro (también en setup.log) y pulsa el botón para reintentar.");
                     go.Enabled = true; browse.Enabled = true; acBox.Enabled = true; browseDir.Enabled = alone; dirBox.Enabled = true;
                     checkedRoot = "";
+                    if (ins.Problem.Length > 0) MessageBox.Show(this, ins.Problem, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }));
         });

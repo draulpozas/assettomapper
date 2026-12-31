@@ -105,6 +105,9 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   `GRAVEL` or a modifier. `[DIRT]` of `ext_config.ini` is only the colour of the dirt on the tyres.
 - Rain (RainFX): `tools/rain.py` puts every material of the KN5 files in the groups of `[RAIN_FX]`. Source:
   [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-RainFX).
+  - The free version of CSP has no rain (its log says `Rain FX disabled: not available yet`); only the preview builds have it (Patreon). Sources:
+    [real-roads-assetto-corsa](https://github.com/Monomas11/real-roads-assetto-corsa/blob/a84743d057dda2ee6821ffb964d8312e32d2539e/docs/03_LESSONS.md)
+    and a [guide of 2026](https://simracingsetup.com/assetto-corsa/assetto-corsa-realistic-rain-install-guide/). Not checked in AC.
   - `PUDDLES_MATERIALS` only for the road, with the lines and decals drawn over it. CSP places the puddles itself, from a height map of
     the track. Whether the ruts and sunken edges of `surface.py` (from a few millimetres to 8 cm) are enough for it has not been checked in AC.
   - `ROUGH_MATERIALS` takes the reflections away. The terrain needs it, or the grass shines. Bare earth is in `ROUGH` and `SOAKING`: dark and matt.

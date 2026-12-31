@@ -282,7 +282,8 @@ and run it. It does the rest of this page with a window and no console:
    `%USERPROFILE%\AssettoMapper`; a folder with other files in it gets an `AssettoMapper` subfolder);
 2. finds Python 3.13, or downloads the official installer from python.org (for your user only, no administrator;
    it checks that the installer is signed by the Python Software Foundation);
-3. creates `.venv` and installs `requirements.txt`;
+3. creates `.venv`, checks that it really has Python 3.13 and installs `requirements.txt`. If Python cannot be made to work,
+   a message says what is wrong and what to do;
 4. finds your Assetto Corsa folder in the Steam libraries (or you choose it with **Browse…**) and writes `settings.json`;
 5. downloads the shared assets (about 330 MB; it resumes if it is interrupted);
 6. optionally adds a shortcut on the desktop and starts the app.
@@ -2098,6 +2099,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | `no active map: use --map <id> or write the id in maps/active.txt` | no map selected | add `--map <id>`, or run `new_map.py … --activate` |
 | `…config.py does not exist (create the map with tools/new_map.py)` | wrong id, or the map is in another workspace | check `maps/`; with a workspace (`ASSETTOMAPPER_WORKSPACE` or `"workspace"` in `settings.json`), the maps are in `<workspace>\maps\` |
 | `missing …network.json: run tools/network.py --map <id>` | a step that needs the network ran before `network.py` | run `network.py` |
+| pip: `No matching distribution found for contourpy==…` (or another library) when `.venv` is created | `.venv` has another version of Python (`.venv\Scripts\python.exe -V` says which one). The Python 3.13 of the PC may be installed inside the environment of another project, whose version it copies | run `AssettoMapper-Setup.exe` again (after 0.4.0 it checks the version and repairs it). By hand: install Python 3.13 (64-bit) in its usual folder, delete `.venv` and repeat [install.md](install.md), step 2 |
+| The setup says that Python 3.13 is inside the environment of another project | the only Python 3.13 of the PC was installed in the `.venv` of that project | nothing, while that folder stays where it is. To stop depending on it, uninstall that Python 3.13 (that project will need one again), install it in its usual folder and run the setup again |
 | `ModuleNotFoundError: No module named 'numpy'` (or another module) | run with the system Python | always use `.venv\Scripts\python.exe` |
 | `KeyError: 'files'` in `fetch_assets.py`, or `StopIteration` in `terrain_tex.py` at `*_Color.jpg` | the shared assets are not installed, or `assets\sprites` was unzipped by hand and has the zip's own `.pack.json` (fixed in 0.3.1) | `.venv\Scripts\python.exe tools\fetch_assets.py`; `rebuild.ps1` now says it before the build starts |
 | A `.ps1` script "cannot be loaded because running scripts is disabled" | PowerShell execution policy | run it as `powershell -ExecutionPolicy Bypass -File <script>` |
@@ -2218,7 +2221,8 @@ in `maps/<id>/config.py` followed by re-running the steps in
 | A bridge or tunnel where there is none, or a missing one | OSM tags | `STRUCTURES` (`kind="none"`, force `kind=`, or add with `start=`/`end=`) |
 | A wall where the hillside is gentle, or a missing wall | the DEM sees (or misses) a near-vertical cut | `WALLS = dict(remove=[(x, y)])` or `add=[dict(start=, end=, side=)]` |
 | A sign or warning at the wrong place, or a sign missing | automatic placement from the road geometry | see [regions-and-signs.md](regions-and-signs.md); `tools\sign_views.py` shows each sign close up |
-| No puddles in the rain, the grass shines when wet, or it rains inside a tunnel | the map was built before 0.5.0, or CSP has no RainFX (it comes with the versions that have rain) | press **Update starts in AC** (`rebuild.ps1 <id> -From layouts`); for the tunnels, build the map again |
+| Rain changes nothing: no drops, no puddles, no wet asphalt | the free version of CSP has no rain; it comes with the preview builds (Patreon). The CSP log confirms it: `Rain FX disabled: not available yet` | install a preview build of CSP. Building the map again does not help |
+| With a CSP that has rain: no puddles, the grass shines when wet, or it rains inside a tunnel | the map was built before 0.5.0 | press **Update starts in AC** (`rebuild.ps1 <id> -From layouts`); for the tunnels, build the map again |
 | The car falls through a wall or guardrail | a surface named `WALL` in `surfaces.ini` (only in a hand-edited track) | do not define `KEY=WALL` in surfaces.ini (see [ac-csp-notes.md](ac-csp-notes.md)) |
 | A step in a wide river, or a strip of ground across it under a bridge | the map was built before 0.2.1: each outline of OSM was a flat sheet, and the bridges kept the water away | build the map again |
 | `jump of X m in the water at UTM … <-- check` in the build log | a river touches a lake whose level is more than 3 m from the elevation model of the river there, and OSM has no dam between them | look at that point: usually a dam or weir that is missing in OSM, and then the jump is right |
@@ -2764,6 +2768,9 @@ Each point cost a debugging round. Read this before changing how meshes, layouts
   `GRAVEL` or a modifier. `[DIRT]` of `ext_config.ini` is only the colour of the dirt on the tyres.
 - Rain (RainFX): `tools/rain.py` puts every material of the KN5 files in the groups of `[RAIN_FX]`. Source:
   [CSP wiki](https://github.com/ac-custom-shaders-patch/acc-extension-config/wiki/Tracks-%E2%80%93-RainFX).
+  - The free version of CSP has no rain (its log says `Rain FX disabled: not available yet`); only the preview builds have it (Patreon). Sources:
+    [real-roads-assetto-corsa](https://github.com/Monomas11/real-roads-assetto-corsa/blob/a84743d057dda2ee6821ffb964d8312e32d2539e/docs/03_LESSONS.md)
+    and a [guide of 2026](https://simracingsetup.com/assetto-corsa/assetto-corsa-realistic-rain-install-guide/). Not checked in AC.
   - `PUDDLES_MATERIALS` only for the road, with the lines and decals drawn over it. CSP places the puddles itself, from a height map of
     the track. Whether the ruts and sunken edges of `surface.py` (from a few millimetres to 8 cm) are enough for it has not been checked in AC.
   - `ROUGH_MATERIALS` takes the reflections away. The terrain needs it, or the grass shines. Bare earth is in `ROUGH` and `SOAKING`: dark and matt.
