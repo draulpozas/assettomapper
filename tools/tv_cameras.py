@@ -267,10 +267,34 @@ def _v(v):
     return " ,".join(f"{x:.6g}" for x in v)
 
 
+def game_length(Q, steps=1000, chunk=400):
+    """Length that AC finds from each point of the closed AI line Q (n, 3), in the axes of the KN5, to the next one: `steps` pieces of a
+    Catmull-Rom curve in single precision. They are so short that the rounding of the coordinates, larger far from the origin,
+    adds length: there a metre counts for more. Everything stays in float32, and the four points are added one after another: another
+    order rounds in another way. Formula of https://github.com/Monomas11/real-roads-assetto-corsa (roadkit/circle/prog.py), whose
+    authors compared it with positions read in the game; not checked by us."""
+    f = np.float32
+    Q, n = np.asarray(Q, f), len(Q)
+    t = (np.arange(steps + 1) / steps).astype(f)[None, :, None]
+    t2 = t * t
+    t3 = t2 * t
+    weights = (f(-0.5) * t3 + t2 - f(0.5) * t, f(1.5) * t3 - f(2.5) * t2 + f(1),
+               f(-1.5) * t3 + f(2) * t2 + f(0.5) * t, f(0.5) * t3 - f(0.5) * t2)
+    out = np.zeros(n)
+    for a in range(0, n, chunk):
+        i = np.arange(a, min(a + chunk, n))
+        q = np.zeros((len(i), steps + 1, 3), f)
+        for k, w in enumerate(weights):
+            q += Q[(i + k - 1) % n][:, None] * w
+        out[i] = np.sqrt((np.diff(q, axis=1).astype(float) ** 2).sum(2)).sum(1)
+    return out
+
+
 def ini(cams, line, L):
-    """Text of cameras.ini. IN_POINT and OUT_POINT are the share of the length of the AI line, as layouts.write_ai measures it."""
+    """Text of cameras.ini. IN_POINT and OUT_POINT are the share of the length of the AI line, as the game measures it (game_length)."""
     P = np.column_stack([line["xy"], line["z"]])
-    s = np.r_[0, np.cumsum(np.linalg.norm(np.roll(P, -1, 0) - P, axis=1))]
+    X, Z = L(P[:, 0], P[:, 1])
+    s = np.r_[0, np.cumsum(game_length(np.column_stack([X, P[:, 2], Z])))]
     s /= s[-1]
     out = ["[HEADER]", "VERSION=3", f"CAMERA_COUNT={len(cams)}", "SET_NAME=TV", ""]
     for i, c in enumerate(cams):

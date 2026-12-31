@@ -6,7 +6,8 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_tvcams.py
   2. a wood on one side: no camera inside a tree, and all of them see their stretch;
   3. a wall on one side and a house: no camera behind the wall nor on the house;
   4. a tunnel: cameras inside it, over the walkway, and none on the hill looks at the road below;
-  5. cameras.ini: sections in order, IN_POINT and OUT_POINT chained from 0 to 1, unit and perpendicular FORWARD and UP, FOV in its limits.
+  5. cameras.ini: sections in order, IN_POINT and OUT_POINT chained from 0 to 1, unit and perpendicular FORWARD and UP, FOV in its limits;
+  6. the length that the game measures: that of the line near the origin of the KN5, and more for each metre far from it.
 """
 from __future__ import annotations
 
@@ -143,6 +144,24 @@ car = np.array([line["xy"][(c["a"] + c["b"]) // 2] for c in cams])
 to = np.column_stack([car[:, 0] - 1000, np.full(len(cams), 101.0), 1000 - car[:, 1]]) - X
 check(((to / np.linalg.norm(to, axis=1)[:, None] * F).sum(1) > 0.99).all(), "they look at their stretch, with the axes of the KN5")
 check(all(tv.FOV[0] <= float(x["MIN_FOV"]) <= float(x["MAX_FOV"]) <= tv.FOV[1] for x in sec), "field of view")
+
+print("6. length of the AI line in the game")
+a = np.arange(0, 2 * np.pi, STEP / 300)
+ring = np.column_stack([300 * np.cos(a), np.full(len(a), 100.0), 300 * np.sin(a)])
+plain = 2 * np.pi * 300
+near, far = (tv.game_length(ring + [d, 0, d]).sum() / plain for d in (0, 14000))
+check(abs(near - 1) < 0.002, f"near the origin, that of the line (x {near:.4f})")
+check(1.01 < far < 1.5, f"14 km from it on both axes, a metre counts for more (x {far:.4f})")
+# a road that goes out to 15 km and comes back: the points of the file are not those of the plain length
+x = np.r_[np.arange(0, 15000, STEP), np.arange(15000, 0, -STEP)]
+y = np.where(np.arange(len(x)) < len(x) // 2, 0.0, 10.0) + x * 0.7
+out = dict(xy=np.column_stack([x, y]), z=np.full(len(x), 100.0))
+q = len(x) // 4
+two = [dict(pos=np.array([x[q], y[q] + 9, 104.0]), a=0, b=q), dict(pos=np.array([x[q], y[q] + 9, 104.0]), a=q, b=len(x))]
+ini = configparser.ConfigParser()
+ini.read_string(tv.ini(two, out, lambda x, y: (x, -y)))
+at = float(ini["CAMERA_0"]["OUT_POINT"])
+check(at < 0.2499, f"a quarter of a road that starts at the origin is at {at:.4f} of the line, not at 0.25")
 
 print("ALL OK" if not bad else f"{bad} FAILED")
 sys.exit(bool(bad))

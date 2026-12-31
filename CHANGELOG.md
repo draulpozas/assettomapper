@@ -8,6 +8,7 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 ## [Unreleased]
 
 ### Added
+
 - **TV cameras** (F3 and replays), together with the AI line: **AI opponents** is now **AI lines + TV cameras** in the app (`AI_LINE`, still
   off in new maps). Cameras beside the road follow the car, on the outside of the bends, in lay-bys and by bridges, each where nothing hides
   its stretch of road; also inside tunnels. They need the AI line because the game changes camera by the position of the car on it. A map
