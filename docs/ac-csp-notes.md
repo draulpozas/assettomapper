@@ -159,6 +159,9 @@ map and need no config:
 - The outer edge of every verge is laid on the finished terrain (`drape_verge`), 4 cm above it so as not to flicker. It gets
   more vertices where the terrain strays from it (`densify_verge`), and a 10 cm skirt into the terrain under it, visual only
   (`verge_skirt`, `VERGE_SKIRT_*`). Where the terrain under it is rough, the verge is narrowed (`narrow_verge`), down to 0.5 m.
+- Next to a supporting wall (`slopes.W_DOWN`, `W_COPING`) the verge is neither narrowed nor laid on the terrain (`hold_verge`): it goes
+  from the asphalt to under the coping. The terrain falls to the foot of the wall over a cell of its grid (2.5 m), which starts under
+  the verge, and a coping 0.5 m wide does not cover it.
 - Where a lower carriageway or corner fill runs within the verge width of an edge, and it is 4 cm–1.5 m lower (an acute
   junction on a slope), that edge gets a wedge verge instead (`wedge_verges`, `1GRASS_verge_wedge_*`). It goes straight to
   the lower edge and 0.4 m under it, and it is not draped. The sunk verge went across the lower asphalt and stood above it.

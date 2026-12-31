@@ -4,7 +4,7 @@ Usage:  .venv\\Scripts\\python.exe tools\\selftest_rocks.py
 The invented ground has, from west to east: a flat light field; an uneven slope of 17 degrees with light rock among scrub;
 and a step of 60 m at 60 degrees, then one of 42, each half light and half with trees. It checks what is rock, what is
 wall, that nothing is rock next to the road, on a field of OSM or on a track, and the shapes of OSM; rock or
-masonry next to the road; the sheet of rock; and that viewpoints, houses and bridges are kept clear.
+masonry next to the road; the sheet of rock; the walls below the road; and that viewpoints, houses and bridges are kept clear.
 """
 from __future__ import annotations
 
@@ -105,6 +105,7 @@ def walls_and_structures(rocks, data):
     up = [np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]) for p, t, _ in sheets]
     up = np.vstack(up)
     check((up[:, 0] < 1e-9).mean() > 0.97, "it faces the road")
+    supporting_walls(stroke)
     # flat area, houses and bridge on ground that the mask takes for rock
     pad = dict(path=MPath([(705, 700), (720, 700), (720, 720), (705, 720), (705, 700)]))
     d = stroke(690.0); d.free[50:60] = 1
@@ -143,6 +144,41 @@ def walls_and_structures(rocks, data):
     g, nrm = rocks.texture(n=512)
     check(abs(float(g.mean()) - 1) < 0.01 and nrm.shape == (512, 512, 3) and np.abs(g[0] - g[-1]).mean() < 2 * np.abs(np.diff(g[:40], axis=0)).mean() + 0.02,
           "rock texture: mean 1 and no seam")
+
+
+def supporting_walls(stroke):
+    """Masonry below the road: its narrow coping, the verge up to it, and the guardrail, the posts and the signs in front or on it."""
+    import build_track as bt
+    import road_props
+    import signs
+    import slopes
+    falls = lambda x, y: 100 - 1.7 * np.clip(246 - np.asarray(x), 0, 20)             # west of the road at x = 250 (edge: 247)
+    st = stroke(250.0)
+    st.edge_xy = lambda side, w=0.0: st.xy + (side * (st.hwv + w))[:, None] * st.left
+    st.lat_z = lambda rows, _o: np.full(len(rows), 100.0)
+    slopes.detect_walls([st], falls, lambda *_: None)
+    m = np.isfinite(st.wall[1])
+    check(m.mean() > 0.9 and not st.wall_up[1].any() and not st.wall_rock[1].any() and not np.isfinite(st.wall[-1]).any(),
+          "ground that falls next to the road: a supporting wall of masonry on that side only")
+    P = np.vstack([p for _, _, p, _, _ in slopes.wall_parts([st], falls)])
+    off = 247 - P[P[:, 2] > 100, 0]                                                   # the coping, m from the edge
+    check(abs(np.ptp(off) - slopes.W_COPING) < 1e-6 and np.ptp(off) <= 0.6, f"its coping is {np.ptp(off):.2f} m wide")
+    rail = road_props.GR_OFFSET - 0.05 + 0.4                                          # back of its collision block
+    check(off.min() > rail and off.min() > 0.8, f"it starts {off.min():.2f} m from the asphalt, behind the guardrail ({rail:.2f}) and the edge posts")
+    check((st.verge_w[1][m] > off.min()).all() and (st.verge_w[1][m] < off.max()).all(), "the verge ends under the coping")
+    # verge on ground that falls right from the edge (the step of the terrain takes a cell of its grid)
+    rows = np.flatnonzero(m)[:60]
+    X = 247 - np.array([0.0, 0.5, st.verge_w[1][rows[0]]])
+    p = np.array([[(*bt.L(x, st.xy[i, 1]), 0.0) for x in X] for i in rows])
+    p = np.stack([p[..., 0], np.tile([100.0, 99.96, 99.9], (len(rows), 1)), p[..., 1]], -1).reshape(-1, 3)
+    steep = lambda x, y: 100 - 1.5 * np.clip(247 - np.asarray(x), 0, 9)
+    cut = bt.drape_verge(bt.narrow_verge(p, steep), steep)
+    held = bt.hold_verge(cut, p, slopes.wall_verge([st]))
+    check(np.abs(cut - p).max() > 0.3 and np.allclose(held, p), "that verge reaches the coping: neither narrowed nor laid on the terrain behind the wall")
+    far = p + [50.0, 0, 0]
+    check(np.allclose(bt.hold_verge(cut + [50.0, 0, 0], far, slopes.wall_verge([st])), cut + [50.0, 0, 0]), "the verges without a wall do not change")
+    o = signs._clear_of_wall(st, int(rows[30]), 1, st.hwv[0] + 1.5, 0.9) - st.hwv[0]
+    check(rail < o < slopes.W_DOWN and o - 0.45 >= signs.PLATE_CLEAR, f"a sign goes behind the guardrail, on the wall: {o:.2f} m")
 
 
 def loose_rocks(road, keep, mask):

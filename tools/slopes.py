@@ -317,7 +317,10 @@ W_UP = 1.5          # m from the carriageway edge to the face of the retaining w
 W_HMAX = float(_WL.get("height", 2.0))   # height of the retaining wall above the edge; above it, 1:1 slope
 W_TAPER = 4         # rows (8 m) over which the wall goes down to the minimum height at each end
 W_HMIN = 0.6
-W_DOWN = 3.3        # m from the edge to the face of the supporting wall (2.5 m wide coping on top)
+W_DOWN = 1.6        # m from the edge to the face of the supporting wall: the guardrail (its back, 0.95 m) and the edge posts fit in front
+W_COPING = 0.5      # m wide coping on top of the supporting wall
+W_COPING_IN = 0.4   # m that the inner side of the coping goes down, into the verge
+W_ROCK_DOWN = 3.3   # m from the edge to the natural rock below the road (rock_faces)
 W_TIGHT = 0.6       # supporting wall right at the edge, with a parapet: platform over another, lower road
 ROCK_OFFS = (4.0, 6.0, 9.0, 12.0)   # m from the edge where the rock mask is read, to put rock instead of masonry
 ROCK_SHARE = 0.35   # mean of the mask there, from which it is rock
@@ -403,6 +406,7 @@ def detect_walls(strokes, sample, log=print):
                         is_rock[r] = True
                 for r in _wall_runs(is_rock, 4):
                     st.wall_rock[side][r] = True
+                st.wall[side][st.wall_rock[side] & ~st.wall_up[side]] = W_ROCK_DOWN
             # platform that overhangs another, lower road right next to the edge (arms of a hairpin, parallel roads at
             # different levels): no verge, supporting wall at the edge down to the terrain below and a parapet on top
             stack = np.zeros(n, bool)
@@ -497,7 +501,7 @@ def rock_faces(strokes, tz, res=2.5):
                 for r in _wall_runs(m, 3):
                     r = np.r_[max(0, r[0] - 1), r, min(n - 1, r[-1] + 1)]
                     r = np.unique(r)
-                    o0 = W_UP if up else W_DOWN
+                    o0 = W_UP if up else W_ROCK_DOWN
                     o1 = o0 + (2 if up else 1.6) * res + 0.3
                     ze = st.edge_z(r, side)
                     at = lambda o: st.xy[r] + (side * (st.hwv[r] + o))[:, None] * st.left[r]
@@ -547,6 +551,17 @@ def rock_faces(strokes, tz, res=2.5):
     return out
 
 
+def wall_verge(strokes):
+    """Function (x, y) of points of the edge of the carriageway -> True next to a supporting wall of masonry. The verge there goes
+    from the asphalt to the coping, at its own height: the terrain already falls under it (its step takes a cell of the grid)."""
+    pts = [st.edge_xy(side)[m] for st in strokes if hasattr(st, "wall") for side in (1, -1)
+           for m in [np.isfinite(st.wall[side]) & ~st.wall_up[side] & ~st.wall_rock[side] & ~st.wall_tight[side]] if m.any()]
+    if not pts:
+        return lambda x, y: np.zeros(np.shape(x), bool)
+    tree = cKDTree(np.vstack(pts))
+    return lambda x, y: tree.query(np.column_stack([x, y]))[0] < 1.05      # half a row, for those densify_verge adds
+
+
 def wall_parts(strokes, tz, res=2.5):
     """Meshes of the walls over the finished terrain (tz = height of the terrain mesh). Parts like those of
     structures.meshes: (material, "wall", pos, uv, tris) in local coordinates."""
@@ -588,6 +603,13 @@ def wall_parts(strokes, tz, res=2.5):
                         prof = [("h", o, bot, "z"), ("h", o, top + 0.9, "z"), ("h", o - 0.4, top + 0.9, "z"),
                                 ("h", o - 0.4, top - 0.1, "z")]
                     else:
-                        prof = [("h", o, bot, "z"), ("h", o, top, "z"), ("h", max(o - 2.5, 0.1), top, "z")]
+                        inner = o - W_COPING
+                        prof = [("h", o, bot, "z"), ("h", o, top, "z"), ("h", inner, top, "z"), ("h", inner, top - W_COPING_IN, "z")]
+                        for k, sgn in ((0, -1), (-1, 1)):           # ends: closed, like those of the retaining wall
+                            i = r[k]
+                            t = st.t[i] * sgn
+                            p0, p1 = (st.xy[i] + side * (st.hwv[i] + q) * st.left[i] for q in (o, inner))
+                            q = [[*p0, bot[k]], [*p1, bot[k]], [*p1, top[k]], [*p0, top[k]]]
+                            out.append((mat, "wall", *SX._quads([(q, [t[0], t[1], 0.0])], tex=3.5)))
                 out.append((mat, "wall", *SX._sweep(st, r, prof, side, tex=3.5)))
     return out

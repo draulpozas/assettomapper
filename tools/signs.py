@@ -634,6 +634,7 @@ def km_posts(strokes):
 
 # ------------------------------------------------------------------------------ free space
 SIGN_CLEAR = 0.9     # m free between a post and the edge of any carriageway or junction fill
+BEHIND_RAIL = 1.3    # m from the edge to a post on the coping of a supporting wall (the back of the guardrail is at 0.95)
 PLATE_CLEAR = 0.4    # m free between the end of a plate and the edge
 SIGN_SHIFT = 10      # rows (2 m) a sign may be moved along the road so as not to stand on asphalt
 
@@ -927,13 +928,15 @@ def meshes(signs, A, L, clear=None):
 
 def _clear_of_wall(st, i, side, off, w=0.0):
     """Distance from the edge for a post with a plate of width w: the whole plate in front of the face of a retaining
-    wall (slopes.py), in the ditch."""
+    wall (slopes.py), in the ditch; on a supporting wall, behind the guardrail, and the plate may stick out over the drop."""
     wl = getattr(st, "wall", None)
     if wl is None:
         return off
     o = wl[int(np.sign(side))][i]
-    if np.isfinite(o):                                  # retaining: in the ditch; supporting: on the platform
-        return min(off, st.hwv[i] + o - (0.35 if getattr(st, "wall_up")[int(np.sign(side))][i] else 0.45) - w / 2)
+    if np.isfinite(o):
+        if getattr(st, "wall_up")[int(np.sign(side))][i]:
+            return min(off, st.hwv[i] + o - 0.35 - w / 2)
+        return min(off, st.hwv[i] + max(o - 0.45 - w / 2, min(o - 0.25, BEHIND_RAIL)))
     return off
 
 

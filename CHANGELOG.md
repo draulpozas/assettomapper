@@ -7,6 +7,11 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
 
 ## [Unreleased]
 
+### Changed
+- **Narrower walls below the road.** The coping of the supporting walls of masonry is 0.5 m wide (it was 2.5 m) and the wall stands 1.6 m from the
+  asphalt (3.3 m before), right behind the guardrail. The verge reaches the coping. The walls above the road, the natural rock and
+  the walls with a parapet do not change.
+
 ### Fixed
 
 - **The setup checks that `.venv` really has Python 3.13 (64-bit).** When the Python 3.13 of the PC was installed inside the environment of another
