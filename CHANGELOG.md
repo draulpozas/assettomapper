@@ -14,6 +14,12 @@ with a note in the build log, and `tools/migrate_config.py` rewrites a config to
   that already has the AI line gets them with **Update starts in AC** (`rebuild.ps1 <id> -From layouts`). `TV_CAMERAS = False` leaves only
   the line. `out/cameras.png` shows where they are.
 
+### Fixed
+
+- **The setup checks that `.venv` really has Python 3.13 (64-bit).** When the Python 3.13 of the PC was installed inside the environment of another
+  project, `.venv` got the older Python of that project and pip failed with `No matching distribution found for contourpy`. Now the setup
+  repairs it. If Python or its libraries cannot be installed, a message says what is wrong and what to do.
+
 ## [0.4.0] - 2026-12-23
 
 Seasons with snow, bare rock, field crops, riverside trees and stone guardrails; roads with seven levels of bumpiness; signs, sources and new
