@@ -155,7 +155,7 @@ the first of these that has something there:
 
 | Name | Source | Resolution | Where |
 |---|---|---|---|
-| `"mapterhorn"` | [Mapterhorn](https://mapterhorn.com), tiles made from the national models | 5 m or better (1 m in Austria, for example) | where there is such a model; its index says it. What Mapterhorn fills with Copernicus GLO-30 inside its tiles is left out |
+| `"mapterhorn"` | [Mapterhorn](https://mapterhorn.com), tiles made from the national models | 5 m or better (1 m in Austria, for example); the map gets it at 5 m | where there is such a model; its index says it. What Mapterhorn fills with Copernicus GLO-30 inside its tiles is left out |
 | `"gem15"` | [GEM-15](https://github.com/google-research/google-research/tree/master/gem_15) v1.1, Google, bare earth, experimental | 15 m | nearly all the rest. It has holes on very steep walls and in some countries (China) |
 | `"gedtm30"` | [GEDTM30](https://zenodo.org/records/18887460) v1.2, OpenGeoHub, bare earth | 30 m | everywhere |
 
